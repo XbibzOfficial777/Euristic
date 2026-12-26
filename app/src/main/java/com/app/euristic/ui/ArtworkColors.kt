@@ -49,7 +49,7 @@ object ArtworkColors {
         val hsl = rgb.toHSL()
         val lightness = hsl.l.coerceIn(0.35f, 0.65f)
         val saturation = hsl.s.coerceIn(0.35f, 1f)
-        val adjusted = com.github.ajalt.colormath.model.HSL(hsl.hueOr(24f), saturation, lightness)
+        val adjusted = com.github.ajalt.colormath.model.HSL(hsl.h ?: com.github.ajalt.colormath.model.Hue(24f), saturation, lightness)
             .toSRGB()
         Color(
             red = adjusted.r.coerceIn(0f, 1f),
