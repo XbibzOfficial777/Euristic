@@ -129,6 +129,17 @@ fun EqualizerScreen(vm: AppViewModel, onBack: () -> Unit) {
             GlassPill(settings.eqPreset, Modifier.testTag("eq_preset"))
         }
 
+        PrimaryAction(
+            text = stringResource(R.string.eq_system_button),
+            testTag = "eq_system_button",
+        ) {
+            val id = vm.player.audioSessionId().takeIf { it > 0 } ?: sessionId
+            systemPanelMissing = !EqualizerManager.openSystemPanel(context, id)
+        }
+        if (systemPanelMissing) {
+            BodyText(stringResource(R.string.eq_system_missing))
+        }
+
         if (bands.isNotEmpty()) {
             SectionCard {
                 bands.forEach { band ->
@@ -244,16 +255,6 @@ fun EqualizerScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
         }
 
-        PrimaryAction(
-            text = stringResource(R.string.eq_system_button),
-            testTag = "eq_system_button",
-        ) {
-            val id = vm.player.audioSessionId().takeIf { it > 0 } ?: sessionId
-            systemPanelMissing = !EqualizerManager.openSystemPanel(context, id)
-        }
-        if (systemPanelMissing) {
-            BodyText(stringResource(R.string.eq_system_missing))
-        }
     }
 }
 

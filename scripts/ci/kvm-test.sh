@@ -189,6 +189,13 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   local dump attempt=0
   while true; do
     dump="$(dump_ui "$name")"
+    # Once-only battery prompt can appear over a fixture (first playback):
+    # dismiss it so the fixture screen itself is verified.
+    if grep -qE '保持后台播放|tetap berputar di latar|Keep background playback' "$dump" 2>/dev/null; then
+      tap_match 'Nanti|Later|稍后' || true
+      sleep 1
+      dump="$(dump_ui "$name")"
+    fi
     if dump_match_onscreen "$dump" "$keywords"; then
       shot "$name"
       record "screen:$name" PASS "fixture keywords matched on screen"
@@ -451,13 +458,13 @@ run_locale() {
   fixture_screen "${tag}_62_output_panel" "output" \
     'output_panel_sheet|output_current|keluaran|输出|volume|sleep|tidur|定时'
   fixture_screen "${tag}_63_song_context" "song-context" \
-    'song_context_menu|context_sound|context_share|context_poster'
+    'song_context_menu|context_sound|Mode ambient|Ambient mode|环境模式|Ke Reff|Jump to chorus|跳到副歌'
   fixture_screen "${tag}_64_share" "share" \
     'share_song_sheet|bagikan|share|分享|poster|海报'
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
   fixture_screen "${tag}_66_song_info" "song-info" \
-    'song_info_sheet|info_title|info|statistik|stats|下载|播放'
+    'song_info_sheet|Info lagu|Song info|歌曲信息|statistik|stats'
   fixture_screen "${tag}_67_dynamic_island" "dynamic-island" \
     'dynamic_island|Dynamic Island|灵动岛'
 
