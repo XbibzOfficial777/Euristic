@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only library data and preferences are extracted. files/downloads,
+     files/secrets, files/ondemand and files/fonts are excluded by
+     omission: they are not under any included path, so they are never
+     cloud-backed-up or device-transferred. Do not add exclude elements for
+     them here; lint (FullBackupContent) rejects excludes outside an
+     included path. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="sharedpref" path="." />
         <include domain="file" path="library/" />
-        <exclude domain="file" path="downloads/" />
-        <exclude domain="file" path="secrets/" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <include domain="file" path="library/" />
-        <exclude domain="file" path="secrets/" />
     </device-transfer>
 </data-extraction-rules>
