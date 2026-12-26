@@ -126,7 +126,7 @@
     <string name="account_not_connected">Not connected</string>
     <string name="account_connect">Connect</string>
     <string name="account_disconnect">Disconnect</string>
-    <string name="account_note">Login is detected from the session inside Euristic. Android does not allow apps to read another app's login.</string>
+    <string name="account_note">Login is detected from the session inside Euristic. Android does not allow apps to read another app\'s login.</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_enable">Enable equalizer</string>
     <string name="eq_preset">Preset</string>
@@ -392,7 +392,7 @@
     <string name="you_blend_share">Share my blend</string>
     <string name="you_blend_copy_code">Copy code</string>
     <string name="you_blend_copied">Blend code copied</string>
-    <string name="you_blend_paste_hint">Paste a friend's blend link or code</string>
+    <string name="you_blend_paste_hint">Paste a friend\'s blend link or code</string>
     <string name="you_blend_match_button">Match</string>
     <string name="you_blend_no_favorites">Like some songs first, then your blend can be shared.</string>
     <string name="you_blend_result">%1$d songs in common · %2$d%% match</string>
@@ -448,7 +448,7 @@
     <string name="recap_empty_body">Play some songs and this recap will fill itself from your local history.</string>
     <string name="recap_moments_title">Moments timeline</string>
     <string name="recap_moment_opening">The Opener</string>
-    <string name="recap_moment_opening_body">Where this period's listening began.</string>
+    <string name="recap_moment_opening_body">Where this period\'s listening began.</string>
     <string name="recap_moment_discovery">A Find</string>
     <string name="recap_moment_discovery_body">Played once so far. A new find.</string>
     <string name="recap_moment_repeat">On Repeat</string>
