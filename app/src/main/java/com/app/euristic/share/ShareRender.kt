@@ -189,7 +189,7 @@ object ShareRender {
                 val _ = runCatching { codec.stop() }
                 codec.release()
                 surface.release()
-                if (muxerStarted) val _ = runCatching { muxer.stop() }
+                if (muxerStarted) { val _ = runCatching { muxer.stop() } }
                 muxer.release()
             }
             check(outFile.exists() && outFile.length() > 0) { "video render failed" }
