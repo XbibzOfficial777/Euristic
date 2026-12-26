@@ -24,6 +24,7 @@ import com.app.euristic.data.OnDemandAssets
 import com.app.euristic.data.formatBytes
 import com.app.euristic.japanese.JapaneseLyrics
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun JapaneseLyricsScreen(vm: AppViewModel, onBack: () -> Unit) {
