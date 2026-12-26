@@ -254,6 +254,7 @@
     <string name="playlist_remove_song">从播放列表移除</string>
     <string name="song_menu_title">歌曲选项</string>
     <string name="menu_sound">调整声音</string>
+    <string name="output_volume">音量</string>
     <string name="menu_ambient">氛围模式</string>
     <string name="menu_chorus">跳到副歌</string>
     <string name="menu_play_after">在此之后播放</string>

@@ -147,6 +147,7 @@ fun NowPlayingScreen(
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
+    fixtureVideo: Boolean = false,
 ) {
     val state by vm.playerState.collectAsStateWithLifecycle()
     val song = state.current ?: return
@@ -156,9 +157,15 @@ fun NowPlayingScreen(
     val downloadProgress by vm.downloads.progress.collectAsStateWithLifecycle()
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var showLyrics by rememberSaveable(song.id) { mutableStateOf(fixtureLyrics) }
+    // Fixture flags are rememberSaveable keys so a fixture arriving while
+    // Now Playing is already composed still switches lyrics/video mode.
+    var showLyrics by rememberSaveable(song.id, fixtureLyrics) {
+        mutableStateOf(fixtureLyrics)
+    }
     var showQueue by rememberSaveable { mutableStateOf(false) }
-    var videoMode by rememberSaveable(song.id) { mutableStateOf(false) }
+    var videoMode by rememberSaveable(song.id, fixtureVideo) {
+        mutableStateOf(fixtureVideo)
+    }
     var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
     val duration = state.durationMs.takeIf { it > 0 } ?: song.durationMs
     val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
@@ -192,8 +199,17 @@ fun NowPlayingScreen(
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
             // Audio / Video glass toggle.
+            // backdrop = null on purpose: NowPlaying is composed INSIDE the
+            // layerBackdrop recorded layer in RootScreen, so drawing that same
+            // backdrop here makes the recorded GraphicsLayer contain a draw of
+            // itself. The cyclic RenderNode tree recurses forever in
+            // libhwui prepareTreeImpl and kills RenderThread with a stack
+            // overflow (KVM API 35 crash on the lyrics fixture). The fallback
+            // tint capsule looks the same over this opaque background; the
+            // backdrop is still passed to QueueSheet, whose bottom sheet is a
+            // separate window outside the recorded layer.
             Row(
-                Modifier.liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
+                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f)
                     .clip(Capsule()).padding(4.dp).testTag("np_audio_video"),
             ) {
                 listOf(false to R.string.np_audio, true to R.string.np_video).forEach { (isVideo, labelRes) ->
@@ -222,7 +238,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.weight(1f))
             // Cast / share / menu glass capsule.
             Row(
-                Modifier.liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
+                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f)
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -441,7 +457,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.fillMaxWidth()
-                    .liquidGlass(backdrop, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f)
+                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f)
                     .clip(RoundedRectangle(24.dp))
                     .clickable { showQueue = true }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -781,7 +797,9 @@ fun QueueSheet(
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var editMode by rememberSaveable { mutableStateOf(initialEditMode) }
+    // Keys: fixture mode switches (queue -> queue-edit -> queue-clear)
+    // reuse this composition, so the initial values must re-apply.
+    var editMode by rememberSaveable(initialEditMode) { mutableStateOf(initialEditMode) }
     var selected by rememberSaveable(
         stateSaver = listSaver<Set<Int>, Int>(
             save = { it.toList() },
@@ -789,7 +807,9 @@ fun QueueSheet(
         ),
     ) { mutableStateOf<Set<Int>>(emptySet()) }
     var playedExpanded by rememberSaveable { mutableStateOf(false) }
-    var showClearConfirm by rememberSaveable { mutableStateOf(initialClearConfirm) }
+    var showClearConfirm by rememberSaveable(initialClearConfirm) {
+        mutableStateOf(initialClearConfirm)
+    }
     var otherMenu by remember { mutableStateOf(false) }
     val undoLabel = stringResource(R.string.queue_undo)
     val removedLabel = stringResource(R.string.queue_removed)

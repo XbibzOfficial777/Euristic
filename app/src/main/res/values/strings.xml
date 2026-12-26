@@ -255,6 +255,7 @@
     <string name="playlist_remove_song">Remove from playlist</string>
     <string name="song_menu_title">Song options</string>
     <string name="menu_sound">Adjust sound</string>
+    <string name="output_volume">Volume</string>
     <string name="menu_ambient">Ambient mode</string>
     <string name="menu_chorus">Jump to chorus</string>
     <string name="menu_play_after">Play after this</string>

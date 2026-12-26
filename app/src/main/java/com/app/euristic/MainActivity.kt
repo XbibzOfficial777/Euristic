@@ -201,20 +201,30 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
     }
 }
 
-/** Non-intrusive one-time battery-optimization prompt. */
+/**
+ * Non-intrusive one-time battery-optimization prompt. Never shown on first
+ * launch: it only appears after playback has started for the first time in
+ * this process (the persisted [settings.batteryPromptShown] flag still makes
+ * it once-only across launches; Settings has the same entry point anytime).
+ */
 @Composable
 private fun BatteryPrompt(vm: AppViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var dismissed by remember { mutableStateOf(false) }
     var allow by remember { mutableStateOf(true) }
+    var playbackStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying) playbackStarted = true
+    }
     val powerManager = remember(context) {
         context.getSystemService(android.os.PowerManager::class.java)
     }
     val alreadyExempt = remember(context) {
         powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
     }
-    if (dismissed || alreadyExempt || settings.batteryPromptShown) return
+    if (!playbackStarted || dismissed || alreadyExempt || settings.batteryPromptShown) return
 
     AlertDialog(
         onDismissRequest = {

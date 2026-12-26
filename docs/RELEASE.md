@@ -86,7 +86,7 @@ distribution does not have — do not rotate casually.
    Room3/Dagger/protobuf/CMP shared must exist) and KVM (API 35 full +
    API 29 fallback) as gates. Either red → no release.
 4. Signed splits are built, verified (5 APKs: package, label, version,
-   ABI native libs, v2+v3 signature, zipalign/16 KB, size), renamed to
+   ABI native libs, v2+v3+v4 signature, zipalign/16 KB, size), renamed to
    `Euristic-<version>-<abi>.apk` + universal, and `SHA256SUMS` is
    generated.
 5. A **draft** GitHub Release is created with trilingual notes

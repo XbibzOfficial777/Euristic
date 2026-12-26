@@ -92,7 +92,15 @@ private sealed interface Route {
     data object Main : Route
     data class Search(val initialQuery: String = "") : Route
     data object Settings : Route
-    data class Feature(val entry: SettingsEntry, val initialLink: String = "") : Route
+    data class Feature(
+        val entry: SettingsEntry,
+        val initialLink: String = "",
+        // KVM fixture only: AccountsImportScreen seeds its real preview
+        // card with clearly-labelled fixture data (see fixturePreview).
+        val fixturePreview: Boolean = false,
+        // KVM fixture only: seeds the matching-progress + cancel UI.
+        val fixtureProgress: Boolean = false,
+    ) : Route
     data class SongList(val kind: String) : Route
     data class PlaylistDetail(val playlistId: String) : Route
     data class Poster(val songs: List<Song>) : Route
@@ -117,7 +125,8 @@ private val RouteSaver: Saver<Route, String> = Saver(
             Route.Main -> "main"
             is Route.Search -> "search\u001F${route.initialQuery}"
             Route.Settings -> "settings"
-            is Route.Feature -> "feature\u001F${route.entry.name}\u001F${route.initialLink}"
+            is Route.Feature ->
+                "feature\u001F${route.entry.name}\u001F${route.initialLink}\u001F${route.fixturePreview}\u001F${route.fixtureProgress}"
             is Route.SongList -> "songlist\u001F${route.kind}"
             is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
             is Route.Poster -> "main"
@@ -139,6 +148,8 @@ private val RouteSaver: Saver<Route, String> = Saver(
                 runCatching { SettingsEntry.valueOf(parts[1]) }
                     .getOrDefault(SettingsEntry.CACHE),
                 parts.getOrElse(2) { "" },
+                parts.getOrElse(3) { "false" }.toBoolean(),
+                parts.getOrElse(4) { "false" }.toBoolean(),
             )
             "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
             "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
@@ -161,6 +172,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val message by vm.message.collectAsStateWithLifecycle()
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val localSongs by vm.localSongs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val background = MaterialTheme.colorScheme.background
@@ -172,6 +184,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var route by rememberSaveable(stateSaver = RouteSaver) { mutableStateOf<Route>(Route.Main) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
+    var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     var shareSong by remember { mutableStateOf<Song?>(null) }
     var infoSong by remember { mutableStateOf<Song?>(null) }
@@ -228,6 +241,25 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         val request = intent ?: return@LaunchedEffect
         when {
             request.fixture.isNotBlank() -> {
+                // A new fixture must never inherit a blocking overlay from
+                // the previous one: an open share/menu/info/output/queue
+                // sheet (or Now Playing) sits in its own window above the
+                // target screen, so the KVM dump/screenshot showed the old
+                // sheet instead of e.g. the EQ screen (eq-screen FAIL).
+                // Clear everything first; the branch below re-opens only
+                // what its own fixture needs.
+                menuSong = null
+                shareSong = null
+                infoSong = null
+                showOutput = false
+                showNowPlaying = false
+                fixtureQueue = null
+                fixtureNavbar = null
+                fixtureStreak = false
+                fixtureBlend = false
+                fixtureIsland = false
+                fixtureLyrics = false
+                fixtureVideo = false
                 when (request.fixture.lowercase()) {
                     "home" -> goTab(0)
                     "library", "local" -> goTab(1)
@@ -243,6 +275,40 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "cache" -> route = Route.Feature(SettingsEntry.CACHE)
                     "eq", "equalizer" -> route = Route.Feature(SettingsEntry.EQUALIZER)
                     "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)
+                    // Per-service import fixtures: the real import screen
+                    // with an example link prefilled (never auto-fetched,
+                    // so no network/account is involved in KVM).
+                    "import-youtube" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://music.youtube.com/playlist?list=PLfixture",
+                    )
+                    "import-spotify" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://open.spotify.com/playlist/fixture",
+                    )
+                    "import-apple" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://music.apple.com/id/playlist/fixture/pl.fixture",
+                    )
+                    "import-invalid" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS, initialLink = "bukan-link-playlist",
+                    )
+                    "import-private" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://open.spotify.com/playlist/private-fixture",
+                    )
+                    "import-large" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://music.youtube.com/playlist?list=PLfixture-large",
+                        fixtureProgress = true,
+                    )
+                    // Real preview/confirm card (matched/duplicates/save),
+                    // seeded with fixture data only in fixture mode.
+                    "import-preview", "import-confirm" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS,
+                        initialLink = "https://open.spotify.com/playlist/fixture",
+                        fixturePreview = true,
+                    )
                     "licenses" -> route = Route.Feature(SettingsEntry.LICENSES)
                     "font" -> route = Route.Feature(SettingsEntry.FONT)
                     "qr" -> route = Route.Feature(SettingsEntry.QR)
@@ -253,19 +319,52 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "listen-together" -> route = Route.ListenTogether
                     "ambient", "oled", "lockscreen" -> route = Route.Ambient
                     "about", "info-app" -> route = Route.About
-                    "nowplaying", "lyrics" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "lyrics" -> {
                         if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
                         fixtureLyrics = request.fixture.equals("lyrics", ignoreCase = true)
+                        fixtureVideo =
+                            request.fixture.equals("now-playing-video", ignoreCase = true)
                         showNowPlaying = true
                     }
-                    "queue" -> fixtureQueue = "queue"
-                    "queue-edit" -> fixtureQueue = "edit"
-                    "queue-confirm" -> fixtureQueue = "confirm"
-                    "context", "menu" -> menuSong = playerState.current ?: fixtureSong()
-                    "share" -> shareSong = playerState.current ?: fixtureSong()
-                    "poster" -> route = Route.Poster(listOf(playerState.current ?: fixtureSong()))
-                    "info" -> infoSong = playerState.current ?: fixtureSong()
-                    "output" -> showOutput = true
+                    "local-playback" -> {
+                        // Prefer the real local file the KVM script pushed
+                        // (EuristicFixture.wav) so playback/notification
+                        // checks exercise an actual local track; fall back
+                        // to the fixture song if it is not indexed yet.
+                        vm.loadLocal()
+                        val localFixture = localSongs.firstOrNull {
+                            it.title.contains("EuristicFixture") ||
+                                it.localUri.contains("EuristicFixture")
+                        }
+                        vm.play(listOf(localFixture ?: fixtureSong()), 0)
+                        showNowPlaying = true
+                    }
+                    "queue", "queue-edit", "queue-confirm", "queue-clear" -> {
+                        if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
+                        fixtureQueue = when (request.fixture.lowercase()) {
+                            "queue-edit" -> "edit"
+                            "queue-confirm", "queue-clear" -> "confirm"
+                            else -> "queue"
+                        }
+                    }
+                    "context", "menu", "song-context" -> {
+                        route = Route.Main
+                        menuSong = playerState.current ?: fixtureSong()
+                    }
+                    "share" -> {
+                        route = Route.Main
+                        shareSong = playerState.current ?: fixtureSong()
+                    }
+                    "poster", "poster-editor", "poster-export" ->
+                        route = Route.Poster(listOf(playerState.current ?: fixtureSong()))
+                    "info", "song-info" -> {
+                        route = Route.Main
+                        infoSong = playerState.current ?: fixtureSong()
+                    }
+                    "output" -> {
+                        route = Route.Main
+                        showOutput = true
+                    }
                     "island", "dynamic-island" -> { goTab(0); fixtureIsland = true }
                     "widget", "background" -> goTab(0)
                     else -> goTab(0)
@@ -380,6 +479,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     FeatureRoute(
                         vm = vm, entry = currentRoute.entry,
                         initialLink = currentRoute.initialLink,
+                        fixturePreview = currentRoute.fixturePreview,
+                        fixtureProgress = currentRoute.fixtureProgress,
                         onBack = { route = Route.Main },
                         onQrResult = { link ->
                             route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = link)
@@ -455,6 +556,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         },
                         onSongMenu = { menuSong = it },
                         fixtureLyrics = fixtureLyrics,
+                        fixtureVideo = fixtureVideo,
                     )
                 }
             }
@@ -566,12 +668,18 @@ private fun FeatureRoute(
     vm: AppViewModel,
     entry: SettingsEntry,
     initialLink: String,
+    fixturePreview: Boolean = false,
+    fixtureProgress: Boolean = false,
     onBack: () -> Unit,
     onQrResult: (String) -> Unit,
 ) {
     when (entry) {
         SettingsEntry.CACHE -> CacheScreen(vm = vm, onBack = onBack)
-        SettingsEntry.ACCOUNTS -> AccountsImportScreen(vm = vm, onBack = onBack, initialLink = initialLink)
+        SettingsEntry.ACCOUNTS -> AccountsImportScreen(
+            vm = vm, onBack = onBack, initialLink = initialLink,
+            fixturePreview = fixturePreview,
+            fixtureProgress = fixtureProgress,
+        )
         SettingsEntry.EQUALIZER -> EqualizerScreen(vm = vm, onBack = onBack)
         SettingsEntry.FONT -> FontPickerScreen(vm = vm, onBack = onBack)
         SettingsEntry.ARTWORK -> ArtworkEnhanceScreen(vm = vm, onBack = onBack)

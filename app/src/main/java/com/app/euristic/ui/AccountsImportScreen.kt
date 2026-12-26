@@ -61,8 +61,12 @@ import com.app.euristic.auth.AccountStatus
 import com.app.euristic.auth.MusicService
 import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.data.ImportPreview
+import com.app.euristic.data.ImportSource
+import com.app.euristic.data.ImportTrack
 import com.app.euristic.data.PlaylistImporter
 import com.app.euristic.data.ShareLinks
+import com.app.euristic.data.Song
+import com.app.euristic.data.SongSource
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
@@ -82,11 +86,40 @@ private fun serviceColor(service: MusicService): Color = when (service) {
     MusicService.YOUTUBE_MUSIC -> Color(0xFFFF0000)
 }
 
+/**
+ * Fixture-only seed for the real preview card below (matched / duplicate /
+ * not-found rows + save action), used by the KVM import-preview and
+ * import-confirm fixtures so the card is screenshot-able without a real
+ * account or network fetch. Never set outside fixture mode; the playlist
+ * name says "fixture" so it cannot be mistaken for a real import.
+ */
+private fun fixtureImportPreview(): ImportPreview {
+    val matchedTrack = ImportTrack(title = "Euristic fixture", artist = "Euristic")
+    val duplicateTrack = ImportTrack(title = "Euristic fixture", artist = "Euristic")
+    val missingTrack = ImportTrack(title = "Euristic fixture missing", artist = "Euristic")
+    return ImportPreview(
+        name = "Euristic fixture playlist",
+        source = ImportSource.SPOTIFY,
+        tracks = listOf(matchedTrack, duplicateTrack, missingTrack),
+        matched = listOf(
+            matchedTrack to Song(
+                id = "euristic-fixture", title = "Euristic fixture",
+                artist = "Euristic", durationMs = 214_000, source = SongSource.LOCAL,
+            ),
+            duplicateTrack to null,
+            missingTrack to null,
+        ),
+        duplicates = 1,
+    )
+}
+
 @Composable
 fun AccountsImportScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
     initialLink: String = "",
+    fixturePreview: Boolean = false,
+    fixtureProgress: Boolean = false,
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
@@ -96,8 +129,14 @@ fun AccountsImportScreen(
     var verified by remember { mutableStateOf<Map<MusicService, Boolean?>>(emptyMap()) }
     var accountNames by remember { mutableStateOf<Map<MusicService, String>>(emptyMap()) }
     var link by remember(initialLink) { mutableStateOf(initialLink) }
-    var preview by remember { mutableStateOf<ImportPreview?>(null) }
-    var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var preview by remember(fixturePreview) {
+        mutableStateOf<ImportPreview?>(if (fixturePreview) fixtureImportPreview() else null)
+    }
+    // Fixture mode seeds the real matching-progress UI (37/120) so the
+    // progress + cancel states are screenshot-able without a large import.
+    var progress by remember(fixtureProgress) {
+        mutableStateOf<Pair<Int, Int>?>(if (fixtureProgress) 37 to 120 else null)
+    }
     var importError by remember { mutableStateOf<String?>(null) }
     var importJob by remember { mutableStateOf<Job?>(null) }
     var scanning by remember { mutableStateOf(false) }
@@ -348,6 +387,12 @@ fun AccountsImportScreen(
 
         preview?.let { result ->
             SectionCard {
+                Text(
+                    stringResource(R.string.import_preview),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("import_preview"),
+                )
                 Text(result.name, style = MaterialTheme.typography.titleLarge)
                 Text(
                     stringResource(R.string.import_matched, result.matchedCount, result.tracks.size),

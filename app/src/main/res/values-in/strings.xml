@@ -254,6 +254,7 @@
     <string name="playlist_remove_song">Hapus dari playlist</string>
     <string name="song_menu_title">Opsi lagu</string>
     <string name="menu_sound">Atur suara</string>
+    <string name="output_volume">Volume</string>
     <string name="menu_ambient">Mode ambient</string>
     <string name="menu_chorus">Ke Reff</string>
     <string name="menu_play_after">Putar setelah ini</string>

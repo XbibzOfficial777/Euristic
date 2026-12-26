@@ -155,6 +155,12 @@ fun Modifier.chromaticEdge(shape: Shape, alpha: Float = 0.55f): Modifier = this.
  * Liquid-glass surface. With a [backdrop] on API 31+ this is real Kyant0
  * blur/vibrancy/lens refraction of the content behind; otherwise a dark
  * translucent capsule with chromatic edge (readable in light and dark).
+ *
+ * The glass surface must be a sibling ABOVE the `layerBackdrop` content,
+ * never inside it: drawing a backdrop from within its own recorded layer
+ * makes that GraphicsLayer contain a draw of itself, and the cyclic
+ * RenderNode tree stack-overflows RenderThread in libhwui prepareTreeImpl.
+ * Surfaces inside the recorded layer must pass `backdrop = null`.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -418,6 +424,34 @@ fun LiquidGlassNavbar(
                         )
                     },
             ) {
+                // Oversized oval lens, protruding above and below the bar.
+                // Drawn BEFORE (under) the tabs: drawBackdrop samples only the
+                // page behind the bar, so an on-top lens is an opaque blob that
+                // swallows the selected tab. Under the tabs, the magnified
+                // icon + label stay fully visible inside the lens.
+                val lensWidth = itemWidth * 1.22f
+                val visualIndex = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                val centerX = itemWidth * (visualIndex + 0.5f)
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = with(density) { (centerX - lensWidth / 2).roundToPx() },
+                                y = with(density) { (-(lensHeight - barHeight) / 2).roundToPx() },
+                            )
+                        }
+                        .width(lensWidth)
+                        .height(lensHeight)
+                        .graphicsLayer {
+                            scaleX = 1f + squash
+                            scaleY = 1f - squash * 0.55f
+                        }
+                        .liquidGlass(
+                            backdrop, shape = LensShape, lensAmountDp = 26f,
+                            tint = Color.White.copy(alpha = 0.10f),
+                        )
+                        .testTag("navbar_lens"),
+                )
                 // Tabs (magnified under the lens).
                 Row(Modifier.fillMaxSize()) {
                     tabs.forEachIndexed { index, tab ->
@@ -461,30 +495,6 @@ fun LiquidGlassNavbar(
                         }
                     }
                 }
-                // Oversized oval lens, protruding above and below the bar.
-                val lensWidth = itemWidth * 1.22f
-                val visualIndex = if (rtl) (tabs.size - 1) - lens.value else lens.value
-                val centerX = itemWidth * (visualIndex + 0.5f)
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = with(density) { (centerX - lensWidth / 2).roundToPx() },
-                                y = with(density) { (-(lensHeight - barHeight) / 2).roundToPx() },
-                            )
-                        }
-                        .width(lensWidth)
-                        .height(lensHeight)
-                        .graphicsLayer {
-                            scaleX = 1f + squash
-                            scaleY = 1f - squash * 0.55f
-                        }
-                        .liquidGlass(
-                            backdrop, shape = LensShape, lensAmountDp = 26f,
-                            tint = Color.White.copy(alpha = 0.10f),
-                        )
-                        .testTag("navbar_lens"),
-                )
             }
         }
         // Separate circular glass search button.

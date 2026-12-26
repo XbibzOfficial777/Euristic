@@ -131,13 +131,19 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
     )
 }
 
-/** Expressive Cupertino-leaning shapes: Kyant G2 squircle/capsule. */
+/**
+ * Expressive Cupertino-leaning shapes. [Shapes.extraLarge] must stay a fixed
+ * radius: Material3 uses it for dialogs and modal bottom sheets, so a percent
+ * shape turns those wide surfaces into a giant circle that clips their text.
+ * Capsule/percent shapes are only for narrow pill/lens surfaces (see
+ * [LensShape]).
+ */
 private val EuristicShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

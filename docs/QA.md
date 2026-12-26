@@ -32,8 +32,8 @@ Fixture contract for the UI code: screens must be reachable in KVM via
 | CI-02 | Lint zero warnings incl. GradleDependency/UnusedResources/DefaultLocale/HardcodedText/ImpliedQuantity/NewApi | TBD | lint XML in reports | TBD |
 | CI-03 | Zero-warning gate: Kotlin/Gradle/R8/lint/Actions anchored patterns, allowlist empty | TBD | `ci-out/gradle.log` | TBD |
 | CI-04 | Toolchain smoke: Poko/atomicfu/KSP/Room3/Dagger/protobuf/CMP shared pair up (strict on release) | TBD | `dependency-audit.md` | TBD |
-| CI-05 | Dependency audit: no idle catalog entry; compileOnly/annotationProcessor/plugin/on-demand distinguished; Accompanist/Ionicons absent | TBD | `dependency-audit.md` | TBD |
-| CI-06 | 5 APKs verified: package/label/version, ABI native libs, versionCode 1000–1004, v2+v3 signature, zipalign + 16 KB `.so` alignment, sizes (universal reported) | TBD | `apk-verify.txt` | TBD |
+| CI-05 | Dependency audit: no idle catalog entry; compileOnly/annotationProcessor/plugin/on-demand distinguished; Accompanist/Ionicons genuinely used (audit-enforced) | TBD | `dependency-audit.md` | TBD |
+| CI-06 | 5 APKs verified: package/label/version, ABI native libs, versionCode 1000–1004, v2+v3+v4 signature (explicit .idsig), zipalign + 16 KB `.so` alignment, sizes (universal reported) | TBD | `apk-verify.txt` | TBD |
 | CI-07 | Fork PR (no secrets) builds unsigned and still verifies; partial secrets fail fast; release with empty secrets fails fast | TBD | CI log | TBD |
 | CI-08 | R8/minify/shrink on; mapping file archived | TBD | reports artifact | TBD |
 
@@ -139,7 +139,7 @@ EQ-01…EQ-05 are FAIL (not WARN) in `scripts/ci/kvm-test.sh`.
 | ID | Check | Run ID | Screenshot/artifact | Status |
 |---|---|---|---|---|
 | REL-01 | Release only after CI + KVM green on same commit | TBD | release run | TBD |
-| REL-02 | Draft → asset validation (exact 5 APK + SHA256SUMS) → publish; only publish job has contents:write | TBD | release run | TBD |
+| REL-02 | Draft → asset validation (exact 5 APK + 5 .apk.idsig + SHA256SUMS) → publish; only publish job has contents:write | TBD | release run | TBD |
 | REL-03 | SHA256SUMS verifies; arm64-v8a noted for Redmi Note 13 in notes (EN/ID/ZH) | TBD | release page | TBD |
 | REL-04 | Update split→split and universal→split; split→universal downgrade refusal documented | TBD | docs/RELEASE.md | TBD |
 
@@ -150,4 +150,9 @@ KVM artifacts only (no local builds).
 
 | Round | Date | Failing run ID | Symptom (log/screenshot) | Root cause | Fix commit | Verifying run ID | Status |
 |---|---|---|---|---|---|---|---|
-| 1 | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| 1 | 2026-12-27 | CI 52002495769 / KVM 52002495766 | lintVitalRelease 5× FullBackupContent: exclude downloads/secrets "not in an included path" | Exclude elements outside included paths | c293cc9 (exclude-by-omission: only sharedpref + file library/ included) | CI 52010872149 | Fixed; superseded by round 2 |
+| 2 | 2026-12-27 | CI 52010872149 | Zero-warning gate: 314 warnings = 157 lint errors ×2 variants (UnsafeOptIn 56, UseKtx 35, PluralsCandidate 26, RestrictedApi 19, …) | Lint debt across playback/UI/resources | c18ac95 (root fixes, 38 files) | CI 52012569283 | Fixed; superseded by round 3 |
+| 3 | 2026-12-27 | CI 52012569283 → 52014310924 | Media3 UnstableApi opt-in compile/lint cascade (marker annotation, not RequiresOptIn) | @OptIn no-op; whole-object @UnstableApi propagates to call sites | 1e1a308, 00f0403, 612fdf2 (scoped members + targeted SuppressLint at containment boundaries) | CI 52015392363 | Fixed; superseded by round 4 |
+| 4 | 2026-12-27 | CI 52015392363 | APK verify: minSdk parse empty + v4 not verified (10 problems) | apksigner needs explicit --v4-signature-file .idsig; badging key is minSdkVersion | c62d932 | CI 52016257747 ✅ (184 unit tests, 0 failures) | Fixed |
+| 5 | 2026-12-27 | KVM 52016257808 | Launch crash both APIs: "MutableState containing Main cannot be saved" (rememberSaveable Route sealed type; Set<Int> queue selection same class) | No Saver for Route/Set | 903804c (RouteSaver String encoding, listSaver) | KVM 52018080543 (launch PASS; new failures round 6) | Fixed |
+| 6 | 2026-12-27 | KVM 52018080543 | API35 219 PASS/55 WARN/6 FAIL; API29 64/14/2. EQ system-button gate FAIL; lyrics fixture SIGSEGV RenderThread stack overflow (en/zh); sheets/dialog circular (extraLarge percent=50); navbar lens hides selected tab; battery dialog on first launch; fixture alias gaps | TBD (in progress) | TBD | TBD | Open |

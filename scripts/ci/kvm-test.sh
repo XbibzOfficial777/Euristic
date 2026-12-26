@@ -57,13 +57,19 @@ dump_ui() { # name -> echoes dump path
   echo "$path"
 }
 
-# tap_match <regex> : tap center of first node whose text, content-desc or
-# resource-id matches regex (case-insensitive). Returns 1 if not found.
+# tap_match <regex> : tap center of first ON-SCREEN node whose text,
+# content-desc or resource-id matches regex (case-insensitive). Nodes in a
+# scrollable Column are composed (and dumped) below the fold; tapping their
+# off-screen center silently misses, so they are skipped here and callers
+# scroll + retry. Returns 1 if no on-screen match.
 tap_match() {
-  local dump
+  local dump size w h
   dump="$(dump_ui last)"
+  size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
+  [[ "$w" =~ ^[0-9]+$ ]] || w=0
+  [[ "$h" =~ ^[0-9]+$ ]] || h=0
   local coords
-  coords="$(python3 - "$dump" "$1" <<'PY'
+  coords="$(python3 - "$dump" "$1" "$w" "$h" <<'PY'
 import re, sys
 import xml.etree.ElementTree as ET
 try:
@@ -71,13 +77,17 @@ try:
 except Exception:
     sys.exit(1)
 pattern = re.compile(sys.argv[2], re.IGNORECASE)
+screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
 for node in root.iter("node"):
     haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
     if pattern.search(haystack):
-        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
-            print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            if screen_w and not (0 <= cx < screen_w and 0 <= cy < screen_h):
+                continue
+            print(f"{cx} {cy}")
             sys.exit(0)
 sys.exit(1)
 PY
@@ -124,25 +134,74 @@ launch_app() {
   sleep 2
 }
 
+# dump_match_onscreen <dump> <regex>: a matching node whose center is
+# inside the display (so the screenshot actually shows the target, not
+# just a below-the-fold node in a scrollable Column's semantics tree).
+dump_match_onscreen() {
+  local size w h
+  size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
+  [[ "$w" =~ ^[0-9]+$ ]] || w=0
+  [[ "$h" =~ ^[0-9]+$ ]] || h=0
+  python3 - "$1" "$2" "$w" "$h" <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+pattern = re.compile(sys.argv[2], re.IGNORECASE)
+screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
+for node in root.iter("node"):
+    haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
+    if not pattern.search(haystack):
+        continue
+    m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
+    if not m:
+        continue
+    x1, y1, x2, y2 = map(int, m.groups())
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if not screen_w or (0 <= cx < screen_w and 0 <= cy < screen_h):
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
 # Fixture deep link first; verify we stayed in Euristic, screenshot, and
 # look for expected keywords in the dump. Missing fixture = WARN.
-fixture_screen() { # name deep-link-path keyword-regex
+# Optional $4 = max scrolls to bring the keyword on screen first (targets
+# below the fold: language row, import preview card, glass switches).
+# Optional $5 = "notap": never use the tap fallback (it would toggle a
+# switch / press save / pick a language instead of just verifying).
+fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   local name="$1" path="$2" keywords="$3"
+  local max_scrolls="${4:-0}" notap="${5:-}"
   adb shell am start -a android.intent.action.VIEW \
     -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 2
-  shot "$name"
-  local dump
-  dump="$(dump_ui "$name")"
-  if grep -qiE "$keywords" "$dump" 2>/dev/null; then
-    record "screen:$name" PASS "fixture keywords matched"
-  elif tap_match "$keywords"; then
-    sleep 1
-    shot "$name"
-    record "screen:$name" PASS "reached via text/tag tap"
-  else
-    record "screen:$name" WARN "fixture euristic://fixture/$path not confirmed in UI dump"
-  fi
+  local dump attempt=0
+  while true; do
+    dump="$(dump_ui "$name")"
+    if dump_match_onscreen "$dump" "$keywords"; then
+      shot "$name"
+      record "screen:$name" PASS "fixture keywords matched on screen"
+      break
+    fi
+    if [[ "$attempt" -ge "$max_scrolls" ]]; then
+      shot "$name"
+      if grep -qiE "$keywords" "$dump" 2>/dev/null; then
+        record "screen:$name" PASS "fixture keywords matched in dump (off-screen)"
+      elif [[ "$notap" != "notap" ]] && tap_match "$keywords"; then
+        sleep 1
+        shot "$name"
+        record "screen:$name" PASS "reached via text/tag tap"
+      else
+        record "screen:$name" WARN "fixture euristic://fixture/$path not confirmed in UI dump"
+      fi
+      break
+    fi
+    swipe_rel 0.5 0.8 0.5 0.35 500
+    attempt=$((attempt + 1))
+  done
   if ! app_alive; then
     record "process:$name" FAIL "process died on screen $name"
     launch_app
@@ -191,12 +250,14 @@ adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2
 adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&1 || true
 adb logcat -c >/dev/null 2>&1 || true
 
-# --- local playback fixture: 3 s silent WAV pushed to Music -----------------
+# --- local playback fixture: 30 s silent WAV pushed to Music ----------------
+# 30 s (not 3 s) so playback is still PLAYING when the media-session /
+# background / notification checks run at the end of the script.
 python3 - "$OUT_DIR/EuristicFixture.wav" <<'PY'
 import struct, sys, wave
 with wave.open(sys.argv[1], "wb") as wav:
     wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(44100)
-    wav.writeframes(b"\x00\x00" * 44100 * 3)
+    wav.writeframes(b"\x00\x00" * 44100 * 30)
 PY
 adb shell mkdir -p /sdcard/Music >/dev/null 2>&1 || true
 adb push "$OUT_DIR/EuristicFixture.wav" /sdcard/Music/EuristicFixture.wav >/dev/null 2>&1 || true
@@ -249,7 +310,9 @@ run_locale() {
   # Tabs by label in all three languages (3-tab Beranda/Pustaka/Kamu +
   # search button, or legacy 4-tab): try text, fall back to coordinates.
   local tab_index=0
-  for labels in 'Beranda|Home|首页' 'Pustaka|Library|音乐库' 'Kamu|You|你|Settings|Pengaturan|设置'; do
+  # NOTE: no Settings/Pengaturan/设置 here - that would tap the gear on
+  # the Kamu tab (content-desc "Buka pengaturan") instead of the tab.
+  for labels in 'Beranda|Home|首页' 'Pustaka|Library|音乐库' 'Kamu|You|你'; do
     tab_index=$((tab_index + 1))
     if tap_match "$labels"; then
       record "tab:$locale:$tab_index" PASS "tapped label $labels"
@@ -267,35 +330,93 @@ run_locale() {
     record "search:$locale" WARN "search via coordinate fallback"
   fi
   shot "${tag}_20_search"
-  adb shell input keyevent 4 >/dev/null 2>&1 || true
-  sleep 1
+  # Leaving search takes TWO backs when the keyboard is up (first back
+  # only closes the IME, search stays) - a single back left the settings
+  # screenshot showing the search screen. Back until search_screen is
+  # gone, but never blindly: an extra back on Main would exit the app.
+  local back_attempt=0 search_dump
+  search_dump="$(dump_ui "${tag}_20_search")"
+  while grep -q 'search_screen' "$search_dump" 2>/dev/null && [[ "$back_attempt" -lt 3 ]]; do
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+    back_attempt=$((back_attempt + 1))
+    search_dump="$(dump_ui "${tag}_20_search")"
+  done
 
-  # Settings structure + music-source accounts, language, cache, licenses.
-  tap_match 'Pengaturan|Settings|设置|Kamu|You' || tap_rel 0.85 0.94
+  # Settings via the gear on the Kamu tab (you_open_settings /
+  # settings_open in all three languages); fixture deep link as fallback.
+  if tap_match 'you_open_settings|Buka pengaturan|Open settings|打开设置'; then
+    record "settings-open:$locale" PASS "settings opened via Kamu gear"
+  elif tap_match 'Kamu|You|你' && \
+      tap_match 'you_open_settings|Buka pengaturan|Open settings|打开设置'; then
+    record "settings-open:$locale" PASS "settings opened via Kamu tab + gear"
+  else
+    adb shell am start -a android.intent.action.VIEW \
+      -d "euristic://fixture/settings" -n "$ACTIVITY" >/dev/null 2>&1 || true
+    sleep 2
+    record "settings-open:$locale" WARN "gear not found, settings via fixture deep link"
+  fi
+  local settings_dump
+  settings_dump="$(dump_ui "${tag}_30_settings")"
+  if grep -q 'settings_screen' "$settings_dump" 2>/dev/null; then
+    record "settings:$locale" PASS "settings_screen visible after search"
+  else
+    record "settings:$locale" WARN "settings_screen not confirmed after search"
+  fi
   shot "${tag}_30_settings"
   swipe_rel 0.5 0.8 0.5 0.35 500
   shot "${tag}_31_settings_scrolled"
-  fixture_screen "${tag}_32_language" "language" 'Bahasa|Language|语言|Indonesia|English|中文'
+  # Language row (settings_language + language_* options) sits far down
+  # the settings LazyColumn: scroll until it is actually on screen.
+  # notap: tapping would change the app language mid-run.
+  fixture_screen "${tag}_32_language" "language" \
+    'settings_language|Bahasa Indonesia|Ikuti sistem|Follow system|跟随系统' 8 notap
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
-  fixture_screen "${tag}_35_accounts_import" "import" 'impor|import|导入|Spotify|Apple'
-  # Import fixtures per service: paste-link states must be reachable and
-  # screenshot-able without real accounts (login itself is manual-only).
-  fixture_screen "${tag}_35a_import_youtube" "import-youtube" 'YouTube|impor|import'
-  fixture_screen "${tag}_35b_import_spotify" "import-spotify" 'Spotify|impor|import'
-  fixture_screen "${tag}_35c_import_apple" "import-apple" 'Apple|impor|import'
-  fixture_screen "${tag}_35d_import_invalid" "import-invalid" 'tidak valid|invalid|无效|gagal|error'
-  fixture_screen "${tag}_35e_import_private" "import-private" 'privat|private|私有|login|masuk'
-  fixture_screen "${tag}_35f_import_large" "import-large" 'mencocokkan|matching|匹配|progress|%'
-  # Progress + cancel: start a large fixture import, screenshot, cancel.
-  tap_match 'batal|cancel|取消' || true
+  fixture_screen "${tag}_35_accounts_import" "import" \
+    'accounts_import_screen|Akun & impor|Accounts & import|账号与导入'
+  # Import fixtures per service: the real import screen with the example
+  # link prefilled in import_link (scroll: the link field is below the
+  # three service cards). No fetch is auto-started, so invalid/private
+  # verify routing + prefilled state only - the actual error / private
+  # outcomes need a real link/account and stay manual. Keywords pin the
+  # exact prefilled link per fixture.
+  fixture_screen "${tag}_35a_import_youtube" "import-youtube" \
+    'music\.youtube\.com/playlist\?list=PLfixture' 4 notap
+  fixture_screen "${tag}_35b_import_spotify" "import-spotify" \
+    'open\.spotify\.com/playlist/fixture' 4 notap
+  fixture_screen "${tag}_35c_import_apple" "import-apple" \
+    'music\.apple\.com/id/playlist/fixture' 4 notap
+  fixture_screen "${tag}_35d_import_invalid" "import-invalid" \
+    'bukan-link-playlist' 4 notap
+  fixture_screen "${tag}_35e_import_private" "import-private" \
+    'open\.spotify\.com/playlist/private-fixture' 4 notap
+  # Large import: fixture mode seeds the real matching-progress UI
+  # (import_progress + import_cancel) with fixture counts, so progress
+  # and cancel are exercised without fetching a real large playlist.
+  fixture_screen "${tag}_35f_import_large" "import-large" \
+    'import_progress|Mencocokkan lagu|Matching songs|正在匹配歌曲' 6 notap
+  if tap_match 'import_cancel'; then
+    record "import-cancel:$locale" PASS "cancelled fixture matching progress"
+  else
+    record "import-cancel:$locale" WARN "import_cancel button not found on screen"
+  fi
   shot "${tag}_35g_import_cancelled"
-  fixture_screen "${tag}_35h_import_preview" "import-preview" 'pratinjau|preview|预览|duplikat|duplicate|tidak ditemukan|not found'
-  fixture_screen "${tag}_35i_import_confirm" "import-confirm" 'simpan|save|保存|konfirmasi|confirm|确认'
-  fixture_screen "${tag}_36_equalizer" "equalizer" 'equalizer|Equalizer|均衡器|AutoEq'
+  # Preview/confirm: real preview card seeded with fixture data (matched
+  # count, duplicates, not-found row, save-as-playlist action) below the
+  # fold. notap: tapping import_save would create a playlist.
+  fixture_screen "${tag}_35h_import_preview" "import-preview" \
+    'import_preview|Pratinjau|Preview|预览|import_matched|import_duplicates' 6 notap
+  fixture_screen "${tag}_35i_import_confirm" "import-confirm" \
+    'import_save|Simpan sebagai playlist|Save as playlist|保存为播放列表' 6 notap
+  fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'
-  fixture_screen "${tag}_39_liquid_glass_switch" "settings" 'glass|kaca|玻璃|switch'
+  # Liquid-glass switches: no "glass" text exists in settings; the
+  # LiquidGlassSwitch rows carry switch_* testTags. Scroll + notap so a
+  # switch is verified rendered, never toggled.
+  fixture_screen "${tag}_39_liquid_glass_switch" "settings" \
+    'switch_wifi_only|switch_video|switch_dynamic_color|switch_dynamic_island' 4 notap
 
   # Light/dark for navbar + settings (lyrics dark/light below).
   set_dark yes; launch_app; shot "${tag}_40_navbar_settings_dark"
@@ -308,31 +429,43 @@ run_locale() {
   # Lyrics: fixture, settings+preview, selection, duet/chat/alignment.
   fixture_screen "${tag}_50_lyrics" "lyrics" 'lirik|lyrics|歌词'
   set_dark yes; shot "${tag}_51_lyrics_dark"; set_dark no; shot "${tag}_52_lyrics_light"
-  fixture_screen "${tag}_53_lyrics_settings" "lyrics-settings" 'lirik|lyrics|歌词|duet|chat|font'
+  fixture_screen "${tag}_53_lyrics_settings" "lyrics-settings" \
+    'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|歌词设置|lyrics_preview'
   long_press_rel 0.5 0.45
   shot "${tag}_54_lyrics_selection"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
 
   # Now Playing audio/video, quality badge, up-next; output panel; context.
-  fixture_screen "${tag}_60_now_playing_audio" "now-playing" 'audio|video|FLAC|kbps|berikutnya|up next|下一首'
-  fixture_screen "${tag}_61_now_playing_video" "now-playing-video" 'video|Video|视频'
-  fixture_screen "${tag}_62_output_panel" "output" 'output|keluaran|输出|volume|sleep|tidur|定时|listen together|dengar bersama|一起听'
-  fixture_screen "${tag}_63_song_context" "song-context" 'ambient|reff|chorus|radio|antrean|queue|队列'
-  fixture_screen "${tag}_64_share" "share" 'bagikan|share|分享|poster|kartu|card|海报'
-  fixture_screen "${tag}_65_poster_editor" "poster-editor" 'poster|preset|layout|rasio|ratio|海报'
-  fixture_screen "${tag}_66_song_info" "song-info" 'info|statistik|stats|views|unduhan|download|下载|播放'
-  fixture_screen "${tag}_67_dynamic_island" "dynamic-island" 'island|pill|lirik|lyrics|歌词'
+  fixture_screen "${tag}_60_now_playing_audio" "now-playing" \
+    'now_playing|np_audio_video|np_up_next|Audio|音频'
+  fixture_screen "${tag}_61_now_playing_video" "now-playing-video" \
+    'np_video_surface|np_video|Video|视频'
+  fixture_screen "${tag}_62_output_panel" "output" \
+    'output_panel_sheet|output_current|keluaran|输出|volume|sleep|tidur|定时'
+  fixture_screen "${tag}_63_song_context" "song-context" \
+    'song_context_menu|context_sound|context_share|context_poster'
+  fixture_screen "${tag}_64_share" "share" \
+    'share_song_sheet|bagikan|share|分享|poster|海报'
+  fixture_screen "${tag}_65_poster_editor" "poster-editor" \
+    'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
+  fixture_screen "${tag}_66_song_info" "song-info" \
+    'song_info_sheet|info_title|info|statistik|stats|下载|播放'
+  fixture_screen "${tag}_67_dynamic_island" "dynamic-island" \
+    'dynamic_island|Dynamic Island|灵动岛'
 
   # Queue: normal, edit/multi-select, clear confirmation, swipe like/remove.
-  fixture_screen "${tag}_70_queue" "queue" 'antrean|queue|队列'
-  fixture_screen "${tag}_71_queue_edit" "queue-edit" 'edit|pilih|select|选择|hapus|remove'
-  fixture_screen "${tag}_72_queue_clear_confirm" "queue-clear" 'kosongkan|clear|清空|batal|cancel|取消'
+  fixture_screen "${tag}_70_queue" "queue" 'queue_sheet|antrean|queue|队列'
+  fixture_screen "${tag}_71_queue_edit" "queue-edit" \
+    'queue_done|queue_edit_menu|edit|pilih|select|选择'
+  fixture_screen "${tag}_72_queue_clear_confirm" "queue-clear" \
+    'queue_clear_confirm|Kosongkan antrean|Clear queue|清空队列'
   adb shell input keyevent 4 >/dev/null 2>&1 || true
   swipe_rel 0.2 0.45 0.8 0.45 400
   shot "${tag}_73_queue_swipe_like"
   swipe_rel 0.8 0.55 0.2 0.55 400
   shot "${tag}_74_queue_swipe_remove_undo"
-  fixture_screen "${tag}_75_oled_ambient" "ambient" 'ambient|oled|lirik|lyrics'
+  fixture_screen "${tag}_75_oled_ambient" "ambient" \
+    'ambient_screen|ambient_play_pause|ambient_close'
 }
 
 for locale in $LOCALES; do
@@ -340,8 +473,25 @@ for locale in $LOCALES; do
 done
 
 # --- poster export fixture: verify produced image file ---------------------
-fixture_screen "80_poster_export" "poster-export" 'poster|ekspor|export|导出'
+fixture_screen "80_poster_export" "poster-export" \
+  'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
+# Actually export: poster_save is at the bottom of the editor scroll
+# column, so scroll until it is on screen, then tap it.
+poster_saved=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if tap_match 'poster_save|Simpan poster|Save poster|保存海报'; then
+    poster_saved=1
+    break
+  fi
+  swipe_rel 0.5 0.8 0.5 0.35 500
+done
+if [[ "$poster_saved" == "1" ]]; then
+  record "poster-export-tap" PASS "tapped poster_save"
+else
+  record "poster-export-tap" WARN "poster_save not reached after scrolling"
+fi
 sleep 2
+shot "80b_poster_exported"
 poster_remote="$(adb shell 'ls -t /sdcard/Pictures/Euristic/* /sdcard/DCIM/Euristic/* 2>/dev/null | head -n 1' | tr -d '\r' || true)"
 if [[ -n "$poster_remote" ]]; then
   adb pull "$poster_remote" "$OUT_DIR/poster-export.bin" >/dev/null 2>&1 || true
@@ -378,9 +528,10 @@ else
 fi
 
 # --- local playback + background + notification ----------------------------
-fixture_screen "81_local_playback" "local-playback" 'EuristicFixture|lokal|local|本地'
-tap_match 'EuristicFixture' || true
-sleep 2
+# The fixture itself starts playback (real EuristicFixture.wav when
+# indexed, fixture song otherwise) and opens Now Playing, so verify the
+# media session right away instead of tapping around first.
+fixture_screen "81_local_playback" "local-playback" 'now_playing|EuristicFixture'
 shot "82_local_playing"
 adb shell dumpsys media_session >"$OUT_DIR/logs/dumpsys-media-session.txt" 2>&1 || true
 if grep -qiE 'state=PlaybackState.*PLAYING|state=3' "$OUT_DIR/logs/dumpsys-media-session.txt"; then
@@ -415,7 +566,7 @@ fi
 # system panel, the in-app fallback message must show and Euristic must
 # stay foreground without crashing. Any other outcome FAILs the job.
 launch_app
-fixture_screen "84_eq_before" "equalizer" 'equalizer|Equalizer|均衡器|AutoEq'
+fixture_screen "84_eq_before" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
 # Change a band: drag across the slider area; then try preset + AutoEq taps.
 swipe_rel 0.25 0.45 0.65 0.45 500
 tap_match 'preset|Preset|预设' || true
@@ -423,14 +574,24 @@ tap_match 'AutoEq' || true
 sleep 1
 shot "85_eq_after_band_preset_autoeq"
 eq_dump="$(dump_ui 85_eq_after)"
-if grep -qiE 'equalizer|均衡器|AutoEq' "$eq_dump" 2>/dev/null; then
+if grep -qiE 'eq_screen|equalizer|均衡器|AutoEq' "$eq_dump" 2>/dev/null; then
   record "eq-screen" PASS "EQ screen with band/preset/AutoEq controls visible"
 else
   record "eq-screen" FAIL "EQ screen not reached (critical gate)"
 fi
-# Tap the system-EQ entry inside Euristic first; fall back to the raw intent
-# only to distinguish "button missing" from "panel missing".
-if tap_match 'Equalizer bawaan Android|System equalizer|系统均衡器|eq_system'; then
+# The system-EQ button (eq_system_button) is at the very bottom of the EQ
+# scroll column, below bands/presets/AutoEq/bass-virtualizer-loudness:
+# scroll until it is ON SCREEN, then tap. Exact button text in all three
+# languages (eq_system_button string) + its testTag. Gate stays FAIL.
+eq_system_tapped=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  if tap_match 'Equalizer bawaan Android|Android built-in equalizer|Android 内置均衡器|eq_system_button'; then
+    eq_system_tapped=1
+    break
+  fi
+  swipe_rel 0.5 0.8 0.5 0.35 500
+done
+if [[ "$eq_system_tapped" == "1" ]]; then
   record "eq-system-button" PASS "tapped system EQ entry in app"
 else
   record "eq-system-button" FAIL "system EQ entry not found in EQ screen (critical gate)"
@@ -438,6 +599,12 @@ else
     >/dev/null 2>&1 || true
 fi
 sleep 2
+# If Euristic is still foreground, the fallback message renders below the
+# button: scroll a little so it is on screen for the screenshot/dump.
+# (Never swipe when a system panel is foreground - it could dismiss it.)
+if foreground_package | grep -q "$PACKAGE"; then
+  swipe_rel 0.5 0.75 0.5 0.45 500
+fi
 shot "86_system_eq_panel_or_fallback"
 panel_dump="$(dump_ui 86_system_eq)"
 foreground="$(foreground_package)"
@@ -445,7 +612,7 @@ if echo "$foreground" | grep -qv "$PACKAGE" && [[ -n "$foreground" ]]; then
   record "system-eq-panel" PASS "system EQ panel opened: $foreground"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
   sleep 1
-elif grep -qiE 'tidak ada panel|no system equalizer|没有系统均衡器|panel.*tidak|eq_system_missing' \
+elif grep -qiE 'tidak punya panel equalizer sistem|no system equalizer panel|没有系统均衡器面板' \
     "$panel_dump" 2>/dev/null; then
   record "system-eq-panel" PASS "no system panel on emulator; fallback message shown, app foreground"
 else

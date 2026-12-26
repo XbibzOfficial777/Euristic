@@ -89,7 +89,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                 modifier = Modifier.testTag("output_current"),
             )
             LabeledSlider(
-                label = stringResource(R.string.share) + " · %",
+                label = stringResource(R.string.output_volume),
                 valueText = "${(volume / maxVolume * 100).roundToInt()}%",
                 value = volume,
                 valueRange = 0f..maxVolume.toFloat(),
