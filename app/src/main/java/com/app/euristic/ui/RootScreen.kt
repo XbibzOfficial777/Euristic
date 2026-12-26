@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -104,6 +105,55 @@ private sealed interface Route {
     data object About : Route
 }
 
+/**
+ * Route is a sealed type, not Bundle-saveable by default; without this
+ * saver rememberSaveable crashes on first composition. Poster songs are
+ * not restored after process death (returns to Main) rather than storing
+ * whole Song objects in saved state.
+ */
+private val RouteSaver: Saver<Route, String> = Saver(
+    save = { route ->
+        when (route) {
+            Route.Main -> "main"
+            is Route.Search -> "search\u001F${route.initialQuery}"
+            Route.Settings -> "settings"
+            is Route.Feature -> "feature\u001F${route.entry.name}\u001F${route.initialLink}"
+            is Route.SongList -> "songlist\u001F${route.kind}"
+            is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
+            is Route.Poster -> "main"
+            Route.LyricsSettings -> "lyrics-settings"
+            Route.LyricsSelection -> "lyrics-selection"
+            Route.ListenTogether -> "listen-together"
+            Route.Recap -> "recap"
+            is Route.Guess -> "guess\u001F${route.daily}"
+            Route.Ambient -> "ambient"
+            Route.About -> "about"
+        }
+    },
+    restore = { saved ->
+        val parts = saved.split("\u001F")
+        when (parts[0]) {
+            "search" -> Route.Search(parts.getOrElse(1) { "" })
+            "settings" -> Route.Settings
+            "feature" -> Route.Feature(
+                runCatching { SettingsEntry.valueOf(parts[1]) }
+                    .getOrDefault(SettingsEntry.CACHE),
+                parts.getOrElse(2) { "" },
+            )
+            "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
+            "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
+            "lyrics-settings" -> Route.LyricsSettings
+            "lyrics-selection" -> Route.LyricsSelection
+            "listen-together" -> Route.ListenTogether
+            "recap" -> Route.Recap
+            "guess" -> Route.Guess(parts.getOrElse(1) { "false" }.toBoolean())
+            "ambient" -> Route.Ambient
+            "about" -> Route.About
+            else -> Route.Main
+        }
+    },
+)
+
 @Composable
 fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -119,7 +169,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         drawContent()
     }
 
-    var route by rememberSaveable { mutableStateOf<Route>(Route.Main) }
+    var route by rememberSaveable(stateSaver = RouteSaver) { mutableStateOf<Route>(Route.Main) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }

@@ -83,6 +83,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -781,7 +782,12 @@ fun QueueSheet(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editMode by rememberSaveable { mutableStateOf(initialEditMode) }
-    var selected by rememberSaveable { mutableStateOf<Set<Int>>(emptySet()) }
+    var selected by rememberSaveable(
+        stateSaver = listSaver<Set<Int>, Int>(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf<Set<Int>>(emptySet()) }
     var playedExpanded by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(initialClearConfirm) }
     var otherMenu by remember { mutableStateOf(false) }
