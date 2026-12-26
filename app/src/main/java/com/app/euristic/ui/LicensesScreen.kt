@@ -1,7 +1,7 @@
 package com.app.euristic.ui
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -132,7 +132,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                         .clickable(enabled = entry.url.isNotBlank()) {
                             val _ = runCatching {
                                 context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(entry.url)),
+                                    Intent(Intent.ACTION_VIEW, entry.url.toUri()),
                                 )
                             }
                         }

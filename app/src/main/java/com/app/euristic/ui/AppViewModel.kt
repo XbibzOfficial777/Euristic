@@ -319,25 +319,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             val bytes = response.body?.bytes() ?: return@use null
                             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                                 ?: return@use null
-                            // Material Color Utilities (com.google.android.material):
-                            // Celebi quantization + Score picks the artwork seed.
-                            val pixels = ArrayList<Int>(576)
-                            val stepX = (bitmap.width / 24).coerceAtLeast(1)
-                            val stepY = (bitmap.height / 24).coerceAtLeast(1)
-                            var y = 0
-                            while (y < bitmap.height) {
-                                var x = 0
-                                while (x < bitmap.width) {
-                                    pixels.add(bitmap.getPixel(x, y))
-                                    x += stepX
-                                }
-                                y += stepY
-                            }
-                            val quantized = com.google.android.material.color.utilities.QuantizerCelebi
-                                .quantize(pixels.toIntArray(), 128)
-                            val scored = com.google.android.material.color.utilities.Score
-                                .score(quantized)
-                            scored.firstOrNull()?.let { Color(it) }
+                            // MaterialKolor ranks theme-suitable colors from the
+                            // artwork (quantize + score internally); the top color
+                            // is the seed, normalized again by Theme.normalizeSeed.
+                            ArtworkColors.seedFromBitmapOrNull(bitmap)
                         }
                 }.getOrNull()
             }

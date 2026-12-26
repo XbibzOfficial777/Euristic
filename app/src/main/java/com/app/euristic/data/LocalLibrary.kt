@@ -14,6 +14,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -151,7 +152,7 @@ object LocalLibrary {
                     val albumId = cursor.getLong(albumIdCol)
                     val artwork = if (albumId > 0) {
                         ContentUris.withAppendedId(
-                            Uri.parse("content://media/external/audio/albumart"),
+                            "content://media/external/audio/albumart".toUri(),
                             albumId,
                         ).toString()
                     } else {
@@ -357,7 +358,7 @@ object LocalLibrary {
      */
     suspend fun audioInfo(context: Context, song: Song): SongAudioInfo = withContext(Dispatchers.IO) {
         val uriString = song.localUri.ifBlank { return@withContext SongAudioInfo() }
-        val uri = Uri.parse(uriString)
+        val uri = uriString.toUri()
         var codec = ""
         var sampleRate = 0
         var bitrate = 0

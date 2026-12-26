@@ -70,7 +70,8 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val isDownloaded = downloads.any { it.id == song.id } || downloadFile.exists()
     val dateFormat = remember(settings.languageTag) {
         val locale = when {
-            settings.languageTag.startsWith("id") -> Locale.of("id", "ID")
+            settings.languageTag.startsWith("id") ->
+                Locale.Builder().setLanguage("id").setRegion("ID").build()
             settings.languageTag.startsWith("zh") -> Locale.SIMPLIFIED_CHINESE
             settings.languageTag.isNotBlank() -> Locale.forLanguageTag(settings.languageTag)
             else -> Locale.getDefault()

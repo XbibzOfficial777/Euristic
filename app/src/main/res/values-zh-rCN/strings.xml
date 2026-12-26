@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Euristic</string>
     <string name="tab_home">首页</string>
     <string name="tab_search">搜索</string>
     <string name="tab_library">音乐库</string>
@@ -41,7 +40,7 @@
     <string name="cancel">取消</string>
     <string name="delete">删除</string>
     <string name="rename">重命名</string>
-    <string name="songs_count">%1$d 首歌曲</string>
+    <string name="songs_count">歌曲：%1$d</string>
     <string name="play">播放</string>
     <string name="pause">暂停</string>
     <string name="next">下一首</string>
@@ -117,8 +116,8 @@
     <string name="import_hint">粘贴 Spotify、Apple Music 或 YouTube Music 播放列表链接</string>
     <string name="import_fetch">获取播放列表</string>
     <string name="import_matching">正在匹配歌曲… %1$d/%2$d</string>
-    <string name="import_matched">已匹配 %1$d/%2$d 首</string>
-    <string name="import_duplicates">源中有 %1$d 首重复</string>
+    <string name="import_matched">已匹配歌曲：%1$d/%2$d</string>
+    <string name="import_duplicates">源中重复歌曲：%1$d</string>
     <string name="import_save">保存为播放列表</string>
     <string name="import_not_found">未找到</string>
     <string name="accounts_title">账号</string>
@@ -174,13 +173,13 @@
     <string name="clear_search">清除搜索</string>
     <string name="home_shuffle">随机播放</string>
     <string name="home_shuffle_empty">先播放一首歌，随机播放才有歌曲可选。</string>
-    <string name="streak_days">连续 %1$d 天</string>
+    <string name="streak_days">连续天数：%1$d</string>
     <string name="streak_keep">今天听一首歌，让火焰继续燃烧。</string>
     <string name="streak_done_today">你今天已经听过歌了，火焰稳了。</string>
     <string name="streak_level_torch">火炬</string>
     <string name="streak_level_campfire">篝火</string>
     <string name="streak_level_bonfire">大火</string>
-    <string name="streak_next_level">再 %1$d 天到达%2$s</string>
+    <string name="streak_next_level">距%2$s还需天数：%1$d</string>
     <string name="streak_longest">最长</string>
     <string name="streak_music_days">听歌天数</string>
     <string name="streak_recovery">恢复</string>
@@ -202,7 +201,7 @@
     <string name="sec_sources">音乐来源</string>
     <string name="sec_info">Euristic 信息</string>
     <string name="settings_speed">播放速度</string>
-    <string name="settings_crossfade_seconds">%1$d 秒</string>
+    <string name="settings_crossfade_seconds">秒：%1$d</string>
     <string name="settings_crossfade_off">关闭</string>
     <string name="settings_wifi_only">仅 Wi-Fi</string>
     <string name="settings_wifi_only_body">下载和缓存等待 Wi-Fi</string>
@@ -280,7 +279,7 @@
     <string name="queue_edit">编辑</string>
     <string name="queue_done">完成</string>
     <string name="queue_now">正在播放</string>
-    <string name="queue_played">已播放 %1$d 首</string>
+    <string name="queue_played">已播放歌曲：%1$d 首</string>
     <string name="queue_starts_at">%1$s 开始</string>
     <string name="queue_clear_title">清空队列？</string>
     <string name="queue_clear_body">接下来的歌曲将被移除，当前歌曲继续播放。</string>
@@ -291,7 +290,7 @@
     <string name="queue_later">稍后</string>
     <string name="queue_remove_selected">移除</string>
     <string name="queue_other">其他</string>
-    <string name="queue_selected_count">已选 %1$d 首</string>
+    <string name="queue_selected_count">已选：%1$d 首</string>
     <string name="queue_undo">撤销</string>
     <string name="queue_removed">已从队列移除</string>
     <string name="queue_source_yours">你的歌曲</string>
@@ -307,7 +306,9 @@
     <string name="shortcut_now_playing">正在播放</string>
     <string name="permission_notifications_body">在通知中显示播放控制</string>
     <string name="speed_value">%1$s×</string>
-    <string name="stats_plays_value">播放 %1$d 次</string>
+    <plurals name="stats_plays_value">
+        <item quantity="other">播放 %1$d 次</item>
+    </plurals>
     <string name="home_date_today">今天</string>
     <string name="search_title">搜索</string>
     <string name="library_smart_body">播放最多与最近，自动更新</string>
@@ -359,7 +360,9 @@
     <string name="import_loading_page">正在加载第 %1$d 页…</string>
     <string name="import_cancel">取消导入</string>
     <string name="import_preview">预览</string>
-    <string name="import_missing">%1$d 首歌曲未找到</string>
+    <plurals name="import_missing">
+        <item quantity="other">%1$d 首歌曲未找到</item>
+    </plurals>
     <string name="import_confirm">导入这些歌曲？</string>
     <string name="import_youtube">从 YouTube Music 导入</string>
     <string name="import_spotify">从 Spotify 导入</string>
@@ -392,26 +395,26 @@
     <string name="you_blend_paste_hint">粘贴朋友的交汇点链接或代码</string>
     <string name="you_blend_match_button">匹配</string>
     <string name="you_blend_no_favorites">先喜欢一些歌曲，然后就可以分享你的交汇点了。</string>
-    <string name="you_blend_result">%1$d 首共同歌曲 · 匹配 %2$d%%</string>
-    <string name="you_blend_result_named">与 %1$s：%2$d 首共同歌曲 · 匹配 %3$d%%</string>
+    <string name="you_blend_result">共同歌曲：%1$d 首 · 匹配：%2$d%%</string>
+    <string name="you_blend_result_named">与 %1$s — 共同歌曲：%2$d 首 · 匹配：%3$d%%</string>
     <string name="you_blend_no_match">还没有共同歌曲。多喜欢一些歌曲再试。</string>
     <string name="you_blend_play_common">播放共同歌曲</string>
     <string name="you_blend_invalid">无法读取该交汇点链接或代码。</string>
-    <string name="you_blend_liked_count">你的交汇点中有 %1$d 首喜欢的歌曲</string>
+    <string name="you_blend_liked_count">你的交汇点中喜欢的歌曲：%1$d 首</string>
     <string name="you_today_title">今天</string>
     <string name="you_today_minutes_label">分钟聆听</string>
-    <string name="you_today_songs">今天 %1$d 首歌曲</string>
+    <string name="you_today_songs">今天的歌曲：%1$d 首</string>
     <string name="you_today_empty">今天还没有音乐。一首歌就能点燃火焰。</string>
     <string name="you_today_last_played">最近播放</string>
     <string name="you_estimate_note">根据本地历史中的歌曲时长估算。</string>
-    <string name="you_unknown_duration_note">%1$d 首歌曲时长未知，增加 0 分钟。</string>
+    <string name="you_unknown_duration_note">时长未知的歌曲：%1$d 首；增加 0 分钟。</string>
     <string name="you_guess_title">猜歌</string>
     <string name="you_guess_body">从你的收藏的 1 秒片段猜歌曲。</string>
     <string name="you_guess_collection">我的收藏</string>
     <string name="you_guess_daily">每日挑战</string>
     <string name="you_guess_score">分数 %1$d</string>
     <string name="you_guess_streak">连胜 %1$d</string>
-    <string name="you_guess_daily_done">今天：%1$d 分</string>
+    <string name="you_guess_daily_done">今天的分数：%1$d</string>
     <string name="you_guess_need_songs">至少播放或喜欢 2 首歌曲才能开始猜歌。</string>
     <string name="you_week_title">本周</string>
     <string name="you_week_total">本周聆听 %1$s</string>
@@ -419,13 +422,13 @@
     <string name="duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
     <string name="duration_minutes_only">%1$d 分钟</string>
     <string name="you_recap_title">回顾</string>
-    <string name="you_recap_body">你本季度至今：%1$s、%2$d 首歌曲、%3$d 个音乐日。</string>
+    <string name="you_recap_body">你本季度至今 — 收听：%1$s · 歌曲：%2$d 首 · 音乐日：%3$d 天。</string>
     <string name="you_recap_open">打开回顾</string>
     <string name="you_pattern_title">聆听习惯</string>
-    <string name="you_pattern_most_often">最常出现于 %2$d 天中的 %1$d 天</string>
+    <string name="you_pattern_most_often">高峰时段天数：%1$d/%2$d</string>
     <string name="you_pattern_dominant_hour">主要时段 %1$s · %2$d%%</string>
     <string name="you_pattern_empty">播放几首歌曲，你的聆听时段会显示在这里。</string>
-    <string name="you_pattern_hour_label">%1$s：%2$d 首歌曲</string>
+    <string name="you_pattern_hour_label">%1$s — 歌曲：%2$d 首</string>
     <string name="recap_title">回顾</string>
     <string name="recap_period_month">月</string>
     <string name="recap_period_quarter">季度</string>
@@ -449,7 +452,7 @@
     <string name="recap_moment_discovery">发现</string>
     <string name="recap_moment_discovery_body">至今只播放过一次。新发现。</string>
     <string name="recap_moment_repeat">反复播放</string>
-    <string name="recap_moment_repeat_body">总共播放了 %1$d 次。</string>
+    <string name="recap_moment_repeat_body">总播放次数：%1$d 次。</string>
     <string name="recap_moment_late_night">深夜</string>
     <string name="recap_moment_late_night_body">深夜聆听。</string>
     <string name="recap_moment_loyal">忠实伙伴</string>
@@ -482,8 +485,8 @@
     <string name="recap_top_title">最常播放</string>
     <string name="recap_top_songs">歌曲</string>
     <string name="recap_top_artists">艺人</string>
-    <string name="recap_top_song_subtitle">%1$d 次播放 · %2$s · 最后 %3$s</string>
-    <string name="recap_top_artist_subtitle">%1$d 次播放 · %2$d 首歌曲 · %3$s</string>
+    <string name="recap_top_song_subtitle">播放：%1$d 次 · %2$s · 最后：%3$s</string>
+    <string name="recap_top_artist_subtitle">播放：%1$d 次 · 歌曲：%2$d 首 · %3$s</string>
     <string name="recap_play_all">全部播放</string>
     <string name="recap_play_artist_songs">播放其歌曲</string>
     <string name="recap_estimate_all_note">全部时间的分钟数计算本地历史中每一次记录的播放。</string>
@@ -493,7 +496,7 @@
     <string name="recap_story_genre_persona">你的声音，你的性格</string>
     <string name="recap_story_moments">值得记住的时刻</string>
     <string name="recap_story_tap_next">点按继续</string>
-    <string name="recap_share_text">我的 Euristic 回顾：%1$s、%2$d 首歌曲、%3$d 个音乐日。</string>
+    <string name="recap_share_text">我的 Euristic 回顾 — 收听：%1$s · 歌曲：%2$d 首 · 音乐日：%3$d 天。</string>
     <string name="guess_title">猜歌</string>
     <string name="guess_mode_collection">我的收藏</string>
     <string name="guess_mode_daily">每日挑战</string>
@@ -502,11 +505,11 @@
     <string name="guess_replay_snippet">重播片段</string>
     <string name="guess_loading_snippet">正在加载片段…</string>
     <string name="guess_which_song">这是哪首歌？</string>
-    <string name="guess_correct">正确！+%1$d 分</string>
+    <string name="guess_correct">正确！分数：+%1$d</string>
     <string name="guess_wrong">不太对。那是 %1$s。</string>
     <string name="guess_next">下一首</string>
     <string name="guess_finish">查看结果</string>
-    <string name="guess_daily_result">每日挑战完成：%1$d 分，%3$d 题对 %2$d 题。</string>
+    <string name="guess_daily_result">每日挑战完成 — 分数：%1$d · 答对：%2$d/%3$d。</string>
     <string name="guess_play_again">再玩一次</string>
     <string name="guess_best_streak">最佳连胜 %1$d</string>
     <string name="guess_empty_title">歌曲还不够</string>

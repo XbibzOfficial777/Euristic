@@ -52,11 +52,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -232,12 +235,12 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
 @Composable
 fun SongRow(
     song: Song,
+    modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     isFavorite: Boolean = false,
     isDownloaded: Boolean = false,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
@@ -314,14 +317,16 @@ enum class Tab(val labelRes: Int, val icon: ImageVector, val testTag: String, va
  * below) with chromatic edge + specular highlight that magnifies the icon and
  * label beneath it, plus a separate circular glass search button.
  *
- * [pagerPosition] is currentPage + pageOffsetFraction from the HorizontalPager
- * so swiping the content moves the lens in sync. Dragging the lens springs
- * with squash/stretch and snaps with haptics. No animation runs while idle.
+ * [pagerPosition] reads currentPage + pageOffsetFraction from the
+ * HorizontalPager so swiping the content moves the lens in sync. It is a
+ * lambda read via snapshotFlow (not during composition) because the offset
+ * fraction changes every frame. Dragging the lens springs with
+ * squash/stretch and snaps with haptics. No animation runs while idle.
  */
 @Composable
 fun LiquidGlassNavbar(
     backdrop: Backdrop?,
-    pagerPosition: Float,
+    pagerPosition: () -> Float,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     onSearch: () -> Unit,
@@ -336,19 +341,22 @@ fun LiquidGlassNavbar(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentPager by rememberUpdatedState(pagerPosition)
-    val lens = remember { Animatable(fixturePosition ?: pagerPosition) }
+    val lens = remember { Animatable(fixturePosition ?: 0f) }
     var dragging by remember { mutableStateOf(false) }
-    var dragNearest by remember { mutableStateOf(selectedIndex) }
-    var squash by remember { mutableStateOf(0f) }
+    var dragNearest by remember { mutableIntStateOf(selectedIndex) }
+    var squash by remember { mutableFloatStateOf(0f) }
     val fontScale = density.fontScale
     val barHeight = if (fontScale > 1.3f) 76.dp else 66.dp
     val lensHeight = barHeight + 22.dp
 
     // Follow the pager (swipe/tap animation) unless the finger owns the lens.
-    LaunchedEffect(pagerPosition, dragging, reduceMotion) {
-        if (!dragging && fixturePosition == null) {
-            if (reduceMotion) lens.snapTo(pagerPosition)
-            else if (abs(lens.value - pagerPosition) > 0.001f) lens.snapTo(pagerPosition)
+    // snapshotFlow reads the frequently-changing offset outside composition;
+    // it also emits the current position immediately on (re)subscription.
+    LaunchedEffect(dragging, reduceMotion, fixturePosition) {
+        if (dragging || fixturePosition != null) return@LaunchedEffect
+        snapshotFlow { currentPager() }.collect { position ->
+            if (reduceMotion) lens.snapTo(position)
+            else if (abs(lens.value - position) > 0.001f) lens.snapTo(position)
         }
     }
     LaunchedEffect(fixturePosition) {
@@ -405,7 +413,7 @@ fun LiquidGlassNavbar(
                             onDragCancel = {
                                 dragging = false
                                 squash = 0f
-                                scope.launch { lens.animateTo(currentPager) }
+                                scope.launch { lens.animateTo(currentPager()) }
                             },
                         )
                     },
@@ -542,7 +550,7 @@ fun LiquidGlassSwitch(
     val currentOnChange by rememberUpdatedState(onCheckedChange)
     val fraction = remember { Animatable(if (checked) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
-    var squash by remember { mutableStateOf(0f) }
+    var squash by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(checked, dragging) {
         if (!dragging) {

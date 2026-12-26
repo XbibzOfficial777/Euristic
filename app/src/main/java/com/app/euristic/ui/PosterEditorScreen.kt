@@ -55,6 +55,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
 import coil3.compose.AsyncImage
 import com.app.euristic.R
 import com.app.euristic.artwork.ArtworkEnhancer
@@ -567,7 +569,7 @@ private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bi
     withContext(Dispatchers.Default) {
         val width = state.ratio.width
         val height = state.ratio.height
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         ShareRender.drawBackdrop(canvas, width, height, state.backgroundSeed)
         // Light wash
@@ -584,25 +586,24 @@ private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bi
             val size = width * 0.42f * card.scale
             val left = width * card.x - size / 2
             val top = height * card.y - size / 2
-            canvas.save()
-            canvas.rotate(card.rotationDeg, width * card.x, height * card.y)
-            canvas.drawRoundRect(
-                RectF(left, top, left + size, top + size * 1.18f),
-                36f, 36f, cardPaint,
-            )
-            ShareRender.drawArtwork(
-                canvas, null,
-                RectF(left + 14, top + 14, left + size - 14, top + size - 14),
-                28f,
-            )
-            val titlePaint = ShareRender.textPaint(size * 0.075f, bold = true).apply {
-                color = android.graphics.Color.rgb(24, 16, 10)
+            canvas.withRotation(card.rotationDeg, width * card.x, height * card.y) {
+                canvas.drawRoundRect(
+                    RectF(left, top, left + size, top + size * 1.18f),
+                    36f, 36f, cardPaint,
+                )
+                ShareRender.drawArtwork(
+                    canvas, null,
+                    RectF(left + 14, top + 14, left + size - 14, top + size - 14),
+                    28f,
+                )
+                val titlePaint = ShareRender.textPaint(size * 0.075f, bold = true).apply {
+                    color = android.graphics.Color.rgb(24, 16, 10)
+                }
+                ShareRender.drawWrapped(
+                    canvas, card.title, left + 18, top + size + size * 0.09f,
+                    size - 36, titlePaint, 1,
+                )
             }
-            ShareRender.drawWrapped(
-                canvas, card.title, left + 18, top + size + size * 0.09f,
-                size - 36, titlePaint, 1,
-            )
-            canvas.restore()
         }
         if (state.headline.isNotBlank()) {
             val paint = ShareRender.textPaint(width * 0.055f, bold = true)

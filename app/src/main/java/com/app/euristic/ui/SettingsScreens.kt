@@ -2,7 +2,6 @@ package com.app.euristic.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -473,17 +472,10 @@ fun SettingsScreen(
                 LucideIcons.Gauge, stringResource(R.string.settings_battery),
                 stringResource(R.string.settings_battery_body), "settings_battery",
             ) {
-                runCatching {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                            Uri.parse("package:" + context.packageName),
-                        ),
-                    )
-                }.onFailure {
-                    val _ = runCatching {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
+                // No special battery-optimization permission: open the
+                // system list where the user toggles Euristic.
+                val _ = runCatching {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
             }
         }
@@ -657,7 +649,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.headlineMedium)
         }
         Spacer(Modifier.height(24.dp))
-        if (iconDrawable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (iconDrawable != null) {
             Image(
                 painter = rememberDrawablePainter(drawable = iconDrawable),
                 contentDescription = stringResource(R.string.app_name),

@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,7 +92,7 @@ fun AccountsImportScreen(
     val settings by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
     var loginService by remember { mutableStateOf<MusicService?>(null) }
-    var statusVersion by remember { mutableStateOf(0) }
+    var statusVersion by remember { mutableIntStateOf(0) }
     var verified by remember { mutableStateOf<Map<MusicService, Boolean?>>(emptyMap()) }
     var accountNames by remember { mutableStateOf<Map<MusicService, String>>(emptyMap()) }
     var link by remember(initialLink) { mutableStateOf(initialLink) }
@@ -485,6 +486,9 @@ private fun LoginDialog(
                                 loading = false
                                 if (capture()) onSessionCaptured()
                             },
+                            // Render process died: close instead of leaving
+                            // a dead WebView in the dialog.
+                            onRenderProcessGone = onDismiss,
                         ).also { view ->
                             webView = view
                             view.loadUrl(service.loginUrl)

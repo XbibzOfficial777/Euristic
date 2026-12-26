@@ -931,6 +931,7 @@ private fun BlendCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val blendShareTitle = stringResource(R.string.you_blend_share)
                 Button(
                     onClick = {
                         val text = link + "\n" + code
@@ -938,14 +939,14 @@ private fun BlendCard(
                             context.startActivity(
                                 Intent.createChooser(
                                     ShareRender.shareTextIntent(text),
-                                    context.getString(R.string.you_blend_share),
+                                    blendShareTitle,
                                 ),
                             )
                         }
                     },
                     enabled = favorites.isNotEmpty(),
                     modifier = Modifier.weight(1f).testTag("you_blend_share"),
-                ) { Text(stringResource(R.string.you_blend_share)) }
+                ) { Text(blendShareTitle) }
                 OutlinedButton(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)

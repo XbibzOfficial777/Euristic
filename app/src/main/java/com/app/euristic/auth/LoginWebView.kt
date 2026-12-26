@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -165,6 +167,7 @@ fun createLoginWebView(
     service: MusicService,
     onPageFinished: (String) -> Unit,
     onBlockedNavigation: (String) -> Unit = {},
+    onRenderProcessGone: () -> Unit = {},
 ): WebView {
     val webView = WebView(context)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -208,6 +211,16 @@ fun createLoginWebView(
 
         override fun onPageFinished(view: WebView, url: String) {
             onPageFinished(url)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // Renderer crashed / was killed (OOM): returning true keeps the app
+            // alive. The WebView is unusable now, so detach it; destroy() stays
+            // with the host (AndroidView onRelease) to avoid a double destroy.
+            val _ = runCatching { view.stopLoading() }
+            (view.parent as? ViewGroup)?.removeView(view)
+            onRenderProcessGone()
+            return true
         }
     }
     return webView

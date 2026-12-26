@@ -14,6 +14,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withScale
+import androidx.core.net.toUri
 import com.app.euristic.data.Song
 import com.app.euristic.data.formatDuration
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +62,7 @@ object ShareRender {
         height: Int = 1350,
         seedColor: Int = android.graphics.Color.rgb(255, 109, 0),
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawBackdrop(canvas, width, height, seedColor)
         val margin = width * 0.08f
@@ -95,7 +99,7 @@ object ShareRender {
         height: Int = 1920,
         seedColor: Int = android.graphics.Color.rgb(255, 45, 0),
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawBackdrop(canvas, width, height, seedColor)
         val margin = width * 0.09f
@@ -243,10 +247,9 @@ object ShareRender {
         val margin = width * 0.09f
         val artSize = width - margin * 2
         val zoom = 1f + progress * 0.04f
-        canvas.save()
-        canvas.scale(zoom, zoom, width / 2f, height * 0.32f)
-        drawArtwork(canvas, artwork, RectF(margin, height * 0.08f, margin + artSize, height * 0.08f + artSize), 36f)
-        canvas.restore()
+        canvas.withScale(zoom, zoom, width / 2f, height * 0.32f) {
+            drawArtwork(canvas, artwork, RectF(margin, height * 0.08f, margin + artSize, height * 0.08f + artSize), 36f)
+        }
         var y = height * 0.08f + artSize + height * 0.06f
         y = drawWrapped(canvas, song.title, margin, y, width - margin * 2, textPaint(40f, bold = true), 2)
         y = drawWrapped(canvas, song.artist, margin, y + 10f, width - margin * 2, textPaint(30f, alpha = 210), 1)
@@ -275,25 +278,24 @@ object ShareRender {
         val clip = android.graphics.Path().apply {
             addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
         }
-        canvas.save()
-        canvas.clipPath(clip)
-        if (artwork != null) {
-            val src = centerCrop(artwork.width, artwork.height, rect.width() / rect.height())
-            canvas.drawBitmap(artwork, src, rect, Paint(Paint.FILTER_BITMAP_FLAG))
-        } else {
-            val paint = Paint().apply {
-                shader = LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf(
-                        android.graphics.Color.rgb(255, 45, 0),
-                        android.graphics.Color.rgb(255, 196, 0),
-                    ),
-                    null, Shader.TileMode.CLAMP,
-                )
+        canvas.withClip(clip) {
+            if (artwork != null) {
+                val src = centerCrop(artwork.width, artwork.height, rect.width() / rect.height())
+                canvas.drawBitmap(artwork, src, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+            } else {
+                val paint = Paint().apply {
+                    shader = LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        intArrayOf(
+                            android.graphics.Color.rgb(255, 45, 0),
+                            android.graphics.Color.rgb(255, 196, 0),
+                        ),
+                        null, Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRect(rect, paint)
             }
-            canvas.drawRect(rect, paint)
         }
-        canvas.restore()
     }
 
     private fun centerCrop(srcW: Int, srcH: Int, targetRatio: Float): android.graphics.Rect {
@@ -391,7 +393,7 @@ data class ListenPayload(
 
     companion object {
         fun decode(text: String): ListenPayload? {
-            val uri = runCatching { android.net.Uri.parse(text.trim()) }.getOrNull() ?: return null
+            val uri = runCatching { text.trim().toUri() }.getOrNull() ?: return null
             if (uri.scheme != "euristic" || uri.host != "listen") return null
             val songId = uri.getQueryParameter("song")?.takeIf { it.isNotBlank() } ?: return null
             return ListenPayload(

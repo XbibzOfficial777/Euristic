@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Overdraw is a false positive here: this is a RemoteViews widget layout,
+     so no theme window background is painted behind it. The root background
+     is the widget's translucent panel over the launcher wallpaper and must
+     stay for the widget to remain readable. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="Overdraw"
     android:id="@+id/widget_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="horizontal" android:gravity="center_vertical"

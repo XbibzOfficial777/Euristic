@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -117,7 +119,7 @@ object ArtworkEnhancer {
         val scale = target.toFloat() / max(source.width, source.height).coerceAtLeast(1)
         val w = (roundTo32((source.width * scale).toInt())).coerceAtLeast(32)
         val h = (roundTo32((source.height * scale).toInt())).coerceAtLeast(32)
-        val resized = Bitmap.createScaledBitmap(source, w, h, true)
+        val resized = source.scale(w, h, true)
         val input = FloatArray(3 * w * h)
         val pixels = IntArray(w * h)
         resized.getPixels(pixels, 0, w, 0, 0, w, h)
@@ -128,15 +130,15 @@ object ArtworkEnhancer {
             input[2 * w * h + i] = ((pixel and 0xFF) - 127.5f) / 127.5f
         }
         val (alpha, _) = runModel(modelPath, input, longArrayOf(1, 3, h.toLong(), w.toLong()))
-        val matte = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val matte = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val mattePixels = IntArray(w * h)
         for (i in mattePixels.indices) {
             val a = (alpha.getOrElse(i) { 1f }.coerceIn(0f, 1f) * 255).toInt()
             mattePixels[i] = (a shl 24) or 0x00FFFFFF
         }
         matte.setPixels(mattePixels, 0, w, 0, 0, w, h)
-        val matteFull = Bitmap.createScaledBitmap(matte, source.width, source.height, true)
-        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val matteFull = matte.scale(source.width, source.height, true)
+        val out = createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(source, 0f, 0f, null)
         val paint = Paint().apply {
@@ -152,7 +154,7 @@ object ArtworkEnhancer {
     internal fun realEsrganTiled(modelPath: String, source: Bitmap): Bitmap {
         val outW = source.width * 4
         val outH = source.height * 4
-        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val step = TILE - TILE_OVERLAP
         var y = 0
@@ -209,7 +211,7 @@ object ArtworkEnhancer {
 
     /** Deterministic fixture artwork for KVM/UI tests without network/models. */
     fun fixtureBitmap(size: Int = 256): Bitmap {
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = android.graphics.Color.rgb(255, 45, 0)

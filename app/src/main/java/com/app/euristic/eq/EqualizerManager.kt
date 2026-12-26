@@ -7,6 +7,7 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.log10
@@ -277,15 +278,16 @@ object EqProfiles {
 
     fun save(context: Context, key: String, state: EqState) {
         val _ = runCatching {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+                putString(
                     key,
                     listOf(
                         state.enabled.toString(), state.preset, state.bandsCsv(),
                         state.bassBoost.toString(), state.virtualizer.toString(),
                         state.loudnessMb.toString(),
                     ).joinToString("|"),
-                ).apply()
+                )
+            }
         }
     }
 

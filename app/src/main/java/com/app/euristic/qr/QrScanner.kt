@@ -2,6 +2,8 @@ package com.app.euristic.qr
 
 import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -53,13 +55,11 @@ object QrDecoder {
     fun encodeQr(text: String, sizePx: Int = 512): Bitmap? = runCatching {
         val matrix = com.google.zxing.qrcode.QRCodeWriter()
             .encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx)
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         for (x in 0 until sizePx) {
             for (y in 0 until sizePx) {
-                bitmap.setPixel(
-                    x, y,
-                    if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
-                )
+                bitmap[x, y] =
+                    if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
             }
         }
         bitmap

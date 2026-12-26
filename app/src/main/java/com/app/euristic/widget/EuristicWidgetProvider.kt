@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import androidx.core.content.edit
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.app.euristic.MainActivity
@@ -39,11 +40,11 @@ class EuristicWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_UPDATE -> {
                 val prefs = prefs(context)
-                prefs.edit()
-                    .putString(KEY_TITLE, intent.getStringExtra(EXTRA_TITLE) ?: prefs.getString(KEY_TITLE, ""))
-                    .putString(KEY_ARTIST, intent.getStringExtra(EXTRA_ARTIST) ?: prefs.getString(KEY_ARTIST, ""))
-                    .putBoolean(KEY_PLAYING, intent.getBooleanExtra(EXTRA_PLAYING, prefs.getBoolean(KEY_PLAYING, false)))
-                    .apply()
+                prefs.edit {
+                    putString(KEY_TITLE, intent.getStringExtra(EXTRA_TITLE) ?: prefs.getString(KEY_TITLE, ""))
+                    putString(KEY_ARTIST, intent.getStringExtra(EXTRA_ARTIST) ?: prefs.getString(KEY_ARTIST, ""))
+                    putBoolean(KEY_PLAYING, intent.getBooleanExtra(EXTRA_PLAYING, prefs.getBoolean(KEY_PLAYING, false)))
+                }
                 updateAll(context)
             }
             ACTION_PLAY_PAUSE, ACTION_NEXT, ACTION_PREVIOUS -> {
@@ -90,11 +91,11 @@ class EuristicWidgetProvider : AppWidgetProvider() {
 
     private fun saveState(context: Context, controller: MediaController) {
         val metadata = controller.mediaMetadata
-        prefs(context).edit()
-            .putString(KEY_TITLE, metadata.title?.toString().orEmpty())
-            .putString(KEY_ARTIST, metadata.artist?.toString().orEmpty())
-            .putBoolean(KEY_PLAYING, controller.isPlaying)
-            .apply()
+        prefs(context).edit {
+            putString(KEY_TITLE, metadata.title?.toString().orEmpty())
+            putString(KEY_ARTIST, metadata.artist?.toString().orEmpty())
+            putBoolean(KEY_PLAYING, controller.isPlaying)
+        }
     }
 
     private fun updateAll(context: Context) {

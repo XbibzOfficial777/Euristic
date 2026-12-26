@@ -1,6 +1,7 @@
 package com.app.euristic.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.app.euristic.shared.StreakState
 import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
@@ -718,10 +719,10 @@ object YouLocalStore {
     }
 
     fun saveProfile(context: Context, profile: LocalProfile) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("profile_name", profile.name.trim())
-            .putString("profile_handle", sanitizeHandle(profile.handle))
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("profile_name", profile.name.trim())
+            putString("profile_handle", sanitizeHandle(profile.handle))
+        }
     }
 
     /** Handles are stored without '@' and without spaces. */
@@ -776,17 +777,17 @@ object YouLocalStore {
                 else -> if (correct) 1 else 0
             },
         )
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt("guess_score", next.totalScore)
-            .putInt("guess_rounds", next.totalRounds)
-            .putInt("guess_correct", next.correct)
-            .putInt("guess_streak", next.currentStreak)
-            .putInt("guess_best_streak", next.bestStreak)
-            .putLong("guess_daily_day", next.dailyEpochDay)
-            .putInt("guess_daily_score", next.dailyScore)
-            .putInt("guess_daily_rounds", next.dailyRounds)
-            .putInt("guess_daily_correct", next.dailyCorrect)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putInt("guess_score", next.totalScore)
+            putInt("guess_rounds", next.totalRounds)
+            putInt("guess_correct", next.correct)
+            putInt("guess_streak", next.currentStreak)
+            putInt("guess_best_streak", next.bestStreak)
+            putLong("guess_daily_day", next.dailyEpochDay)
+            putInt("guess_daily_score", next.dailyScore)
+            putInt("guess_daily_rounds", next.dailyRounds)
+            putInt("guess_daily_correct", next.dailyCorrect)
+        }
         return next
     }
 }

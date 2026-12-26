@@ -17,7 +17,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -27,10 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.euristic.R
+import com.github.ajalt.colormath.hueOr
+import com.github.ajalt.colormath.model.HSL
 import com.github.ajalt.colormath.model.RGB
 import com.github.ajalt.colormath.transform.interpolate
 import com.materialkolor.PaletteStyle
-import com.google.android.material.color.utilities.Hct
 import com.materialkolor.rememberDynamicColorScheme
 
 val EmberRed = Color(0xFFFF2D00)
@@ -93,14 +93,18 @@ private val LightScheme = lightColorScheme(
 )
 
 /**
- * Normalize an artwork/dynamic seed: material-color-utilities HCT clamps
- * chroma/tone, Colormath blends toward white so dark artwork stays readable.
+ * Normalize an artwork/dynamic seed: Colormath HSL clamps saturation/lightness
+ * (vivid but mid-tone, mirroring the old HCT chroma/tone clamp), then blends
+ * toward white so dark artwork stays readable.
  */
 fun normalizeSeed(seed: Color): Color {
-    val hct = Hct.fromInt(seed.toArgb())
-    val clamped = Hct.from(hct.hue, hct.chroma.coerceIn(28.0, 88.0), hct.tone.coerceIn(38.0, 64.0))
-    val base = Color(clamped.toInt())
-    val mixed = RGB(base.red, base.green, base.blue).interpolate(RGB(1f, 1f, 1f), 0.06f).toSRGB()
+    val hsl = RGB(seed.red, seed.green, seed.blue).toHSL()
+    val clamped = HSL(
+        hsl.hueOr(24f),
+        hsl.s.coerceIn(0.45f, 0.95f),
+        hsl.l.coerceIn(0.38f, 0.60f),
+    ).toSRGB()
+    val mixed = RGB(clamped.r, clamped.g, clamped.b).interpolate(RGB(1f, 1f, 1f), 0.06f).toSRGB()
     return Color(mixed.r, mixed.g, mixed.b)
 }
 

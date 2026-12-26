@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.GenreLabel
@@ -1024,7 +1025,7 @@ private fun renderRecapBitmap(
 ): Bitmap {
     val width = 1080
     val height = 1350
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     ShareRender.drawBackdrop(canvas, width, height, android.graphics.Color.rgb(255, 45, 0))
     val margin = width * 0.09f

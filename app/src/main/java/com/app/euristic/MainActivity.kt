@@ -246,11 +246,10 @@ private fun BatteryPrompt(vm: AppViewModel) {
                     vm.updateSettings { it.copy(batteryPromptShown = true) }
                     if (allow) {
                         val _ = runCatching {
+                            // No special battery-optimization permission:
+                            // open the system list where the user toggles Euristic.
                             context.startActivity(
-                                Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:" + context.packageName),
-                                ),
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
                             )
                         }
                     }

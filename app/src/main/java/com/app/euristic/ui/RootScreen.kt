@@ -133,7 +133,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureBlend by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
-    val pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
 
     fun goTab(index: Int) {
         route = Route.Main
@@ -455,7 +454,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 }
                 LiquidGlassNavbar(
                     backdrop = backdrop,
-                    pagerPosition = pagerPosition,
+                    pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     selectedIndex = pagerState.currentPage,
                     onSelect = { goTab(it) },
                     onSearch = { route = Route.Search() },

@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import android.os.storage.StorageManager
 import com.app.euristic.util.Http
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -243,7 +244,7 @@ class DownloadManager(
                 else -> -1L
             }
             val remaining = if (total > 0) total - if (append) existing else 0L else -1L
-            if (remaining > 0 && dir.usableSpace in 1 until remaining) {
+            if (remaining > 0 && allocatableBytes() in 1 until remaining) {
                 throw DownloadException("download_storage_full")
             }
             var downloaded = if (append) existing else 0L
@@ -291,7 +292,22 @@ class DownloadManager(
     private fun isStorageFull(e: IOException): Boolean {
         val message = e.message.orEmpty().lowercase()
         return message.contains("no space") || message.contains("enospc") ||
-            dir.usableSpace == 0L
+            allocatableBytes() == 0L
+    }
+
+    /**
+     * Free space for downloads: [File.getUsableSpace] plus what
+     * [StorageManager.getAllocatableBytes] reports once clearable cached data
+     * is counted (API 26, same as minSdk). Falls back to usableSpace alone.
+     */
+    private fun allocatableBytes(): Long {
+        val usable = dir.usableSpace
+        val allocatable = runCatching {
+            val storage = context.getSystemService(StorageManager::class.java)
+                ?: return@runCatching 0L
+            storage.getAllocatableBytes(storage.getUuidForPath(dir))
+        }.getOrDefault(0L)
+        return maxOf(usable, allocatable)
     }
 
     /** A completed file must at least parse as audio with a duration. */
