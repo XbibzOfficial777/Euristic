@@ -129,6 +129,14 @@ foreground_package() {
 
 app_alive() { adb shell pidof "$PACKAGE" >/dev/null 2>&1; }
 
+# Dismiss one-time dialogs that legitimately appear (battery prompt after
+# first playback, ANR "Wait" on slow cold start) so they cannot block taps.
+dismiss_dialogs() {
+  tap_match 'Nanti|Later|稍后' || true
+  tap_match '^Wait$' || true
+  sleep 1
+}
+
 launch_app() {
   adb shell am start -W -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 2
@@ -531,6 +539,7 @@ fi
 # The fixture itself starts playback (real EuristicFixture.wav when
 # indexed, fixture song otherwise) and opens Now Playing, so verify the
 # media session right away instead of tapping around first.
+dismiss_dialogs
 fixture_screen "81_local_playback" "local-playback" 'now_playing|EuristicFixture'
 shot "82_local_playing"
 adb shell dumpsys media_session >"$OUT_DIR/logs/dumpsys-media-session.txt" 2>&1 || true
@@ -566,6 +575,7 @@ fi
 # system panel, the in-app fallback message must show and Euristic must
 # stay foreground without crashing. Any other outcome FAILs the job.
 launch_app
+dismiss_dialogs
 fixture_screen "84_eq_before" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
 # Change a band: drag across the slider area; then try preset + AutoEq taps.
 swipe_rel 0.25 0.45 0.65 0.45 500

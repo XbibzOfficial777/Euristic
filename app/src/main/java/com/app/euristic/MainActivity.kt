@@ -32,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -162,6 +165,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -194,7 +198,11 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
         fontFamily = uiFont,
         reduceMotion = settings.reduceMotion,
     ) {
-        Surface(color = MaterialTheme.colorScheme.background) {
+        // testTagsAsResourceId: KVM/uiautomator can find testTags in dumps.
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+        ) {
             RootScreen(vm = vm, intent = intent)
             BatteryPrompt(vm = vm)
         }
