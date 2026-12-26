@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.euristic.R
 import com.github.ajalt.colormath.model.RGB
+import com.github.ajalt.colormath.transform.interpolate
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.materialkolor.PaletteStyle
