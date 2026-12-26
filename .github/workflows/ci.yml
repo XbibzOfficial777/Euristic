@@ -136,6 +136,7 @@ jobs:
           path: |
             ci-out/
             app/build/reports/
+            build/reports/
             app/build/test-results/
             app/build/outputs/mapping/release/
           if-no-files-found: warn
