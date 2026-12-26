@@ -134,11 +134,11 @@ fun LyricsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         }
                         if (display.isBlank()) return@forEachIndexed
                         val alignment = when {
-                            settings.lyricsDuet && index % 2 == 1 -> Alignment.End
-                            settings.lyricsDuet -> Alignment.Start
-                            settings.lyricsAlignment == "start" -> Alignment.Start
-                            settings.lyricsAlignment == "end" -> Alignment.End
-                            else -> Alignment.CenterHorizontally
+                            settings.lyricsDuet && index % 2 == 1 -> Alignment.CenterEnd
+                            settings.lyricsDuet -> Alignment.CenterStart
+                            settings.lyricsAlignment == "start" -> Alignment.CenterStart
+                            settings.lyricsAlignment == "end" -> Alignment.CenterEnd
+                            else -> Alignment.Center
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
                             val lineModifier = Modifier
