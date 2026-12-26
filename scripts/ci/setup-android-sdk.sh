@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Install exactly the Android SDK packages Euristic compiles against.
 #
-# compileSdk is release(37) { minorApiLevel = 1 } in app/build.gradle.kts.
+# compileSdk is release(37) { minorApiLevel = 2 } in app/build.gradle.kts.
 # Since API 37, Google publishes platforms with a minor version, so the
-# sdkmanager package is "platforms;android-37.1" (there is no plain
+# sdkmanager package is "platforms;android-37.2" (there is no plain
 # "platforms;android-37"). buildToolsVersion is 37.0.0.
 #
 # Usage: setup-android-sdk.sh [--with-emulator]
@@ -48,7 +48,7 @@ yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
 
 PACKAGES=(
   "platform-tools"
-  "platforms;android-37.1"
+  "platforms;android-37.2"
   "build-tools;37.0.0"
 )
 if [[ "$WITH_EMULATOR" == "1" ]]; then
@@ -64,7 +64,7 @@ fi
 
 # Fail fast with a clear message instead of a cryptic AGP error later.
 for required in \
-  "platforms/android-37.1/android.jar" \
+  "platforms/android-37.2/android.jar" \
   "build-tools/37.0.0/aapt2" \
   "build-tools/37.0.0/apksigner" \
   "build-tools/37.0.0/zipalign" \
@@ -85,4 +85,4 @@ if [[ -n "${GITHUB_PATH:-}" ]]; then
   echo "$SDK_ROOT/platform-tools" >>"$GITHUB_PATH"
   echo "$SDK_ROOT/build-tools/37.0.0" >>"$GITHUB_PATH"
 fi
-echo "Android SDK ready: platform 37.1, build-tools 37.0.0"
+echo "Android SDK ready: platform 37.2, build-tools 37.0.0"

@@ -11,7 +11,7 @@ after the CI and KVM workflows are green on the same commit
 | Package | `com.app.euristic` |
 | App label | Euristic |
 | Version | 1.0.0 (base versionCode 100) |
-| minSdk / targetSdk / compileSdk | 26 / 37 / 37.1 |
+| minSdk / targetSdk / compileSdk | 26 / 37 / 37.2 |
 | Build tools | 37.0.0 |
 | Gradle / AGP / Kotlin | wrapper 9.9.4 / 9.5.3 / 2.5 |
 | JDK | 21 (Temurin) |
