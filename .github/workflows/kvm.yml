@@ -1,0 +1,147 @@
+name: KVM emulator test
+
+# Hardware-accelerated emulator verification. Full pass on API 35
+# (google_apis x86_64, AGSL liquid glass) in id-ID/en-US/zh-CN, plus a
+# quick API 29 pass for the pre-AGSL liquid-glass fallback (API 26-30).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      strict_ui:
+        description: Fail when a fixture screen is missing (STRICT_UI=1)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      strict_ui:
+        type: boolean
+        default: false
+    secrets:
+      EURISTIC_KEYSTORE_BASE64:
+        required: false
+      EURISTIC_KEYSTORE_PASSWORD:
+        required: false
+      EURISTIC_KEY_ALIAS:
+        required: false
+      EURISTIC_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kvm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-x86_64:
+    name: Build x86_64 release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EURISTIC_KEYSTORE_BASE64: ${{ secrets.EURISTIC_KEYSTORE_BASE64 }}
+      EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
+      EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
+      EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Install Android SDK packages
+        run: bash scripts/ci/setup-android-sdk.sh
+      - name: Decode signing keystore (if secrets present)
+        run: bash scripts/ci/decode-keystore.sh
+      - name: Assemble release APKs
+        run: |
+          set -o pipefail
+          mkdir -p ci-out
+          ./gradlew --console=plain --warning-mode=all assembleRelease \
+            2>&1 | tee ci-out/gradle-kvm-build.log
+      - name: Zero-warning gate
+        if: always()
+        run: python3 scripts/ci/warning-gate.py ci-out/gradle-kvm-build.log
+      - name: Stage x86_64 APK
+        run: |
+          mkdir -p ci-out/kvm-apk
+          APK="$(find app/build/outputs/apk/release -name '*x86_64*.apk' | head -n 1)"
+          if [[ -z "$APK" ]]; then
+            echo "::error::x86_64 APK not produced"
+            find app/build/outputs -name '*.apk' || true
+            exit 1
+          fi
+          cp "$APK" ci-out/kvm-apk/euristic-x86_64.apk
+          ls -lh ci-out/kvm-apk/
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-kvm-apk-${{ github.run_id }}
+          path: ci-out/kvm-apk/euristic-x86_64.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator:
+    name: Emulator API ${{ matrix.api-level }} (${{ matrix.mode }})
+    needs: build-x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 35
+            mode: full
+            locales: "id-ID en-US zh-CN"
+          - api-level: 29
+            mode: quick
+            locales: "en-US"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download x86_64 APK
+        uses: actions/download-artifact@v8
+        with:
+          name: euristic-kvm-apk-${{ github.run_id }}
+          path: ci-out/kvm-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      # Single script keeps shell state consistent inside the emulator step.
+      - name: Run Euristic on emulator (screenshots, fixtures, logcat gate)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK_PATH: ${{ github.workspace }}/ci-out/kvm-apk/euristic-x86_64.apk
+          OUT_DIR: ${{ github.workspace }}/ci-out/kvm-api${{ matrix.api-level }}
+          MODE: ${{ matrix.mode }}
+          LOCALES: ${{ matrix.locales }}
+          STRICT_UI: ${{ inputs.strict_ui && '1' || '0' }}
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/ci/kvm-test.sh
+
+      - name: Upload KVM screenshots, dumps and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-kvm-api${{ matrix.api-level }}-${{ github.run_id }}
+          path: ci-out/kvm-api${{ matrix.api-level }}/
+          if-no-files-found: warn
+          retention-days: 14

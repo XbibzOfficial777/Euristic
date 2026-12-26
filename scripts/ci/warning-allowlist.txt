@@ -1,0 +1,5 @@
+# Euristic zero-warning policy: this file must stay EMPTY of active entries.
+# Every line below is a comment. Adding an allowlist regex requires a linked
+# issue and a removal date in the same commit; CI prints active entries.
+# Format (one anchored regex per line, matched against the full log line):
+# ^exact warning text to tolerate$  # issue: <url> remove-by: YYYY-MM-DD

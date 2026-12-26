@@ -1,0 +1,2950 @@
+[
+  {
+    "name": "Sony WH-1000XM4",
+    "source": "oratory1990",
+    "preampDb": -6.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -4.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 143,
+        "gain": -5.2,
+        "q": 1.1
+      },
+      {
+        "type": "PK",
+        "fc": 2289,
+        "gain": 6.1,
+        "q": 1.57
+      },
+      {
+        "type": "PK",
+        "fc": 56,
+        "gain": 1.2,
+        "q": 1.19
+      },
+      {
+        "type": "PK",
+        "fc": 5144,
+        "gain": -3.2,
+        "q": 6.0
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 407,
+        "gain": 1.7,
+        "q": 3.14
+      },
+      {
+        "type": "PK",
+        "fc": 6715,
+        "gain": 3.0,
+        "q": 5.99
+      },
+      {
+        "type": "PK",
+        "fc": 1007,
+        "gain": 1.0,
+        "q": 3.41
+      },
+      {
+        "type": "PK",
+        "fc": 576,
+        "gain": -1.2,
+        "q": 3.55
+      }
+    ]
+  },
+  {
+    "name": "Sony WH-1000XM5",
+    "source": "oratory1990",
+    "preampDb": -6.2,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -3.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 2448,
+        "gain": 6.9,
+        "q": 2.46
+      },
+      {
+        "type": "PK",
+        "fc": 173,
+        "gain": -5.6,
+        "q": 0.96
+      },
+      {
+        "type": "PK",
+        "fc": 3028,
+        "gain": -5.4,
+        "q": 2.03
+      },
+      {
+        "type": "PK",
+        "fc": 1327,
+        "gain": 3.3,
+        "q": 0.58
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 4.9,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 6110,
+        "gain": -2.3,
+        "q": 5.81
+      },
+      {
+        "type": "PK",
+        "fc": 875,
+        "gain": -1.2,
+        "q": 4.07
+      },
+      {
+        "type": "PK",
+        "fc": 1197,
+        "gain": 1.0,
+        "q": 3.28
+      },
+      {
+        "type": "PK",
+        "fc": 63,
+        "gain": 0.4,
+        "q": 2.13
+      }
+    ]
+  },
+  {
+    "name": "Sony WH-1000XM6",
+    "source": "Kuulokenurkka",
+    "preampDb": -4.4,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -4.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 181,
+        "gain": -2.7,
+        "q": 0.79
+      },
+      {
+        "type": "PK",
+        "fc": 7457,
+        "gain": 5.2,
+        "q": 1.98
+      },
+      {
+        "type": "PK",
+        "fc": 1298,
+        "gain": 4.2,
+        "q": 1.37
+      },
+      {
+        "type": "PK",
+        "fc": 2112,
+        "gain": -2.9,
+        "q": 1.13
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 53,
+        "gain": 0.6,
+        "q": 1.86
+      },
+      {
+        "type": "PK",
+        "fc": 637,
+        "gain": -0.9,
+        "q": 3.67
+      },
+      {
+        "type": "PK",
+        "fc": 840,
+        "gain": 0.9,
+        "q": 4.2
+      },
+      {
+        "type": "PK",
+        "fc": 93,
+        "gain": -0.2,
+        "q": 1.45
+      }
+    ]
+  },
+  {
+    "name": "Sony WF-1000XM4",
+    "source": "oratory1990",
+    "preampDb": -7.5,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 176,
+        "gain": -4.2,
+        "q": 0.6
+      },
+      {
+        "type": "PK",
+        "fc": 9973,
+        "gain": 3.7,
+        "q": 1.01
+      },
+      {
+        "type": "PK",
+        "fc": 6316,
+        "gain": 4.4,
+        "q": 0.91
+      },
+      {
+        "type": "PK",
+        "fc": 498,
+        "gain": -1.4,
+        "q": 1.46
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 3.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1732,
+        "gain": 1.2,
+        "q": 2.28
+      },
+      {
+        "type": "PK",
+        "fc": 3942,
+        "gain": -0.8,
+        "q": 3.1
+      },
+      {
+        "type": "PK",
+        "fc": 978,
+        "gain": -0.3,
+        "q": 1.49
+      },
+      {
+        "type": "PK",
+        "fc": 38,
+        "gain": -0.2,
+        "q": 2.02
+      }
+    ]
+  },
+  {
+    "name": "Sony WF-1000XM5",
+    "source": "oratory1990",
+    "preampDb": -2.6,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 5.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 68,
+        "gain": -4.8,
+        "q": 0.27
+      },
+      {
+        "type": "PK",
+        "fc": 1377,
+        "gain": 2.6,
+        "q": 0.31
+      },
+      {
+        "type": "PK",
+        "fc": 1806,
+        "gain": -3.5,
+        "q": 1.16
+      },
+      {
+        "type": "PK",
+        "fc": 6875,
+        "gain": 1.8,
+        "q": 3.49
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 2.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 3757,
+        "gain": 0.3,
+        "q": 2.56
+      },
+      {
+        "type": "PK",
+        "fc": 5057,
+        "gain": -0.7,
+        "q": 5.7
+      },
+      {
+        "type": "PK",
+        "fc": 449,
+        "gain": 0.3,
+        "q": 4.15
+      },
+      {
+        "type": "PK",
+        "fc": 677,
+        "gain": -0.2,
+        "q": 2.75
+      }
+    ]
+  },
+  {
+    "name": "Apple AirPods Pro 2 (ANC mode)",
+    "source": "crinacle",
+    "preampDb": -3.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 0.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 427,
+        "gain": -2.6,
+        "q": 0.8
+      },
+      {
+        "type": "PK",
+        "fc": 3647,
+        "gain": 2.3,
+        "q": 0.77
+      },
+      {
+        "type": "PK",
+        "fc": 9516,
+        "gain": 2.8,
+        "q": 3.44
+      },
+      {
+        "type": "PK",
+        "fc": 76,
+        "gain": 1.9,
+        "q": 1.34
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5938,
+        "gain": 2.6,
+        "q": 1.27
+      },
+      {
+        "type": "PK",
+        "fc": 6486,
+        "gain": -6.3,
+        "q": 5.92
+      },
+      {
+        "type": "PK",
+        "fc": 1172,
+        "gain": 1.1,
+        "q": 5.05
+      },
+      {
+        "type": "PK",
+        "fc": 3326,
+        "gain": -1.9,
+        "q": 4.4
+      }
+    ]
+  },
+  {
+    "name": "Apple AirPods Pro",
+    "source": "crinacle",
+    "preampDb": -6.0,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 2.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 514,
+        "gain": -4.4,
+        "q": 0.68
+      },
+      {
+        "type": "PK",
+        "fc": 8903,
+        "gain": 6.0,
+        "q": 1.66
+      },
+      {
+        "type": "PK",
+        "fc": 183,
+        "gain": 2.0,
+        "q": 0.77
+      },
+      {
+        "type": "PK",
+        "fc": 4613,
+        "gain": 3.4,
+        "q": 2.46
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -0.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1517,
+        "gain": -1.0,
+        "q": 2.33
+      },
+      {
+        "type": "PK",
+        "fc": 929,
+        "gain": 1.2,
+        "q": 2.75
+      },
+      {
+        "type": "PK",
+        "fc": 44,
+        "gain": -0.5,
+        "q": 2.16
+      },
+      {
+        "type": "PK",
+        "fc": 618,
+        "gain": -0.5,
+        "q": 2.86
+      }
+    ]
+  },
+  {
+    "name": "Apple AirPods Max",
+    "source": "oratory1990",
+    "preampDb": -4.7,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -3.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7273,
+        "gain": 3.6,
+        "q": 2.41
+      },
+      {
+        "type": "PK",
+        "fc": 218,
+        "gain": -2.9,
+        "q": 1.41
+      },
+      {
+        "type": "PK",
+        "fc": 1031,
+        "gain": -3.2,
+        "q": 0.99
+      },
+      {
+        "type": "PK",
+        "fc": 3185,
+        "gain": 3.1,
+        "q": 0.56
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -5.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 9508,
+        "gain": 2.7,
+        "q": 2.2
+      },
+      {
+        "type": "PK",
+        "fc": 66,
+        "gain": 0.6,
+        "q": 1.65
+      },
+      {
+        "type": "PK",
+        "fc": 4045,
+        "gain": 2.1,
+        "q": 5.82
+      },
+      {
+        "type": "PK",
+        "fc": 4834,
+        "gain": -1.8,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "Samsung Galaxy Buds2 Pro",
+    "source": "oratory1990",
+    "preampDb": -2.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -2.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7526,
+        "gain": 2.2,
+        "q": 2.78
+      },
+      {
+        "type": "PK",
+        "fc": 266,
+        "gain": -0.8,
+        "q": 1.35
+      },
+      {
+        "type": "PK",
+        "fc": 3426,
+        "gain": -2.3,
+        "q": 3.7
+      },
+      {
+        "type": "PK",
+        "fc": 64,
+        "gain": 2.2,
+        "q": 1.18
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -3.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8817,
+        "gain": 1.6,
+        "q": 2.28
+      },
+      {
+        "type": "PK",
+        "fc": 2283,
+        "gain": 1.2,
+        "q": 3.75
+      },
+      {
+        "type": "PK",
+        "fc": 4955,
+        "gain": -1.2,
+        "q": 5.11
+      },
+      {
+        "type": "PK",
+        "fc": 977,
+        "gain": 1.0,
+        "q": 5.18
+      }
+    ]
+  },
+  {
+    "name": "Samsung Galaxy Buds3 Pro",
+    "source": "Rtings",
+    "preampDb": -2.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -5.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 185,
+        "gain": -2.5,
+        "q": 0.8
+      },
+      {
+        "type": "PK",
+        "fc": 2105,
+        "gain": 1.9,
+        "q": 1.04
+      },
+      {
+        "type": "PK",
+        "fc": 539,
+        "gain": 2.2,
+        "q": 0.99
+      },
+      {
+        "type": "PK",
+        "fc": 37,
+        "gain": -0.9,
+        "q": 0.79
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -0.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5885,
+        "gain": -4.5,
+        "q": 3.94
+      },
+      {
+        "type": "PK",
+        "fc": 4086,
+        "gain": 2.6,
+        "q": 5.16
+      },
+      {
+        "type": "PK",
+        "fc": 7847,
+        "gain": -0.9,
+        "q": 1.95
+      },
+      {
+        "type": "PK",
+        "fc": 6672,
+        "gain": 2.9,
+        "q": 5.97
+      }
+    ]
+  },
+  {
+    "name": "Samsung Galaxy Buds FE",
+    "source": "Rtings",
+    "preampDb": -3.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -6.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 575,
+        "gain": 3.2,
+        "q": 1.44
+      },
+      {
+        "type": "PK",
+        "fc": 273,
+        "gain": -1.6,
+        "q": 1.56
+      },
+      {
+        "type": "PK",
+        "fc": 5988,
+        "gain": -4.2,
+        "q": 3.44
+      },
+      {
+        "type": "PK",
+        "fc": 3381,
+        "gain": 1.7,
+        "q": 2.73
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 3.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 80,
+        "gain": 1.4,
+        "q": 1.92
+      },
+      {
+        "type": "PK",
+        "fc": 1685,
+        "gain": -1.0,
+        "q": 2.32
+      },
+      {
+        "type": "PK",
+        "fc": 957,
+        "gain": 0.4,
+        "q": 2.59
+      },
+      {
+        "type": "PK",
+        "fc": 196,
+        "gain": -0.5,
+        "q": 3.79
+      }
+    ]
+  },
+  {
+    "name": "Google Pixel Buds Pro",
+    "source": "Rtings",
+    "preampDb": -6.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -5.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 9492,
+        "gain": 7.1,
+        "q": 2.32
+      },
+      {
+        "type": "PK",
+        "fc": 4876,
+        "gain": -3.0,
+        "q": 0.8
+      },
+      {
+        "type": "PK",
+        "fc": 202,
+        "gain": 7.2,
+        "q": 0.36
+      },
+      {
+        "type": "PK",
+        "fc": 232,
+        "gain": -8.4,
+        "q": 0.8
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 5.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 47,
+        "gain": -1.3,
+        "q": 2.25
+      },
+      {
+        "type": "PK",
+        "fc": 79,
+        "gain": 1.3,
+        "q": 2.59
+      },
+      {
+        "type": "PK",
+        "fc": 9248,
+        "gain": -3.4,
+        "q": 4.96
+      },
+      {
+        "type": "PK",
+        "fc": 1859,
+        "gain": -0.7,
+        "q": 3.29
+      }
+    ]
+  },
+  {
+    "name": "Bose QuietComfort 45",
+    "source": "oratory1990",
+    "preampDb": -2.2,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -1.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 161,
+        "gain": -2.2,
+        "q": 1.15
+      },
+      {
+        "type": "PK",
+        "fc": 5490,
+        "gain": -7.7,
+        "q": 2.06
+      },
+      {
+        "type": "PK",
+        "fc": 4242,
+        "gain": 3.5,
+        "q": 0.24
+      },
+      {
+        "type": "PK",
+        "fc": 2328,
+        "gain": -5.2,
+        "q": 2.15
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -7.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8352,
+        "gain": 2.9,
+        "q": 1.93
+      },
+      {
+        "type": "PK",
+        "fc": 390,
+        "gain": 0.5,
+        "q": 2.32
+      },
+      {
+        "type": "PK",
+        "fc": 6508,
+        "gain": -1.0,
+        "q": 5.04
+      },
+      {
+        "type": "PK",
+        "fc": 70,
+        "gain": -0.1,
+        "q": 1.97
+      }
+    ]
+  },
+  {
+    "name": "Bose QuietComfort Ultra Headphones",
+    "source": "Rtings",
+    "preampDb": -2.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -3.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5032,
+        "gain": 2.8,
+        "q": 3.69
+      },
+      {
+        "type": "PK",
+        "fc": 156,
+        "gain": 1.5,
+        "q": 1.61
+      },
+      {
+        "type": "PK",
+        "fc": 94,
+        "gain": -2.4,
+        "q": 2.32
+      },
+      {
+        "type": "PK",
+        "fc": 2373,
+        "gain": -2.8,
+        "q": 5.58
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 2.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1633,
+        "gain": 2.6,
+        "q": 3.51
+      },
+      {
+        "type": "PK",
+        "fc": 491,
+        "gain": -1.1,
+        "q": 2.5
+      },
+      {
+        "type": "PK",
+        "fc": 2194,
+        "gain": -1.0,
+        "q": 3.76
+      },
+      {
+        "type": "PK",
+        "fc": 36,
+        "gain": -0.5,
+        "q": 2.83
+      }
+    ]
+  },
+  {
+    "name": "Sennheiser Momentum 4 Wireless",
+    "source": "oratory1990",
+    "preampDb": -6.4,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -7.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 195,
+        "gain": -3.6,
+        "q": 1.22
+      },
+      {
+        "type": "PK",
+        "fc": 2393,
+        "gain": 6.1,
+        "q": 1.81
+      },
+      {
+        "type": "PK",
+        "fc": 1726,
+        "gain": 1.6,
+        "q": 1.71
+      },
+      {
+        "type": "PK",
+        "fc": 2893,
+        "gain": -3.2,
+        "q": 5.94
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 0.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 63,
+        "gain": 1.7,
+        "q": 2.86
+      },
+      {
+        "type": "PK",
+        "fc": 652,
+        "gain": 1.2,
+        "q": 2.25
+      },
+      {
+        "type": "PK",
+        "fc": 952,
+        "gain": -1.0,
+        "q": 3.69
+      },
+      {
+        "type": "PK",
+        "fc": 316,
+        "gain": -0.9,
+        "q": 3.46
+      }
+    ]
+  },
+  {
+    "name": "JBL Tune 770NC",
+    "source": "Rtings",
+    "preampDb": -2.5,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -3.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8989,
+        "gain": -4.6,
+        "q": 1.76
+      },
+      {
+        "type": "PK",
+        "fc": 1646,
+        "gain": 2.9,
+        "q": 1.03
+      },
+      {
+        "type": "PK",
+        "fc": 111,
+        "gain": 2.9,
+        "q": 1.24
+      },
+      {
+        "type": "PK",
+        "fc": 2845,
+        "gain": -2.6,
+        "q": 2.14
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 514,
+        "gain": -2.6,
+        "q": 2.09
+      },
+      {
+        "type": "PK",
+        "fc": 5044,
+        "gain": 3.0,
+        "q": 4.22
+      },
+      {
+        "type": "PK",
+        "fc": 806,
+        "gain": 1.4,
+        "q": 2.84
+      },
+      {
+        "type": "PK",
+        "fc": 6424,
+        "gain": -2.3,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "Redmi Buds 6 Pro (ANC on)",
+    "source": "Regan Cipher",
+    "preampDb": -5.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 3.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 931,
+        "gain": -1.8,
+        "q": 0.18
+      },
+      {
+        "type": "PK",
+        "fc": 6455,
+        "gain": 5.8,
+        "q": 1.23
+      },
+      {
+        "type": "PK",
+        "fc": 3431,
+        "gain": 4.5,
+        "q": 3.77
+      },
+      {
+        "type": "PK",
+        "fc": 66,
+        "gain": -3.0,
+        "q": 0.93
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 4.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1346,
+        "gain": 1.9,
+        "q": 2.34
+      },
+      {
+        "type": "PK",
+        "fc": 2262,
+        "gain": -1.5,
+        "q": 4.25
+      },
+      {
+        "type": "PK",
+        "fc": 893,
+        "gain": -1.1,
+        "q": 2.94
+      },
+      {
+        "type": "PK",
+        "fc": 304,
+        "gain": -0.6,
+        "q": 2.32
+      }
+    ]
+  },
+  {
+    "name": "Xiaomi Mi True Wireless Earbuds Basic 2",
+    "source": "Super Review",
+    "preampDb": -6.0,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -8.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 2044,
+        "gain": 3.8,
+        "q": 2.71
+      },
+      {
+        "type": "PK",
+        "fc": 161,
+        "gain": -3.1,
+        "q": 1.61
+      },
+      {
+        "type": "PK",
+        "fc": 848,
+        "gain": 2.2,
+        "q": 0.93
+      },
+      {
+        "type": "PK",
+        "fc": 4971,
+        "gain": 4.7,
+        "q": 4.19
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -5.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8366,
+        "gain": -5.5,
+        "q": 1.48
+      },
+      {
+        "type": "PK",
+        "fc": 5209,
+        "gain": 2.9,
+        "q": 0.73
+      },
+      {
+        "type": "PK",
+        "fc": 62,
+        "gain": 1.4,
+        "q": 3.19
+      },
+      {
+        "type": "PK",
+        "fc": 3247,
+        "gain": -5.2,
+        "q": 4.71
+      }
+    ]
+  },
+  {
+    "name": "Anker Soundcore Space Q45 (ANC on)",
+    "source": "oratory1990",
+    "preampDb": -5.5,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -6.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 3333,
+        "gain": 5.7,
+        "q": 3.43
+      },
+      {
+        "type": "PK",
+        "fc": 1078,
+        "gain": -2.8,
+        "q": 1.51
+      },
+      {
+        "type": "PK",
+        "fc": 125,
+        "gain": -2.5,
+        "q": 3.06
+      },
+      {
+        "type": "PK",
+        "fc": 8062,
+        "gain": 3.6,
+        "q": 2.99
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -3.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 65,
+        "gain": 1.3,
+        "q": 2.62
+      },
+      {
+        "type": "PK",
+        "fc": 319,
+        "gain": 1.1,
+        "q": 1.85
+      },
+      {
+        "type": "PK",
+        "fc": 590,
+        "gain": -1.5,
+        "q": 3.8
+      },
+      {
+        "type": "PK",
+        "fc": 5597,
+        "gain": -1.6,
+        "q": 5.88
+      }
+    ]
+  },
+  {
+    "name": "Anker Soundcore Life Q30 (ANC on)",
+    "source": "oratory1990",
+    "preampDb": -6.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -4.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 121,
+        "gain": -5.4,
+        "q": 0.9
+      },
+      {
+        "type": "PK",
+        "fc": 567,
+        "gain": 5.6,
+        "q": 0.83
+      },
+      {
+        "type": "PK",
+        "fc": 3625,
+        "gain": 5.9,
+        "q": 3.15
+      },
+      {
+        "type": "PK",
+        "fc": 497,
+        "gain": -9.2,
+        "q": 2.5
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -9.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7428,
+        "gain": 2.5,
+        "q": 1.17
+      },
+      {
+        "type": "PK",
+        "fc": 2469,
+        "gain": -1.2,
+        "q": 3.11
+      },
+      {
+        "type": "PK",
+        "fc": 33,
+        "gain": 1.2,
+        "q": 2.8
+      },
+      {
+        "type": "PK",
+        "fc": 52,
+        "gain": -1.0,
+        "q": 2.47
+      }
+    ]
+  },
+  {
+    "name": "Sennheiser HD 600",
+    "source": "oratory1990",
+    "preampDb": -6.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 6.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 125,
+        "gain": -2.7,
+        "q": 0.55
+      },
+      {
+        "type": "PK",
+        "fc": 8445,
+        "gain": 3.3,
+        "q": 1.61
+      },
+      {
+        "type": "PK",
+        "fc": 522,
+        "gain": 0.7,
+        "q": 1.02
+      },
+      {
+        "type": "PK",
+        "fc": 1298,
+        "gain": -1.2,
+        "q": 2.14
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -3.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 3158,
+        "gain": -1.8,
+        "q": 3.67
+      },
+      {
+        "type": "PK",
+        "fc": 2166,
+        "gain": 0.9,
+        "q": 3.32
+      },
+      {
+        "type": "PK",
+        "fc": 6639,
+        "gain": 2.2,
+        "q": 5.82
+      },
+      {
+        "type": "PK",
+        "fc": 5433,
+        "gain": -1.2,
+        "q": 5.7
+      }
+    ]
+  },
+  {
+    "name": "Sennheiser HD 650",
+    "source": "oratory1990",
+    "preampDb": -6.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 6.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8800,
+        "gain": 5.1,
+        "q": 1.42
+      },
+      {
+        "type": "PK",
+        "fc": 118,
+        "gain": -3.1,
+        "q": 0.5
+      },
+      {
+        "type": "PK",
+        "fc": 37,
+        "gain": 0.7,
+        "q": 3.96
+      },
+      {
+        "type": "PK",
+        "fc": 3169,
+        "gain": -1.7,
+        "q": 3.89
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -2.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1227,
+        "gain": -1.2,
+        "q": 2.53
+      },
+      {
+        "type": "PK",
+        "fc": 2055,
+        "gain": 1.2,
+        "q": 3.23
+      },
+      {
+        "type": "PK",
+        "fc": 587,
+        "gain": 0.4,
+        "q": 1.19
+      },
+      {
+        "type": "PK",
+        "fc": 5332,
+        "gain": -1.1,
+        "q": 5.75
+      }
+    ]
+  },
+  {
+    "name": "Sennheiser HD 560S",
+    "source": "oratory1990",
+    "preampDb": -6.6,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 9.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8983,
+        "gain": 4.4,
+        "q": 2.63
+      },
+      {
+        "type": "PK",
+        "fc": 54,
+        "gain": -5.4,
+        "q": 0.48
+      },
+      {
+        "type": "PK",
+        "fc": 1148,
+        "gain": -1.5,
+        "q": 2.38
+      },
+      {
+        "type": "PK",
+        "fc": 491,
+        "gain": 0.6,
+        "q": 1.23
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -3.9,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7451,
+        "gain": 2.0,
+        "q": 3.91
+      },
+      {
+        "type": "PK",
+        "fc": 4502,
+        "gain": -1.7,
+        "q": 6.0
+      },
+      {
+        "type": "PK",
+        "fc": 1937,
+        "gain": 0.9,
+        "q": 3.93
+      },
+      {
+        "type": "PK",
+        "fc": 5639,
+        "gain": -0.9,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "Sennheiser HD 800",
+    "source": "oratory1990",
+    "preampDb": -6.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 6.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1928,
+        "gain": 3.5,
+        "q": 1.28
+      },
+      {
+        "type": "PK",
+        "fc": 176,
+        "gain": -2.0,
+        "q": 0.58
+      },
+      {
+        "type": "PK",
+        "fc": 5764,
+        "gain": -7.8,
+        "q": 3.59
+      },
+      {
+        "type": "PK",
+        "fc": 22,
+        "gain": -0.4,
+        "q": 4.35
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 3534,
+        "gain": 1.4,
+        "q": 5.71
+      },
+      {
+        "type": "PK",
+        "fc": 3643,
+        "gain": -0.3,
+        "q": 4.55
+      },
+      {
+        "type": "PK",
+        "fc": 6708,
+        "gain": 1.2,
+        "q": 6.0
+      },
+      {
+        "type": "PK",
+        "fc": 1026,
+        "gain": -0.2,
+        "q": 2.62
+      }
+    ]
+  },
+  {
+    "name": "Beyerdynamic DT 770 Pro",
+    "source": "oratory1990",
+    "preampDb": -5.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -3.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 6430,
+        "gain": -4.2,
+        "q": 0.97
+      },
+      {
+        "type": "PK",
+        "fc": 3684,
+        "gain": 6.8,
+        "q": 2.88
+      },
+      {
+        "type": "PK",
+        "fc": 213,
+        "gain": 3.5,
+        "q": 2.46
+      },
+      {
+        "type": "PK",
+        "fc": 139,
+        "gain": -3.9,
+        "q": 4.92
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -5.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 93,
+        "gain": 3.5,
+        "q": 3.0
+      },
+      {
+        "type": "PK",
+        "fc": 9561,
+        "gain": 2.3,
+        "q": 1.86
+      },
+      {
+        "type": "PK",
+        "fc": 45,
+        "gain": -1.3,
+        "q": 1.74
+      },
+      {
+        "type": "PK",
+        "fc": 119,
+        "gain": -2.1,
+        "q": 5.83
+      }
+    ]
+  },
+  {
+    "name": "Beyerdynamic DT 990 Pro",
+    "source": "oratory1990",
+    "preampDb": -6.7,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 10.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 541,
+        "gain": 3.1,
+        "q": 0.52
+      },
+      {
+        "type": "PK",
+        "fc": 64,
+        "gain": -7.4,
+        "q": 0.38
+      },
+      {
+        "type": "PK",
+        "fc": 7731,
+        "gain": -4.6,
+        "q": 1.06
+      },
+      {
+        "type": "PK",
+        "fc": 640,
+        "gain": 0.6,
+        "q": 2.47
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -9.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7136,
+        "gain": 3.1,
+        "q": 2.08
+      },
+      {
+        "type": "PK",
+        "fc": 5897,
+        "gain": -4.8,
+        "q": 5.3
+      },
+      {
+        "type": "PK",
+        "fc": 4193,
+        "gain": 1.1,
+        "q": 1.51
+      },
+      {
+        "type": "PK",
+        "fc": 9436,
+        "gain": 2.7,
+        "q": 3.53
+      }
+    ]
+  },
+  {
+    "name": "Beyerdynamic DT 1990 (balanced earpads)",
+    "source": "oratory1990",
+    "preampDb": -4.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 3.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 206,
+        "gain": -3.8,
+        "q": 0.38
+      },
+      {
+        "type": "PK",
+        "fc": 2099,
+        "gain": 2.5,
+        "q": 2.08
+      },
+      {
+        "type": "PK",
+        "fc": 787,
+        "gain": 3.3,
+        "q": 0.75
+      },
+      {
+        "type": "PK",
+        "fc": 4397,
+        "gain": 4.2,
+        "q": 4.53
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -5.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7240,
+        "gain": -2.1,
+        "q": 3.48
+      },
+      {
+        "type": "PK",
+        "fc": 54,
+        "gain": -0.4,
+        "q": 1.48
+      },
+      {
+        "type": "PK",
+        "fc": 85,
+        "gain": 0.6,
+        "q": 2.98
+      },
+      {
+        "type": "PK",
+        "fc": 4716,
+        "gain": 1.0,
+        "q": 5.98
+      }
+    ]
+  },
+  {
+    "name": "Audio-Technica ATH-M50x",
+    "source": "oratory1990",
+    "preampDb": -3.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 0.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 156,
+        "gain": -5.2,
+        "q": 0.73
+      },
+      {
+        "type": "PK",
+        "fc": 326,
+        "gain": 5.3,
+        "q": 1.59
+      },
+      {
+        "type": "PK",
+        "fc": 7077,
+        "gain": 2.8,
+        "q": 2.22
+      },
+      {
+        "type": "PK",
+        "fc": 3483,
+        "gain": 2.1,
+        "q": 5.82
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 45,
+        "gain": -1.1,
+        "q": 1.9
+      },
+      {
+        "type": "PK",
+        "fc": 66,
+        "gain": 1.4,
+        "q": 3.59
+      },
+      {
+        "type": "PK",
+        "fc": 787,
+        "gain": -0.5,
+        "q": 1.79
+      },
+      {
+        "type": "PK",
+        "fc": 1640,
+        "gain": 0.9,
+        "q": 3.41
+      }
+    ]
+  },
+  {
+    "name": "Sony MDR-7506",
+    "source": "oratory1990",
+    "preampDb": -5.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 10.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5435,
+        "gain": -3.8,
+        "q": 0.9
+      },
+      {
+        "type": "PK",
+        "fc": 847,
+        "gain": 1.9,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 230,
+        "gain": 3.7,
+        "q": 2.08
+      },
+      {
+        "type": "PK",
+        "fc": 48,
+        "gain": -9.5,
+        "q": 0.52
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 3.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7530,
+        "gain": -1.4,
+        "q": 3.26
+      },
+      {
+        "type": "PK",
+        "fc": 2916,
+        "gain": -1.9,
+        "q": 5.57
+      },
+      {
+        "type": "PK",
+        "fc": 3748,
+        "gain": 2.6,
+        "q": 5.91
+      },
+      {
+        "type": "PK",
+        "fc": 4456,
+        "gain": -1.6,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "Philips SHP9500",
+    "source": "oratory1990",
+    "preampDb": -6.4,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 6.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5734,
+        "gain": -5.7,
+        "q": 2.84
+      },
+      {
+        "type": "PK",
+        "fc": 110,
+        "gain": -3.0,
+        "q": 0.81
+      },
+      {
+        "type": "PK",
+        "fc": 2130,
+        "gain": 3.7,
+        "q": 2.76
+      },
+      {
+        "type": "PK",
+        "fc": 412,
+        "gain": 1.0,
+        "q": 1.39
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -2.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1113,
+        "gain": -0.6,
+        "q": 2.07
+      },
+      {
+        "type": "PK",
+        "fc": 7370,
+        "gain": 2.1,
+        "q": 5.98
+      },
+      {
+        "type": "PK",
+        "fc": 4477,
+        "gain": -1.7,
+        "q": 6.0
+      },
+      {
+        "type": "PK",
+        "fc": 3566,
+        "gain": 1.3,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "AKG K371",
+    "source": "oratory1990",
+    "preampDb": -5.6,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -2.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 182,
+        "gain": -2.3,
+        "q": 1.23
+      },
+      {
+        "type": "PK",
+        "fc": 4038,
+        "gain": 5.0,
+        "q": 3.6
+      },
+      {
+        "type": "PK",
+        "fc": 67,
+        "gain": 3.1,
+        "q": 1.41
+      },
+      {
+        "type": "PK",
+        "fc": 1066,
+        "gain": -0.8,
+        "q": 2.57
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 2.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 5564,
+        "gain": -1.6,
+        "q": 3.89
+      },
+      {
+        "type": "PK",
+        "fc": 4232,
+        "gain": 0.9,
+        "q": 5.03
+      },
+      {
+        "type": "PK",
+        "fc": 524,
+        "gain": 0.3,
+        "q": 1.66
+      },
+      {
+        "type": "PK",
+        "fc": 2048,
+        "gain": 0.5,
+        "q": 4.67
+      }
+    ]
+  },
+  {
+    "name": "AKG K702",
+    "source": "oratory1990",
+    "preampDb": -6.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 7.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 119,
+        "gain": -2.7,
+        "q": 0.23
+      },
+      {
+        "type": "PK",
+        "fc": 9459,
+        "gain": 3.2,
+        "q": 3.19
+      },
+      {
+        "type": "PK",
+        "fc": 730,
+        "gain": 3.2,
+        "q": 1.22
+      },
+      {
+        "type": "PK",
+        "fc": 2241,
+        "gain": -3.5,
+        "q": 3.8
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 3721,
+        "gain": 3.4,
+        "q": 2.02
+      },
+      {
+        "type": "PK",
+        "fc": 5483,
+        "gain": -4.7,
+        "q": 4.79
+      },
+      {
+        "type": "PK",
+        "fc": 2633,
+        "gain": -2.0,
+        "q": 5.29
+      },
+      {
+        "type": "PK",
+        "fc": 56,
+        "gain": -0.6,
+        "q": 2.62
+      }
+    ]
+  },
+  {
+    "name": "Focal Clear",
+    "source": "oratory1990",
+    "preampDb": -5.8,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 7.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8789,
+        "gain": 4.5,
+        "q": 1.48
+      },
+      {
+        "type": "PK",
+        "fc": 1236,
+        "gain": -3.8,
+        "q": 2.26
+      },
+      {
+        "type": "PK",
+        "fc": 73,
+        "gain": -3.6,
+        "q": 0.36
+      },
+      {
+        "type": "PK",
+        "fc": 4557,
+        "gain": 3.8,
+        "q": 4.14
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.6,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 2219,
+        "gain": 2.0,
+        "q": 3.33
+      },
+      {
+        "type": "PK",
+        "fc": 3136,
+        "gain": -1.1,
+        "q": 3.33
+      },
+      {
+        "type": "PK",
+        "fc": 1563,
+        "gain": -0.9,
+        "q": 4.71
+      },
+      {
+        "type": "PK",
+        "fc": 5934,
+        "gain": -0.8,
+        "q": 6.0
+      }
+    ]
+  },
+  {
+    "name": "Focal Bathys",
+    "source": "oratory1990",
+    "preampDb": -3.9,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 642,
+        "gain": -3.5,
+        "q": 0.24
+      },
+      {
+        "type": "PK",
+        "fc": 831,
+        "gain": 7.1,
+        "q": 1.99
+      },
+      {
+        "type": "PK",
+        "fc": 4157,
+        "gain": 3.6,
+        "q": 1.67
+      },
+      {
+        "type": "PK",
+        "fc": 2185,
+        "gain": 4.3,
+        "q": 3.03
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": 0.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 86,
+        "gain": -0.3,
+        "q": 0.96
+      },
+      {
+        "type": "PK",
+        "fc": 199,
+        "gain": 0.5,
+        "q": 1.78
+      },
+      {
+        "type": "PK",
+        "fc": 2995,
+        "gain": -0.6,
+        "q": 4.09
+      },
+      {
+        "type": "PK",
+        "fc": 381,
+        "gain": -0.4,
+        "q": 2.53
+      }
+    ]
+  },
+  {
+    "name": "HIFIMAN Sundara (post-2020 earpads)",
+    "source": "oratory1990",
+    "preampDb": -6.6,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 8.9,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 56,
+        "gain": -4.5,
+        "q": 0.4
+      },
+      {
+        "type": "PK",
+        "fc": 971,
+        "gain": -1.8,
+        "q": 1.62
+      },
+      {
+        "type": "PK",
+        "fc": 2115,
+        "gain": 2.1,
+        "q": 2.21
+      },
+      {
+        "type": "PK",
+        "fc": 8270,
+        "gain": 1.4,
+        "q": 0.96
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -3.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 246,
+        "gain": -0.6,
+        "q": 1.21
+      },
+      {
+        "type": "PK",
+        "fc": 128,
+        "gain": 0.7,
+        "q": 1.44
+      },
+      {
+        "type": "PK",
+        "fc": 59,
+        "gain": -0.6,
+        "q": 2.26
+      },
+      {
+        "type": "PK",
+        "fc": 35,
+        "gain": 0.2,
+        "q": 1.56
+      }
+    ]
+  },
+  {
+    "name": "Meze 99 Classics",
+    "source": "oratory1990",
+    "preampDb": -5.6,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -2.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 232,
+        "gain": -20.0,
+        "q": 0.62
+      },
+      {
+        "type": "PK",
+        "fc": 3754,
+        "gain": 11.5,
+        "q": 1.48
+      },
+      {
+        "type": "PK",
+        "fc": 320,
+        "gain": 15.7,
+        "q": 0.55
+      },
+      {
+        "type": "PK",
+        "fc": 4636,
+        "gain": -10.1,
+        "q": 1.53
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1026,
+        "gain": 3.3,
+        "q": 3.11
+      },
+      {
+        "type": "PK",
+        "fc": 633,
+        "gain": -1.5,
+        "q": 0.74
+      },
+      {
+        "type": "PK",
+        "fc": 9590,
+        "gain": 2.3,
+        "q": 3.0
+      },
+      {
+        "type": "PK",
+        "fc": 379,
+        "gain": 2.1,
+        "q": 3.96
+      }
+    ]
+  },
+  {
+    "name": "Moondrop Aria",
+    "source": "oratory1990",
+    "preampDb": -3.4,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.2,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 164,
+        "gain": -2.6,
+        "q": 0.92
+      },
+      {
+        "type": "PK",
+        "fc": 6460,
+        "gain": 3.5,
+        "q": 2.43
+      },
+      {
+        "type": "PK",
+        "fc": 659,
+        "gain": 1.4,
+        "q": 1.59
+      },
+      {
+        "type": "PK",
+        "fc": 3108,
+        "gain": 0.5,
+        "q": 1.51
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -5.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8665,
+        "gain": 2.1,
+        "q": 2.79
+      },
+      {
+        "type": "PK",
+        "fc": 1408,
+        "gain": -0.5,
+        "q": 2.3
+      },
+      {
+        "type": "PK",
+        "fc": 54,
+        "gain": 0.9,
+        "q": 5.32
+      },
+      {
+        "type": "PK",
+        "fc": 31,
+        "gain": -0.4,
+        "q": 2.21
+      }
+    ]
+  },
+  {
+    "name": "Moondrop Chu",
+    "source": "oratory1990",
+    "preampDb": -2.2,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 0.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 8728,
+        "gain": 2.3,
+        "q": 2.4
+      },
+      {
+        "type": "PK",
+        "fc": 660,
+        "gain": 1.2,
+        "q": 1.92
+      },
+      {
+        "type": "PK",
+        "fc": 165,
+        "gain": -1.2,
+        "q": 1.08
+      },
+      {
+        "type": "PK",
+        "fc": 69,
+        "gain": 1.7,
+        "q": 1.26
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -2.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1470,
+        "gain": -1.1,
+        "q": 1.68
+      },
+      {
+        "type": "PK",
+        "fc": 942,
+        "gain": 0.7,
+        "q": 2.78
+      },
+      {
+        "type": "PK",
+        "fc": 4153,
+        "gain": 0.6,
+        "q": 3.72
+      },
+      {
+        "type": "PK",
+        "fc": 2772,
+        "gain": -0.5,
+        "q": 3.46
+      }
+    ]
+  },
+  {
+    "name": "Moondrop Blessing 2",
+    "source": "oratory1990",
+    "preampDb": -3.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 3.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 1788,
+        "gain": -3.0,
+        "q": 0.66
+      },
+      {
+        "type": "PK",
+        "fc": 820,
+        "gain": 2.2,
+        "q": 1.2
+      },
+      {
+        "type": "PK",
+        "fc": 183,
+        "gain": -1.4,
+        "q": 0.98
+      },
+      {
+        "type": "PK",
+        "fc": 4409,
+        "gain": 2.4,
+        "q": 0.47
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 4129,
+        "gain": 0.9,
+        "q": 3.28
+      },
+      {
+        "type": "PK",
+        "fc": 2785,
+        "gain": -0.8,
+        "q": 3.98
+      },
+      {
+        "type": "PK",
+        "fc": 1939,
+        "gain": 0.5,
+        "q": 3.63
+      },
+      {
+        "type": "PK",
+        "fc": 1358,
+        "gain": -0.4,
+        "q": 4.13
+      }
+    ]
+  },
+  {
+    "name": "Truthear Hexa",
+    "source": "oratory1990",
+    "preampDb": -3.2,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 4844,
+        "gain": 3.4,
+        "q": 1.81
+      },
+      {
+        "type": "PK",
+        "fc": 199,
+        "gain": -1.9,
+        "q": 1.54
+      },
+      {
+        "type": "PK",
+        "fc": 62,
+        "gain": 1.6,
+        "q": 1.05
+      },
+      {
+        "type": "PK",
+        "fc": 3160,
+        "gain": -2.1,
+        "q": 3.72
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 707,
+        "gain": 1.0,
+        "q": 1.89
+      },
+      {
+        "type": "PK",
+        "fc": 6318,
+        "gain": 1.6,
+        "q": 5.54
+      },
+      {
+        "type": "PK",
+        "fc": 349,
+        "gain": -0.5,
+        "q": 2.22
+      },
+      {
+        "type": "PK",
+        "fc": 2113,
+        "gain": 0.6,
+        "q": 3.41
+      }
+    ]
+  },
+  {
+    "name": "Truthear x Crinacle Zero",
+    "source": "oratory1990",
+    "preampDb": -4.3,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 6.7,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 254,
+        "gain": 3.6,
+        "q": 0.38
+      },
+      {
+        "type": "PK",
+        "fc": 71,
+        "gain": -7.3,
+        "q": 0.42
+      },
+      {
+        "type": "PK",
+        "fc": 4967,
+        "gain": -2.5,
+        "q": 3.55
+      },
+      {
+        "type": "PK",
+        "fc": 2574,
+        "gain": -1.4,
+        "q": 1.07
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -2.1,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 352,
+        "gain": -0.6,
+        "q": 2.27
+      },
+      {
+        "type": "PK",
+        "fc": 658,
+        "gain": 0.6,
+        "q": 2.25
+      },
+      {
+        "type": "PK",
+        "fc": 207,
+        "gain": 0.6,
+        "q": 3.05
+      },
+      {
+        "type": "PK",
+        "fc": 1186,
+        "gain": -0.4,
+        "q": 2.72
+      }
+    ]
+  },
+  {
+    "name": "Truthear x Crinacle Zero RED",
+    "source": "oratory1990",
+    "preampDb": -2.1,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.5,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 6163,
+        "gain": 2.2,
+        "q": 2.44
+      },
+      {
+        "type": "PK",
+        "fc": 341,
+        "gain": -1.0,
+        "q": 1.46
+      },
+      {
+        "type": "PK",
+        "fc": 70,
+        "gain": 1.0,
+        "q": 0.61
+      },
+      {
+        "type": "PK",
+        "fc": 1284,
+        "gain": -0.6,
+        "q": 2.04
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.8,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 2432,
+        "gain": 0.7,
+        "q": 2.98
+      },
+      {
+        "type": "PK",
+        "fc": 3588,
+        "gain": -0.6,
+        "q": 3.06
+      },
+      {
+        "type": "PK",
+        "fc": 8541,
+        "gain": 1.1,
+        "q": 3.84
+      },
+      {
+        "type": "PK",
+        "fc": 769,
+        "gain": 0.2,
+        "q": 3.01
+      }
+    ]
+  },
+  {
+    "name": "KZ ZSN Pro",
+    "source": "crinacle",
+    "preampDb": -3.4,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": 1.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 159,
+        "gain": -3.5,
+        "q": 0.65
+      },
+      {
+        "type": "PK",
+        "fc": 800,
+        "gain": 4.0,
+        "q": 0.86
+      },
+      {
+        "type": "PK",
+        "fc": 2280,
+        "gain": -3.5,
+        "q": 1.3
+      },
+      {
+        "type": "PK",
+        "fc": 3292,
+        "gain": 4.6,
+        "q": 4.16
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -4.0,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 4774,
+        "gain": -5.1,
+        "q": 4.96
+      },
+      {
+        "type": "PK",
+        "fc": 6507,
+        "gain": 3.7,
+        "q": 5.13
+      },
+      {
+        "type": "PK",
+        "fc": 8713,
+        "gain": 2.8,
+        "q": 3.19
+      },
+      {
+        "type": "PK",
+        "fc": 3916,
+        "gain": 2.3,
+        "q": 5.89
+      }
+    ]
+  },
+  {
+    "name": "7Hz Salnotes Zero",
+    "source": "oratory1990",
+    "preampDb": -2.5,
+    "filters": [
+      {
+        "type": "LSC",
+        "fc": 105,
+        "gain": -0.4,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 7148,
+        "gain": 2.5,
+        "q": 1.39
+      },
+      {
+        "type": "PK",
+        "fc": 186,
+        "gain": -1.3,
+        "q": 1.35
+      },
+      {
+        "type": "PK",
+        "fc": 65,
+        "gain": 1.7,
+        "q": 1.11
+      },
+      {
+        "type": "PK",
+        "fc": 1677,
+        "gain": -1.1,
+        "q": 1.82
+      },
+      {
+        "type": "HSC",
+        "fc": 10000,
+        "gain": -1.3,
+        "q": 0.7
+      },
+      {
+        "type": "PK",
+        "fc": 857,
+        "gain": 0.9,
+        "q": 1.64
+      },
+      {
+        "type": "PK",
+        "fc": 9824,
+        "gain": 0.9,
+        "q": 1.98
+      },
+      {
+        "type": "PK",
+        "fc": 3316,
+        "gain": -0.6,
+        "q": 2.5
+      },
+      {
+        "type": "PK",
+        "fc": 1261,
+        "gain": -0.7,
+        "q": 3.34
+      }
+    ]
+  }
+]

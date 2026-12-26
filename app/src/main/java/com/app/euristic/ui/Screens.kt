@@ -1,0 +1,833 @@
+package com.app.euristic.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.euristic.data.ListeningStats
+import java.time.LocalDate
+import java.time.ZoneId
+import com.app.euristic.R
+import com.app.euristic.data.Playlist
+import com.app.euristic.data.Song
+import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import compose.icons.Ionicons
+import compose.icons.ionicons.Outline
+import compose.icons.ionicons.outline.AlbumsOutline
+import compose.icons.ionicons.outline.DownloadOutline
+import compose.icons.ionicons.outline.FlameOutline
+import compose.icons.ionicons.outline.HeartOutline
+import compose.icons.ionicons.outline.MusicalNotesOutline
+import compose.icons.ionicons.outline.TimeOutline
+import java.text.DateFormat
+import java.util.Date
+
+@Composable
+fun HomeScreen(
+    vm: AppViewModel,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onSongMenu: (Song) -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    fixtureStreakSheet: Boolean = false,
+) {
+    val sections by vm.homeSections.collectAsStateWithLifecycle()
+    val loading by vm.homeLoading.collectAsStateWithLifecycle()
+    val error by vm.homeError.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val local by vm.localSongs.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var showStreakSheet by rememberSaveable { mutableStateOf(fixtureStreakSheet) }
+    val streakState by vm.library.streak.collectAsStateWithLifecycle()
+    val streak = remember(history, streakState) {
+        val summary = ListeningStats.streakSummary(
+            history, streakState, ZoneId.systemDefault(), LocalDate.now(),
+        )
+        StreakStats(
+            current = summary.current,
+            longest = summary.longest,
+            musicDays = summary.musicDays,
+            recoveryLeft = summary.recoveryTokens,
+            listenedToday = summary.listenedToday,
+        )
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val dateText = remember(locale) {
+        DateFormat.getDateInstance(DateFormat.FULL, locale).format(Date())
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("home_screen"),
+        contentPadding = PaddingValues(
+            start = 16.dp, end = 16.dp, top = 16.dp,
+            bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        dateText,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).testTag("home_date"),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Surface(
+                        shape = Capsule(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(Capsule())
+                            .clickable {
+                                val pool = (favorites + history.map { it.song } + local)
+                                    .distinctBy { it.id }
+                                if (pool.isEmpty()) {
+                                    vm.showMessageRes(R.string.home_shuffle_empty)
+                                } else {
+                                    vm.play(pool.shuffled(), 0)
+                                }
+                            }
+                            .testTag("home_shuffle"),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text(stringResource(R.string.home_shuffle), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(R.string.tab_home),
+                    style = MaterialTheme.typography.displayMedium,
+                )
+                Text(
+                    stringResource(R.string.home_greeting),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (settings.showStreak) {
+            item {
+                StreakCard(
+                    streak = streak,
+                    animate = settings.streakAnimation,
+                    onClick = { showStreakSheet = true },
+                )
+            }
+        }
+        if (history.isNotEmpty()) {
+            item {
+                SectionTitle(stringResource(R.string.home_recent))
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(history.take(12), key = { it.song.id }) { entry ->
+                        SongCard(entry.song, isCurrent = playerState.current?.id == entry.song.id) {
+                            vm.play(history.map { it.song }, history.indexOf(entry))
+                        }
+                    }
+                }
+            }
+        }
+        if (favorites.isNotEmpty()) {
+            item {
+                SectionTitle(stringResource(R.string.home_favorites))
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(favorites.take(12), key = { it.id }) { song ->
+                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                            vm.play(favorites, favorites.indexOf(song))
+                        }
+                    }
+                }
+            }
+        }
+        if (local.isNotEmpty()) {
+            item {
+                SectionTitle(stringResource(R.string.home_local))
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(local.take(12), key = { it.id }) { song ->
+                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                            vm.play(local, local.indexOf(song))
+                        }
+                    }
+                }
+            }
+        }
+        when {
+            loading && sections.isEmpty() -> item {
+                Column(
+                    Modifier.fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.home_loading))
+                }
+            }
+            error != null && sections.isEmpty() -> item {
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        if (error == "offline") stringResource(R.string.error_offline)
+                        else stringResource(R.string.home_error),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { vm.loadHome() }) { Text(stringResource(R.string.retry)) }
+                }
+            }
+        }
+        items(sections, key = { it.title }) { section ->
+            Column {
+                SectionTitle(section.title)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(section.songs, key = { _, song -> song.id }) { index, song ->
+                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                            vm.play(section.songs, index)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showStreakSheet) {
+        StreakSheet(vm = vm, streak = streak, onDismiss = { showStreakSheet = false })
+    }
+}
+
+@Composable
+private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedRectangle(26.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable { onClick() }
+            .padding(18.dp)
+            .testTag("streak_card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StreakFlame(lit = streak.listenedToday, animate = animate)
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                streak.current.toString(),
+                style = MaterialTheme.typography.displayMedium,
+            )
+            Text(
+                pluralStringResource(R.plurals.streak_days_plurals, streak.current, streak.current),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val levelName = stringResource(
+        when (streak.level) {
+            2 -> R.string.streak_level_bonfire
+            1 -> R.string.streak_level_campfire
+            else -> R.string.streak_level_torch
+        },
+    )
+    val nextLevelName = stringResource(
+        when (streak.level) {
+            0 -> R.string.streak_level_campfire
+            else -> R.string.streak_level_bonfire
+        },
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.testTag("streak_sheet"),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StreakFlame(lit = streak.listenedToday, animate = settings.streakAnimation)
+                Spacer(Modifier.width(18.dp))
+                Column {
+                    Text(levelName, style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(streak.current.toString(), style = MaterialTheme.typography.displayMedium)
+                    Text(
+                        pluralStringResource(R.plurals.streak_days_plurals, streak.current, streak.current),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+            Text(
+                stringResource(if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (streak.level < 2) {
+                Text(
+                    stringResource(R.string.streak_next_level, streak.daysToNextLevel, nextLevelName),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                LinearProgressIndicator(
+                    progress = { streak.levelProgress },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(Capsule())
+                        .testTag("streak_progress"),
+                    color = EmberOrange,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedRectangle(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                StreakStat(streak.longest.toString(), stringResource(R.string.streak_longest))
+                StreakStat(streak.musicDays.toString(), stringResource(R.string.streak_music_days))
+                StreakStat(streak.recoveryLeft.toString(), stringResource(R.string.streak_recovery))
+            }
+            Text(
+                stringResource(R.string.streak_info),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.streak_show_home), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge)
+                LiquidGlassSwitch(
+                    checked = settings.showStreak,
+                    onCheckedChange = { v -> vm.updateSettings { it.copy(showStreak = v) } },
+                    testTag = "switch_show_streak",
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.streak_animation), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge)
+                LiquidGlassSwitch(
+                    checked = settings.streakAnimation,
+                    onCheckedChange = { v -> vm.updateSettings { it.copy(streakAnimation = v) } },
+                    testTag = "switch_streak_animation",
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun StreakStat(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall)
+        Text(label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+fun SongCard(song: Song, isCurrent: Boolean = false, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .clip(RoundedRectangle(20.dp))
+            .clickable { onClick() }
+            .padding(6.dp)
+            .testTag("song_card_${song.id}"),
+    ) {
+        Box {
+            Artwork(song, Modifier.size(136.dp), corner = 20)
+            if (isCurrent) {
+                Surface(
+                    shape = Capsule(),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.now_playing),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(6.dp).size(18.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            song.artist, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun SearchScreen(
+    vm: AppViewModel,
+    onSongMenu: (Song) -> Unit,
+    onBack: () -> Unit,
+    initialQuery: String = "",
+    bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+) {
+    var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    val results by vm.searchResults.collectAsStateWithLifecycle()
+    val localResults by vm.searchLocal.collectAsStateWithLifecycle()
+    val searching by vm.searching.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) vm.search(initialQuery)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    Column(Modifier.fillMaxSize().padding(top = 12.dp).testTag("search_screen")) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("search_back")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it; vm.search(it) },
+                modifier = Modifier.weight(1f).focusRequester(focusRequester).testTag("search_field"),
+                placeholder = { Text(stringResource(R.string.search_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    when {
+                        searching -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        query.isNotEmpty() -> IconButton(
+                            onClick = { query = ""; vm.search("") },
+                            modifier = Modifier.testTag("search_clear"),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_search))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            query.isBlank() ->
+                EmptyState(stringResource(R.string.search_empty_title), stringResource(R.string.search_empty_body))
+            !searching && results.isEmpty() && localResults.isEmpty() ->
+                EmptyState(stringResource(R.string.search_no_results, query), stringResource(R.string.search_empty_body))
+            else -> LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 8.dp, end = 8.dp,
+                    bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+                ),
+            ) {
+                if (localResults.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.search_local_section)) }
+                    itemsIndexed(localResults, key = { _, s -> s.id }) { index, song ->
+                        SongRow(
+                            song = song,
+                            isCurrent = playerState.current?.id == song.id,
+                            isFavorite = favorites.any { it.id == song.id },
+                            onClick = { vm.play(localResults, index) },
+                            onMore = { onSongMenu(song) },
+                        )
+                    }
+                }
+                if (results.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.search_online_section)) }
+                    itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
+                        SongRow(
+                            song = song,
+                            isCurrent = playerState.current?.id == song.id,
+                            isFavorite = favorites.any { it.id == song.id },
+                            isDownloaded = downloads.any { it.id == song.id },
+                            onClick = { vm.play(results, index) },
+                            onMore = { onSongMenu(song) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LibraryScreen(
+    vm: AppViewModel,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onOpenSongs: (String, List<Song>) -> Unit,
+    onSongMenu: (Song) -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+) {
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val local by vm.localSongs.collectAsStateWithLifecycle()
+    var showCreate by rememberSaveable { mutableStateOf(false) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("") }
+
+    val mostPlayed = remember(history) { history.sortedByDescending { it.playCount }.map { it.song } }
+    val recent = remember(history) { history.map { it.song } }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("library_screen"),
+        contentPadding = PaddingValues(
+            start = 16.dp, end = 16.dp, top = 16.dp,
+            bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.tab_library),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { showCreate = true }, modifier = Modifier.testTag("library_create")) {
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.create_playlist))
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it },
+                modifier = Modifier.fillMaxWidth().testTag("library_filter"),
+                placeholder = { Text(stringResource(R.string.filter_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+            )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LibraryEntry(Ionicons.Outline.HeartOutline, stringResource(R.string.library_favorites), favorites.size) {
+                    onOpenSongs("favorites", favorites)
+                }
+                LibraryEntry(Ionicons.Outline.DownloadOutline, stringResource(R.string.library_downloads), downloads.size) {
+                    onOpenSongs("downloads", downloads)
+                }
+                LibraryEntry(Ionicons.Outline.MusicalNotesOutline, stringResource(R.string.library_local), local.size) {
+                    onOpenSongs("local", local)
+                }
+                LibraryEntry(Ionicons.Outline.TimeOutline, stringResource(R.string.library_history), history.size) {
+                    onOpenSongs("history", recent)
+                }
+                LibraryEntry(Ionicons.Outline.FlameOutline, stringResource(R.string.library_most_played), mostPlayed.size) {
+                    onOpenSongs("most", mostPlayed)
+                }
+                LibraryEntry(Ionicons.Outline.AlbumsOutline, stringResource(R.string.library_smart), mostPlayed.size + recent.size) {
+                    onOpenSongs("smart", (mostPlayed + recent).distinctBy { it.id })
+                }
+            }
+        }
+        item { SectionTitle(stringResource(R.string.library_playlists)) }
+        val visiblePlaylists = playlists.filter {
+            filter.isBlank() || it.name.contains(filter, ignoreCase = true)
+        }
+        if (visiblePlaylists.isEmpty()) {
+            item { EmptyState(stringResource(R.string.library_playlists), stringResource(R.string.library_empty)) }
+        }
+        items(visiblePlaylists, key = { it.id }) { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedRectangle(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpenPlaylist(playlist) }
+                    .padding(12.dp)
+                    .testTag("playlist_${playlist.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (playlist.songs.isNotEmpty()) {
+                    Artwork(playlist.songs.first(), Modifier.size(56.dp), corner = 16)
+                } else {
+                    Box(
+                        Modifier.size(56.dp).clip(RoundedRectangle(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(playlist.name, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showCreate) {
+        AlertDialog(
+            onDismissRequest = { showCreate = false },
+            title = { Text(stringResource(R.string.create_playlist)) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text(stringResource(R.string.playlist_name)) },
+                    placeholder = { Text(stringResource(R.string.create_playlist_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.testTag("playlist_name_field"),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newName.isNotBlank()) vm.library.createPlaylist(newName.trim())
+                    newName = ""
+                    showCreate = false
+                }) { Text(stringResource(R.string.create)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreate = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryEntry(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedRectangle(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable { onClick() }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+            pluralStringResource(R.plurals.songs_count_plurals, count, count),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun SongListScreen(
+    title: String,
+    songs: List<Song>,
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onSongMenu: (Song) -> Unit,
+    playlist: Playlist? = null,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+) {
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    var sort by rememberSaveable { mutableStateOf("recent") }
+    var showRename by rememberSaveable { mutableStateOf(false) }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
+    var renameText by rememberSaveable(playlist?.id) { mutableStateOf(playlist?.name.orEmpty()) }
+    val sorted = remember(songs, sort) {
+        when (sort) {
+            "title" -> songs.sortedBy { it.title.lowercase() }
+            "artist" -> songs.sortedBy { it.artist.lowercase() }
+            else -> songs
+        }
+    }
+    Column(Modifier.fillMaxSize().testTag("song_list_screen")) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("song_list_back")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    pluralStringResource(R.plurals.songs_count_plurals, songs.size, songs.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (playlist != null) {
+                TextButton(onClick = { showRename = true }, modifier = Modifier.testTag("playlist_rename")) {
+                    Text(stringResource(R.string.rename))
+                }
+                TextButton(onClick = { showDelete = true }, modifier = Modifier.testTag("playlist_delete")) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (songs.isNotEmpty()) {
+                Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.testTag("song_list_play")) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.play))
+                }
+            }
+        }
+        Row(
+            Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(selected = sort == "recent", onClick = { sort = "recent" },
+                label = { Text(stringResource(R.string.sort_recent)) })
+            FilterChip(selected = sort == "title", onClick = { sort = "title" },
+                label = { Text(stringResource(R.string.sort_title)) })
+            FilterChip(selected = sort == "artist", onClick = { sort = "artist" },
+                label = { Text(stringResource(R.string.sort_artist)) })
+        }
+        Spacer(Modifier.height(8.dp))
+        if (songs.isEmpty()) {
+            EmptyState(title, stringResource(R.string.library_empty))
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 8.dp, end = 8.dp,
+                    bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+                ),
+            ) {
+                itemsIndexed(sorted, key = { _, s -> s.id }) { index, song ->
+                    SongRow(
+                        song = song,
+                        isCurrent = playerState.current?.id == song.id,
+                        isFavorite = favorites.any { it.id == song.id },
+                        isDownloaded = downloads.any { it.id == song.id },
+                        onClick = { vm.play(sorted, index) },
+                        onMore = { onSongMenu(song) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showRename && playlist != null) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text(stringResource(R.string.rename)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText, onValueChange = { renameText = it },
+                    label = { Text(stringResource(R.string.playlist_name)) }, singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (renameText.isNotBlank()) vm.library.renamePlaylist(playlist.id, renameText.trim())
+                    showRename = false
+                }) { Text(stringResource(R.string.confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    if (showDelete && playlist != null) {
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text(stringResource(R.string.playlist_delete_title)) },
+            text = { Text(stringResource(R.string.playlist_delete_body, playlist.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.library.deletePlaylist(playlist.id)
+                    showDelete = false
+                    onBack()
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}

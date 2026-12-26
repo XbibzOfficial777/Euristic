@@ -1,0 +1,847 @@
+package com.app.euristic.ui
+
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.app.euristic.R
+import com.app.euristic.data.Song
+import com.app.euristic.data.SongSource
+import com.app.euristic.data.formatDuration
+import com.app.euristic.fonts.FontCatalog
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sin
+
+/** Backdrop AGSL effects need API 31+ (lens refraction API 33+); below that
+ *  every glass surface falls back to a translucent tint + chromatic edge. */
+val glassEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+val lensEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/** Thin rainbow chromatic-aberration edge, as in the reference lens. */
+fun Modifier.chromaticEdge(shape: Shape, alpha: Float = 0.55f): Modifier = this.drawWithContent {
+    drawContent()
+    val radius = size.minDimension / 2f
+    drawRoundRect(
+        brush = Brush.sweepGradient(
+            listOf(
+                Color(0xFFFF3B30).copy(alpha = alpha),
+                Color(0xFFFFCC00).copy(alpha = alpha),
+                Color(0xFF34C759).copy(alpha = alpha),
+                Color(0xFF0A84FF).copy(alpha = alpha),
+                Color(0xFFBF5AF2).copy(alpha = alpha),
+                Color(0xFFFF3B30).copy(alpha = alpha),
+            ),
+            center = Offset(size.width / 2f, size.height / 2f),
+        ),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.6.dp.toPx()),
+    )
+    // Specular highlight along the top edge.
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+            startY = 0f, endY = size.height * 0.45f,
+        ),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.2.dp.toPx()),
+    )
+}
+
+/**
+ * Liquid-glass surface. With a [backdrop] on API 31+ this is real Kyant0
+ * blur/vibrancy/lens refraction of the content behind; otherwise a dark
+ * translucent capsule with chromatic edge (readable in light and dark).
+ */
+@Composable
+fun Modifier.liquidGlass(
+    backdrop: Backdrop?,
+    shape: Shape = LensShape,
+    tint: Color = Color.Unspecified,
+    lensAmountDp: Float = 18f,
+    chromatic: Boolean = true,
+): Modifier {
+    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
+    val fallbackTint = if (tint != Color.Unspecified) tint
+        else if (dark) Color(0xFF2A2E35).copy(alpha = 0.72f)
+        else Color(0xFFF4F6F8).copy(alpha = 0.78f)
+    val density = LocalDensity.current
+    val blurPx = with(density) { 14.dp.toPx() }
+    val lensHeightPx = with(density) { (lensAmountDp * 1.4f).dp.toPx() }
+    val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
+    var result = this
+    result = if (backdrop != null && glassEffectsSupported) {
+        result.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur(blurPx)
+                if (lensEffectsSupported) {
+                    lens(lensHeightPx, lensAmountPx, depthEffect = true, chromaticAberration = chromatic)
+                }
+            },
+            highlight = { Highlight.Default },
+            shadow = { Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.28f)) },
+            innerShadow = { InnerShadow(radius = 5.dp) },
+            onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
+        )
+    } else {
+        result
+            .shadow(16.dp, shape)
+            .clip(shape)
+            .background(fallbackTint)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = if (dark) 0.14f else 0.35f), Color.Transparent),
+                ),
+            )
+    }
+    if (chromatic) result = result.chromaticEdge(shape, alpha = 0.38f)
+    return result
+}
+
+fun Color.luminanceIsDark(): Boolean =
+    (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
+
+@Composable
+fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
+    Box(
+        modifier = modifier
+            .clip(RoundedRectangle(corner.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (song.artworkUrl.isNotBlank()) {
+            AsyncImage(
+                model = song.artworkUrl,
+                contentDescription = song.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Icon(
+                Icons.Rounded.MusicNote, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun SongRow(
+    song: Song,
+    isCurrent: Boolean = false,
+    isFavorite: Boolean = false,
+    isDownloaded: Boolean = false,
+    onClick: () -> Unit,
+    onMore: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedRectangle(16.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("song_row_${song.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(song, Modifier.size(52.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                buildString {
+                    append(song.artist.ifBlank { "" })
+                    if (song.album.isNotBlank()) append(" • ${song.album}")
+                    if (song.durationMs > 0) append(" • ${formatDuration(song.durationMs)}")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (song.source == SongSource.LOCAL) {
+            Badge(stringResource(R.string.local_badge)); Spacer(Modifier.width(6.dp))
+        }
+        if (isDownloaded) {
+            Icon(Icons.Rounded.DownloadDone, stringResource(R.string.downloaded),
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        if (isFavorite) {
+            Icon(Icons.Rounded.Favorite, stringResource(R.string.favorite),
+                tint = EmberRed, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        if (onMore != null) {
+            IconButton(onClick = onMore, modifier = Modifier.testTag("song_more_${song.id}")) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+            }
+        }
+    }
+}
+
+@Composable
+fun Badge(text: String, modifier: Modifier = Modifier) {
+    Surface(shape = Capsule(), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+enum class Tab(val labelRes: Int, val icon: ImageVector, val testTag: String, val symbolGlyph: String) {
+    HOME(R.string.tab_home, Icons.Rounded.Home, "tab_home", ""),
+    LIBRARY(R.string.tab_library, Icons.Rounded.LibraryMusic, "tab_library", ""),
+    YOU(R.string.tab_you, Icons.Rounded.Person, "tab_you", ""),
+}
+
+/**
+ * Liquid-glass navbar per the user reference: floating dark translucent
+ * capsule, an oversized oval lens (taller than the bar, protruding above and
+ * below) with chromatic edge + specular highlight that magnifies the icon and
+ * label beneath it, plus a separate circular glass search button.
+ *
+ * [pagerPosition] is currentPage + pageOffsetFraction from the HorizontalPager
+ * so swiping the content moves the lens in sync. Dragging the lens springs
+ * with squash/stretch and snaps with haptics. No animation runs while idle.
+ */
+@Composable
+fun LiquidGlassNavbar(
+    backdrop: Backdrop?,
+    pagerPosition: Float,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onSearch: () -> Unit,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    fixturePosition: Float? = null,
+) {
+    val tabs = Tab.entries
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentPager by rememberUpdatedState(pagerPosition)
+    val lens = remember { Animatable(fixturePosition ?: pagerPosition) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragNearest by remember { mutableStateOf(selectedIndex) }
+    var squash by remember { mutableStateOf(0f) }
+    val fontScale = density.fontScale
+    val barHeight = if (fontScale > 1.3f) 76.dp else 66.dp
+    val lensHeight = barHeight + 22.dp
+
+    // Follow the pager (swipe/tap animation) unless the finger owns the lens.
+    LaunchedEffect(pagerPosition, dragging, reduceMotion) {
+        if (!dragging && fixturePosition == null) {
+            if (reduceMotion) lens.snapTo(pagerPosition)
+            else if (abs(lens.value - pagerPosition) > 0.001f) lens.snapTo(pagerPosition)
+        }
+    }
+    LaunchedEffect(fixturePosition) {
+        if (fixturePosition != null) lens.snapTo(fixturePosition)
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val barWidth = maxWidth
+            val itemWidth = barWidth / tabs.size
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
+                    .testTag("navbar")
+                    .pointerInput(tabs.size, rtl) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                dragging = true
+                                val pos = tabPositionForX(offset.x, size.width.toFloat(), tabs.size, rtl)
+                                dragNearest = nearestTab(pos, tabs.size)
+                                scope.launch { lens.snapTo(pos) }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                val pos = tabPositionForX(change.position.x, size.width.toFloat(), tabs.size, rtl)
+                                squash = (dragAmount / 90f).coerceIn(-0.16f, 0.16f)
+                                val nearest = nearestTab(pos, tabs.size)
+                                if (nearest != dragNearest) {
+                                    dragNearest = nearest
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
+                                scope.launch { lens.snapTo(pos) }
+                            },
+                            onDragEnd = {
+                                dragging = false
+                                squash = 0f
+                                val target = dragNearest.coerceIn(0, tabs.lastIndex)
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                currentOnSelect(target)
+                                scope.launch {
+                                    if (reduceMotion) lens.snapTo(target.toFloat())
+                                    else lens.animateTo(
+                                        target.toFloat(),
+                                        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
+                                    )
+                                }
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                squash = 0f
+                                scope.launch { lens.animateTo(currentPager) }
+                            },
+                        )
+                    },
+            ) {
+                // Tabs (magnified under the lens).
+                Row(Modifier.fillMaxSize()) {
+                    tabs.forEachIndexed { index, tab ->
+                        val label = stringResource(tab.labelRes)
+                        val active = index == selectedIndex || (dragging && index == dragNearest)
+                        val scale = lensMagnification(lens.value, index)
+                        val lift = lensLiftDp(lens.value, index)
+                        Column(
+                            modifier = Modifier
+                                .width(itemWidth)
+                                .fillMaxHeight()
+                                .clip(Capsule())
+                                .clickable(role = Role.Tab) { currentOnSelect(index) }
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = index == selectedIndex
+                                    contentDescription = label
+                                }
+                                .testTag(tab.testTag)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationY = lift.dp.toPx()
+                                },
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            NavIcon(tab, active)
+                            Text(
+                                label,
+                                color = if (active) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                // Oversized oval lens, protruding above and below the bar.
+                val lensWidth = itemWidth * 1.22f
+                val visualIndex = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                val centerX = itemWidth * (visualIndex + 0.5f)
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = with(density) { (centerX - lensWidth / 2).roundToPx() },
+                                y = with(density) { (-(lensHeight - barHeight) / 2).roundToPx() },
+                            )
+                        }
+                        .width(lensWidth)
+                        .height(lensHeight)
+                        .graphicsLayer {
+                            scaleX = 1f + squash
+                            scaleY = 1f - squash * 0.55f
+                        }
+                        .liquidGlass(
+                            backdrop, shape = LensShape, lensAmountDp = 26f,
+                            tint = Color.White.copy(alpha = 0.10f),
+                        )
+                        .testTag("navbar_lens"),
+                )
+            }
+        }
+        // Separate circular glass search button.
+        Box(
+            modifier = Modifier
+                .size(barHeight)
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 16f)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { onSearch() }
+                .semantics { contentDescription = "" }
+                .testTag("navbar_search"),
+            contentAlignment = Alignment.Center,
+        ) {
+            NavGlyphOrIcon(Icons.Rounded.Search, "", stringResource(R.string.tab_search), active = false, sizeDp = 27)
+        }
+    }
+}
+
+/** Material Symbols Rounded via on-demand FontCatalog font when available,
+ *  otherwise the bundled Material Icons Rounded glyph. */
+@Composable
+private fun NavIcon(tab: Tab, active: Boolean) {
+    NavGlyphOrIcon(tab.icon, tab.symbolGlyph, stringResource(tab.labelRes), active, sizeDp = 26)
+}
+
+@Composable
+fun NavGlyphOrIcon(icon: ImageVector, glyph: String, description: String, active: Boolean, sizeDp: Int) {
+    val context = LocalContext.current
+    val symbolFont = remember(context) {
+        runCatching {
+            FontCatalog.all.firstOrNull { it.id.contains("symbol", ignoreCase = true) }
+                ?.let { FontCatalog.fontFamily(context, it.id) }
+        }.getOrNull()
+    }
+    val tint = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    if (symbolFont != null) {
+        Text(
+            glyph, fontFamily = symbolFont, fontSize = sizeDp.sp, color = tint,
+            modifier = Modifier.semantics { contentDescription = description },
+        )
+    } else {
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(sizeDp.dp))
+    }
+}
+
+/**
+ * Green liquid-glass switch used for every toggle in the app: oversized glass
+ * capsule thumb protruding from the track, chromatic edge, spring squash on
+ * tap and drag.
+ */
+@Composable
+fun LiquidGlassSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    testTag: String = "liquid_switch",
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnChange by rememberUpdatedState(onCheckedChange)
+    val fraction = remember { Animatable(if (checked) 1f else 0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var squash by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(checked, dragging) {
+        if (!dragging) {
+            val target = if (checked) 1f else 0f
+            if (reduceMotion) fraction.snapTo(target)
+            else fraction.animateTo(target, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+        }
+    }
+    val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF8E8E93).copy(alpha = 0.55f)
+    Box(
+        modifier = modifier
+            .size(width = 62.dp, height = 38.dp)
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (checked) "on" else "off"
+            }
+            .testTag(testTag)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    currentOnChange(!currentChecked)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        squash = (dragAmount / 60f).coerceIn(-0.18f, 0.18f)
+                        val next = (fraction.value + dragAmount / size.width).coerceIn(0f, 1f)
+                        scope.launch { fraction.snapTo(next) }
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        squash = 0f
+                        val target = fraction.value >= 0.5f
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        if (target != currentChecked) currentOnChange(target)
+                        else scope.launch {
+                            fraction.animateTo(
+                                if (target) 1f else 0f,
+                                spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        squash = 0f
+                        scope.launch { fraction.animateTo(if (currentChecked) 1f else 0f) }
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(Capsule())
+                .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                    ),
+                ),
+        )
+        // Oversized glass thumb.
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(x = (fraction.value * 24).dp.roundToPx(), y = 0) }
+                .size(width = 44.dp, height = 40.dp)
+                .graphicsLayer {
+                    scaleX = 1f + squash
+                    scaleY = 1f - squash * 0.5f
+                }
+                .shadow(8.dp, Capsule())
+                .clip(Capsule())
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.78f)),
+                    ),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.65f), Capsule())
+                .chromaticEdge(Capsule(), alpha = 0.45f),
+        )
+    }
+}
+
+@Composable
+fun MiniPlayer(
+    backdrop: Backdrop?,
+    song: Song,
+    isPlaying: Boolean,
+    resolving: Boolean,
+    progress: Float,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 12f)
+            .clip(Capsule())
+            .clickable { onOpen() }
+            .testTag("mini_player"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(song, Modifier.size(46.dp), corner = 14)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    song.artist, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("mini_player_favorite")) {
+                Icon(
+                    Icons.Rounded.Favorite,
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.unfavorite else R.string.favorite,
+                    ),
+                    tint = if (isFavorite) EmberRed
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            if (resolving) {
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            } else {
+                IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
+                    Icon(
+                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next), modifier = Modifier.size(28.dp))
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(2.5.dp)
+                .clip(Capsule())
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.5.dp).background(EmberBrush),
+            )
+        }
+    }
+}
+
+/** Mini equalizer bars; animates only while playing and motion is allowed. */
+@Composable
+fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = EmberOrange) {
+    val reduceMotion = LocalReduceMotion.current
+    val phase = if (isPlaying && !reduceMotion) {
+        val transition = rememberInfiniteTransition(label = "eqBars")
+        val value by transition.animateFloat(
+            initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "eqPhase",
+        )
+        value
+    } else 0f
+    Canvas(modifier.size(width = 22.dp, height = 16.dp).testTag("eq_bars")) {
+        val barWidth = size.width / 5f
+        for (i in 0 until 4) {
+            val level = if (isPlaying) 0.35f + 0.6f * abs(sin(phase + i * 1.3f)) else 0.25f
+            val h = size.height * level
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * barWidth * 1.25f, size.height - h),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+            )
+        }
+    }
+}
+
+/** Dynamic Island pill: current lyric line + mini equalizer, tap opens player. */
+@Composable
+fun DynamicIslandPill(
+    backdrop: Backdrop?,
+    lyricLine: String,
+    isPlaying: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .liquidGlass(
+                backdrop, shape = LensShape, lensAmountDp = 14f,
+                tint = Color.Black.copy(alpha = 0.72f),
+            )
+            .clip(Capsule())
+            .clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("dynamic_island"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        EqBars(isPlaying, color = Color(0xFF64D2FF))
+        Text(
+            lyricLine,
+            color = Color.White,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+                .semantics { contentDescription = lyricLine },
+        )
+    }
+}
+
+/** Original streak flame drawn with Canvas; gentle flicker when allowed. */
+@Composable
+fun StreakFlame(
+    lit: Boolean,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val flicker = if (animate && lit && !reduceMotion) {
+        val transition = rememberInfiniteTransition(label = "flame")
+        val value by transition.animateFloat(
+            initialValue = 0.96f, targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+            label = "flameScale",
+        )
+        value
+    } else 1f
+    Canvas(
+        modifier.size(72.dp)
+            .graphicsLayer { scaleX = flicker; scaleY = 2f - flicker }
+            .testTag("streak_flame"),
+    ) {
+        val w = size.width
+        val h = size.height
+        fun flamePath(scale: Float, yShift: Float): Path = Path().apply {
+            val cx = w / 2f
+            moveTo(cx, h * (0.02f + yShift))
+            cubicTo(
+                cx + w * 0.10f * scale, h * 0.28f,
+                cx + w * 0.42f * scale, h * 0.42f,
+                cx + w * 0.40f * scale, h * 0.68f,
+            )
+            cubicTo(
+                cx + w * 0.38f * scale, h * 0.92f,
+                cx + w * 0.18f * scale, h * 0.99f,
+                cx, h * 0.99f,
+            )
+            cubicTo(
+                cx - w * 0.18f * scale, h * 0.99f,
+                cx - w * 0.38f * scale, h * 0.92f,
+                cx - w * 0.40f * scale, h * 0.68f,
+            )
+            cubicTo(
+                cx - w * 0.42f * scale, h * 0.42f,
+                cx - w * 0.12f * scale, h * 0.30f,
+                cx - w * 0.06f * scale, h * 0.16f,
+            )
+            cubicTo(cx - w * 0.02f, h * 0.24f, cx + w * 0.02f, h * 0.14f, cx, h * (0.02f + yShift))
+            close()
+        }
+        val outer = if (lit) Brush.verticalGradient(listOf(EmberYellow, EmberOrange, EmberRed))
+            else Brush.verticalGradient(listOf(Color(0xFF9A9AA0), Color(0xFF5A5A60)))
+        drawPath(flamePath(1f, 0f), outer)
+        val inner = if (lit) Brush.verticalGradient(listOf(Color(0xFFFFF3C4), EmberAmber))
+            else Brush.verticalGradient(listOf(Color(0xFFE8E8EC), Color(0xFFB8B8BE)))
+        drawPath(flamePath(0.55f, 0.30f), inner)
+    }
+}
+
+@Composable
+fun EmptyState(title: String, body: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            Icons.Rounded.MusicNote, contentDescription = null,
+            modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

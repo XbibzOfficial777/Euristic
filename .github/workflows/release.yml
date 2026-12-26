@@ -1,0 +1,195 @@
+name: Release
+
+# A release is published ONLY after CI + KVM are green on the same commit.
+# Flow: CI (signed, strict toolchain) + KVM -> build signed splits ->
+# verify 5 APKs -> draft release -> validate assets -> publish.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (must match versionName, e.g. 1.0.0)
+        required: true
+        default: "1.0.0"
+      strict_ui:
+        description: Fail KVM when a fixture screen is missing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI gate
+    uses: ./.github/workflows/ci.yml
+    with:
+      require_signing: true
+      strict_toolchain: true
+    secrets: inherit
+
+  kvm:
+    name: KVM gate
+    uses: ./.github/workflows/kvm.yml
+    with:
+      strict_ui: ${{ inputs.strict_ui || false }}
+    secrets: inherit
+
+  build:
+    name: Build signed split APKs
+    needs: [ci, kvm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      EURISTIC_KEYSTORE_BASE64: ${{ secrets.EURISTIC_KEYSTORE_BASE64 }}
+      EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
+      EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
+      EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "version=$VERSION" >>"$GITHUB_OUTPUT"
+          echo "Releasing Euristic $VERSION"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Install Android SDK packages
+        run: bash scripts/ci/setup-android-sdk.sh
+
+      # Signing is mandatory for a release: empty secrets fail fast here,
+      # before any Gradle work.
+      - name: Decode signing keystore (required)
+        run: bash scripts/ci/decode-keystore.sh --require
+
+      - name: Assemble signed release APKs
+        run: |
+          set -o pipefail
+          mkdir -p ci-out
+          ./gradlew --console=plain --warning-mode=all assembleRelease \
+            2>&1 | tee ci-out/gradle-release.log
+
+      - name: Zero-warning gate
+        if: always()
+        run: python3 scripts/ci/warning-gate.py ci-out/gradle-release.log
+
+      - name: Verify 5 signed APKs
+        run: |
+          python3 scripts/ci/verify-apks.py --mode signed --require-all \
+            --version "${{ steps.version.outputs.version }}" \
+            --report ci-out/apk-verify-release.txt \
+            app/build/outputs/apk/release
+
+      - name: Package release assets + SHA256SUMS
+        run: |
+          bash scripts/ci/package-release.sh \
+            app/build/outputs/apk/release \
+            "${{ steps.version.outputs.version }}" \
+            ci-out/release-assets
+          python3 scripts/ci/release-notes.py \
+            "${{ steps.version.outputs.version }}" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            >ci-out/release-assets/RELEASE_NOTES.md
+          ls -lh ci-out/release-assets/
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-release-${{ steps.version.outputs.version }}
+          path: ci-out/release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Draft, validate, publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Only this job may write to the repository (create/publish release).
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: euristic-release-${{ needs.build.outputs.version }}
+          path: release-assets
+
+      - name: Create draft release and upload assets
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$TAG" --repo "${{ github.repository }}" \
+              --json isDraft --jq .isDraft)"
+            if [[ "$IS_DRAFT" != "true" ]]; then
+              echo "::error::Release $TAG already published; refusing to overwrite"
+              exit 1
+            fi
+            gh release upload "$TAG" --repo "${{ github.repository }}" \
+              --clobber Euristic-*.apk Euristic-*.apk.idsig SHA256SUMS
+            gh release edit "$TAG" --repo "${{ github.repository }}" \
+              --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --draft --title "Euristic ${VERSION}" \
+              --notes-file RELEASE_NOTES.md \
+              Euristic-*.apk Euristic-*.apk.idsig SHA256SUMS
+          fi
+
+      - name: Validate draft assets before publishing
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          ASSETS="$(gh release view "$TAG" --repo "${{ github.repository }}" \
+            --json assets --jq '.assets[].name' | sort)"
+          echo "$ASSETS"
+          EXPECTED="$(printf '%s\n' \
+            "Euristic-${VERSION}-arm64-v8a.apk" \
+            "Euristic-${VERSION}-arm64-v8a.apk.idsig" \
+            "Euristic-${VERSION}-armeabi-v7a.apk" \
+            "Euristic-${VERSION}-armeabi-v7a.apk.idsig" \
+            "Euristic-${VERSION}-universal.apk" \
+            "Euristic-${VERSION}-universal.apk.idsig" \
+            "Euristic-${VERSION}-x86.apk" \
+            "Euristic-${VERSION}-x86.apk.idsig" \
+            "Euristic-${VERSION}-x86_64.apk" \
+            "Euristic-${VERSION}-x86_64.apk.idsig" \
+            "SHA256SUMS" | sort)"
+          if [[ "$ASSETS" != "$EXPECTED" ]]; then
+            echo "::error::Draft assets do not match expected set; staying draft"
+            diff <(echo "$EXPECTED") <(echo "$ASSETS") || true
+            exit 1
+          fi
+
+      - name: Publish release
+        run: |
+          gh release edit "v${VERSION}" --repo "${{ github.repository }}" \
+            --draft=false --latest
+          echo "Published Euristic ${VERSION}: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${VERSION}"

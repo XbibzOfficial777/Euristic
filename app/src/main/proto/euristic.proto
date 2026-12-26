@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package com.app.euristic.data.proto;
+
+option java_package = "com.app.euristic.data.proto";
+option java_outer_classname = "EuristicProto";
+option java_multiple_files = true;
+
+// Structured payloads for Euristic backup, settings snapshot and streak.
+// Field numbers are append-only: never reuse or renumber.
+
+message SongProto {
+  string id = 1;
+  string title = 2;
+  string artist = 3;
+  string album = 4;
+  int64 duration_ms = 5;
+  string artwork_url = 6;
+  string source = 7;
+  string local_uri = 8;
+  string isrc = 9;
+  string description = 10;
+  int64 views = 11;
+}
+
+message PlaylistProto {
+  string id = 1;
+  string name = 2;
+  int64 created_at = 3;
+  string origin = 4;
+  repeated SongProto songs = 5;
+}
+
+message HistoryProto {
+  SongProto song = 1;
+  int64 played_at = 2;
+  int32 play_count = 3;
+}
+
+message SongStatsProto {
+  string song_id = 1;
+  int32 play_count = 2;
+  int64 last_played_at = 3;
+  int64 liked_at = 4;
+  int64 added_to_library_at = 5;
+  string override_title = 6;
+  string override_artist = 7;
+  string override_album = 8;
+  string override_artwork_url = 9;
+  string description = 10;
+  int64 views = 11;
+}
+
+message StreakProto {
+  repeated int64 days = 1;
+  int32 recovery_tokens = 2;
+  repeated int64 recovered_days = 3;
+}
+
+// Full library backup (binary twin of the JSON export).
+message LibraryBackupProto {
+  int32 version = 1;
+  int64 exported_at = 2;
+  repeated PlaylistProto playlists = 3;
+  repeated SongProto favorites = 4;
+  repeated SongProto downloads = 5;
+  repeated HistoryProto history = 6;
+  repeated SongStatsProto stats = 7;
+  StreakProto streak = 8;
+}
+
+// Settings snapshot stored via Proto DataStore; mirrors EuristicSettings.
+message SettingsProto {
+  bool dynamic_color = 1;
+  string dark_theme = 2;
+  string data_saver = 3;
+  string audio_quality = 4;
+  bool download_wifi_only = 5;
+  int32 cache_limit_mb = 6;
+  int32 image_cache_limit_mb = 7;
+  int32 crossfade_seconds = 8;
+  float playback_speed = 9;
+  bool reduce_motion = 10;
+  bool battery_prompt_shown = 11;
+  bool eq_enabled = 12;
+  string eq_preset = 13;
+  int32 bass_boost = 14;
+  int32 virtualizer = 15;
+  string language_tag = 16;
+  string ui_font_id = 17;
+  string lyrics_font_id = 18;
+  bool artwork_enhance_enabled = 19;
+  bool japanese_lyrics_enabled = 20;
+  bool cache_wifi_only = 21;
+  int32 loudness_mb = 22;
+  string eq_bands_csv = 23;
+  string last_tab = 24;
+  string lyrics_style = 25;
+  string lyrics_alignment = 26;
+  bool lyrics_duet = 27;
+  int32 lyrics_font_size = 28;
+  string lyrics_spacing = 29;
+  bool lyrics_follow = 30;
+  bool lyrics_dim_others = 31;
+  bool lyrics_pause_dots = 32;
+  bool lyrics_tap_seek = 33;
+  bool lyrics_fullscreen = 34;
+  bool lyrics_on_cover = 35;
+  bool lyrics_lockscreen = 36;
+  bool lyrics_other_language = 37;
+  bool show_streak = 38;
+  bool streak_animation = 39;
+  bool dynamic_island = 40;
+  bool video_enabled = 41;
+  bool share_volume = 42;
+}

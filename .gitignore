@@ -1,0 +1,38 @@
+# Gradle / Android build output (builds run only in GitHub Actions)
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# Signing material and secrets: never commit
+*.keystore
+*.jks
+*.p12
+keystore.properties
+.env
+.env.*
+!.env.example
+secrets/
+
+# CI artifacts downloaded locally for inspection
+ci-out/
+release-assets/
+*.apk
+*.aab
+SHA256SUMS
+
+# On-demand downloads (fonts/models are fetched at runtime, not committed)
+app/src/main/assets/models/
+app/src/main/assets/fonts/on-demand/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp

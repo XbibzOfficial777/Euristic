@@ -1,0 +1,142 @@
+name: CI
+
+# Euristic is built, tested, linted and debugged ONLY in GitHub Actions
+# (user rule: no local builds). Zero warnings is a hard gate.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      require_signing:
+        description: Fail if signing secrets are missing
+        type: boolean
+        default: false
+      strict_toolchain:
+        description: Require Poko/atomicfu/KSP/Room3/Dagger/protobuf/CMP shared
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      require_signing:
+        type: boolean
+        default: false
+      strict_toolchain:
+        type: boolean
+        default: false
+    secrets:
+      EURISTIC_KEYSTORE_BASE64:
+        required: false
+      EURISTIC_KEYSTORE_PASSWORD:
+        required: false
+      EURISTIC_KEY_ALIAS:
+        required: false
+      EURISTIC_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Test, lint, assemble release (zero warnings)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EURISTIC_KEYSTORE_BASE64: ${{ secrets.EURISTIC_KEYSTORE_BASE64 }}
+      EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
+      EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
+      EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      # compileSdk 37.1 -> platforms;android-37.1, build-tools 37.0.0.
+      - name: Install Android SDK packages
+        run: bash scripts/ci/setup-android-sdk.sh
+
+      # Fork PRs have no secrets: unsigned build, still fully verified.
+      # Partial secrets or require_signing with empty secrets: fail fast.
+      - name: Decode signing keystore (if secrets present)
+        id: signing
+        run: |
+          if [[ "${{ inputs.require_signing }}" == "true" ]]; then
+            bash scripts/ci/decode-keystore.sh --require
+          else
+            bash scripts/ci/decode-keystore.sh
+          fi
+
+      - name: Toolchain smoke + dependency-use audit
+        run: |
+          mkdir -p ci-out
+          if [[ "${{ inputs.strict_toolchain }}" == "true" ]]; then
+            python3 scripts/ci/dependency-audit.py --smoke-toolchain --strict \
+              --report ci-out/dependency-audit.md
+          else
+            python3 scripts/ci/dependency-audit.py --smoke-toolchain \
+              --report ci-out/dependency-audit.md
+          fi
+
+      # Parser+matcher fixture coverage for YTM/Spotify/Apple import:
+      # valid/invalid/private/large/duplicate/missing, progress/cancel,
+      # preview/confirm. Real login is manual-only (docs/QA.md).
+      - name: Import fixture coverage gate
+        run: python3 scripts/ci/import-fixture-gate.py
+
+      - name: Unit tests, lint, assemble release APKs
+        run: |
+          set -o pipefail
+          ./gradlew --console=plain --warning-mode=all \
+            test lint assembleRelease 2>&1 | tee ci-out/gradle.log
+
+      - name: Zero-warning gate
+        if: always()
+        run: |
+          python3 scripts/ci/warning-gate.py ci-out/gradle.log \
+            --lint-xml 'app/build/reports/lint-results-*.xml' \
+                       '**/build/reports/lint-results-*.xml'
+
+      - name: Verify APKs (package, ABI splits, versionCode, signing, 16 KB)
+        run: |
+          if [[ "${EURISTIC_SIGNED:-false}" == "true" ]]; then
+            MODE=signed
+          else
+            MODE=unsigned
+            echo "::notice::Unsigned fork build: signature check expects no signature"
+          fi
+          python3 scripts/ci/verify-apks.py --mode "$MODE" --require-all \
+            --report ci-out/apk-verify.txt \
+            app/build/outputs/apk/release
+
+      - name: Upload APKs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-apks-${{ github.run_id }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-ci-reports-${{ github.run_id }}
+          path: |
+            ci-out/
+            app/build/reports/
+            app/build/test-results/
+            app/build/outputs/mapping/release/
+          if-no-files-found: warn
+          retention-days: 14

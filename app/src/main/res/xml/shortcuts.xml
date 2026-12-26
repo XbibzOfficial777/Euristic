@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="search" android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search">
+        <intent android:action="com.app.euristic.action.SEARCH"
+            android:targetPackage="com.app.euristic"
+            android:targetClass="com.app.euristic.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="library" android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_library"
+        android:shortcutLongLabel="@string/shortcut_library">
+        <intent android:action="com.app.euristic.action.LIBRARY"
+            android:targetPackage="com.app.euristic"
+            android:targetClass="com.app.euristic.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="you" android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_you"
+        android:shortcutLongLabel="@string/shortcut_you">
+        <intent android:action="com.app.euristic.action.YOU"
+            android:targetPackage="com.app.euristic"
+            android:targetClass="com.app.euristic.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="now_playing" android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_now_playing"
+        android:shortcutLongLabel="@string/shortcut_now_playing">
+        <intent android:action="com.app.euristic.action.NOW_PLAYING"
+            android:targetPackage="com.app.euristic"
+            android:targetClass="com.app.euristic.MainActivity" />
+    </shortcut>
+</shortcuts>

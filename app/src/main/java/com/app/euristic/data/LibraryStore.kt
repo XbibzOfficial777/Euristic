@@ -1,0 +1,614 @@
+package com.app.euristic.data
+
+import android.content.Context
+import com.app.euristic.shared.AtomicCounter
+import com.app.euristic.shared.StreakState
+import com.google.common.cache.Cache
+import com.google.common.cache.CacheBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+
+/**
+ * Euristic local library: playlists, favorites, history, downloads index,
+ * per-song stats/metadata overrides and the listening streak.
+ *
+ * Single process-wide instance (service and UI share it via the companion
+ * invoke). In-memory StateFlows are the read model; every mutation is
+ * serialized under a lock and persisted to Room on IO. A legacy
+ * files/library/library.json from older builds is migrated into Room on
+ * first launch and then renamed to library.json.migrated.
+ */
+class LibraryStore private constructor(context: Context) {
+    private val appContext = context.applicationContext
+    private val dir = File(appContext.filesDir, "library").apply { mkdirs() }
+    private val legacyFile = File(dir, "library.json")
+    private val database: EuristicDatabase = EuristicDatabase.create(appContext)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Any()
+    private val generation = AtomicCounter()
+
+    private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _favorites = MutableStateFlow<List<Song>>(emptyList())
+    val favorites: StateFlow<List<Song>> = _favorites.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+
+    private val _downloads = MutableStateFlow<List<Song>>(emptyList())
+    val downloads: StateFlow<List<Song>> = _downloads.asStateFlow()
+
+    private val _streak = MutableStateFlow(StreakState())
+    val streak: StateFlow<StreakState> = _streak.asStateFlow()
+
+    private val statsById = mutableMapOf<String, SongStats>()
+    private val statsCache: Cache<String, SongStats> = CacheBuilder.newBuilder()
+        .maximumSize(512)
+        .expireAfterAccess(10, TimeUnit.MINUTES)
+        .build()
+
+    init {
+        loadLegacyJson()
+        val startGeneration = generation.get()
+        scope.launch { loadFromRoom(startGeneration) }
+    }
+
+    // ---- loading / migration ----
+
+    private fun loadLegacyJson() {
+        runCatching {
+            if (!legacyFile.exists()) return
+            val text = FileSystem.SYSTEM.read(legacyFile.toOkioPath()) { readUtf8() }
+            val root = JSONObject(text)
+            synchronized(lock) {
+                _playlists.value = root.optJSONArray("playlists").toPlaylists()
+                _favorites.value = root.optJSONArray("favorites").toSongs()
+                _downloads.value = root.optJSONArray("downloads").toSongs()
+                val hist = root.optJSONArray("history") ?: JSONArray()
+                _history.value = (0 until hist.length())
+                    .mapNotNull { hist.optJSONObject(it)?.let(HistoryEntry::fromJson) }
+                root.optJSONArray("stats").toStats().forEach { statsById[it.songId] = it }
+                root.optJSONObject("streak")?.let { _streak.value = streakFromJson(it) }
+            }
+        }
+    }
+
+    private suspend fun loadFromRoom(startGeneration: Long) {
+        runCatching {
+            val dao = database.libraryDao()
+            if (dao.songCount() == 0 && dao.allPlaylists().isEmpty()) {
+                // First Room launch: migrate whatever legacy JSON gave us.
+                persistSnapshot(snapshot())
+                if (legacyFile.exists()) {
+                    legacyFile.renameTo(File(dir, "library.json.migrated"))
+                }
+                return
+            }
+            val songs = dao.allSongs().associate { it.id to it.toSong() }
+            val playlistSongs = dao.allPlaylistSongs().groupBy { it.playlistId }
+            val loadedPlaylists = dao.allPlaylists().map { entity ->
+                Playlist(
+                    id = entity.id,
+                    name = entity.name,
+                    createdAt = entity.createdAt,
+                    origin = entity.origin,
+                    songs = playlistSongs[entity.id].orEmpty()
+                        .sortedBy { it.position }
+                        .mapNotNull { songs[it.songId] },
+                )
+            }
+            fun collectionSongs(rows: List<SongCollectionEntity>): List<Song> =
+                rows.sortedBy { it.position }.mapNotNull { songs[it.songId] }
+            val loadedFavorites = collectionSongs(dao.collection("favorites"))
+            val loadedDownloads = collectionSongs(dao.collection("downloads"))
+            val loadedHistory = dao.allHistory().sortedBy { it.position }.mapNotNull { entity ->
+                songs[entity.songId]?.let { HistoryEntry(it, entity.playedAt, entity.playCount) }
+            }
+            val loadedStats = dao.allStats().map { it.toStats() }
+            val loadedStreak = dao.streak()?.let { entity ->
+                runCatching {
+                    ProtoBackup.streakFromProto(
+                        com.app.euristic.data.proto.StreakProto.parseFrom(entity.proto),
+                    )
+                }.getOrNull()
+            }
+            synchronized(lock) {
+                if (generation.get() == startGeneration) {
+                    _playlists.value = loadedPlaylists
+                    _favorites.value = loadedFavorites
+                    _downloads.value = loadedDownloads
+                    _history.value = loadedHistory
+                    statsById.clear()
+                    loadedStats.forEach { statsById[it.songId] = it }
+                    statsCache.invalidateAll()
+                    if (loadedStreak != null) _streak.value = loadedStreak
+                }
+            }
+            if (generation.get() != startGeneration) {
+                // Mutations raced the load; memory wins, persist it back.
+                persistSnapshot(snapshot())
+            }
+        }
+    }
+
+    // ---- persistence ----
+
+    private data class Snapshot(
+        val playlists: List<Playlist>,
+        val favorites: List<Song>,
+        val downloads: List<Song>,
+        val history: List<HistoryEntry>,
+        val stats: List<SongStats>,
+        val streak: StreakState,
+    )
+
+    private fun snapshot(): Snapshot = synchronized(lock) {
+        Snapshot(
+            playlists = _playlists.value,
+            favorites = _favorites.value,
+            downloads = _downloads.value,
+            history = _history.value,
+            stats = statsById.values.toList(),
+            streak = _streak.value,
+        )
+    }
+
+    /** Queue an IO persist of the latest snapshot; stale generations skip. */
+    private fun save() {
+        val gen = generation.increment()
+        val snap = snapshot()
+        scope.launch {
+            if (gen == generation.get()) {
+                runCatching { persistSnapshot(snap) }
+            }
+        }
+    }
+
+    private suspend fun persistSnapshot(snap: Snapshot) = withContext(Dispatchers.IO) {
+        val dao = database.libraryDao()
+        val allSongs = (
+            snap.playlists.flatMap { it.songs } + snap.favorites +
+                snap.downloads + snap.history.map { it.song }
+            ).distinctBy { it.id }
+        dao.upsertSongs(allSongs.map { SongEntity.from(it) })
+        dao.clearPlaylists()
+        dao.clearPlaylistSongs()
+        dao.upsertPlaylists(
+            snap.playlists.mapIndexed { index, playlist ->
+                PlaylistEntity(playlist.id, playlist.name, playlist.createdAt, playlist.origin, index)
+            },
+        )
+        dao.upsertPlaylistSongs(
+            snap.playlists.flatMap { playlist ->
+                playlist.songs.mapIndexed { index, song ->
+                    PlaylistSongEntity(playlist.id, song.id, index)
+                }
+            },
+        )
+        dao.clearCollection("favorites")
+        dao.upsertCollection(
+            snap.favorites.mapIndexed { index, song ->
+                SongCollectionEntity("favorites", song.id, index)
+            },
+        )
+        dao.clearCollection("downloads")
+        dao.upsertCollection(
+            snap.downloads.mapIndexed { index, song ->
+                SongCollectionEntity("downloads", song.id, index)
+            },
+        )
+        dao.clearHistory()
+        dao.upsertHistory(
+            snap.history.mapIndexed { index, entry ->
+                HistoryEntity(entry.song.id, entry.playedAt, entry.playCount, index)
+            },
+        )
+        if (snap.stats.isNotEmpty()) {
+            dao.upsertStats(snap.stats.map { SongStatsEntity.from(it) })
+        }
+        dao.upsertStreak(
+            StreakEntity(proto = ProtoBackup.streakToProto(snap.streak).toByteArray()),
+        )
+    }
+
+    // ---- stats helpers (call under lock) ----
+
+    private fun statsLocked(songId: String): SongStats =
+        statsById.getOrPut(songId) { SongStats(songId) }
+
+    private fun putStatsLocked(stats: SongStats) {
+        statsById[stats.songId] = stats
+        statsCache.put(stats.songId, stats)
+    }
+
+    private fun markAddedLocked(songId: String, now: Long) {
+        val stats = statsLocked(songId)
+        if (stats.addedToLibraryAt == 0L) {
+            putStatsLocked(stats.copy(addedToLibraryAt = now))
+        }
+    }
+
+    /** Personal stats for [songId], or null if nothing recorded yet. */
+    fun songStats(songId: String): SongStats? {
+        statsCache.getIfPresent(songId)?.let { return it }
+        val stats = synchronized(lock) { statsById[songId] }
+        if (stats != null) statsCache.put(songId, stats)
+        return stats
+    }
+
+    fun setLikedAt(songId: String, likedAtMs: Long) {
+        synchronized(lock) {
+            putStatsLocked(statsLocked(songId).copy(likedAt = likedAtMs))
+        }
+        save()
+    }
+
+    /**
+     * Edit local metadata overrides. Null keeps the current override, empty
+     * string clears it back to the source metadata.
+     */
+    fun updateLocalMetadata(
+        songId: String,
+        title: String? = null,
+        artist: String? = null,
+        album: String? = null,
+        artworkUrl: String? = null,
+    ) {
+        synchronized(lock) {
+            val stats = statsLocked(songId)
+            putStatsLocked(
+                stats.copy(
+                    overrideTitle = title ?: stats.overrideTitle,
+                    overrideArtist = artist ?: stats.overrideArtist,
+                    overrideAlbum = album ?: stats.overrideAlbum,
+                    overrideArtworkUrl = artworkUrl ?: stats.overrideArtworkUrl,
+                ),
+            )
+        }
+        save()
+    }
+
+    /** Record source-provided description/views (never fabricated). */
+    fun updateSongInfo(song: Song) {
+        if (song.description.isBlank() && song.views <= 0) return
+        synchronized(lock) {
+            val stats = statsLocked(song.id)
+            putStatsLocked(
+                stats.copy(
+                    description = song.description.ifBlank { stats.description },
+                    views = if (song.views > 0) song.views else stats.views,
+                ),
+            )
+        }
+        save()
+    }
+
+    fun currentStreak(todayEpochDay: Long = LocalDate.now().toEpochDay()): Int =
+        _streak.value.currentStreak(todayEpochDay)
+
+    // ---- playlists / favorites / history / downloads ----
+
+    fun createPlaylist(name: String, songs: List<Song> = emptyList(), origin: String = ""): Playlist {
+        val playlist = Playlist(
+            id = "pl_${System.currentTimeMillis()}_${(1000..9999).random()}",
+            name = name.ifBlank { "Playlist" },
+            songs = songs.distinctBy { it.id },
+            origin = origin,
+        )
+        synchronized(lock) {
+            _playlists.value = listOf(playlist) + _playlists.value
+            val now = System.currentTimeMillis()
+            playlist.songs.forEach { markAddedLocked(it.id, now) }
+        }
+        save()
+        return playlist
+    }
+
+    fun deletePlaylist(id: String) {
+        synchronized(lock) {
+            _playlists.value = _playlists.value.filterNot { it.id == id }
+        }
+        save()
+    }
+
+    fun renamePlaylist(id: String, name: String) {
+        synchronized(lock) {
+            _playlists.value = _playlists.value.map { if (it.id == id) it.copy(name = name) else it }
+        }
+        save()
+    }
+
+    fun addToPlaylist(playlistId: String, song: Song) {
+        synchronized(lock) {
+            _playlists.value = _playlists.value.map { pl ->
+                if (pl.id == playlistId && pl.songs.none { it.id == song.id }) {
+                    pl.copy(songs = pl.songs + song)
+                } else {
+                    pl
+                }
+            }
+            markAddedLocked(song.id, System.currentTimeMillis())
+        }
+        save()
+    }
+
+    fun removeFromPlaylist(playlistId: String, songId: String) {
+        synchronized(lock) {
+            _playlists.value = _playlists.value.map { pl ->
+                if (pl.id == playlistId) pl.copy(songs = pl.songs.filterNot { it.id == songId }) else pl
+            }
+        }
+        save()
+    }
+
+    fun isFavorite(songId: String): Boolean = _favorites.value.any { it.id == songId }
+
+    fun toggleFavorite(song: Song): Boolean {
+        val now = System.currentTimeMillis()
+        val exists = synchronized(lock) {
+            val found = isFavorite(song.id)
+            _favorites.value = if (found) {
+                _favorites.value.filterNot { it.id == song.id }
+            } else {
+                listOf(song) + _favorites.value
+            }
+            val stats = statsLocked(song.id)
+            putStatsLocked(
+                stats.copy(
+                    likedAt = if (found) 0L else now,
+                    addedToLibraryAt = if (stats.addedToLibraryAt == 0L) now else stats.addedToLibraryAt,
+                ),
+            )
+            found
+        }
+        save()
+        return !exists
+    }
+
+    fun recordPlay(song: Song) {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val existing = _history.value.firstOrNull { it.song.id == song.id }
+            val entry = HistoryEntry(song, now, (existing?.playCount ?: 0) + 1)
+            _history.value = (listOf(entry) + _history.value.filterNot { it.song.id == song.id }).take(500)
+            val stats = statsLocked(song.id)
+            putStatsLocked(
+                stats.copy(
+                    playCount = stats.playCount + 1,
+                    lastPlayedAt = now,
+                    description = song.description.ifBlank { stats.description },
+                    views = if (song.views > 0) song.views else stats.views,
+                ),
+            )
+            _streak.value = _streak.value.recordListen(LocalDate.now().toEpochDay())
+        }
+        save()
+    }
+
+    fun addDownload(song: Song) {
+        synchronized(lock) {
+            _downloads.value = listOf(song) + _downloads.value.filterNot { it.id == song.id }
+            markAddedLocked(song.id, System.currentTimeMillis())
+        }
+        save()
+    }
+
+    fun removeDownload(songId: String) {
+        synchronized(lock) {
+            _downloads.value = _downloads.value.filterNot { it.id == songId }
+        }
+        save()
+    }
+
+    fun clearHistory() {
+        synchronized(lock) {
+            _history.value = emptyList()
+        }
+        save()
+    }
+
+    // ---- backup / restore ----
+
+    fun exportJson(): String {
+        val snap = snapshot()
+        return JSONObject()
+            .put("app", "Euristic").put("version", 2).put("exportedAt", System.currentTimeMillis())
+            .put("playlists", JSONArray().also { a -> snap.playlists.forEach { a.put(it.toJson()) } })
+            .put("favorites", JSONArray().also { a -> snap.favorites.forEach { a.put(it.toJson()) } })
+            .put("downloads", JSONArray().also { a -> snap.downloads.forEach { a.put(it.toJson()) } })
+            .put("history", JSONArray().also { a -> snap.history.forEach { a.put(it.toJson()) } })
+            .put("stats", JSONArray().also { a -> snap.stats.forEach { a.put(it.toJson()) } })
+            .put("streak", streakToJson(snap.streak))
+            .toString(2)
+    }
+
+    fun importJson(text: String): Boolean = runCatching {
+        val root = JSONObject(text)
+        val hist = root.optJSONArray("history") ?: JSONArray()
+        applyBackup(
+            playlists = root.optJSONArray("playlists").toPlaylists(),
+            favorites = root.optJSONArray("favorites").toSongs(),
+            downloads = root.optJSONArray("downloads").toSongs(),
+            history = (0 until hist.length())
+                .mapNotNull { hist.optJSONObject(it)?.let(HistoryEntry::fromJson) },
+            stats = root.optJSONArray("stats").toStats(),
+            streak = root.optJSONObject("streak")?.let(::streakFromJson),
+        )
+        true
+    }.getOrDefault(false)
+
+    /** Binary Protocol Buffers backup (see euristic.proto). */
+    fun exportProtoBytes(): ByteArray {
+        val snap = snapshot()
+        return ProtoBackup.backupToBytes(
+            ProtoBackup.backupToProto(
+                snap.playlists, snap.favorites, snap.downloads, snap.history,
+                snap.stats, snap.streak, System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    fun importProtoBytes(bytes: ByteArray): Boolean {
+        val backup = ProtoBackup.backupFromBytes(bytes) ?: return false
+        applyBackup(
+            playlists = backup.playlistsList.map { proto ->
+                Playlist(
+                    id = proto.id,
+                    name = proto.name,
+                    createdAt = proto.createdAt,
+                    origin = proto.origin,
+                    songs = proto.songsList.map { ProtoBackup.songFromProto(it) },
+                )
+            },
+            favorites = backup.favoritesList.map { ProtoBackup.songFromProto(it) },
+            downloads = backup.downloadsList.map { ProtoBackup.songFromProto(it) },
+            history = backup.historyList.map { proto ->
+                HistoryEntry(ProtoBackup.songFromProto(proto.song), proto.playedAt, proto.playCount)
+            },
+            stats = backup.statsList.map { ProtoBackup.statsFromProto(it) },
+            streak = if (backup.hasStreak()) ProtoBackup.streakFromProto(backup.streak) else null,
+        )
+        return true
+    }
+
+    /** Write the proto backup to a file via Okio. */
+    fun exportProtoToFile(file: File) {
+        val snap = snapshot()
+        ProtoBackup.writeBackup(
+            FileSystem.SYSTEM,
+            file.toOkioPath(),
+            ProtoBackup.backupToProto(
+                snap.playlists, snap.favorites, snap.downloads, snap.history,
+                snap.stats, snap.streak, System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** Typed kotlinx.serialization JSON backup. */
+    fun exportSerializationJson(): String {
+        val snap = snapshot()
+        return SerializationBackup.encodeJson(
+            LibraryBackupJson(
+                exportedAt = System.currentTimeMillis(),
+                playlists = snap.playlists,
+                favorites = snap.favorites,
+                downloads = snap.downloads,
+                history = snap.history,
+                stats = snap.stats,
+                streak = snap.streak,
+            ),
+        )
+    }
+
+    fun importSerializationJson(text: String): Boolean {
+        val backup = SerializationBackup.decodeJson(text) ?: return false
+        applyBackup(
+            backup.playlists, backup.favorites, backup.downloads,
+            backup.history, backup.stats, backup.streak,
+        )
+        return true
+    }
+
+    private fun applyBackup(
+        playlists: List<Playlist>,
+        favorites: List<Song>,
+        downloads: List<Song>,
+        history: List<HistoryEntry>,
+        stats: List<SongStats>,
+        streak: StreakState?,
+    ) {
+        synchronized(lock) {
+            _playlists.value = (playlists + _playlists.value).distinctBy { it.id }
+            _favorites.value = (favorites + _favorites.value).distinctBy { it.id }
+            _downloads.value = (downloads + _downloads.value).distinctBy { it.id }
+            _history.value = (history + _history.value).distinctBy { it.song.id }.take(500)
+            stats.forEach { incoming ->
+                val existing = statsById[incoming.songId]
+                putStatsLocked(
+                    if (existing == null) {
+                        incoming
+                    } else {
+                        existing.copy(
+                            playCount = maxOf(existing.playCount, incoming.playCount),
+                            lastPlayedAt = maxOf(existing.lastPlayedAt, incoming.lastPlayedAt),
+                            likedAt = maxOf(existing.likedAt, incoming.likedAt),
+                            addedToLibraryAt = listOf(existing.addedToLibraryAt, incoming.addedToLibraryAt)
+                                .filter { it > 0 }.minOrNull() ?: 0L,
+                            overrideTitle = incoming.overrideTitle.ifBlank { existing.overrideTitle },
+                            overrideArtist = incoming.overrideArtist.ifBlank { existing.overrideArtist },
+                            overrideAlbum = incoming.overrideAlbum.ifBlank { existing.overrideAlbum },
+                            overrideArtworkUrl = incoming.overrideArtworkUrl
+                                .ifBlank { existing.overrideArtworkUrl },
+                            description = incoming.description.ifBlank { existing.description },
+                            views = maxOf(existing.views, incoming.views),
+                        )
+                    },
+                )
+            }
+            if (streak != null) {
+                val current = _streak.value
+                _streak.value = StreakState(
+                    days = (current.days + streak.days).distinct().sorted(),
+                    recoveryTokens = maxOf(current.recoveryTokens, streak.recoveryTokens),
+                    recoveredDays = (current.recoveredDays + streak.recoveredDays).distinct().sorted(),
+                )
+            }
+        }
+        save()
+    }
+
+    private fun streakToJson(streak: StreakState): JSONObject = JSONObject()
+        .put("days", JSONArray(streak.days))
+        .put("recoveryTokens", streak.recoveryTokens)
+        .put("recoveredDays", JSONArray(streak.recoveredDays))
+
+    private fun streakFromJson(o: JSONObject): StreakState {
+        fun days(key: String): List<Long> {
+            val arr = o.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).map { arr.optLong(it) }
+        }
+        return StreakState(days("days"), o.optInt("recoveryTokens"), days("recoveredDays"))
+    }
+
+    private fun JSONArray?.toSongs(): List<Song> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(Song::fromJson) }
+    }
+
+    private fun JSONArray?.toPlaylists(): List<Playlist> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(Playlist::fromJson) }
+    }
+
+    private fun JSONArray?.toStats(): List<SongStats> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(SongStats::fromJson) }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: LibraryStore? = null
+
+        /** Process-wide singleton: service and UI share one instance. */
+        operator fun invoke(context: Context): LibraryStore =
+            instance ?: synchronized(this) {
+                instance ?: LibraryStore(context).also { instance = it }
+            }
+
+        fun getInstance(context: Context): LibraryStore = invoke(context)
+    }
+}

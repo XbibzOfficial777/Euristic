@@ -1,0 +1,987 @@
+package com.app.euristic.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
+import android.net.Uri
+import android.os.Bundle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.app.euristic.MainActivity
+import com.app.euristic.R
+import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.InnerTube
+import com.app.euristic.data.LibraryStore
+import com.app.euristic.data.LocalLibrary
+import com.app.euristic.data.RendererParser
+import com.app.euristic.data.SettingsStore
+import com.app.euristic.data.Song
+import com.app.euristic.data.SongSource
+import com.app.euristic.data.downloadFileName
+import com.app.euristic.lyrics.LyricsRepository
+import com.app.euristic.util.DataSaverPolicy
+import com.app.euristic.util.Http
+import com.app.euristic.util.SecureStore
+import com.app.euristic.util.isMeteredNetwork
+import com.app.euristic.util.isOnline
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/** Pure Android Auto search ranking + paging. Unit-tested. */
+object AutoSearchRanking {
+    fun score(song: Song, query: String): Int {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return 0
+        val title = song.title.lowercase()
+        val artist = song.artist.lowercase()
+        val album = song.album.lowercase()
+        return when {
+            title == q -> 100
+            title.startsWith(q) -> 80
+            title.contains(q) -> 60
+            artist == q -> 55
+            artist.startsWith(q) -> 45
+            artist.contains(q) -> 35
+            album.contains(q) -> 20
+            q.split(Regex("\\s+")).all { token -> title.contains(token) || artist.contains(token) } -> 15
+            else -> 0
+        }
+    }
+
+    /** Rank local + online results together; local copies win ties (offline-safe). */
+    fun rank(local: List<Song>, online: List<Song>, query: String, limit: Int = 50): List<Song> {
+        val byId = LinkedHashMap<String, Song>()
+        local.forEach { byId[it.id] = it }
+        online.forEach { if (!byId.containsKey(it.id)) byId[it.id] = it }
+        return byId.values
+            .map { it to score(it, query) }
+            .filter { it.second > 0 || online.contains(it.first) }
+            .sortedWith(
+                compareByDescending<Pair<Song, Int>> { it.second }
+                    .thenByDescending { it.first.isLocal }
+                    .thenBy { it.first.title.lowercase() },
+            )
+            .take(limit)
+            .map { it.first }
+    }
+
+    fun <T> page(items: List<T>, page: Int, pageSize: Int): List<T> {
+        if (items.isEmpty()) return emptyList()
+        if (pageSize <= 0 || pageSize == Int.MAX_VALUE) {
+            return if (page <= 0) items else emptyList()
+        }
+        val from = page.coerceAtLeast(0).toLong() * pageSize
+        if (from >= items.size) return emptyList()
+        val to = minOf(items.size.toLong(), from + pageSize).toInt()
+        return items.subList(from.toInt(), to)
+    }
+}
+
+/** Pure record-play policy: one history entry per genuine play instance. */
+object PlaybackRecordPolicy {
+    const val MIN_PLAY_MS = 10_000L
+
+    fun shouldRecord(playedMs: Long, durationMs: Long, alreadyRecorded: Boolean): Boolean {
+        if (alreadyRecorded) return false
+        val threshold = if (durationMs > 0) minOf(MIN_PLAY_MS, durationMs / 2) else MIN_PLAY_MS
+        return playedMs >= threshold.coerceAtLeast(1_000L)
+    }
+}
+
+/**
+ * Euristic playback: foreground MediaLibraryService (mediaPlayback type).
+ *
+ * Queue items for YouTube songs are placeholders (`euristic://stream/<id>`);
+ * a [ResolvingDataSource] resolves the expiring stream URL just-in-time on
+ * the loader thread, with the videoId as cache key so the audio cache
+ * survives URL expiry. Downloaded copies are substituted locally. Handles
+ * Android Auto browse/search, custom commands, sleep timer, lockscreen
+ * lyrics metadata, and background playback that is not killed on task removal.
+ */
+class EuristicPlaybackService : MediaLibraryService() {
+    private var mediaSession: MediaLibrarySession? = null
+    private var player: ExoPlayer? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var library: LibraryStore
+    private lateinit var innerTube: InnerTube
+    private lateinit var lyricsRepository: LyricsRepository
+
+    @Volatile private var maxBitrateBps: Int = 0
+    @Volatile private var artworkSizePx: Int = 720
+    @Volatile private var lockscreenLyricsSetting: Boolean = false
+
+    private var recordJob: Job? = null
+    private var recordInstanceToken: Long = 0L
+    private var sleepJob: Job? = null
+    private var sleepTimerEndMs: Long = 0L
+    private var lyricsJob: Job? = null
+    private var lastLyricLine: String = ""
+    private var retriedItemKey: String = ""
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val searchCache = ConcurrentHashMap<String, List<Song>>()
+
+    override fun onCreate() {
+        super.onCreate()
+        library = LibraryStore(this)
+        lyricsRepository = LyricsRepository(this)
+        val secureStore = SecureStore(this)
+        innerTube = InnerTube(
+            cookieProvider = { secureStore.get("ytm_cookie") },
+            visitorDataProvider = { secureStore.get("ytm_visitor") },
+        )
+        observeSettings()
+
+        val cache = PlaybackCache.get(this)
+        val upstream = OkHttpDataSource.Factory(Http.client)
+            .setUserAgent(Http.USER_AGENT)
+        val cacheDataSource = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val defaultDataSource = DefaultDataSource.Factory(this, cacheDataSource)
+        val resolvingDataSource = ResolvingDataSource.Factory(defaultDataSource) { dataSpec ->
+            resolveDataSpec(dataSpec)
+        }
+
+        val exo = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSource))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true, // handle audio focus
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player = exo
+
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        mediaSession = MediaLibrarySession.Builder(this, exo, LibraryCallback())
+            .setSessionActivity(sessionActivity)
+            .build()
+        publishSessionExtras(exo.audioSessionId)
+
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(CHANNEL_ID)
+            .setChannelName(R.string.notification_channel_playback)
+            .setNotificationId(NOTIFICATION_ID)
+            .build()
+        notificationProvider.setSmallIcon(R.drawable.ic_notification)
+        setMediaNotificationProvider(notificationProvider)
+
+        exo.addListener(playerListener)
+        registerNetworkCallback()
+        startLockscreenLyricsLoop()
+    }
+
+    private fun <T> asyncFuture(block: suspend () -> T): ListenableFuture<T> {
+        val future = SettableFuture.create<T>()
+        scope.launch {
+            try {
+                future.set(block())
+            } catch (e: Exception) {
+                future.setException(e)
+            }
+        }
+        return future
+    }
+
+    private fun observeSettings() {
+        scope.launch {
+            runCatching {
+                SettingsStore(this@EuristicPlaybackService).settings.collect { settings ->
+                    val metered = isMeteredNetwork()
+                    maxBitrateBps = DataSaverPolicy.maxBitrateBps(
+                        settings.dataSaver,
+                        metered,
+                        settings.audioQuality,
+                    )
+                    artworkSizePx = DataSaverPolicy.artworkSizePx(settings.dataSaver, metered)
+                    if (settings.dataSaver == DataSaverMode.ON) artworkSizePx = 256
+                    lockscreenLyricsSetting = settings.lyricsLockscreen
+                }
+            }
+        }
+    }
+
+    private fun publishSessionExtras(audioSessionId: Int) {
+        mediaSession?.setSessionExtras(
+            Bundle().apply {
+                putInt("audioSessionId", audioSessionId)
+                putLong("sleepTimerEndMs", sleepTimerEndMs)
+            },
+        )
+    }
+
+    /**
+     * Placeholder resolution on the loader thread. Downloaded files win over
+     * the network; otherwise the stream URL is resolved (and probed) via
+     * InnerTube with the videoId pinned as the cache key.
+     */
+    private fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+        val uri = dataSpec.uri
+        if (uri.scheme != SongMediaItem.PLACEHOLDER_SCHEME) return dataSpec
+        val videoId = uri.lastPathSegment?.takeIf { it.isNotBlank() }
+            ?: throw IOException("stream_unavailable")
+        val downloaded = File(File(filesDir, "downloads"), downloadFileName(videoId))
+        if (downloaded.exists() && downloaded.length() > 0) {
+            return dataSpec.buildUpon()
+                .setUri(Uri.fromFile(downloaded))
+                .setKey("euristic:download:$videoId")
+                .build()
+        }
+        val stream = try {
+            runBlocking {
+                withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                    innerTube.resolveStream(videoId, maxBitrateBps)
+                }
+            }
+        } catch (e: Exception) {
+            throw IOException(e.message ?: "stream_unavailable", e)
+        } ?: throw IOException("stream_resolve_timeout")
+        return dataSpec.buildUpon()
+            .setUri(Uri.parse(stream.url))
+            .setKey("euristic:yt:$videoId")
+            .build()
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            // EQ must always attach to the live session id.
+            publishSessionExtras(audioSessionId)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            retriedItemKey = ""
+            lastLyricLine = ""
+            scheduleRecordPlay(mediaItem, reason)
+            updateWidget()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateWidget()
+            if (isPlaying) {
+                player?.currentMediaItem?.let { scheduleRecordPlay(it, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            retryAfterError(error)
+        }
+    }
+
+    /**
+     * One re-resolve retry per item instance: drop the cached stream URL
+     * (likely expired/403), seek back to the same position and re-prepare.
+     */
+    private fun retryAfterError(error: PlaybackException) {
+        val exo = player ?: return
+        val item = exo.currentMediaItem ?: return
+        val key = "${exo.currentMediaItemIndex}:${item.mediaId}"
+        if (retriedItemKey == key) return
+        val song = SongMediaItem.toSong(item)
+        if (song.isLocal) return
+        retriedItemKey = key
+        InnerTube.invalidateStream(song.id)
+        val position = exo.currentPosition.coerceAtLeast(0)
+        val wasPlaying = exo.playWhenReady
+        scope.launch {
+            delay(400)
+            if (player?.currentMediaItem?.mediaId != song.id) return@launch
+            exo.seekTo(exo.currentMediaItemIndex, position)
+            exo.prepare()
+            if (wasPlaying) exo.play()
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // Network returned: one retry if playback died while offline.
+                scope.launch {
+                    val exo = player ?: return@launch
+                    if (exo.playerError != null && exo.playWhenReady) {
+                        retriedItemKey = ""
+                        exo.currentMediaItem?.let {
+                            InnerTube.invalidateStream(it.mediaId)
+                        }
+                        val position = exo.currentPosition.coerceAtLeast(0)
+                        exo.seekTo(exo.currentMediaItemIndex, position)
+                        exo.prepare()
+                        exo.play()
+                    }
+                }
+            }
+        }
+        networkCallback = callback
+        runCatching {
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+        }
+    }
+
+    /**
+     * Record a play only after genuine playback (≥10s or half the track), once
+     * per item instance — repeat-one and same-song-next each count as a new
+     * instance, seeks/skips before the threshold do not. History `playedAt`
+     * (local epoch) is what the streak calculation groups by local day.
+     */
+    private fun scheduleRecordPlay(mediaItem: MediaItem?, reason: Int) {
+        val song = mediaItem?.let { SongMediaItem.toSong(it) } ?: return
+        if (song.id.isBlank()) return
+        val token = ++recordInstanceToken
+        recordJob?.cancel()
+        recordJob = scope.launch {
+            var playedMs = 0L
+            var lastPosition = player?.currentPosition ?: 0L
+            var recorded = false
+            while (!recorded) {
+                delay(1000)
+                val exo = player ?: return@launch
+                if (token != recordInstanceToken) return@launch
+                if (exo.currentMediaItem?.mediaId != song.id) return@launch
+                val position = exo.currentPosition
+                if (exo.isPlaying) {
+                    val delta = position - lastPosition
+                    if (delta in 0..2000) playedMs += delta
+                }
+                lastPosition = position
+                val duration = exo.duration.takeIf { it > 0 } ?: song.durationMs
+                if (PlaybackRecordPolicy.shouldRecord(playedMs, duration, recorded)) {
+                    recorded = true
+                    launch(Dispatchers.IO) { library.recordPlay(song) }
+                }
+            }
+        }
+    }
+
+    private fun updateWidget() {
+        val exo = player
+        val song = exo?.currentMediaItem?.let { SongMediaItem.toSong(it) }
+        sendBroadcast(
+            Intent("com.app.euristic.widget.UPDATE")
+                .setPackage(packageName)
+                .putExtra("songId", song?.id.orEmpty())
+                .putExtra("title", song?.title.orEmpty())
+                .putExtra("artist", song?.artist.orEmpty())
+                .putExtra("artworkUrl", song?.artworkUrl.orEmpty())
+                .putExtra("isPlaying", exo?.isPlaying == true),
+        )
+    }
+
+    // ---------------------------------------------------------- sleep timer
+
+    /** Service-side sleep timer so it survives the UI process being killed. */
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            sleepTimerEndMs = 0L
+            player?.volume = 1f
+            publishSessionExtras(player?.audioSessionId ?: 0)
+            return
+        }
+        val end = System.currentTimeMillis() + minutes.coerceIn(1, 24 * 60) * 60_000L
+        sleepTimerEndMs = end
+        publishSessionExtras(player?.audioSessionId ?: 0)
+        sleepJob = scope.launch {
+            val fadeStart = end - 10_000L
+            while (System.currentTimeMillis() < fadeStart) delay(1000)
+            var step = 0
+            while (step < 20 && System.currentTimeMillis() < end) {
+                step++
+                player?.volume = 1f - step / 20f
+                delay(500)
+            }
+            player?.pause()
+            player?.volume = 1f
+            sleepTimerEndMs = 0L
+            publishSessionExtras(player?.audioSessionId ?: 0)
+            updateWidget()
+        }
+    }
+
+    // ---------------------------------------------------------- lockscreen lyrics
+
+    /**
+     * Lockscreen lyrics the legitimate way: the current lyric line becomes the
+     * media metadata subtitle/artist line of the notification + lockscreen
+     * controls. No overlay is forced. Original artist is preserved in extras.
+     */
+    private fun startLockscreenLyricsLoop() {
+        lyricsJob?.cancel()
+        lyricsJob = scope.launch {
+            while (true) {
+                delay(1000)
+                runCatching { updateLockscreenLyric() }
+            }
+        }
+    }
+
+    private fun updateLockscreenLyric() {
+        val exo = player ?: return
+        val item = exo.currentMediaItem ?: return
+        val song = SongMediaItem.toSong(item)
+        val enabled = lockscreenLyricsSetting || PlaybackFlags.lyricsLockscreen(this)
+        val line = if (enabled && exo.isPlaying) {
+            lyricsRepository.cached(song)
+                ?.lineAt(exo.currentPosition)?.text.orEmpty()
+        } else {
+            ""
+        }
+        if (line == lastLyricLine) return
+        lastLyricLine = line
+        val index = exo.currentMediaItemIndex
+        if (index !in 0 until exo.mediaItemCount) return
+        val current = exo.getMediaItemAt(index)
+        if (current.mediaId != song.id) return
+        val metadata = current.mediaMetadata.buildUpon()
+            .setArtist(if (line.isNotBlank()) line else song.artist)
+            .setSubtitle(line.ifBlank { null })
+            .setDescription(line.ifBlank { null })
+            .build()
+        // Same URI + same mediaId: metadata-only replace, playback continues.
+        exo.replaceMediaItem(index, current.buildUpon().setMediaMetadata(metadata).build())
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val exo = player
+        if (exo == null || exo.mediaItemCount == 0 || !exo.playWhenReady) {
+            exo?.let { saveQueueState(it) }
+            stopSelf()
+        }
+        // Otherwise keep the foreground service alive: background playback
+        // must not be killed when the task is swiped away.
+    }
+
+    private fun saveQueueState(exo: ExoPlayer) {
+        if (exo.mediaItemCount == 0) return
+        val songs = (0 until exo.mediaItemCount).map { SongMediaItem.toSong(exo.getMediaItemAt(it)) }
+        QueueStateStore.save(
+            this,
+            PersistedQueue(
+                songs = songs,
+                index = exo.currentMediaItemIndex.coerceAtLeast(0),
+                positionMs = exo.currentPosition.coerceAtLeast(0),
+                shuffle = exo.shuffleModeEnabled,
+                repeatMode = exo.repeatMode,
+                speed = exo.playbackParameters.speed,
+                pitch = exo.playbackParameters.pitch,
+            ),
+        )
+    }
+
+    override fun onDestroy() {
+        player?.let { saveQueueState(it) }
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+            }
+        }
+        scope.cancel()
+        mediaSession?.run {
+            player.release()
+            release()
+        }
+        mediaSession = null
+        player = null
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------- library callback
+
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val trusted = isTrustedController(controller)
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                .buildUpon()
+            if (trusted) {
+                sessionCommands
+                    .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .add(SessionCommand(COMMAND_SLEEP_TIMER, Bundle.EMPTY))
+                    .add(SessionCommand(COMMAND_REFRESH_LOCKSCREEN_LYRICS, Bundle.EMPTY))
+            }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands.build())
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (!isTrustedController(controller)) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            val result = when (customCommand.customAction) {
+                COMMAND_TOGGLE_FAVORITE -> {
+                    val song = player?.currentMediaItem?.let { SongMediaItem.toSong(it) }
+                    if (song == null) {
+                        SessionResult(SessionError.ERROR_INVALID_STATE)
+                    } else {
+                        scope.launch(Dispatchers.IO) { library.toggleFavorite(song) }
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+                }
+                COMMAND_SLEEP_TIMER -> {
+                    val minutes = args.getInt("minutes", 0)
+                    setSleepTimer(minutes)
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                }
+                COMMAND_REFRESH_LOCKSCREEN_LYRICS -> {
+                    lastLyricLine = "\u0000" // force metadata refresh on next tick
+                    scope.launch { runCatching { updateLockscreenLyric() } }
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                }
+                else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+            }
+            return Futures.immediateFuture(result)
+        }
+
+        @androidx.media3.common.util.UnstableApi
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val persisted = QueueStateStore.load(this@EuristicPlaybackService)
+            val result = if (persisted == null || persisted.songs.isEmpty()) {
+                MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+            } else {
+                MediaSession.MediaItemsWithStartPosition(
+                    persisted.songs.map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) },
+                    persisted.index,
+                    persisted.positionMs,
+                )
+            }
+            return Futures.immediateFuture(result)
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = MediaItem.Builder()
+                .setMediaId(ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.app_name))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build(),
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (!isTrustedController(browser)) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            if (parentId == LOCAL_ID) {
+                return asyncFuture {
+                    val local = runCatching { LocalLibrary.load(this@EuristicPlaybackService) }
+                        .getOrDefault(emptyList())
+                    val items = AutoSearchRanking.page(local, page, pageSize)
+                        .map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) }
+                    LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+                }
+            }
+            val items = when (parentId) {
+                ROOT_ID -> listOf(
+                    folder(RECENT_ID, getString(R.string.auto_recent)),
+                    folder(FAVORITES_ID, getString(R.string.auto_favorites)),
+                    folder(DOWNLOADS_ID, getString(R.string.auto_downloads)),
+                    folder(PLAYLISTS_ID, getString(R.string.auto_playlists)),
+                    folder(LOCAL_ID, getString(R.string.library_local)),
+                )
+                RECENT_ID -> library.history.value.map {
+                    SongMediaItem.fromSong(it.song, artworkSizePx = artworkSizePx)
+                }
+                FAVORITES_ID -> library.favorites.value.map {
+                    SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx)
+                }
+                DOWNLOADS_ID -> library.downloads.value.map {
+                    SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx)
+                }
+                PLAYLISTS_ID -> library.playlists.value.map { playlist ->
+                    MediaItem.Builder()
+                        .setMediaId("playlist:${playlist.id}")
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(playlist.name)
+                                .setSubtitle(getString(R.string.songs_count, playlist.songs.size))
+                                .setArtworkUri(
+                                    playlist.artworkUrl.takeIf { it.isNotBlank() }?.let {
+                                        Uri.parse(RendererParser.resizeArtwork(it, artworkSizePx))
+                                    },
+                                )
+                                .setIsBrowsable(true)
+                                .setIsPlayable(false)
+                                .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                                .build(),
+                        )
+                        .build()
+                }
+                else -> {
+                    if (parentId.startsWith("playlist:")) {
+                        val id = parentId.removePrefix("playlist:")
+                        library.playlists.value.firstOrNull { it.id == id }
+                            ?.songs?.map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) }
+                            .orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
+            val paged = if (parentId == ROOT_ID) items else AutoSearchRanking.page(items, page, pageSize)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val song = findSong(mediaId)
+            return if (song != null) {
+                Futures.immediateFuture(
+                    LibraryResult.ofItem(SongMediaItem.fromSong(song, artworkSizePx = artworkSizePx), null),
+                )
+            } else {
+                Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            scope.launch {
+                val results = searchSongs(query)
+                searchCache[query] = results
+                session.notifySearchResultChanged(browser, query, results.size, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid(params))
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val cached = searchCache[query]
+            if (cached != null) {
+                val items = AutoSearchRanking.page(cached, page, pageSize)
+                    .map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) }
+                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+            }
+            return asyncFuture {
+                val results = searchSongs(query)
+                searchCache[query] = results
+                val items = AutoSearchRanking.page(results, page, pageSize)
+                    .map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) }
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            }
+        }
+
+        /**
+         * Validate every item an external controller asks to play: known songs
+         * become placeholders/local files, voice-search queries resolve online
+         * (library fallback), and arbitrary file/http URIs from untrusted
+         * controllers are never passed through to the player.
+         */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val trusted = isTrustedController(controller)
+            return asyncFuture {
+                mediaItems.map { item -> resolveRequestedItem(item, trusted) }.toMutableList()
+            }
+        }
+
+        private suspend fun resolveRequestedItem(item: MediaItem, trusted: Boolean): MediaItem {
+            val query = item.requestMetadata.searchQuery
+            if (!query.isNullOrBlank()) {
+                val results = searchSongs(query)
+                results.firstOrNull()?.let {
+                    return SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx)
+                }
+            }
+            findSong(item.mediaId)?.let {
+                return SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx)
+            }
+            val uri = item.localConfiguration?.uri
+            if (uri != null && isAllowedUri(uri, trusted)) {
+                return item
+            }
+            // Unknown id with no usable URI: treat a YouTube-shaped id as a
+            // placeholder so Auto/Assistant playback still works; anything
+            // else is replaced by an inert placeholder for the same id.
+            val title = item.mediaMetadata.title?.toString().orEmpty()
+            val artist = item.mediaMetadata.artist?.toString().orEmpty()
+            return SongMediaItem.fromSong(
+                Song(
+                    id = item.mediaId.ifBlank { "unknown" },
+                    title = title,
+                    artist = artist,
+                    artworkUrl = item.mediaMetadata.artworkUri?.toString().orEmpty(),
+                ),
+                artworkSizePx = artworkSizePx,
+            )
+        }
+
+        private fun isAllowedUri(uri: Uri, trusted: Boolean): Boolean = when (uri.scheme) {
+            SongMediaItem.PLACEHOLDER_SCHEME -> true
+            "content" -> true // permission-gated by the system / SAF grants
+            "file" -> {
+                val path = uri.path.orEmpty()
+                trusted && (path.startsWith(filesDir.absolutePath) ||
+                    path.startsWith(cacheDir.absolutePath))
+            }
+            "https", "http" -> {
+                val host = uri.host.orEmpty()
+                host.endsWith(".googlevideo.com") || host == "music.youtube.com"
+            }
+            else -> false
+        }
+
+        private fun isTrustedController(controller: MediaSession.ControllerInfo): Boolean {
+            if (controller.packageName == packageName) return true
+            if (runCatching { controller.isTrusted }.getOrDefault(false)) return true
+            return controller.packageName in TRUSTED_PACKAGES
+        }
+
+        private fun folder(id: String, title: String): MediaItem = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    .build(),
+            )
+            .build()
+
+        private fun findSong(mediaId: String): Song? {
+            val all = library.favorites.value + library.downloads.value +
+                library.history.value.map { it.song } +
+                library.playlists.value.flatMap { it.songs }
+            return all.firstOrNull { it.id == mediaId }
+        }
+
+        private fun librarySongs(): List<Song> =
+            (library.favorites.value + library.downloads.value +
+                library.history.value.map { it.song } +
+                library.playlists.value.flatMap { it.songs }).distinctBy { it.id }
+
+        /**
+         * Voice/Auto search: online InnerTube results ranked together with the
+         * local library; offline or on failure the library alone answers.
+         */
+        private suspend fun searchSongs(query: String): List<Song> {
+            val q = query.trim()
+            if (q.isBlank()) return emptyList()
+            val local = librarySongs()
+            val online = if (isOnline()) {
+                withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                    runCatching { innerTube.search(q) }.getOrDefault(emptyList())
+                } ?: emptyList()
+            } else {
+                emptyList()
+            }
+            return AutoSearchRanking.rank(local, online, q)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "euristic_playback"
+        const val NOTIFICATION_ID = 1001
+        const val COMMAND_TOGGLE_FAVORITE = "com.app.euristic.TOGGLE_FAVORITE"
+        const val COMMAND_SLEEP_TIMER = "com.app.euristic.SLEEP_TIMER"
+        const val COMMAND_REFRESH_LOCKSCREEN_LYRICS = "com.app.euristic.REFRESH_LOCKSCREEN_LYRICS"
+        private const val ROOT_ID = "root"
+        private const val RECENT_ID = "recent"
+        private const val FAVORITES_ID = "favorites"
+        private const val DOWNLOADS_ID = "downloads"
+        private const val PLAYLISTS_ID = "playlists"
+        private const val LOCAL_ID = "local"
+        private const val RESOLVE_TIMEOUT_MS = 20_000L
+        private const val SEARCH_TIMEOUT_MS = 8_000L
+
+        private val TRUSTED_PACKAGES = setOf(
+            "com.google.android.projection.gearhead", // Android Auto
+            "com.google.android.apps.automotive.templates.host",
+            "com.android.car.media",
+            "com.google.android.googlequicksearchbox", // Assistant voice search
+            "com.google.android.apps.googleassistant",
+            "com.android.systemui",
+            "com.google.android.apps.wearables.maestro.companion",
+        )
+    }
+}
+
+object PlaybackCache {
+    @Volatile private var cache: SimpleCache? = null
+
+    @Synchronized
+    fun get(context: android.content.Context, limitMb: Int = 1024): SimpleCache {
+        cache?.let { return it }
+        val dir = File(context.cacheDir, "audio").apply { mkdirs() }
+        val evictor = LeastRecentlyUsedCacheEvictor(limitMb.coerceIn(64, 8192) * 1024L * 1024L)
+        return SimpleCache(dir, evictor, androidx.media3.database.StandaloneDatabaseProvider(context))
+            .also { cache = it }
+    }
+
+    fun sizeBytes(context: android.content.Context): Long =
+        File(context.cacheDir, "audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    fun clear(context: android.content.Context) {
+        runCatching { get(context).keys.toList().forEach { get(context).removeResource(it) } }
+    }
+}
+
+object SongMediaItem {
+    const val PLACEHOLDER_SCHEME = "euristic"
+    const val EXTRA_SOURCE = "euristic_source"
+    const val EXTRA_LOCAL_URI = "euristic_local_uri"
+    const val EXTRA_ARTWORK = "euristic_artwork"
+    const val EXTRA_ALBUM = "euristic_album"
+    const val EXTRA_ARTIST = "euristic_artist"
+    const val EXTRA_TITLE = "euristic_title"
+    const val EXTRA_DURATION = "euristic_duration"
+    const val EXTRA_ISRC = "euristic_isrc"
+
+    fun placeholderUri(songId: String): String = "$PLACEHOLDER_SCHEME://stream/$songId"
+
+    fun fromSong(song: Song, streamUrl: String = "", artworkSizePx: Int = 0): MediaItem {
+        val uri = when {
+            streamUrl.isNotBlank() -> streamUrl
+            song.isLocal && song.localUri.isNotBlank() -> song.localUri
+            else -> placeholderUri(song.id)
+        }
+        val artwork = if (artworkSizePx > 0) {
+            RendererParser.resizeArtwork(song.artworkUrl, artworkSizePx)
+        } else {
+            song.artworkUrl
+        }
+        val extras = Bundle().apply {
+            putString(EXTRA_SOURCE, song.source.name)
+            putString(EXTRA_LOCAL_URI, song.localUri)
+            putString(EXTRA_ARTWORK, song.artworkUrl)
+            putString(EXTRA_ALBUM, song.album)
+            putString(EXTRA_ARTIST, song.artist)
+            putString(EXTRA_TITLE, song.title)
+            putLong(EXTRA_DURATION, song.durationMs)
+            putString(EXTRA_ISRC, song.isrc)
+        }
+        val builder = MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtist(song.artist)
+                    .setAlbumTitle(song.album)
+                    .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                    .setExtras(extras)
+                    .build(),
+            )
+        if (!song.isLocal) {
+            // Cache identity survives stream-URL expiry and video swaps.
+            builder.setCustomCacheKey("euristic:yt:${song.id}")
+        }
+        return builder.build()
+    }
+
+    fun toSong(item: MediaItem): Song {
+        val meta = item.mediaMetadata
+        val extras = meta.extras
+        return Song(
+            id = item.mediaId,
+            title = extras?.getString(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+                ?: meta.title?.toString().orEmpty(),
+            artist = extras?.getString(EXTRA_ARTIST)?.takeIf { it.isNotBlank() }
+                ?: meta.artist?.toString().orEmpty(),
+            album = extras?.getString(EXTRA_ALBUM) ?: meta.albumTitle?.toString().orEmpty(),
+            durationMs = extras?.getLong(EXTRA_DURATION) ?: 0L,
+            artworkUrl = extras?.getString(EXTRA_ARTWORK) ?: meta.artworkUri?.toString().orEmpty(),
+            source = runCatching {
+                SongSource.valueOf(extras?.getString(EXTRA_SOURCE) ?: "YOUTUBE")
+            }.getOrDefault(SongSource.YOUTUBE),
+            localUri = extras?.getString(EXTRA_LOCAL_URI).orEmpty(),
+            isrc = extras?.getString(EXTRA_ISRC).orEmpty(),
+        )
+    }
+}

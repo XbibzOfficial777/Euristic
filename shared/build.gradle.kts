@@ -1,0 +1,51 @@
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.atomicfu)
+}
+
+// Compose Multiplatform shared module: Android target only (the app's sole
+// platform). Pure model/parser/matcher logic lives in commonMain so it stays
+// JVM-testable via host tests; no Material3 here (the app owns androidx
+// Material3, duplicating it via CMP would clash).
+kotlin {
+    android {
+        namespace = "com.app.euristic.shared"
+        compileSdk = 37
+        minSdk = 26
+        withJava()
+        withHostTest {}
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            allWarningsAsErrors.set(true)
+        }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.atomicfu)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        androidMain.dependencies {
+            // Jakarta DI is used only by the shared factory (SharedFactory);
+            // the app graph is Dagger + javax.inject. They are separate.
+            implementation(libs.jakarta.inject.api)
+            // Annotation-only libraries: compile-time contracts for the Java
+            // interop surface, never shipped in the APK.
+            compileOnly(libs.jetbrains.annotations)
+            compileOnly(libs.jspecify)
+            compileOnly(libs.checker.qual)
+            compileOnly(libs.error.prone.annotations)
+            compileOnly(libs.j2objc.annotations)
+            compileOnly(libs.jsr305)
+        }
+    }
+}

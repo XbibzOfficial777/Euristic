@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to Euristic are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/).
+
+> Status honesty: entries below describe the intended 1.0.0 scope.
+> Nothing is claimed tested until a green GitHub Actions CI + KVM run ID
+> is recorded in [docs/QA.md](docs/QA.md). Run IDs are currently **TBD**.
+
+## [Unreleased]
+
+### Added
+- GitHub Actions only build/test/lint/KVM/release pipeline with a
+  zero-warning gate, dependency-use audit, APK verification
+  (package/ABI/versionCode/signing/16 KB alignment) and SHA256SUMS.
+- Documentation: README in English, Bahasa Indonesia and Simplified
+  Chinese; library mapping, references, QA checklist and release guide.
+
+## [1.0.0] - TBD
+
+First public release of Euristic, an original music app written from
+scratch (package `com.app.euristic`). Metrolist and other projects in
+[docs/REFERENCES.md](docs/REFERENCES.md) were feature/UX references only.
+
+### Added
+- Splash screen and a draggable liquid-glass bottom navbar
+  (Beranda / Pustaka / Kamu plus a separate circular search button),
+  liquid-glass toggle switches, Material 3 Expressive UI.
+- Exactly three UI languages: Bahasa Indonesia, English, Simplified Chinese.
+- Listening streak on Home; Now Playing with Audio/Video modes, quality
+  badge and up-next bar; full queue screen (edit mode, drag reorder,
+  swipe like/remove with undo, clear-queue confirmation, estimated start
+  times, OLED-black ambient mode).
+- Word/line-synced lyrics with provider fallback, complete lyrics
+  settings with preview, multi-line selection copy/share, floating
+  Dynamic Island-style lyrics pill, widget and lockscreen lyrics.
+- Playlist import from Spotify, Apple Music and YouTube Music links with
+  in-app login detection; local files and lawful FLAC playback;
+  background playback that is not killed; Android Auto.
+- Share song card/video/poster with a poster editor (ratios incl. 9:16,
+  presets, layouts, tools) and a song-info sheet (stats, codec/bitrate,
+  download size, views).
+- Output/volume/listen-together/sleep-timer panel, glass song context
+  menu (ambient mode, jump to chorus, radio), in-app equalizer with
+  AutoEq presets plus the Android system EQ panel, cache management.
+- Per-ABI signed APKs (arm64-v8a, armeabi-v7a, x86_64, x86) plus a
+  universal APK, R8/minify/shrink-resources, versionCode base 100 with
+  ABI offsets (universal 1000, armeabi-v7a 1001, arm64-v8a 1002,
+  x86 1003, x86_64 1004).
+
+### Verification
+- CI run: TBD
+- KVM emulator run (API 35, id-ID/en-US/zh-CN): TBD
+- KVM fallback run (API 29): TBD

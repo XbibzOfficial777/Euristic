@@ -1,0 +1,87 @@
+package com.app.euristic.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.app.euristic.R
+import com.app.euristic.data.Song
+
+/**
+ * Queue bulk-action helpers for the UI child's QueueSheet. Contract:
+ * - [QueueBulkActions.addToPlaylist] creates/saves selected songs
+ * - [QueueBulkActions.posterSongs] feeds PosterEditorScreen(initialSongs)
+ * - [QueueSwipeLike] wraps a row; swipe toggles favorite in LibraryStore so
+ *   the heart state stays in sync everywhere.
+ */
+object QueueBulkActions {
+    fun addToPlaylist(vm: AppViewModel, name: String, songs: List<Song>) {
+        vm.library.createPlaylist(name, songs.distinctBy { it.id }, origin = "queue")
+    }
+
+    fun posterSongs(songs: List<Song>): List<Song> = songs.distinctBy { it.id }.take(12)
+
+    fun shareText(songs: List<Song>): String =
+        songs.joinToString("\n") { songLink(it) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSwipeLike(
+    vm: AppViewModel,
+    song: Song,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val favorites by vm.library.favorites.collectAsState()
+    val liked = favorites.any { it.id == song.id }
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd ||
+                value == SwipeToDismissBoxValue.EndToStart
+            ) {
+                vm.library.toggleFavorite(song)
+            }
+            false // never dismiss: swipe only toggles like
+        },
+    )
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier.testTag("queue_swipe_like_" + song.id.hashCode()),
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color(0xFFFF2D55).copy(alpha = 0.18f))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Icon(
+                    if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = stringResource(
+                        if (liked) R.string.unfavorite else R.string.favorite,
+                    ),
+                    tint = Color(0xFFFF2D55),
+                )
+            }
+        },
+    ) {
+        content()
+    }
+}

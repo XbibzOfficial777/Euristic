@@ -1,0 +1,1184 @@
+package com.app.euristic.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Help
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.app.euristic.BuildConfig
+import com.app.euristic.R
+import com.app.euristic.auth.AccountState
+import com.app.euristic.auth.AccountStatus
+import com.app.euristic.data.BlendPayload
+import com.app.euristic.data.ListeningStats
+import com.app.euristic.data.LocalProfile
+import com.app.euristic.data.RecapPeriod
+import com.app.euristic.data.Song
+import com.app.euristic.data.YouLocalStore
+import com.app.euristic.share.ShareRender
+import com.app.euristic.shared.StreakLevel
+import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import compose.icons.lucide.LucideIcons
+import compose.icons.lucide.lucideicons.Info
+import compose.icons.lucide.lucideicons.Music
+import compose.icons.lucide.lucideicons.Settings
+import compose.icons.lucide.lucideicons.Sparkles
+import compose.icons.lucide.lucideicons.Users
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** Shared small pieces for Kamu / Kilas Balik / Tebak Lagu. */
+
+@Composable
+internal fun GlassIconButton(
+    icon: ImageVector,
+    description: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .liquidGlass(backdrop = null, shape = CircleShape, lensAmountDp = 14f)
+            .clip(CircleShape)
+            .clickable(role = Role.Button) { onClick() }
+            .semantics { role = Role.Button; contentDescription = description }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+internal fun StatCard(testTag: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedRectangle(26.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(18.dp)
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content() }
+}
+
+@Composable
+internal fun StatChip(text: String, testTag: String, icon: ImageVector? = null) {
+    Surface(
+        shape = Capsule(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.testTag(testTag),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(18.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+/** Spring-animated progress bar; snaps instantly under reduce-motion. */
+@Composable
+internal fun AnimatedBar(fraction: Float, testTag: String, color: Color = EmberOrange) {
+    val reduceMotion = LocalReduceMotion.current
+    val animated by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = if (reduceMotion) tween(0)
+            else spring(dampingRatio = 0.82f, stiffness = 140f),
+        label = "animatedBar",
+    )
+    Box(
+        Modifier.fillMaxWidth().height(10.dp).clip(Capsule())
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .testTag(testTag),
+    ) {
+        Box(
+            Modifier.fillMaxWidth(animated).height(10.dp).clip(Capsule())
+                .background(Brush.horizontalGradient(listOf(EmberRed, color, EmberAmber))),
+        )
+    }
+}
+
+@Composable
+internal fun listeningDurationText(estimatedMs: Long): String {
+    val minutes = estimatedMs / 60_000L
+    return if (minutes >= 60) {
+        stringResource(R.string.duration_hours_minutes, (minutes / 60).toInt(), (minutes % 60).toInt())
+    } else {
+        stringResource(R.string.duration_minutes_only, minutes.toInt())
+    }
+}
+
+internal fun hourText(hour: Int, locale: Locale): String =
+    LocalTime.of(hour.coerceIn(0, 23), 0)
+        .format(DateTimeFormatter.ofPattern("HH:mm", locale))
+
+internal fun dateText(date: LocalDate, locale: Locale): String =
+    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+internal fun streakLevelRes(level: StreakLevel): Int = when (level) {
+    StreakLevel.OBOR -> R.string.streak_level_torch
+    StreakLevel.API_KECIL -> R.string.streak_level_small
+    StreakLevel.API_SEDANG -> R.string.streak_level_medium
+    StreakLevel.API_BESAR -> R.string.streak_level_bonfire
+    StreakLevel.API_UNGGUN -> R.string.streak_level_campfire
+}
+
+private data class BlendResult(
+    val name: String,
+    val match: BlendPayload.BlendMatch,
+    val commonSongs: List<Song>,
+)
+
+/**
+ * Tab Kamu: profile, Titik Temu, today + streak, Tebak Lagu, this week,
+ * Kilas Balik entry and listening pattern. Every number comes from the
+ * real local history via [ListeningStats]; see its honesty model.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun YouScreen(
+    vm: AppViewModel,
+    onNavigate: (SettingsEntry) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenRecap: () -> Unit = {},
+    onOpenGuess: (daily: Boolean) -> Unit = {},
+    onOpenListenTogether: () -> Unit = {},
+    bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    fixtureBlend: Boolean = false,
+) {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val localSongs by vm.localSongs.collectAsStateWithLifecycle()
+    val streakState by vm.library.streak.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember { LocalDate.now(zone) }
+    val todaySummary = remember(history, today) { ListeningStats.today(history, zone, today) }
+    val week = remember(history, today) { ListeningStats.week(history, zone, today) }
+    val streak = remember(history, streakState, today) {
+        ListeningStats.streakSummary(history, streakState, zone, today)
+    }
+    val quarter = remember(history, streakState, today) {
+        ListeningStats.summarize(
+            history,
+            ListeningStats.window(RecapPeriod.QUARTER, 0, today),
+            zone,
+            streak = streakState,
+            today = today,
+        )
+    }
+    val pattern = remember(history) { ListeningStats.pattern(history, zone) }
+    val guessPoolSize = remember(favorites, history, playlists, localSongs) {
+        (favorites + history.map { it.song } + playlists.flatMap { it.songs } + localSongs)
+            .distinctBy { it.id }.size
+    }
+
+    var profile by remember { mutableStateOf(YouLocalStore.profile(context)) }
+    var editingProfile by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    val guessProgress = remember { YouLocalStore.guessProgress(context) }
+
+    val accounts = remember(vm.secureStore) { AccountState.snapshot(vm.secureStore) }
+    val connected = accounts.firstOrNull {
+        it.status == AccountStatus.CONNECTED && (it.accountName.isNotBlank() || it.avatarUrl.isNotBlank())
+    } ?: accounts.firstOrNull { it.accountName.isNotBlank() }
+    val guestName = stringResource(R.string.you_guest)
+    val displayName = profile.name.ifBlank { connected?.accountName.orEmpty() }.ifBlank { guestName }
+    val displayHandle = profile.handle.takeIf { it.isNotBlank() }?.let { "@$it" }
+    val profileSubtitle = when {
+        displayHandle != null -> displayHandle
+        connected != null -> stringResource(R.string.you_profile_connected, connected.service.displayName)
+        profile.name.isNotBlank() -> stringResource(R.string.you_profile_local)
+        else -> stringResource(R.string.you_profile_body)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("you_screen"),
+        contentPadding = PaddingValues(
+            start = 16.dp, end = 16.dp, top = 16.dp,
+            bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "header") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.you_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassIconButton(
+                    Icons.Rounded.Help,
+                    stringResource(R.string.you_help), "you_help",
+                ) { showHelp = true }
+                Spacer(Modifier.width(10.dp))
+                GlassIconButton(
+                    Icons.Rounded.Settings,
+                    stringResource(R.string.settings_open), "you_open_settings",
+                ) { onOpenSettings() }
+            }
+        }
+
+        item(key = "profile") {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedRectangle(28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { editingProfile = true }
+                    .padding(18.dp)
+                    .semantics {
+                        contentDescription = displayName
+                    }
+                    .testTag("you_profile"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val avatarUrl = connected?.avatarUrl.orEmpty()
+                if (avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = displayName,
+                        modifier = Modifier.size(72.dp).clip(CircleShape)
+                            .testTag("you_avatar"),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier.size(72.dp).clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberYellow)))
+                            .testTag("you_avatar"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (displayName == guestName) {
+                            Icon(
+                                Icons.Rounded.Person, contentDescription = displayName,
+                                tint = Color.White, modifier = Modifier.size(38.dp),
+                            )
+                        } else {
+                            Text(
+                                displayName.trim().firstOrNull()?.uppercase().orEmpty(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        displayName, style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("you_name"),
+                    )
+                    Text(
+                        profileSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("you_handle"),
+                    )
+                    Text(
+                        stringResource(R.string.you_profile_tap_edit),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Icon(
+                    Icons.Rounded.Edit, contentDescription = stringResource(R.string.you_edit_profile),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item(key = "blend") {
+            BlendCard(
+                vm = vm,
+                favorites = favorites,
+                profileName = profile.name.ifBlank { connected?.accountName.orEmpty() },
+                onOpenListenTogether = onOpenListenTogether,
+                initiallyExpanded = fixtureBlend,
+            )
+        }
+
+        item(key = "today") {
+            StatCard("you_today") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.you_today_title),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            today.format(
+                                DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("you_today_date"),
+                        )
+                    }
+                    StatChip(
+                        stringResource(R.string.streak_days, streak.current),
+                        "you_streak_chip", Icons.Rounded.LocalFireDepartment,
+                    )
+                }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    StreakFlame(
+                        lit = streak.listenedToday,
+                        animate = settings.streakAnimation,
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        todaySummary.minutes.toString(),
+                        style = MaterialTheme.typography.displayLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.testTag("you_today_minutes"),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.padding(bottom = 10.dp)) {
+                        Text(
+                            stringResource(R.string.you_today_minutes_label),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.you_today_songs, todaySummary.songCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().testTag("you_streak_detail"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(streakLevelRes(StreakLevel.forStreak(streak.current))),
+                        style = MaterialTheme.typography.titleMedium, color = EmberOrange,
+                    )
+                    Text(
+                        stringResource(R.string.streak_longest) + ": " + streak.longest,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        stringResource(R.string.streak_music_days) + ": " + streak.musicDays,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        stringResource(R.string.streak_recovery) + ": " + streak.recoveryTokens,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val levelThresholds = listOf(1, 3, 7, 14, 30)
+                val nextThreshold = levelThresholds.firstOrNull { it > streak.current }
+                if (nextThreshold != null) {
+                    val floor = levelThresholds.lastOrNull { it <= streak.current } ?: 0
+                    AnimatedBar(
+                        fraction = if (nextThreshold > floor) {
+                            (streak.current - floor).toFloat() / (nextThreshold - floor)
+                        } else {
+                            1f
+                        },
+                        testTag = "you_streak_progress",
+                    )
+                    Text(
+                        stringResource(
+                            R.string.streak_next_level,
+                            nextThreshold - streak.current,
+                            stringResource(
+                                streakLevelRes(StreakLevel.forStreak(nextThreshold)),
+                            ),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_streak_next_level"),
+                    )
+                }
+                Text(
+                    stringResource(
+                        if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val last = todaySummary.lastEntry ?: history.firstOrNull()
+                if (last == null) {
+                    Text(
+                        stringResource(R.string.you_today_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("you_today_empty"),
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.you_today_last_played),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp))
+                            .clickable {
+                                val songs = history.map { it.song }
+                                val index = songs.indexOfFirst { it.id == last.song.id }
+                                if (index >= 0) vm.play(songs, index) else vm.playSong(last.song)
+                            }
+                            .padding(6.dp)
+                            .testTag("you_last_played"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Artwork(last.song, Modifier.size(56.dp), corner = 16)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                last.song.title, style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                last.song.artist.ifBlank { stringResource(R.string.unknown_artist) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (playerState.current?.id == last.song.id && playerState.isPlaying) {
+                            EqBars(isPlaying = true)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(R.string.play),
+                            tint = EmberOrange, modifier = Modifier.size(30.dp),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.you_estimate_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (todaySummary.unknownDurationSongs > 0) {
+                    Text(
+                        stringResource(
+                            R.string.you_unknown_duration_note, todaySummary.unknownDurationSongs,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "guess") {
+            StatCard("you_guess") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.EmojiEvents, contentDescription = null,
+                        tint = EmberOrange, modifier = Modifier.size(28.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.you_guess_title),
+                            style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            stringResource(R.string.you_guess_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatChip(
+                        stringResource(R.string.you_guess_score, guessProgress.totalScore),
+                        "you_guess_score",
+                    )
+                    StatChip(
+                        stringResource(R.string.you_guess_streak, guessProgress.currentStreak),
+                        "you_guess_streak", Icons.Rounded.LocalFireDepartment,
+                    )
+                    if (guessProgress.dailyEpochDay == today.toEpochDay() &&
+                        guessProgress.dailyRounds > 0
+                    ) {
+                        StatChip(
+                            stringResource(R.string.you_guess_daily_done, guessProgress.dailyScore),
+                            "you_guess_daily_done",
+                        )
+                    }
+                }
+                if (guessPoolSize < 2) {
+                    Text(
+                        stringResource(R.string.you_guess_need_songs),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_guess_need_songs"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { onOpenGuess(false) },
+                        modifier = Modifier.weight(1f).testTag("you_guess_collection"),
+                    ) { Text(stringResource(R.string.you_guess_collection)) }
+                    OutlinedButton(
+                        onClick = { onOpenGuess(true) },
+                        modifier = Modifier.weight(1f).testTag("you_guess_daily"),
+                    ) { Text(stringResource(R.string.you_guess_daily)) }
+                }
+            }
+        }
+
+        item(key = "week") {
+            StatCard("you_week") {
+                Text(stringResource(R.string.you_week_title),
+                    style = MaterialTheme.typography.titleLarge)
+                val totalMs = week.sumOf { it.estimatedMs }
+                Text(
+                    stringResource(R.string.you_week_total, listeningDurationText(totalMs)),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("you_week_total"),
+                )
+                if (week.all { it.songCount == 0 }) {
+                    Text(
+                        stringResource(R.string.you_week_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_week_empty"),
+                    )
+                }
+                WeekChart(week = week, today = today, locale = locale)
+            }
+        }
+
+        item(key = "recap") {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(28.dp))
+                    .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
+                    .padding(20.dp)
+                    .testTag("you_recap"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(R.string.you_recap_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White, fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    stringResource(
+                        R.string.you_recap_body,
+                        listeningDurationText(quarter.estimatedMs),
+                        quarter.songCount, quarter.musicDays,
+                    ),
+                    style = MaterialTheme.typography.bodyLarge, color = Color.White,
+                )
+                Button(
+                    onClick = onOpenRecap,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White, contentColor = EmberRed,
+                    ),
+                    modifier = Modifier.testTag("you_recap_open"),
+                ) {
+                    Text(stringResource(R.string.you_recap_open))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                }
+            }
+        }
+
+        item(key = "pattern") {
+            StatCard("you_pattern") {
+                Text(stringResource(R.string.you_pattern_title),
+                    style = MaterialTheme.typography.titleLarge)
+                val dominantHour = pattern.dominantHour
+                if (dominantHour == null) {
+                    Text(
+                        stringResource(R.string.you_pattern_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_pattern_empty"),
+                    )
+                } else {
+                    Text(
+                        stringResource(
+                            R.string.you_pattern_most_often,
+                            pattern.dominantDays, pattern.totalDays,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("you_pattern_most_often"),
+                    )
+                    Text(
+                        stringResource(
+                            R.string.you_pattern_dominant_hour,
+                            hourText(dominantHour, locale), pattern.dominantPercent,
+                        ),
+                        style = MaterialTheme.typography.titleMedium, color = EmberOrange,
+                        modifier = Modifier.testTag("you_pattern_dominant"),
+                    )
+                    HourHistogram(pattern.hourCounts, dominantHour, locale)
+                }
+            }
+        }
+
+        item(key = "stats") {
+            SettingsSectionTitle(stringResource(R.string.stats_title), "section_stats")
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedRectangle(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp)
+                    .testTag("you_stats"),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                YouStatCell(history.sumOf { it.playCount }.toString(),
+                    stringResource(R.string.stats_total_plays))
+                YouStatCell(history.size.toString(), stringResource(R.string.stats_unique))
+                YouStatCell(favorites.size.toString(), stringResource(R.string.library_favorites))
+                YouStatCell(playlists.size.toString(), stringResource(R.string.library_playlists))
+            }
+        }
+
+        item(key = "rows") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsRow(
+                    LucideIcons.Music, stringResource(R.string.settings_accounts),
+                    stringResource(R.string.settings_accounts_body), "you_accounts",
+                ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                SettingsRow(
+                    LucideIcons.Users, stringResource(R.string.settings_listen_together),
+                    stringResource(R.string.settings_listen_together_body), "you_listen_together",
+                ) { onOpenListenTogether() }
+                SettingsRow(
+                    LucideIcons.Sparkles, stringResource(R.string.settings_ambient),
+                    stringResource(R.string.settings_ambient_body), "you_ambient",
+                ) { onNavigate(SettingsEntry.AMBIENT) }
+                SettingsRow(
+                    LucideIcons.Settings, stringResource(R.string.settings_title),
+                    stringResource(R.string.settings_open), "you_settings",
+                ) { onOpenSettings() }
+                SettingsRow(
+                    LucideIcons.Info, stringResource(R.string.settings_about),
+                    stringResource(R.string.about_version, BuildConfig.VERSION_NAME), "you_about",
+                ) { onNavigate(SettingsEntry.ABOUT) }
+            }
+        }
+    }
+
+    if (editingProfile) {
+        EditProfileDialog(
+            initial = profile,
+            onDismiss = { editingProfile = false },
+            onSave = { saved ->
+                YouLocalStore.saveProfile(context, saved)
+                profile = YouLocalStore.profile(context)
+                editingProfile = false
+            },
+        )
+    }
+
+    if (showHelp) {
+        ModalBottomSheet(
+            onDismissRequest = { showHelp = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            modifier = Modifier.testTag("you_help_sheet"),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.you_help_title),
+                    style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.you_help_stats),
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.you_help_blend),
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.you_help_guess),
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.you_help_streak),
+                    style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { showHelp = false; onOpenSettings() },
+                        modifier = Modifier.weight(1f).testTag("you_help_settings"),
+                    ) { Text(stringResource(R.string.settings_title)) }
+                    OutlinedButton(
+                        onClick = { showHelp = false; onNavigate(SettingsEntry.LICENSES) },
+                        modifier = Modifier.weight(1f).testTag("you_help_licenses"),
+                    ) { Text(stringResource(R.string.settings_licenses)) }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun YouStatCell(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, maxLines = 2,
+        )
+    }
+}
+
+@Composable
+private fun EditProfileDialog(
+    initial: LocalProfile,
+    onDismiss: () -> Unit,
+    onSave: (LocalProfile) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initial.name) }
+    var handle by rememberSaveable { mutableStateOf(initial.handle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.you_edit_profile)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.you_profile_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("you_profile_name_input"),
+                )
+                OutlinedTextField(
+                    value = handle, onValueChange = { handle = it },
+                    label = { Text(stringResource(R.string.you_profile_handle)) },
+                    placeholder = { Text(stringResource(R.string.you_profile_handle_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("you_profile_handle_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(LocalProfile(name, handle)) },
+                modifier = Modifier.testTag("you_profile_save"),
+            ) { Text(stringResource(R.string.confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("you_profile_cancel")) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        modifier = Modifier.testTag("you_profile_dialog"),
+    )
+}
+
+@Composable
+private fun BlendCard(
+    vm: AppViewModel,
+    favorites: List<Song>,
+    profileName: String,
+    onOpenListenTogether: () -> Unit,
+    initiallyExpanded: Boolean,
+) {
+    val context = LocalContext.current
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    var input by rememberSaveable { mutableStateOf("") }
+    var result by remember { mutableStateOf<BlendResult?>(null) }
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    val likedIds = favorites.map { it.id }
+    val code = remember(likedIds) { BlendPayload.encodeCode(likedIds) }
+    val link = remember(likedIds, profileName) { BlendPayload.encodeLink(likedIds, profileName) }
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(18.dp)
+            .testTag("you_blend"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(Capsule())
+                .background(Brush.horizontalGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+                .testTag("you_blend_pill"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Groups, contentDescription = null, tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.you_blend_title),
+                style = MaterialTheme.typography.titleLarge, color = Color.White,
+                fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White,
+            )
+        }
+        Text(
+            stringResource(R.string.you_blend_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.you_blend_liked_count, favorites.size),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("you_blend_liked_count"),
+        )
+        if (favorites.isEmpty()) {
+            Text(
+                stringResource(R.string.you_blend_no_favorites),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("you_blend_empty"),
+            )
+        }
+        if (expanded) {
+            if (favorites.isNotEmpty()) {
+                Text(
+                    code,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("you_blend_code"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        val text = link + "\n" + code
+                        runCatching {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    ShareRender.shareTextIntent(text),
+                                    context.getString(R.string.you_blend_share),
+                                ),
+                            )
+                        }
+                    },
+                    enabled = favorites.isNotEmpty(),
+                    modifier = Modifier.weight(1f).testTag("you_blend_share"),
+                ) { Text(stringResource(R.string.you_blend_share)) }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                            as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(code, code))
+                        vm.showMessageRes(R.string.you_blend_copied)
+                    },
+                    enabled = favorites.isNotEmpty(),
+                    modifier = Modifier.weight(1f).testTag("you_blend_copy"),
+                ) { Text(stringResource(R.string.you_blend_copy_code)) }
+            }
+            OutlinedTextField(
+                value = input, onValueChange = { input = it; invalid = false },
+                label = { Text(stringResource(R.string.you_blend_paste_hint)) },
+                modifier = Modifier.fillMaxWidth().testTag("you_blend_input"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        val decoded = BlendPayload.decode(input)
+                        if (decoded == null) {
+                            invalid = true
+                            result = null
+                        } else {
+                            invalid = false
+                            val match = BlendPayload.match(likedIds, decoded.likedIds)
+                            val commonSet = match.commonIds.toSet()
+                            result = BlendResult(
+                                name = decoded.name,
+                                match = match,
+                                commonSongs = favorites.filter { it.id in commonSet },
+                            )
+                        }
+                    },
+                    enabled = input.isNotBlank(),
+                    modifier = Modifier.weight(1f).testTag("you_blend_match"),
+                ) { Text(stringResource(R.string.you_blend_match_button)) }
+                OutlinedButton(
+                    onClick = onOpenListenTogether,
+                    modifier = Modifier.weight(1f).testTag("you_blend_listen_together"),
+                ) { Text(stringResource(R.string.settings_listen_together)) }
+            }
+            if (invalid) {
+                Text(
+                    stringResource(R.string.you_blend_invalid),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("you_blend_invalid"),
+                )
+            }
+            result?.let { blend ->
+                Column(
+                    Modifier.fillMaxWidth().testTag("you_blend_result"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        if (blend.name.isNotBlank()) {
+                            stringResource(
+                                R.string.you_blend_result_named, blend.name,
+                                blend.match.commonIds.size, blend.match.percentOfSmaller,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.you_blend_result,
+                                blend.match.commonIds.size, blend.match.percentOfSmaller,
+                            )
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (blend.commonSongs.isEmpty()) {
+                        Text(
+                            stringResource(R.string.you_blend_no_match),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(blend.commonSongs, key = { it.id }) { song ->
+                                Column(
+                                    Modifier.width(96.dp)
+                                        .clickable { vm.playSong(song) }
+                                        .testTag("you_blend_song_${song.id}"),
+                                ) {
+                                    Artwork(song, Modifier.size(96.dp), corner = 18)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        song.title, style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        song.artist, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { vm.play(blend.commonSongs, 0) },
+                            modifier = Modifier.fillMaxWidth().testTag("you_blend_play_common"),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.you_blend_play_common))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekChart(
+    week: List<com.app.euristic.data.DayListening>,
+    today: LocalDate,
+    locale: Locale,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val maxMinutes = week.maxOfOrNull { it.minutes }?.coerceAtLeast(1L) ?: 1L
+    Row(
+        Modifier.fillMaxWidth().height(150.dp).testTag("you_week_chart"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        week.forEach { day ->
+            val fraction = (day.minutes.toFloat() / maxMinutes).coerceIn(0f, 1f)
+            val animated by animateFloatAsState(
+                targetValue = fraction,
+                animationSpec = if (reduceMotion) tween(0)
+                    else spring(dampingRatio = 0.8f, stiffness = 120f),
+                label = "weekBar",
+            )
+            val isToday = day.date == today
+            val dayLabel = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+            val description = dateText(day.date, locale) + ": " +
+                stringResource(R.string.duration_minutes_only, day.minutes.toInt())
+            Column(
+                Modifier.weight(1f)
+                    .semantics { contentDescription = description }
+                    .testTag("you_week_day_${day.date}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                Text(
+                    if (day.minutes > 0) day.minutes.toString() else "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isToday) EmberOrange
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(92.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(0.72f)
+                            .height((92f * animated).coerceAtLeast(5f).dp)
+                            .clip(RoundedRectangle(10.dp))
+                            .background(
+                                if (isToday) {
+                                    Brush.verticalGradient(listOf(EmberAmber, EmberRed))
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                        ),
+                                    )
+                                },
+                            ),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    dayLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium,
+                    color = if (isToday) EmberOrange else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourHistogram(hourCounts: List<Int>, dominantHour: Int, locale: Locale) {
+    val reduceMotion = LocalReduceMotion.current
+    val maxCount = hourCounts.maxOrNull()?.coerceAtLeast(1) ?: 1
+    Column(Modifier.testTag("you_pattern_histogram")) {
+        Row(
+            Modifier.fillMaxWidth().height(84.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            hourCounts.forEachIndexed { hour, count ->
+                val fraction = count.toFloat() / maxCount
+                val animated by animateFloatAsState(
+                    targetValue = fraction,
+                    animationSpec = if (reduceMotion) tween(0)
+                        else spring(dampingRatio = 0.85f, stiffness = 160f),
+                    label = "hourBar",
+                )
+                val description = stringResource(
+                    R.string.you_pattern_hour_label, hourText(hour, locale), count,
+                )
+                Box(
+                    Modifier.weight(1f).height(84.dp)
+                        .semantics { contentDescription = description }
+                        .testTag("you_pattern_hour_$hour"),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .height((84f * animated).coerceAtLeast(4f).dp)
+                            .clip(RoundedRectangle(4.dp))
+                            .background(
+                                if (hour == dominantHour) EmberOrange
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                            ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(0, 6, 12, 18, 23).forEach { hour ->
+                Text(
+                    hourText(hour, locale),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

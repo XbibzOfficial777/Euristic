@@ -1,0 +1,774 @@
+package com.app.euristic.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.euristic.R
+import com.app.euristic.data.Playlist
+import com.app.euristic.data.Song
+import com.app.euristic.data.SongSource
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.shapes.RoundedRectangle
+import compose.icons.lucide.LucideIcons
+import compose.icons.lucide.lucideicons.Download
+import compose.icons.lucide.lucideicons.Image
+import compose.icons.lucide.lucideicons.Info
+import compose.icons.lucide.lucideicons.ListMusic
+import compose.icons.lucide.lucideicons.Play
+import compose.icons.lucide.lucideicons.Plus
+import compose.icons.lucide.lucideicons.SlidersHorizontal
+import compose.icons.lucide.lucideicons.Sparkles
+import compose.icons.lucide.lucideicons.Trash2
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/** One-shot navigation request from MainActivity intents / deep links. */
+data class RootIntent(
+    val id: Long,
+    val tab: Int? = null,
+    val openSearch: Boolean = false,
+    val searchQuery: String = "",
+    val importLink: String = "",
+    val openNowPlaying: Boolean = false,
+    val fixture: String = "",
+)
+
+private sealed interface Route {
+    data object Main : Route
+    data class Search(val initialQuery: String = "") : Route
+    data object Settings : Route
+    data class Feature(val entry: SettingsEntry, val initialLink: String = "") : Route
+    data class SongList(val kind: String) : Route
+    data class PlaylistDetail(val playlistId: String) : Route
+    data class Poster(val songs: List<Song>) : Route
+    data object LyricsSettings : Route
+    data object LyricsSelection : Route
+    data object ListenTogether : Route
+    data object Recap : Route
+    data class Guess(val daily: Boolean = false) : Route
+    data object Ambient : Route
+    data object About : Route
+}
+
+@Composable
+fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val background = MaterialTheme.colorScheme.background
+    val backdrop = rememberLayerBackdrop {
+        drawRect(background)
+        drawContent()
+    }
+
+    var route by rememberSaveable { mutableStateOf<Route>(Route.Main) }
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var shareSong by remember { mutableStateOf<Song?>(null) }
+    var infoSong by remember { mutableStateOf<Song?>(null) }
+    var showOutput by rememberSaveable { mutableStateOf(false) }
+    var fixtureQueue by rememberSaveable { mutableStateOf<String?>(null) }
+    var fixtureNavbar by rememberSaveable { mutableStateOf<Float?>(null) }
+    var fixtureStreak by rememberSaveable { mutableStateOf(false) }
+    var fixtureIsland by rememberSaveable { mutableStateOf(false) }
+    var fixtureBlend by rememberSaveable { mutableStateOf(false) }
+
+    val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
+    val pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
+
+    fun goTab(index: Int) {
+        route = Route.Main
+        scope.launch {
+            if (settings.reduceMotion) pagerState.scrollToPage(index)
+            else pagerState.animateScrollToPage(index)
+        }
+    }
+
+    // Restore last tab once settings arrive (unless an intent overrides).
+    var restoredTab by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.lastTab, intent) {
+        if (!restoredTab && intent == null) {
+            restoredTab = true
+            val index = when (settings.lastTab) {
+                "library" -> 1
+                "you" -> 2
+                else -> 0
+            }
+            if (index != 0) pagerState.scrollToPage(index)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val name = when (page) { 1 -> "library"; 2 -> "you"; else -> "home" }
+                if (settings.lastTab != name) {
+                    vm.updateSettings { it.copy(lastTab = name) }
+                }
+            }
+    }
+
+    val fixtureTitle = stringResource(R.string.app_name)
+    val fixtureArtist = stringResource(R.string.unknown_artist)
+    fun fixtureSong() = Song(
+        id = "euristic-fixture", title = fixtureTitle, artist = fixtureArtist,
+        album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
+    )
+
+    // Intent / deep-link / fixture routing.
+    LaunchedEffect(intent?.id) {
+        val request = intent ?: return@LaunchedEffect
+        when {
+            request.fixture.isNotBlank() -> {
+                when (request.fixture.lowercase()) {
+                    "home" -> goTab(0)
+                    "library", "local" -> goTab(1)
+                    "you", "profile" -> goTab(2)
+                    "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
+                    "recap", "kilas-balik", "stats" -> route = Route.Recap
+                    "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
+                    "guess-daily", "tantangan-harian" -> route = Route.Guess(daily = true)
+                    "navbar", "navbar-drag" -> { goTab(0); fixtureNavbar = 0.5f }
+                    "streak" -> { goTab(0); fixtureStreak = true }
+                    "search" -> route = Route.Search()
+                    "settings", "language" -> route = Route.Settings
+                    "cache" -> route = Route.Feature(SettingsEntry.CACHE)
+                    "eq", "equalizer" -> route = Route.Feature(SettingsEntry.EQUALIZER)
+                    "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)
+                    "licenses" -> route = Route.Feature(SettingsEntry.LICENSES)
+                    "font" -> route = Route.Feature(SettingsEntry.FONT)
+                    "qr" -> route = Route.Feature(SettingsEntry.QR)
+                    "artwork" -> route = Route.Feature(SettingsEntry.ARTWORK)
+                    "japanese" -> route = Route.Feature(SettingsEntry.JAPANESE)
+                    "lyrics-settings" -> route = Route.LyricsSettings
+                    "lyrics-selection", "selection" -> route = Route.LyricsSelection
+                    "listen-together" -> route = Route.ListenTogether
+                    "ambient", "oled", "lockscreen" -> route = Route.Ambient
+                    "about", "info-app" -> route = Route.About
+                    "nowplaying", "lyrics" -> {
+                        if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
+                        fixtureLyrics = request.fixture.equals("lyrics", ignoreCase = true)
+                        showNowPlaying = true
+                    }
+                    "queue" -> fixtureQueue = "queue"
+                    "queue-edit" -> fixtureQueue = "edit"
+                    "queue-confirm" -> fixtureQueue = "confirm"
+                    "context", "menu" -> menuSong = playerState.current ?: fixtureSong()
+                    "share" -> shareSong = playerState.current ?: fixtureSong()
+                    "poster" -> route = Route.Poster(listOf(playerState.current ?: fixtureSong()))
+                    "info" -> infoSong = playerState.current ?: fixtureSong()
+                    "output" -> showOutput = true
+                    "island", "dynamic-island" -> { goTab(0); fixtureIsland = true }
+                    "widget", "background" -> goTab(0)
+                    else -> goTab(0)
+                }
+            }
+            request.importLink.isNotBlank() ->
+                route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = request.importLink)
+            request.openSearch -> route = Route.Search(request.searchQuery)
+            request.openNowPlaying -> showNowPlaying = true
+            request.tab != null -> goTab(request.tab)
+        }
+    }
+
+    // Snackbar messages from string resources.
+    val messageText = message?.let { msg ->
+        msg.raw ?: stringResource(msg.resId, *msg.args.toTypedArray())
+    }
+    LaunchedEffect(messageText) {
+        if (messageText != null) {
+            snackbar.showSnackbar(messageText)
+            vm.clearMessage()
+        }
+    }
+
+    val current = playerState.current
+    val bottomPadding = PaddingValues(
+        bottom = if (current != null && !showNowPlaying) 176.dp else 104.dp,
+    )
+    val lyricLine = remember(lyrics, playerState.positionMs) {
+        lyrics?.lines?.lastOrNull { it.startMs <= playerState.positionMs }?.text.orEmpty()
+    }
+
+    BackHandler(enabled = showNowPlaying || route != Route.Main) {
+        when {
+            showNowPlaying -> showNowPlaying = false
+            route is Route.Feature && (route as Route.Feature).entry == SettingsEntry.LICENSES ->
+                route = Route.Settings
+            else -> route = Route.Main
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(background)) {
+        // Recorded content layer: everything the glass refracts.
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            when (val currentRoute = route) {
+                Route.Main -> HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("main_pager"),
+                    beyondViewportPageCount = 1,
+                ) { page ->
+                    when (page) {
+                        0 -> HomeScreen(
+                            vm = vm,
+                            onOpenPlaylist = { route = Route.PlaylistDetail(it.id) },
+                            onSongMenu = { menuSong = it },
+                            bottomPadding = bottomPadding,
+                            fixtureStreakSheet = fixtureStreak,
+                        )
+                        1 -> LibraryScreen(
+                            vm = vm,
+                            onOpenPlaylist = { route = Route.PlaylistDetail(it.id) },
+                            onOpenSongs = { kind, _ -> route = Route.SongList(kind) },
+                            onSongMenu = { menuSong = it },
+                            bottomPadding = bottomPadding,
+                        )
+                        else -> YouScreen(
+                            vm = vm,
+                            onNavigate = { entry ->
+                                route = when (entry) {
+                                    SettingsEntry.ABOUT -> Route.About
+                                    SettingsEntry.AMBIENT -> Route.Ambient
+                                    SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                    SettingsEntry.LYRICS -> Route.LyricsSettings
+                                    else -> Route.Feature(entry)
+                                }
+                            },
+                            onOpenSettings = { route = Route.Settings },
+                            onOpenRecap = { route = Route.Recap },
+                            onOpenGuess = { daily -> route = Route.Guess(daily) },
+                            onOpenListenTogether = { route = Route.ListenTogether },
+                            bottomPadding = bottomPadding,
+                            fixtureBlend = fixtureBlend,
+                        )
+                    }
+                }
+                is Route.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    SearchScreen(
+                        vm = vm,
+                        onSongMenu = { menuSong = it },
+                        onBack = { route = Route.Main },
+                        initialQuery = currentRoute.initialQuery,
+                        bottomPadding = bottomPadding,
+                    )
+                }
+                Route.Settings -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    SettingsScreen(
+                        vm = vm,
+                        onBack = { route = Route.Main },
+                        onNavigate = { entry ->
+                            route = when (entry) {
+                                SettingsEntry.ABOUT -> Route.About
+                                SettingsEntry.LYRICS -> Route.LyricsSettings
+                                SettingsEntry.AMBIENT -> Route.Ambient
+                                SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                else -> Route.Feature(entry)
+                            }
+                        },
+                        bottomPadding = bottomPadding,
+                    )
+                }
+                is Route.Feature -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    FeatureRoute(
+                        vm = vm, entry = currentRoute.entry,
+                        initialLink = currentRoute.initialLink,
+                        onBack = { route = Route.Main },
+                        onQrResult = { link ->
+                            route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = link)
+                        },
+                    )
+                }
+                is Route.SongList -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    SongListRoute(vm, currentRoute.kind, bottomPadding,
+                        onBack = { route = Route.Main }, onSongMenu = { menuSong = it })
+                }
+                is Route.PlaylistDetail -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    PlaylistRoute(vm, currentRoute.playlistId, bottomPadding,
+                        onBack = { route = Route.Main }, onSongMenu = { menuSong = it })
+                }
+                is Route.Poster -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    PosterEditorScreen(
+                        vm = vm, initialSongs = currentRoute.songs,
+                        onBack = { route = Route.Main },
+                    )
+                }
+                Route.LyricsSettings -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    LyricsSettingsScreen(vm = vm, onBack = { route = Route.Settings })
+                }
+                Route.LyricsSelection -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    LyricsSelectionScreen(vm = vm, onBack = { route = Route.Main })
+                }
+                Route.ListenTogether -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    ListenTogetherScreen(vm = vm, onBack = { route = Route.Main })
+                }
+                Route.Recap -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    RecapScreen(
+                        vm = vm,
+                        onBack = { route = Route.Main },
+                        bottomPadding = bottomPadding,
+                    )
+                }
+                is Route.Guess -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    GuessSongScreen(
+                        vm = vm,
+                        onBack = { route = Route.Main },
+                        initialDaily = currentRoute.daily,
+                        bottomPadding = bottomPadding,
+                    )
+                }
+                Route.Ambient -> AmbientScreen(vm = vm, onClose = { route = Route.Main })
+                Route.About -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    AboutScreen(
+                        onBack = { route = Route.Main },
+                        onOpenLicenses = { route = Route.Feature(SettingsEntry.LICENSES) },
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showNowPlaying && current != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    NowPlayingScreen(
+                        vm = vm,
+                        onClose = { showNowPlaying = false },
+                        onOpenEqualizer = {
+                            showNowPlaying = false
+                            route = Route.Feature(SettingsEntry.EQUALIZER)
+                        },
+                        onShare = { shareSong = it },
+                        backdrop = backdrop,
+                        onOpenOutput = { showOutput = true },
+                        onOpenAmbient = {
+                            showNowPlaying = false
+                            route = Route.Ambient
+                        },
+                        onSongMenu = { menuSong = it },
+                        fixtureLyrics = fixtureLyrics,
+                    )
+                }
+            }
+        }
+
+        // Dynamic Island pill.
+        val islandText = when {
+            fixtureIsland -> fixtureTitle
+            lyricLine.isNotBlank() -> lyricLine
+            else -> current?.title.orEmpty()
+        }
+        if ((settings.dynamicIsland || fixtureIsland) && !showNowPlaying &&
+            (current != null || fixtureIsland) && islandText.isNotBlank()
+        ) {
+            DynamicIslandPill(
+                backdrop = backdrop,
+                lyricLine = islandText,
+                isPlaying = playerState.isPlaying,
+                onOpen = { if (current != null) showNowPlaying = true },
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp),
+            )
+        }
+
+        // Mini player + navbar (glass siblings above the recorded layer).
+        if (!showNowPlaying && route != Route.Ambient) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (current != null) {
+                    MiniPlayer(
+                        backdrop = backdrop,
+                        song = current,
+                        isPlaying = playerState.isPlaying,
+                        resolving = playerState.resolving,
+                        progress = if (playerState.durationMs > 0)
+                            playerState.positionMs.toFloat() / playerState.durationMs else 0f,
+                        onToggle = { vm.player.togglePlayPause() },
+                        onNext = { vm.player.next() },
+                        onOpen = { showNowPlaying = true },
+                        isFavorite = favorites.any { it.id == current.id },
+                        onToggleFavorite = { vm.library.toggleFavorite(current) },
+                    )
+                }
+                LiquidGlassNavbar(
+                    backdrop = backdrop,
+                    pagerPosition = pagerPosition,
+                    selectedIndex = pagerState.currentPage,
+                    onSelect = { goTab(it) },
+                    onSearch = { route = Route.Search() },
+                    reduceMotion = settings.reduceMotion,
+                    fixturePosition = fixtureNavbar,
+                )
+            }
+        }
+
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 190.dp),
+        )
+    }
+
+    // ---- Overlays / sheets ----
+    menuSong?.let { song ->
+        SongContextMenu(
+            vm = vm, song = song,
+            onDismiss = { menuSong = null },
+            onOpenEqualizer = {
+                menuSong = null
+                showNowPlaying = false
+                route = Route.Feature(SettingsEntry.EQUALIZER)
+            },
+            onOpenAmbient = {
+                menuSong = null
+                showNowPlaying = false
+                route = Route.Ambient
+            },
+            onShare = { menuSong = null; shareSong = song },
+            onPoster = { menuSong = null; route = Route.Poster(listOf(song)) },
+            onInfo = { menuSong = null; infoSong = song },
+        )
+    }
+    shareSong?.let { song ->
+        ShareSongSheet(vm = vm, song = song, onDismiss = { shareSong = null })
+    }
+    infoSong?.let { song ->
+        SongInfoSheet(vm = vm, song = song, onDismiss = { infoSong = null })
+    }
+    if (showOutput) {
+        OutputPanelSheet(vm = vm, onDismiss = { showOutput = false })
+    }
+    fixtureQueue?.let { mode ->
+        QueueSheet(
+            vm = vm, backdrop = backdrop,
+            onDismiss = { fixtureQueue = null },
+            onOpenAmbient = { fixtureQueue = null; route = Route.Ambient },
+            onSongMenu = { menuSong = it },
+            initialEditMode = mode == "edit",
+            initialClearConfirm = mode == "confirm",
+        )
+    }
+}
+
+@Composable
+private fun FeatureRoute(
+    vm: AppViewModel,
+    entry: SettingsEntry,
+    initialLink: String,
+    onBack: () -> Unit,
+    onQrResult: (String) -> Unit,
+) {
+    when (entry) {
+        SettingsEntry.CACHE -> CacheScreen(vm = vm, onBack = onBack)
+        SettingsEntry.ACCOUNTS -> AccountsImportScreen(vm = vm, onBack = onBack, initialLink = initialLink)
+        SettingsEntry.EQUALIZER -> EqualizerScreen(vm = vm, onBack = onBack)
+        SettingsEntry.FONT -> FontPickerScreen(vm = vm, onBack = onBack)
+        SettingsEntry.ARTWORK -> ArtworkEnhanceScreen(vm = vm, onBack = onBack)
+        SettingsEntry.JAPANESE -> JapaneseLyricsScreen(vm = vm, onBack = onBack)
+        SettingsEntry.LICENSES -> LicensesScreen(onBack = onBack)
+        SettingsEntry.QR -> QrScannerScreen(onResult = onQrResult, onBack = onBack)
+        else -> CacheScreen(vm = vm, onBack = onBack)
+    }
+}
+
+@Composable
+private fun SongListRoute(
+    vm: AppViewModel,
+    kind: String,
+    bottomPadding: PaddingValues,
+    onBack: () -> Unit,
+    onSongMenu: (Song) -> Unit,
+) {
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val local by vm.localSongs.collectAsStateWithLifecycle()
+    val (titleRes, songs) = when (kind) {
+        "downloads" -> R.string.library_downloads to downloads
+        "local" -> R.string.library_local to local
+        "history" -> R.string.library_history to history.map { it.song }
+        "most" -> R.string.library_most_played to
+            history.sortedByDescending { it.playCount }.map { it.song }
+        "smart" -> R.string.library_smart to
+            (history.sortedByDescending { it.playCount }.map { it.song } +
+                history.map { it.song }).distinctBy { it.id }
+        else -> R.string.library_favorites to favorites
+    }
+    SongListScreen(
+        title = stringResource(titleRes), songs = songs, vm = vm,
+        onBack = onBack, onSongMenu = onSongMenu, bottomPadding = bottomPadding,
+    )
+}
+
+@Composable
+private fun PlaylistRoute(
+    vm: AppViewModel,
+    playlistId: String,
+    bottomPadding: PaddingValues,
+    onBack: () -> Unit,
+    onSongMenu: (Song) -> Unit,
+) {
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val playlist: Playlist? = playlists.firstOrNull { it.id == playlistId }
+    if (playlist == null) {
+        EmptyState(stringResource(R.string.library_playlists), stringResource(R.string.library_empty))
+        return
+    }
+    SongListScreen(
+        title = playlist.name, songs = playlist.songs, vm = vm,
+        onBack = onBack,
+        onSongMenu = onSongMenu,
+        playlist = playlist,
+        bottomPadding = bottomPadding,
+    )
+}
+
+/** Glass song context menu (original Euristic layout). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SongContextMenu(
+    vm: AppViewModel,
+    song: Song,
+    onDismiss: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenAmbient: () -> Unit,
+    onShare: () -> Unit,
+    onPoster: () -> Unit,
+    onInfo: () -> Unit,
+) {
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    val liked = favorites.any { it.id == song.id }
+    val inLibrary = liked || downloads.any { it.id == song.id } ||
+        playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
+    val downloaded = downloads.any { it.id == song.id }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.testTag("song_context_menu"),
+    ) {
+        LazyColumn(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
+        ) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(song, Modifier.size(56.dp), corner = 16)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(song.title, style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            song.artist + if (song.album.isNotBlank()) " • ${song.album}" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            item {
+                ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
+                    "context_sound") { onOpenEqualizer() }
+            }
+            item {
+                ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
+                    "context_ambient") { onOpenAmbient() }
+            }
+            item {
+                ContextRow(LucideIcons.Play, stringResource(R.string.menu_chorus),
+                    "context_chorus") { vm.jumpToChorus(); onDismiss() }
+            }
+            item {
+                ContextRow(LucideIcons.Play, stringResource(R.string.menu_play_after),
+                    "context_play_after") { vm.playAfterCurrent(listOf(song)); onDismiss() }
+            }
+            item {
+                ContextRow(LucideIcons.ListMusic, stringResource(R.string.menu_insert_queue),
+                    "context_insert_queue") { vm.player.playNext(song); onDismiss() }
+            }
+            item {
+                ContextRow(LucideIcons.Plus, stringResource(R.string.menu_add_end),
+                    "context_add_end") { vm.addSongsToQueueEnd(listOf(song)); onDismiss() }
+            }
+            item {
+                ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
+                    "context_similar") { vm.playSimilar(song); onDismiss() }
+            }
+            item {
+                ContextRow(
+                    LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
+                    "context_add_playlist",
+                ) { showPlaylists = !showPlaylists }
+            }
+            if (showPlaylists) {
+                items(playlists, key = { it.id }) { playlist ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+                            .clickable {
+                                vm.addSongsToPlaylist(playlist.id, listOf(song))
+                                onDismiss()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("context_playlist_${playlist.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(playlist.name, Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge)
+                        if (playlist.songs.any { it.id == song.id }) {
+                            Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.confirm),
+                                tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            if (downloaded) {
+                item {
+                    ContextRow(LucideIcons.Trash2, stringResource(R.string.menu_remove_download),
+                        "context_remove_download", destructive = true) {
+                        vm.removeDownload(song); onDismiss()
+                    }
+                }
+            } else if (!song.isLocal) {
+                item {
+                    ContextRow(LucideIcons.Download, stringResource(R.string.download),
+                        "context_download") { vm.download(song); onDismiss() }
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("context_in_library"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Favorite, contentDescription = null,
+                        tint = if (liked) EmberRed else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.menu_in_liked), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.menu_in_library),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (liked) {
+                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.menu_in_liked),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                    if (inLibrary) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.menu_in_library),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            item {
+                ContextRow(LucideIcons.Info, stringResource(R.string.menu_song_info),
+                    "context_info") { onInfo() }
+            }
+            item {
+                ContextRow(Icons.Rounded.Share, stringResource(R.string.menu_share_song),
+                    "context_share") { onShare() }
+            }
+            item {
+                ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
+                    "context_poster") { onPoster() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextRow(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 13.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon, contentDescription = null,
+            tint = if (destructive) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            label, style = MaterialTheme.typography.bodyLarge,
+            color = if (destructive) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}

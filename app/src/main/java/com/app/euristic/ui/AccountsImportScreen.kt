@@ -1,0 +1,502 @@
+package com.app.euristic.ui
+
+import android.webkit.WebView
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.app.euristic.R
+import com.app.euristic.auth.AccountSessions
+import com.app.euristic.auth.AccountState
+import com.app.euristic.auth.AccountStatus
+import com.app.euristic.auth.MusicService
+import com.app.euristic.auth.createLoginWebView
+import com.app.euristic.data.ImportPreview
+import com.app.euristic.data.PlaylistImporter
+import com.app.euristic.data.ShareLinks
+import compose.icons.simpleicons.SimpleIcons
+import compose.icons.simpleicons.simpleicons.Applemusic
+import compose.icons.simpleicons.simpleicons.Spotify
+import compose.icons.simpleicons.simpleicons.Youtubemusic
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private fun serviceIcon(service: MusicService): ImageVector = when (service) {
+    MusicService.SPOTIFY -> SimpleIcons.Spotify
+    MusicService.APPLE_MUSIC -> SimpleIcons.Applemusic
+    MusicService.YOUTUBE_MUSIC -> SimpleIcons.Youtubemusic
+}
+
+private fun serviceColor(service: MusicService): Color = when (service) {
+    MusicService.SPOTIFY -> Color(0xFF1DB954)
+    MusicService.APPLE_MUSIC -> Color(0xFFFA2D48)
+    MusicService.YOUTUBE_MUSIC -> Color(0xFFFF0000)
+}
+
+@Composable
+fun AccountsImportScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    initialLink: String = "",
+) {
+    val context = LocalContext.current
+    val settings by vm.settings.collectAsState()
+    val scope = rememberCoroutineScope()
+    var loginService by remember { mutableStateOf<MusicService?>(null) }
+    var statusVersion by remember { mutableStateOf(0) }
+    var verified by remember { mutableStateOf<Map<MusicService, Boolean?>>(emptyMap()) }
+    var accountNames by remember { mutableStateOf<Map<MusicService, String>>(emptyMap()) }
+    var link by remember(initialLink) { mutableStateOf(initialLink) }
+    var preview by remember { mutableStateOf<ImportPreview?>(null) }
+    var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var importJob by remember { mutableStateOf<Job?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    val importer = remember(vm) { PlaylistImporter(vm.innerTube) }
+
+    fun verify(service: MusicService) {
+        if (service != MusicService.YOUTUBE_MUSIC) {
+            // Spotify/Apple: session-cookie presence only; no token is read
+            // and no private API is called with the user's cookie.
+            val ok = AccountSessions.hasSession(
+                service, vm.secureStore.get(service.secureKey),
+            )
+            verified = verified + (service to ok)
+            AccountState.recordVerification(vm.secureStore, service, ok)
+            return
+        }
+        scope.launch {
+            // Live check against the WEB_REMIX library/account endpoints.
+            val name = runCatching { vm.innerTube.accountName() }.getOrNull()
+            val libraryOk = runCatching {
+                vm.innerTube.browse("FEmusic_library_landing").isNotEmpty()
+            }.getOrDefault(false)
+            val ok = !name.isNullOrBlank() || libraryOk
+            verified = verified + (service to ok)
+            if (!name.isNullOrBlank()) {
+                accountNames = accountNames + (service to name)
+            }
+            AccountState.recordVerification(vm.secureStore, service, ok, accountName = name)
+            statusVersion++
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        MusicService.entries.forEach { service ->
+            vm.secureStore.get(service.secureKey + "_name")?.let { name ->
+                accountNames = accountNames + (service to name)
+            }
+            if (AccountSessions.hasSession(service, vm.secureStore.get(service.secureKey))) {
+                verify(service)
+            }
+        }
+        val extracted = ShareLinks.extractLink(initialLink) ?: initialLink
+        if (extracted.isNotBlank()) link = extracted
+    }
+
+    fun startImport() {
+        val target = ShareLinks.extractLink(link) ?: link.trim()
+        if (target.isBlank()) return
+        importJob?.cancel()
+        preview = null
+        importError = null
+        progress = 0 to 0
+        importJob = scope.launch {
+            try {
+                val (name, tracks) = importer.fetchTracks(target)
+                val matched = importer.matchTracks(tracks) { done, total ->
+                    progress = done to total
+                }
+                preview = ImportPreview(
+                    name = name,
+                    source = importer.detectSource(target),
+                    tracks = tracks,
+                    matched = matched,
+                    duplicates = importer.countDuplicates(tracks),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                importError = null
+                throw e
+            } catch (e: Exception) {
+                importError = e.message ?: "error"
+            } finally {
+                progress = null
+            }
+        }
+    }
+
+    if (scanning) {
+        QrScannerScreen(
+            onResult = { scanned ->
+                scanning = false
+                link = ShareLinks.extractLink(scanned) ?: scanned
+                startImport()
+            },
+            onBack = { scanning = false },
+        )
+        return
+    }
+
+    FeatureScaffold(
+        title = stringResource(R.string.settings_accounts),
+        testTag = "accounts_import_screen",
+        onBack = onBack,
+    ) {
+        BodyText(stringResource(R.string.account_note))
+        MusicService.entries.forEach { service ->
+            val status = remember(statusVersion, verified) {
+                AccountSessions.status(vm.secureStore, service, verified[service])
+            }
+            val name = accountNames[service].orEmpty()
+            val avatarUrl = vm.secureStore.get(service.secureKey + "_avatar").orEmpty()
+            SectionCard {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .background(serviceColor(service).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (service == MusicService.YOUTUBE_MUSIC && avatarUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = avatarUrl,
+                                contentDescription = name,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            )
+                        } else if (service == MusicService.YOUTUBE_MUSIC && name.isNotBlank()) {
+                            Text(
+                                name.take(1).uppercase(),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = serviceColor(service),
+                            )
+                        } else {
+                            Icon(
+                                serviceIcon(service),
+                                contentDescription = service.displayName,
+                                tint = serviceColor(service),
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            service.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag(
+                                when (service) {
+                                    MusicService.YOUTUBE_MUSIC -> "import_ytm"
+                                    MusicService.SPOTIFY -> "import_spotify"
+                                    MusicService.APPLE_MUSIC -> "import_apple"
+                                },
+                            ),
+                        )
+                        Text(
+                            when {
+                                name.isNotBlank() -> name
+                                service == MusicService.SPOTIFY ->
+                                    stringResource(R.string.source_spotify_body)
+                                service == MusicService.APPLE_MUSIC ->
+                                    stringResource(R.string.source_apple_body)
+                                else -> stringResource(R.string.source_youtube_body)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            when (status) {
+                                AccountStatus.CONNECTED -> stringResource(R.string.account_connected)
+                                AccountStatus.EXPIRED -> stringResource(R.string.account_not_connected) + " · expired"
+                                AccountStatus.NOT_CONNECTED -> stringResource(R.string.account_not_connected)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (status == AccountStatus.CONNECTED) {
+                                Color(0xFF1DB954)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.testTag(
+                                "account_status_" + service.name.lowercase(),
+                            ),
+                        )
+                    }
+                }
+                if (service == MusicService.SPOTIFY && status == AccountStatus.CONNECTED) {
+                    SpotifyCanvas(preview)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { loginService = service },
+                        modifier = Modifier.weight(1f)
+                            .testTag("account_connect_" + service.name.lowercase()),
+                    ) { Text(stringResource(R.string.account_connect)) }
+                    if (status != AccountStatus.NOT_CONNECTED) {
+                        OutlinedButton(
+                            onClick = {
+                                AccountState.disconnect(context, vm.secureStore, service)
+                                verified = verified + (service to null)
+                                accountNames = accountNames - service
+                                statusVersion++
+                            },
+                            modifier = Modifier.weight(1f)
+                                .testTag("account_disconnect_" + service.name.lowercase()),
+                        ) { Text(stringResource(R.string.account_disconnect)) }
+                    }
+                }
+            }
+        }
+
+        SectionCard {
+            Text(stringResource(R.string.import_title), style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                label = { Text(stringResource(R.string.import_hint)) },
+                singleLine = false,
+                modifier = Modifier.fillMaxWidth().testTag("import_link"),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { scanning = true },
+                        modifier = Modifier.testTag("import_qr"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.QrCodeScanner,
+                            contentDescription = stringResource(R.string.settings_qr),
+                        )
+                    }
+                },
+            )
+            val currentProgress = progress
+            if (currentProgress != null) {
+                val (done, total) = currentProgress
+                Text(
+                    stringResource(R.string.import_matching, done, total),
+                    modifier = Modifier.testTag("import_progress"),
+                )
+                LinearProgressIndicator(
+                    progress = { if (total > 0) done.toFloat() / total else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SecondaryAction(
+                    text = stringResource(R.string.cancel),
+                    testTag = "import_cancel",
+                ) {
+                    importJob?.cancel()
+                    progress = null
+                }
+            } else {
+                PrimaryAction(
+                    text = stringResource(R.string.import_fetch),
+                    testTag = "import_fetch",
+                    enabled = link.isNotBlank(),
+                ) { startImport() }
+            }
+            importError?.let { BodyText(it, MaterialTheme.colorScheme.error) }
+        }
+
+        preview?.let { result ->
+            SectionCard {
+                Text(result.name, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.import_matched, result.matchedCount, result.tracks.size),
+                    modifier = Modifier.testTag("import_matched"),
+                )
+                if (result.duplicates > 0) {
+                    Text(
+                        stringResource(R.string.import_duplicates, result.duplicates),
+                        modifier = Modifier.testTag("import_duplicates"),
+                    )
+                }
+                result.matched.take(30).forEach { (track, matched) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                track.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            if (matched != null) "✓" else stringResource(R.string.import_not_found),
+                            color = if (matched != null) {
+                                Color(0xFF1DB954)
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                }
+                PrimaryAction(
+                    text = stringResource(R.string.import_save),
+                    testTag = "import_save",
+                    enabled = result.matchedCount > 0,
+                ) {
+                    val songs = result.matched.mapNotNull { it.second }.distinctBy { it.id }
+                    vm.library.createPlaylist(result.name, songs, origin = result.source.name)
+                    preview = null
+                    vm.showMessageRes(R.string.msg_import_saved)
+                }
+            }
+        }
+        if (settings.cacheWifiOnly) {
+            BodyText(stringResource(R.string.settings_wifi_only))
+        }
+    }
+
+    loginService?.let { service ->
+        LoginDialog(
+            service = service,
+            onDismiss = { loginService = null },
+            onSessionCaptured = {
+                loginService = null
+                statusVersion++
+                verify(service)
+            },
+            capture = { AccountSessions.capture(context, vm.secureStore, service) },
+        )
+    }
+}
+
+/** Animated Spotify-style canvas strip from matched artwork (local only). */
+@Composable
+private fun SpotifyCanvas(preview: ImportPreview?) {
+    val artworks = preview?.matched?.mapNotNull { it.second?.artworkUrl }
+        ?.filter { it.isNotBlank() }?.take(4).orEmpty()
+    if (artworks.isEmpty()) return
+    val transition = rememberInfiniteTransition(label = "spotify_canvas")
+    val scale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
+        label = "canvas_scale",
+    )
+    Row(
+        Modifier.fillMaxWidth().height(96.dp).testTag("spotify_canvas"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        artworks.forEach { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                modifier = Modifier.weight(1f).height(96.dp)
+                    .clip(RoundedCornerShape(16.dp)).scale(scale),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoginDialog(
+    service: MusicService,
+    onDismiss: () -> Unit,
+    onSessionCaptured: () -> Unit,
+    capture: () -> Boolean,
+) {
+    var loading by remember { mutableStateOf(true) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
+            shape = RoundedCornerShape(24.dp),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                            service.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag(
+                                when (service) {
+                                    MusicService.YOUTUBE_MUSIC -> "import_ytm"
+                                    MusicService.SPOTIFY -> "import_spotify"
+                                    MusicService.APPLE_MUSIC -> "import_apple"
+                                },
+                            ),
+                        )
+                    if (loading) CircularProgressIndicator(Modifier.size(22.dp))
+                    OutlinedButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        createLoginWebView(
+                            context = ctx,
+                            service = service,
+                            onPageFinished = {
+                                loading = false
+                                if (capture()) onSessionCaptured()
+                            },
+                        ).also { view ->
+                            webView = view
+                            view.loadUrl(service.loginUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = { view ->
+                        view.stopLoading()
+                        view.destroy()
+                    },
+                )
+            }
+        }
+    }
+}
