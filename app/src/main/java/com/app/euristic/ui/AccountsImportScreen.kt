@@ -62,10 +62,10 @@ import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.PlaylistImporter
 import com.app.euristic.data.ShareLinks
-import compose.icons.simpleicons.SimpleIcons
-import compose.icons.simpleicons.simpleicons.Applemusic
-import compose.icons.simpleicons.simpleicons.Spotify
-import compose.icons.simpleicons.simpleicons.Youtubemusic
+import compose.icons.SimpleIcons
+import compose.icons.simpleicons.Applemusic
+import compose.icons.simpleicons.Spotify
+import compose.icons.simpleicons.Youtubemusic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 

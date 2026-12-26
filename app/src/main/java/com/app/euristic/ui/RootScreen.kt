@@ -62,16 +62,16 @@ import com.app.euristic.data.SongSource
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
-import compose.icons.lucide.LucideIcons
-import compose.icons.lucide.lucideicons.Download
-import compose.icons.lucide.lucideicons.Image
-import compose.icons.lucide.lucideicons.Info
-import compose.icons.lucide.lucideicons.ListMusic
-import compose.icons.lucide.lucideicons.Play
-import compose.icons.lucide.lucideicons.Plus
-import compose.icons.lucide.lucideicons.SlidersHorizontal
-import compose.icons.lucide.lucideicons.Sparkles
-import compose.icons.lucide.lucideicons.Trash2
+import compose.icons.LucideIcons
+import compose.icons.lucideicons.Download
+import compose.icons.lucideicons.Image
+import compose.icons.lucideicons.Info
+import compose.icons.lucideicons.ListMusic
+import compose.icons.lucideicons.Play
+import compose.icons.lucideicons.Plus
+import compose.icons.lucideicons.SlidersHorizontal
+import compose.icons.lucideicons.Sparkles
+import compose.icons.lucideicons.Trash2
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 

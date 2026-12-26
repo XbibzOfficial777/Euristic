@@ -59,26 +59,26 @@ import com.app.euristic.data.DataSaverMode
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import compose.icons.lucide.LucideIcons
-import compose.icons.lucide.lucideicons.Activity
-import compose.icons.lucide.lucideicons.Database
-import compose.icons.lucide.lucideicons.Download
-import compose.icons.lucide.lucideicons.Gauge
-import compose.icons.lucide.lucideicons.Image
-import compose.icons.lucide.lucideicons.Info
-import compose.icons.lucide.lucideicons.Languages
-import compose.icons.lucide.lucideicons.Moon
-import compose.icons.lucide.lucideicons.Music
-import compose.icons.lucide.lucideicons.Palette
-import compose.icons.lucide.lucideicons.Play
-import compose.icons.lucide.lucideicons.QrCode
-import compose.icons.lucide.lucideicons.Settings
-import compose.icons.lucide.lucideicons.Shield
-import compose.icons.lucide.lucideicons.SlidersHorizontal
-import compose.icons.lucide.lucideicons.Sparkles
-import compose.icons.lucide.lucideicons.Type
-import compose.icons.lucide.lucideicons.Upload
-import compose.icons.lucide.lucideicons.Zap
+import compose.icons.LucideIcons
+import compose.icons.lucideicons.Activity
+import compose.icons.lucideicons.Database
+import compose.icons.lucideicons.Download
+import compose.icons.lucideicons.Gauge
+import compose.icons.lucideicons.Image
+import compose.icons.lucideicons.Info
+import compose.icons.lucideicons.Languages
+import compose.icons.lucideicons.Moon
+import compose.icons.lucideicons.Music
+import compose.icons.lucideicons.Palette
+import compose.icons.lucideicons.Play
+import compose.icons.lucideicons.QrCode
+import compose.icons.lucideicons.Settings
+import compose.icons.lucideicons.Shield
+import compose.icons.lucideicons.SlidersHorizontal
+import compose.icons.lucideicons.Sparkles
+import compose.icons.lucideicons.Type
+import compose.icons.lucideicons.Upload
+import compose.icons.lucideicons.Zap
 
 enum class SettingsEntry {
     CACHE, ACCOUNTS, EQUALIZER, FONT, ARTWORK, JAPANESE, LYRICS, LICENSES,

@@ -125,9 +125,9 @@ import com.app.euristic.util.isMeteredNetwork
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import compose.icons.ionicons.Outline
-import compose.icons.ionicons.outline.HeartOutline
-import compose.icons.Ionicons
+import com.woowla.compose.icon.collections.ionicons.ionicons.Outline
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
+import com.woowla.compose.icon.collections.ionicons.Ionicons
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
@@ -318,7 +318,7 @@ fun NowPlayingScreen(
             ) {
                 val liked = favorites.any { it.id == song.id }
                 Icon(
-                    if (liked) Icons.Rounded.Favorite else Ionicons.Outline.HeartOutline,
+                    if (liked) Icons.Rounded.Favorite else Ionicons.Outline.Heart,
                     contentDescription = stringResource(if (liked) R.string.unfavorite else R.string.favorite),
                     tint = if (liked) EmberRed else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(30.dp),

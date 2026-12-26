@@ -69,14 +69,14 @@ import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import compose.icons.Ionicons
-import compose.icons.ionicons.Outline
-import compose.icons.ionicons.outline.AlbumsOutline
-import compose.icons.ionicons.outline.DownloadOutline
-import compose.icons.ionicons.outline.FlameOutline
-import compose.icons.ionicons.outline.HeartOutline
-import compose.icons.ionicons.outline.MusicalNotesOutline
-import compose.icons.ionicons.outline.TimeOutline
+import com.woowla.compose.icon.collections.ionicons.Ionicons
+import com.woowla.compose.icon.collections.ionicons.ionicons.Outline
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Albums
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Download
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Flame
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.MusicalNotes
+import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Time
 import java.text.DateFormat
 import java.util.Date
 
@@ -588,22 +588,22 @@ fun LibraryScreen(
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LibraryEntry(Ionicons.Outline.HeartOutline, stringResource(R.string.library_favorites), favorites.size) {
+                LibraryEntry(Ionicons.Outline.Heart, stringResource(R.string.library_favorites), favorites.size) {
                     onOpenSongs("favorites", favorites)
                 }
-                LibraryEntry(Ionicons.Outline.DownloadOutline, stringResource(R.string.library_downloads), downloads.size) {
+                LibraryEntry(Ionicons.Outline.Download, stringResource(R.string.library_downloads), downloads.size) {
                     onOpenSongs("downloads", downloads)
                 }
-                LibraryEntry(Ionicons.Outline.MusicalNotesOutline, stringResource(R.string.library_local), local.size) {
+                LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
                     onOpenSongs("local", local)
                 }
-                LibraryEntry(Ionicons.Outline.TimeOutline, stringResource(R.string.library_history), history.size) {
+                LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_history), history.size) {
                     onOpenSongs("history", recent)
                 }
-                LibraryEntry(Ionicons.Outline.FlameOutline, stringResource(R.string.library_most_played), mostPlayed.size) {
+                LibraryEntry(Ionicons.Outline.Flame, stringResource(R.string.library_most_played), mostPlayed.size) {
                     onOpenSongs("most", mostPlayed)
                 }
-                LibraryEntry(Ionicons.Outline.AlbumsOutline, stringResource(R.string.library_smart), mostPlayed.size + recent.size) {
+                LibraryEntry(Ionicons.Outline.Albums, stringResource(R.string.library_smart), mostPlayed.size + recent.size) {
                     onOpenSongs("smart", (mostPlayed + recent).distinctBy { it.id })
                 }
             }
