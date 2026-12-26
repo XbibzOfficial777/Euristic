@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.app.euristic.R
 import com.github.ajalt.colormath.model.RGB
 import com.github.ajalt.colormath.transform.interpolate
-import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import com.materialkolor.PaletteStyle
 import com.google.android.material.color.utilities.Hct
 import com.materialkolor.rememberDynamicColorScheme
@@ -131,11 +129,11 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
 
 /** Expressive Cupertino-leaning shapes: Kyant G2 squircle/capsule. */
 private val EuristicShapes = Shapes(
-    extraSmall = RoundedRectangle(8.dp),
-    small = RoundedRectangle(12.dp),
-    medium = RoundedRectangle(18.dp),
-    large = RoundedRectangle(26.dp),
-    extraLarge = Capsule(),
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
 )
 
 @Composable
