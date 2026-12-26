@@ -520,7 +520,7 @@ class EuristicPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         player?.let { saveQueueState(it) }
         networkCallback?.let { callback ->
-            runCatching {
+            val _ = runCatching {
                 getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
             }
         }
