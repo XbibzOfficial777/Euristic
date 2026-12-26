@@ -593,7 +593,6 @@ class EuristicPlaybackService : MediaLibraryService() {
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-            isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val persisted = QueueStateStore.load(this@EuristicPlaybackService)
             val result = if (persisted == null || persisted.songs.isEmpty()) {
