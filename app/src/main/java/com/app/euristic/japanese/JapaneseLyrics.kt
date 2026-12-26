@@ -61,10 +61,18 @@ object JapaneseLyrics {
         val built = runCatching {
             val dir = OnDemandAssets.dictionaryDir(context)
             if (dictionaryReady(context)) {
-                val resolver = FileResourceResolver(dir)
-                com.atilika.kuromoji.ipadic.Tokenizer.Builder()
-                    .dictionary(resolver)
-                    .build()
+                // Kuromoji 0.9.0 has no public dictionary(resolver) API:
+                // TokenizerBase.Builder.resolver is protected and set to a
+                // classpath SimpleResourceResolver. Point it at the
+                // extracted on-demand dictionary via reflection before
+                // build() loads the .bin resources; any failure degrades
+                // to the kana fallback instead of crashing.
+                val builder = com.atilika.kuromoji.ipadic.Tokenizer.Builder()
+                val resolverField = com.atilika.kuromoji.TokenizerBase.Builder::class.java
+                    .getDeclaredField("resolver")
+                resolverField.isAccessible = true
+                resolverField.set(builder, FileResourceResolver(dir))
+                builder.build()
             } else {
                 // Only succeeds if a dictionary is on the classpath; the
                 // release build excludes it, so this normally throws -> fallback.
