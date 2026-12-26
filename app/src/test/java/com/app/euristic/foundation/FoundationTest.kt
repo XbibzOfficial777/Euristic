@@ -93,8 +93,8 @@ class FoundationTest {
     fun autoValueObjectsBehave() {
         val policy = CachePolicy.fromMegabytes(1024, 256, true)
         assertEquals(1024L * 1024 * 1024, policy.audioCacheBytes())
-        assertFalse(policy.allowsFill(onWifi = false, metered = false))
-        assertTrue(policy.allowsFill(onWifi = true, metered = false))
+        assertFalse(policy.allowsFill(false, false))
+        assertTrue(policy.allowsFill(true, false))
         assertEquals(policy, CachePolicy.create(policy.audioCacheBytes(), policy.imageCacheBytes(), true))
         assertFalse(ImportMatch.create(0, -1, 0).matched())
     }
