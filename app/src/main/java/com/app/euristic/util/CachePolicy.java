@@ -36,10 +36,11 @@ public abstract class CachePolicy {
 
     @NonNull
     public static CachePolicy create(long audioCacheBytes, long imageCacheBytes, boolean wifiOnly) {
-        return new AutoValue_CachePolicy(
-                Math.max(0L, audioCacheBytes),
-                Math.max(0L, imageCacheBytes),
-                wifiOnly);
+        return builder()
+                .audioCacheBytes(Math.max(0L, audioCacheBytes))
+                .imageCacheBytes(Math.max(0L, imageCacheBytes))
+                .wifiOnly(wifiOnly)
+                .build();
     }
 
     @NonNull
