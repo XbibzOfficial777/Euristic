@@ -192,14 +192,14 @@ fun NowPlayingScreen(
             // Audio / Video glass toggle.
             Row(
                 Modifier.liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
-                    .clip(Capsule).padding(4.dp).testTag("np_audio_video"),
+                    .clip(Capsule()).padding(4.dp).testTag("np_audio_video"),
             ) {
                 listOf(false to R.string.np_audio, true to R.string.np_video).forEach { (isVideo, labelRes) ->
                     val selected = videoMode == isVideo
                     Surface(
-                        shape = Capsule,
+                        shape = Capsule(),
                         color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                        modifier = Modifier.clip(Capsule).clickable {
+                        modifier = Modifier.clip(Capsule()).clickable {
                             if (isVideo && !videoAvailable) {
                                 vm.showMessageRes(R.string.np_video_unavailable)
                             } else {
@@ -221,7 +221,7 @@ fun NowPlayingScreen(
             // Cast / share / menu glass capsule.
             Row(
                 Modifier.liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
-                    .clip(Capsule).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
+                    .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onOpenOutput, modifier = Modifier.testTag("np_cast")) {
@@ -1139,9 +1139,9 @@ private fun QueueModeButton(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = Capsule,
+        shape = Capsule(),
         color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.clip(Capsule).clickable { onClick() },
+        modifier = modifier.clip(Capsule()).clickable { onClick() },
     ) {
         Row(
             Modifier.padding(vertical = 14.dp),

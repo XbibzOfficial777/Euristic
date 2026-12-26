@@ -301,14 +301,14 @@ fun GuessSongScreen(
                     selected = !daily,
                     onClick = { daily = false },
                     label = { Text(stringResource(R.string.guess_mode_collection)) },
-                    shape = Capsule,
+                    shape = Capsule(),
                     modifier = Modifier.testTag("guess_mode_collection"),
                 )
                 FilterChip(
                     selected = daily,
                     onClick = { daily = true },
                     label = { Text(stringResource(R.string.guess_mode_daily)) },
-                    shape = Capsule,
+                    shape = Capsule(),
                     modifier = Modifier.testTag("guess_mode_daily"),
                 )
             }

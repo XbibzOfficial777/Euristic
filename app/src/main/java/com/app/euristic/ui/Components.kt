@@ -291,7 +291,7 @@ fun SongRow(
 
 @Composable
 fun Badge(text: String, modifier: Modifier = Modifier) {
-    Surface(shape = Capsule, color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
+    Surface(shape = Capsule(), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -421,7 +421,7 @@ fun LiquidGlassNavbar(
                             modifier = Modifier
                                 .width(itemWidth)
                                 .fillMaxHeight()
-                                .clip(Capsule)
+                                .clip(Capsule())
                                 .clickable(role = Role.Tab) { currentOnSelect(index) }
                                 .semantics {
                                     role = Role.Tab
@@ -603,7 +603,7 @@ fun LiquidGlassSwitch(
             Modifier
                 .fillMaxWidth()
                 .height(34.dp)
-                .clip(Capsule)
+                .clip(Capsule())
                 .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
                 .background(
                     Brush.verticalGradient(
@@ -620,15 +620,15 @@ fun LiquidGlassSwitch(
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.5f
                 }
-                .shadow(8.dp, Capsule)
-                .clip(Capsule)
+                .shadow(8.dp, Capsule())
+                .clip(Capsule())
                 .background(
                     Brush.verticalGradient(
                         listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.78f)),
                     ),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.65f), Capsule)
-                .chromaticEdge(Capsule, alpha = 0.45f),
+                .border(1.dp, Color.White.copy(alpha = 0.65f), Capsule())
+                .chromaticEdge(Capsule(), alpha = 0.45f),
         )
     }
 }
@@ -651,7 +651,7 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 12f)
-            .clip(Capsule)
+            .clip(Capsule())
             .clickable { onOpen() }
             .testTag("mini_player"),
     ) {
@@ -697,7 +697,7 @@ fun MiniPlayer(
         }
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(2.5.dp)
-                .clip(Capsule)
+                .clip(Capsule())
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
         ) {
             Box(
@@ -750,7 +750,7 @@ fun DynamicIslandPill(
                 backdrop, shape = LensShape, lensAmountDp = 14f,
                 tint = Color.Black.copy(alpha = 0.72f),
             )
-            .clip(Capsule)
+            .clip(Capsule())
             .clickable { onOpen() }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("dynamic_island"),

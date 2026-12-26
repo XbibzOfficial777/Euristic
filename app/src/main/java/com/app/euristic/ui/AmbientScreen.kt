@@ -126,7 +126,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                 Artwork(
                     song = song,
                     modifier = Modifier.size(180.dp)
-                        .clip(Capsule)
+                        .clip(Capsule())
                         .alpha(0.92f)
                         .testTag("ambient_artwork"),
                     corner = 90,
