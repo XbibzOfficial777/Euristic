@@ -7,7 +7,6 @@ import com.google.common.cache.CacheBuilder
 import com.google.common.collect.HashMultimap
 import com.google.common.collect.ImmutableList
 import com.google.common.collect.Lists
-import java.util.concurrent.TimeUnit
 
 /**
  * Guava-backed import matcher: candidates are grouped by normalized title
@@ -19,7 +18,7 @@ object GuavaMatcher {
 
     private val scoreCache: Cache<String, Int> = CacheBuilder.newBuilder()
         .maximumSize(4096)
-        .expireAfterAccess(15, TimeUnit.MINUTES)
+        .expireAfterAccess(java.time.Duration.ofMinutes(15))
         .build()
 
     fun score(source: TrackRef, candidate: TrackRef): Int {

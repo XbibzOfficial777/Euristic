@@ -19,7 +19,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
-import java.util.concurrent.TimeUnit
 
 /**
  * Euristic local library: playlists, favorites, history, downloads index,
@@ -58,7 +57,7 @@ class LibraryStore private constructor(context: Context) {
     private val statsById = mutableMapOf<String, SongStats>()
     private val statsCache: Cache<String, SongStats> = CacheBuilder.newBuilder()
         .maximumSize(512)
-        .expireAfterAccess(10, TimeUnit.MINUTES)
+        .expireAfterAccess(java.time.Duration.ofMinutes(10))
         .build()
 
     init {

@@ -32,7 +32,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Help
+import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -49,7 +49,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -298,7 +299,7 @@ fun YouScreen(
                     modifier = Modifier.weight(1f),
                 )
                 GlassIconButton(
-                    Icons.Rounded.Help,
+                    Icons.AutoMirrored.Rounded.Help,
                     stringResource(R.string.you_help), "you_help",
                 ) { showHelp = true }
                 Spacer(Modifier.width(10.dp))
@@ -769,7 +770,7 @@ fun YouScreen(
     if (showHelp) {
         ModalBottomSheet(
             onDismissRequest = { showHelp = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("you_help_sheet"),
         ) {
             Column(

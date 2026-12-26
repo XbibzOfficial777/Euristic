@@ -26,6 +26,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -168,6 +171,31 @@ internal fun ChoiceChips(
     }
 }
 
+
+/** Material3 1.5 SliderState wrapper keeping a hoisted value API. */
+@Composable
+internal fun EuristicSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    onValueChangeFinished: () -> Unit = {},
+    colors: SliderColors? = null,
+) {
+    val state = rememberSliderState(value = value, steps = steps, trackRange = valueRange)
+    LaunchedEffect(value) {
+        if (kotlin.math.abs(state.value - value) > 0.0001f) state.value = value
+    }
+    Slider(
+        state = state,
+        onValueChange = { state.value = it; onValueChange(it) },
+        modifier = modifier,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = colors ?: SliderDefaults.colors(),
+    )
+}
+
 @Composable
 internal fun LabeledSlider(
     label: String,
@@ -185,7 +213,7 @@ internal fun LabeledSlider(
             Text(valueText, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary)
         }
-        Slider(
+        EuristicSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,

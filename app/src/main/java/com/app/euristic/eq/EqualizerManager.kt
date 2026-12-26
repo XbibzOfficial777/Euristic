@@ -28,6 +28,7 @@ data class AutoEqFilter(val type: String, val fc: Double, val gainDb: Double, va
  * bass boost / virtualizer / loudness, and the Android system EQ panel.
  * Every effect is optional: devices without an effect simply report it absent.
  */
+@Suppress("DEPRECATION") // Virtualizer: deprecated by Android, no replacement API
 class EqualizerManager {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null

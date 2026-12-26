@@ -72,7 +72,8 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -326,7 +327,7 @@ fun NowPlayingScreen(
             }
         }
 
-        Slider(
+        EuristicSlider(
             value = progress.coerceIn(0f, 1f),
             onValueChange = { sliderPosition = it },
             onValueChangeFinished = {
@@ -806,7 +807,7 @@ fun QueueSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         modifier = Modifier.testTag("queue_sheet"),
     ) {
         Box {
@@ -1079,7 +1080,7 @@ fun QueueSheet(
     if (showClearConfirm) {
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
             Column(
@@ -1265,23 +1266,21 @@ private fun QueueRow(
         rowContent()
         return
     }
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    vm.library.toggleFavorite(song)
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    false // snap back; like state is shown by the heart
-                }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    vm.player.removeFromQueue(index)
-                    onRemoved(song)
-                    true
-                }
-                SwipeToDismissBoxValue.Settled -> false
+    val dismissState = rememberSwipeToDismissBoxState()
+    LaunchedEffect(dismissState.settledValue) {
+        when (dismissState.settledValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                vm.library.toggleFavorite(song)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
             }
-        },
-    )
+            SwipeToDismissBoxValue.EndToStart -> {
+                vm.player.removeFromQueue(index)
+                onRemoved(song)
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
     SwipeToDismissBox(
         state = dismissState,
         modifier = Modifier.testTag("queue_swipe_$index"),

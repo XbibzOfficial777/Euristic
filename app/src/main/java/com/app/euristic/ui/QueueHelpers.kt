@@ -14,6 +14,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,16 +53,13 @@ fun QueueSwipeLike(
 ) {
     val favorites by vm.library.favorites.collectAsState()
     val liked = favorites.any { it.id == song.id }
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd ||
-                value == SwipeToDismissBoxValue.EndToStart
-            ) {
-                vm.library.toggleFavorite(song)
-            }
-            false // never dismiss: swipe only toggles like
-        },
-    )
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.settledValue) {
+        if (state.settledValue != SwipeToDismissBoxValue.Settled) {
+            vm.library.toggleFavorite(song)
+            state.snapTo(SwipeToDismissBoxValue.Settled) // swipe only toggles like
+        }
+    }
     SwipeToDismissBox(
         state = state,
         modifier = modifier.testTag("queue_swipe_like_" + song.id.hashCode()),

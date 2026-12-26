@@ -347,7 +347,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Slider(
+                EuristicSlider(
                     value = settings.crossfadeSeconds.toFloat(),
                     onValueChange = { v ->
                         vm.updateSettings { it.copy(crossfadeSeconds = v.toInt()) }
