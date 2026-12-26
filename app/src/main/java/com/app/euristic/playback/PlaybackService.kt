@@ -889,10 +889,11 @@ class EuristicPlaybackService : MediaLibraryService() {
     }
 }
 
-@androidx.media3.common.util.UnstableApi
 object PlaybackCache {
+    @androidx.media3.common.util.UnstableApi
     @Volatile private var cache: SimpleCache? = null
 
+    @androidx.media3.common.util.UnstableApi
     @Synchronized
     fun get(context: android.content.Context, limitMb: Int = 1024): SimpleCache {
         cache?.let { return it }
@@ -906,11 +907,15 @@ object PlaybackCache {
         File(context.cacheDir, "audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun clear(context: android.content.Context) {
-        val _ = runCatching { get(context).keys.toList().forEach { get(context).removeResource(it) } }
+        val _ = runCatching { clearIndexed(context) }
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    private fun clearIndexed(context: android.content.Context) {
+        get(context).keys.toList().forEach { get(context).removeResource(it) }
     }
 }
 
-@androidx.media3.common.util.UnstableApi
 object SongMediaItem {
     const val PLACEHOLDER_SCHEME = "euristic"
     const val EXTRA_SOURCE = "euristic_source"
@@ -948,24 +953,26 @@ object SongMediaItem {
         val builder = MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(song.title)
-                    .setArtist(song.artist)
-                    .setAlbumTitle(song.album)
-                    .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
-                    .setIsBrowsable(false)
-                    .setIsPlayable(true)
-                    .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                    .setExtras(extras)
-                    .build(),
-            )
+            .setMediaMetadata(buildMetadata(song, artwork, extras))
         if (!song.isLocal) {
             // Cache identity survives stream-URL expiry and video swaps.
             builder.setCustomCacheKey("euristic:yt:${song.id}")
         }
         return builder.build()
     }
+
+    @androidx.media3.common.util.UnstableApi
+    private fun buildMetadata(song: Song, artwork: String, extras: Bundle): MediaMetadata =
+        MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle(song.album)
+            .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setExtras(extras)
+            .build()
 
     fun toSong(item: MediaItem): Song {
         val meta = item.mediaMetadata
