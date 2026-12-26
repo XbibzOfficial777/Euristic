@@ -1,5 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package com.app.euristic.playback
 
 import android.app.PendingIntent
@@ -136,6 +134,7 @@ object PlaybackRecordPolicy {
  * Android Auto browse/search, custom commands, sleep timer, lockscreen
  * lyrics metadata, and background playback that is not killed on task removal.
  */
+@androidx.media3.common.util.UnstableApi
 class EuristicPlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
@@ -890,6 +889,7 @@ class EuristicPlaybackService : MediaLibraryService() {
     }
 }
 
+@androidx.media3.common.util.UnstableApi
 object PlaybackCache {
     @Volatile private var cache: SimpleCache? = null
 
@@ -910,6 +910,7 @@ object PlaybackCache {
     }
 }
 
+@androidx.media3.common.util.UnstableApi
 object SongMediaItem {
     const val PLACEHOLDER_SCHEME = "euristic"
     const val EXTRA_SOURCE = "euristic_source"
