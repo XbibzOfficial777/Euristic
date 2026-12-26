@@ -846,6 +846,8 @@ private fun RecapStory(
     val reduceMotion = LocalReduceMotion.current
     val topSong = summary.topSongs.firstOrNull()?.entry?.song
     val genre = summary.genres.firstOrNull()
+    val momentLabels = mutableListOf<String>()
+    for (moment in summary.moments) momentLabels += stringResource(momentLabelRes(moment.kind))
     val slides = listOf(
         StorySlide(
             title = periodLabel,
@@ -874,9 +876,7 @@ private fun RecapStory(
         ),
         StorySlide(
             title = stringResource(R.string.recap_story_moments),
-            headline = summary.moments.joinToString(" · ") {
-                stringResource(momentLabelRes(it.kind))
-            },
+            headline = momentLabels.joinToString(" · "),
             body = summary.pattern.dominantHour?.let { hour ->
                 stringResource(
                     R.string.you_pattern_dominant_hour,
