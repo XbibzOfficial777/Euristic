@@ -80,7 +80,7 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     version_code = field(r"versionCode='(\d+)'")
     version_name = field(r"versionName='([^']+)'")
     label = field(r"application-label:'([^']+)'")
-    min_sdk = field(r"sdkVersion:'(\d+)'")
+    min_sdk = field(r"(?:sdkVersion|minSdkVersion):'(\d+)'")
     target_sdk = field(r"targetSdkVersion:'(\d+)'")
     abi = abi_of(path, badging)
     expected_code = BASE_VERSION_CODE * 10 + ABI_OFFSETS[abi]
@@ -115,7 +115,14 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     if code != 0:
         errors.append(f"{path.name}: zipalign 16 KB check failed:\n{out[-2000:]}")
 
-    code, out = run([str(tools / "apksigner"), "verify", "--verbose", str(path)])
+    # v4 verification requires the .idsig sidecar to be passed explicitly;
+    # without it apksigner reports the v4 scheme as not verified.
+    idsig = path.with_suffix(".apk.idsig")
+    verify_cmd = [str(tools / "apksigner"), "verify", "--verbose"]
+    if idsig.exists():
+        verify_cmd += ["--v4-signature-file", str(idsig)]
+    verify_cmd.append(str(path))
+    code, out = run(verify_cmd)
     signed = code == 0
     if mode == "signed" and not signed:
         errors.append(f"{path.name}: expected signed APK, apksigner failed:\n{out[-2000:]}")
@@ -126,7 +133,6 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
             if not re.search(rf"Verified using {scheme}.*: true", out):
                 errors.append(f"{path.name}: signature {scheme} not verified true")
         if mode == "signed":
-            idsig = path.with_suffix(".apk.idsig")
             if not idsig.exists():
                 # AGP emits <name>.apk.idsig next to the APK; release
                 # packaging renames both together.
