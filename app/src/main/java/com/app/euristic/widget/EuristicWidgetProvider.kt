@@ -69,7 +69,7 @@ class EuristicWidgetProvider : AppWidgetProvider() {
     }
 
     private fun withController(context: Context, block: (MediaController) -> Unit) {
-        _ = runCatching {
+        val _ = runCatching {
             val token = SessionToken(
                 context,
                 ComponentName(context, EuristicPlaybackService::class.java),
@@ -77,7 +77,7 @@ class EuristicWidgetProvider : AppWidgetProvider() {
             val future = MediaController.Builder(context, token).buildAsync()
             future.addListener(
                 {
-                    _ = runCatching {
+                    val _ = runCatching {
                         val controller = future.get()
                         block(controller)
                         controller.release()

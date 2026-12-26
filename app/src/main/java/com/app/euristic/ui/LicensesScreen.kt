@@ -130,7 +130,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable(enabled = entry.url.isNotBlank()) {
-                            _ = runCatching {
+                            val _ = runCatching {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, Uri.parse(entry.url)),
                                 )

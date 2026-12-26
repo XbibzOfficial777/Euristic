@@ -176,7 +176,7 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
         if (!languageApplied) {
             languageApplied = true
             if (settings.languageTag.isNotBlank()) {
-                _ = runCatching { applyLanguageTag(settings.languageTag) }
+                val _ = runCatching { applyLanguageTag(settings.languageTag) }
             }
         }
     }
@@ -245,7 +245,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                     dismissed = true
                     vm.updateSettings { it.copy(batteryPromptShown = true) }
                     if (allow) {
-                        _ = runCatching {
+                        val _ = runCatching {
                             context.startActivity(
                                 Intent(
                                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

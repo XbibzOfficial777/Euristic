@@ -191,7 +191,7 @@ class DownloadManager(
             library.addDownload(downloaded)
             downloaded
         } finally {
-            _ = runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+            val _ = runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
             _progress.update { it - song.id }
         }
     }
@@ -307,7 +307,7 @@ class DownloadManager(
         } catch (e: Exception) {
             false
         } finally {
-            _ = runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
     }
 

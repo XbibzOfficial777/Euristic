@@ -491,7 +491,7 @@ fun PosterEditorScreen(
                         context, bitmap, "euristic_poster_${System.currentTimeMillis()}.png",
                     )
                     busy = false
-                    _ = runCatching {
+                    val _ = runCatching {
                         context.startActivity(
                             Intent.createChooser(
                                 ShareRender.shareFileIntent(context, file, "image/png", "Euristic"),

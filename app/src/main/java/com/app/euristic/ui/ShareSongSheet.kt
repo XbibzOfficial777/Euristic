@@ -66,7 +66,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     fun shareIntent(intent: Intent) {
-        _ = runCatching {
+        val _ = runCatching {
             context.startActivity(Intent.createChooser(intent, song.title))
         }
     }

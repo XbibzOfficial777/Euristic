@@ -271,7 +271,7 @@ object LocalLibrary {
     }
 
     private fun persistReadPermission(context: Context, uri: Uri) {
-        _ = runCatching {
+        val _ = runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -315,7 +315,7 @@ object LocalLibrary {
         } catch (e: Exception) {
             return null
         } finally {
-            _ = runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
     }
 
@@ -380,7 +380,7 @@ object LocalLibrary {
         } catch (e: Exception) {
             // Corrupt/unreadable: fall through with whatever we have.
         } finally {
-            _ = runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
 
         val extractor = MediaExtractor()
@@ -402,7 +402,7 @@ object LocalLibrary {
         } catch (e: Exception) {
             // Extractor cannot parse some containers; retriever data still stands.
         } finally {
-            _ = runCatching { extractor.release() }
+            val _ = runCatching { extractor.release() }
         }
 
         codec = StreamQuality.codecOf(mime).ifBlank {

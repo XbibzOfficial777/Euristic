@@ -57,7 +57,7 @@ class LyricsRepository(context: Context) {
     }.getOrNull()
 
     private fun store(song: Song, result: LyricsResult) {
-        _ = runCatching {
+        val _ = runCatching {
             val root = JSONObject()
                 .put("sync", result.sync.name)
                 .put("provider", result.provider)

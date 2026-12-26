@@ -741,7 +741,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     TextButton(
                         onClick = {
                             if (result.attributionUrl.isNotBlank()) {
-                                _ = runCatching { uriHandler.openUri(result.attributionUrl) }
+                                val _ = runCatching { uriHandler.openUri(result.attributionUrl) }
                             }
                         },
                     ) {

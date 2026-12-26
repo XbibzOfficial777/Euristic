@@ -49,9 +49,9 @@ class EqualizerManager {
     }
 
     fun setEnabled(enabled: Boolean) {
-        _ = runCatching { equalizer?.enabled = enabled }
-        _ = runCatching { bassBoost?.enabled = enabled && (bassBoost?.roundedStrength ?: 0) > 0 }
-        _ = runCatching { virtualizer?.enabled = enabled && (virtualizer?.roundedStrength ?: 0) > 0 }
+        val _ = runCatching { equalizer?.enabled = enabled }
+        val _ = runCatching { bassBoost?.enabled = enabled && (bassBoost?.roundedStrength ?: 0) > 0 }
+        val _ = runCatching { virtualizer?.enabled = enabled && (virtualizer?.roundedStrength ?: 0) > 0 }
     }
 
     fun bands(): List<EqBand> {
@@ -71,7 +71,7 @@ class EqualizerManager {
     }
 
     fun setBandLevel(band: Int, levelMb: Int) {
-        _ = runCatching { equalizer?.setBandLevel(band.toShort(), levelMb.toShort()) }
+        val _ = runCatching { equalizer?.setBandLevel(band.toShort(), levelMb.toShort()) }
     }
 
     fun presetNames(): List<String> {
@@ -82,11 +82,11 @@ class EqualizerManager {
     }
 
     fun usePreset(index: Int) {
-        _ = runCatching { equalizer?.usePreset(index.toShort()) }
+        val _ = runCatching { equalizer?.usePreset(index.toShort()) }
     }
 
     fun setBassBoost(strength: Int) {
-        _ = runCatching {
+        val _ = runCatching {
             bassBoost?.let {
                 it.setStrength(strength.coerceIn(0, 1000).toShort())
                 it.enabled = strength > 0
@@ -95,7 +95,7 @@ class EqualizerManager {
     }
 
     fun setVirtualizer(strength: Int) {
-        _ = runCatching {
+        val _ = runCatching {
             virtualizer?.let {
                 it.setStrength(strength.coerceIn(0, 1000).toShort())
                 it.enabled = strength > 0
@@ -104,7 +104,7 @@ class EqualizerManager {
     }
 
     fun setLoudness(gainMb: Int) {
-        _ = runCatching {
+        val _ = runCatching {
             loudness?.let {
                 it.setTargetGain(gainMb.coerceIn(0, 1500))
                 it.enabled = gainMb > 0
@@ -128,14 +128,14 @@ class EqualizerManager {
             val levelMb = (gainDb * 100).toInt().coerceIn(range[0].toInt(), range[1].toInt())
             setBandLevel(band.index, levelMb)
         }
-        _ = runCatching { eq.enabled = true }
+        val _ = runCatching { eq.enabled = true }
     }
 
     fun release() {
-        _ = runCatching { equalizer?.release() }
-        _ = runCatching { bassBoost?.release() }
-        _ = runCatching { virtualizer?.release() }
-        _ = runCatching { loudness?.release() }
+        val _ = runCatching { equalizer?.release() }
+        val _ = runCatching { bassBoost?.release() }
+        val _ = runCatching { virtualizer?.release() }
+        val _ = runCatching { loudness?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
@@ -276,7 +276,7 @@ object EqProfiles {
     }
 
     fun save(context: Context, key: String, state: EqState) {
-        _ = runCatching {
+        val _ = runCatching {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(
                     key,

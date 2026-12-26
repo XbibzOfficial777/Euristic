@@ -69,7 +69,7 @@ class LibraryStore private constructor(context: Context) {
     // ---- loading / migration ----
 
     private fun loadLegacyJson() {
-        _ = runCatching {
+        val _ = runCatching {
             if (!legacyFile.exists()) return
             val text = FileSystem.SYSTEM.read(legacyFile.toOkioPath()) { readUtf8() }
             val root = JSONObject(text)
@@ -87,7 +87,7 @@ class LibraryStore private constructor(context: Context) {
     }
 
     private suspend fun loadFromRoom(startGeneration: Long) {
-        _ = runCatching {
+        val _ = runCatching {
             val dao = database.libraryDao()
             if (dao.songCount() == 0 && dao.allPlaylists().isEmpty()) {
                 // First Room launch: migrate whatever legacy JSON gave us.
@@ -172,7 +172,7 @@ class LibraryStore private constructor(context: Context) {
         val snap = snapshot()
         scope.launch {
             if (gen == generation.get()) {
-                _ = runCatching { persistSnapshot(snap) }
+                val _ = runCatching { persistSnapshot(snap) }
             }
         }
     }

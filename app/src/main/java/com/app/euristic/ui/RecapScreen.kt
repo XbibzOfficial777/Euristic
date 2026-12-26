@@ -160,7 +160,7 @@ fun RecapScreen(
                 }
                 ShareRender.saveBitmap(context, bitmap, "euristic_recap.png")
             }.getOrNull()
-            _ = runCatching {
+            val _ = runCatching {
                 if (file != null) {
                     context.startActivity(
                         Intent.createChooser(
