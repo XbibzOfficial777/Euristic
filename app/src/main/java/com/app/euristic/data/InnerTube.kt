@@ -1206,7 +1206,20 @@ object RendererParser {
         if (browseId.isBlank()) return null
         val pageType = titleRun?.let(::pageTypeOf).orEmpty()
         if (pageType.isNotBlank() && !entryKindMatches(pageType, kind)) return null
-        if (videoIdOf(renderer).isNotBlank() && kind != BrowseEntry.Kind.PLAYLIST) return null
+        // Song rows (watch endpoint or playlistItemData) are never browse entries;
+        // without a page type, infer kind from the browse id prefix.
+        val isSongRow = videoIdOf(renderer).isNotBlank() ||
+            renderer.optJSONObject("playlistItemData")?.optString("videoId")?.isNotBlank() == true
+        if (isSongRow) return null
+        if (pageType.isBlank()) {
+            val inferred = when {
+                browseId.startsWith("MPRE") -> BrowseEntry.Kind.ALBUM
+                browseId.startsWith("UC") -> BrowseEntry.Kind.ARTIST
+                browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseEntry.Kind.PLAYLIST
+                else -> null
+            }
+            if (inferred != kind) return null
+        }
         val subtitle = if (columns.length() > 1) {
             runsText(
                 columns.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")

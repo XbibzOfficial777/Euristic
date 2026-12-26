@@ -198,7 +198,7 @@ class PlaybackDataTest {
         )
         val root = JSONObject().put("contents", JSONArray().put(songItem).put(albumItem))
         val songs = RendererParser.collectSongs(root)
-        assertEquals(songs.toString(), 1, songs.size)
+        assertEquals(1, songs.size)
         assertEquals("vid123", songs[0].id)
         assertEquals("Artis", songs[0].artist)
         assertEquals(240_000L, songs[0].durationMs)
