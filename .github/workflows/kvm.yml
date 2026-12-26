@@ -61,7 +61,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ci-out
-          ./gradlew --console=plain --warning-mode=summary assembleRelease \
+          ./gradlew --console=plain --warning-mode=summary --stacktrace assembleRelease \
             2>&1 | tee ci-out/gradle-kvm-build.log
       - name: Zero-warning gate
         if: always()
