@@ -4,7 +4,9 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.atomicfu)
+    // atomicfu runtime is used in commonMain; its Gradle transform plugin
+    // does not know the android-KMP-library task names (CI-proven), so the
+    // plugin is not applied and the runtime library carries the feature.
 }
 
 // Compose Multiplatform shared module: Android target only (the app's sole
