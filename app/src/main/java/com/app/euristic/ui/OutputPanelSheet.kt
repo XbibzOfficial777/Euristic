@@ -133,7 +133,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                     val opened = runCatching { context.startActivity(panel); true }
                         .getOrDefault(false)
                     if (!opened) {
-                        runCatching {
+                        _ = runCatching {
                             context.startActivity(
                                 Intent(Settings.ACTION_SOUND_SETTINGS)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

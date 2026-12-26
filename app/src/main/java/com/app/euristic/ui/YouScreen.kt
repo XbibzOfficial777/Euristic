@@ -934,7 +934,7 @@ private fun BlendCard(
                 Button(
                     onClick = {
                         val text = link + "\n" + code
-                        runCatching {
+                        _ = runCatching {
                             context.startActivity(
                                 Intent.createChooser(
                                     ShareRender.shareTextIntent(text),

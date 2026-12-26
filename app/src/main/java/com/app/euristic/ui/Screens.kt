@@ -462,7 +462,7 @@ fun SearchScreen(
 
     LaunchedEffect(initialQuery) {
         if (initialQuery.isNotBlank()) vm.search(initialQuery)
-        runCatching { focusRequester.requestFocus() }
+        _ = runCatching { focusRequester.requestFocus() }
     }
 
     Column(Modifier.fillMaxSize().padding(top = 12.dp).testTag("search_screen")) {

@@ -326,7 +326,7 @@ object QueueStateStore {
     private fun file(context: Context): File = File(context.filesDir, "queue_state.json")
 
     fun save(context: Context, state: PersistedQueue) {
-        runCatching {
+        _ = runCatching {
             val target = file(context)
             val tmp = File(context.filesDir, "queue_state.json.tmp")
             tmp.writeText(state.copy(savedAtMs = System.currentTimeMillis()).toJson())
@@ -343,7 +343,7 @@ object QueueStateStore {
     }.getOrNull()
 
     fun clear(context: Context) {
-        runCatching { file(context).delete() }
+        _ = runCatching { file(context).delete() }
     }
 }
 
@@ -355,7 +355,7 @@ object PlaybackFlags {
 
     fun setLyricsLockscreen(context: Context, enabled: Boolean) {
         val json = read(context).put("lyricsLockscreen", enabled)
-        runCatching { file(context).writeText(json.toString()) }
+        _ = runCatching { file(context).writeText(json.toString()) }
     }
 
     private fun read(context: Context): JSONObject = runCatching {
@@ -517,7 +517,7 @@ class PlayerController(
         refresh(player, structural = true)
         val actions = pendingActions.toList()
         pendingActions.clear()
-        actions.forEach { runCatching { it(player) } }
+        actions.forEach { _ = runCatching { it(player) } }
         startCrossfadeLoop()
         _state.value.current?.let(::refreshQuality)
     }
@@ -537,7 +537,7 @@ class PlayerController(
     private fun observeSettings() {
         if (settingsJob?.isActive == true) return
         settingsJob = scope.launch {
-            runCatching {
+            _ = runCatching {
                 SettingsStore(context).settings.collect { settings ->
                     latestSettings = settings
                     crossfadeSeconds = settings.crossfadeSeconds.coerceIn(0, 12)
@@ -889,7 +889,7 @@ class PlayerController(
         lastPersistedSpeed = clamped
         scope.launch {
             val current = latestSettings ?: return@launch
-            runCatching {
+            _ = runCatching {
                 SettingsStore(context).update({ it.copy(playbackSpeed = clamped) }, current)
             }
         }
@@ -908,7 +908,7 @@ class PlayerController(
         crossfadeSeconds = seconds.coerceIn(0, 12)
         scope.launch {
             val current = latestSettings ?: return@launch
-            runCatching {
+            _ = runCatching {
                 SettingsStore(context).update({ it.copy(crossfadeSeconds = crossfadeSeconds) }, current)
             }
         }
@@ -1208,7 +1208,7 @@ class PlayerController(
         PlaybackFlags.setLyricsLockscreen(context, enabled)
         scope.launch {
             val current = latestSettings ?: return@launch
-            runCatching {
+            _ = runCatching {
                 SettingsStore(context).update({ it.copy(lyricsLockscreen = enabled) }, current)
             }
         }

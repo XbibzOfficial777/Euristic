@@ -233,7 +233,7 @@ class EuristicPlaybackService : MediaLibraryService() {
 
     private fun observeSettings() {
         scope.launch {
-            runCatching {
+            _ = runCatching {
                 SettingsStore(this@EuristicPlaybackService).settings.collect { settings ->
                     val metered = isMeteredNetwork()
                     maxBitrateBps = DataSaverPolicy.maxBitrateBps(
@@ -360,7 +360,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             }
         }
         networkCallback = callback
-        runCatching {
+        _ = runCatching {
             cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
         }
     }
@@ -457,7 +457,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         lyricsJob = scope.launch {
             while (true) {
                 delay(1000)
-                runCatching { updateLockscreenLyric() }
+                _ = runCatching { updateLockscreenLyric() }
             }
         }
     }
@@ -581,7 +581,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                 }
                 COMMAND_REFRESH_LOCKSCREEN_LYRICS -> {
                     lastLyricLine = "\u0000" // force metadata refresh on next tick
-                    scope.launch { runCatching { updateLockscreenLyric() } }
+                    scope.launch { _ = runCatching { updateLockscreenLyric() } }
                     SessionResult(SessionResult.RESULT_SUCCESS)
                 }
                 else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
@@ -904,7 +904,7 @@ object PlaybackCache {
         File(context.cacheDir, "audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun clear(context: android.content.Context) {
-        runCatching { get(context).keys.toList().forEach { get(context).removeResource(it) } }
+        _ = runCatching { get(context).keys.toList().forEach { get(context).removeResource(it) } }
     }
 }
 

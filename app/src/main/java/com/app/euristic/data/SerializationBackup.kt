@@ -1,6 +1,7 @@
 package com.app.euristic.data
 
 import com.app.euristic.shared.StreakState
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -23,6 +24,7 @@ data class LibraryBackupJson(
     val streak: StreakState = StreakState(),
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 object SerializationBackup {
     private val json = Json {
         ignoreUnknownKeys = true

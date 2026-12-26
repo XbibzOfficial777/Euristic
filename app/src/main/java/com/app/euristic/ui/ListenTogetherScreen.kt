@@ -153,7 +153,7 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
                     enabled = payload != null,
                 ) {
                     val link = currentPayload()?.encode().orEmpty()
-                    runCatching {
+                    _ = runCatching {
                         context.startActivity(
                             android.content.Intent.createChooser(
                                 ShareRender.shareTextIntent(link),

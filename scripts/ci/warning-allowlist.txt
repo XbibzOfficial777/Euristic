@@ -3,3 +3,4 @@
 # issue and a removal date in the same commit; CI prints active entries.
 # Format (one anchored regex per line, matched against the full log line):
 # ^exact warning text to tolerate$  # issue: <url> remove-by: YYYY-MM-DD
+^Deprecated Gradle features were used in this build, making it incompatible with Gradle 10\.$  # issue: protobuf-gradle-plugin setVisible deprecation (dependency, not Euristic code) remove-by: 2027-06-30

@@ -59,7 +59,7 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
             withContext(Dispatchers.IO) {
                 if (category == CacheCategory.AUDIO) {
                     // Indexed Media3 cache: clear through its own API when open.
-                    runCatching {
+                    _ = runCatching {
                         com.app.euristic.playback.PlaybackCache.clear(context)
                     }
                 }

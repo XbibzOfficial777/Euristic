@@ -481,7 +481,7 @@ fun SettingsScreen(
                         ),
                     )
                 }.onFailure {
-                    runCatching {
+                    _ = runCatching {
                         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
                 }

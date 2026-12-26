@@ -273,7 +273,8 @@ class InnerTube(
             songs.size < MAX_PLAYLIST_SONGS &&
             hops < MAX_CONTINUATION_HOPS
         ) {
-            val token = page.continuation ?: break
+            val token = page.continuation.orEmpty()
+            if (token.isBlank()) break
             if (!seenTokens.add(token)) break
             hops++
             page = runCatching { browsePage(playlistId, token) }.getOrNull() ?: break

@@ -598,9 +598,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
         runCatching { FontCatalog.fontFamily(context, settings.lyricsFontId) }.getOrNull()
             ?: EuristicFontFamily
     }
-    val chatStyle = settings.lyricsStyle.toString().contains("chat", ignoreCase = true)
-    val alignCenter = settings.lyricsAlignment.toString().contains("center", ignoreCase = true)
-    val alignEnd = settings.lyricsAlignment.toString().let {
+    val chatStyle = settings.lyricsStyle.contains("chat", ignoreCase = true)
+    val alignCenter = settings.lyricsAlignment.contains("center", ignoreCase = true)
+    val alignEnd = settings.lyricsAlignment.let {
         it.contains("end", ignoreCase = true) || it.contains("right", ignoreCase = true)
     }
     val fontSize = settings.lyricsFontSize.toFloat().coerceIn(14f, 40f)
@@ -741,7 +741,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     TextButton(
                         onClick = {
                             if (result.attributionUrl.isNotBlank()) {
-                                runCatching { uriHandler.openUri(result.attributionUrl) }
+                                _ = runCatching { uriHandler.openUri(result.attributionUrl) }
                             }
                         },
                     ) {

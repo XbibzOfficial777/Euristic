@@ -145,7 +145,7 @@ fun LyricsSelectionScreen(vm: AppViewModel, onBack: () -> Unit) {
                     val file = ShareRender.saveBitmap(
                         context, bitmap, "euristic_lyrics_${current.id.hashCode()}.png",
                     )
-                    runCatching {
+                    _ = runCatching {
                         context.startActivity(
                             Intent.createChooser(
                                 ShareRender.shareFileIntent(

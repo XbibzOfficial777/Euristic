@@ -30,7 +30,7 @@ class SecureStore(context: Context) {
     }
 
     fun put(name: String, value: String) {
-        runCatching {
+        _ = runCatching {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val iv = cipher.iv

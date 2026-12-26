@@ -107,7 +107,7 @@ fun QrScannerScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
                         }
                         val future = ProcessCameraProvider.getInstance(ctx)
                         future.addListener({
-                            runCatching {
+                            _ = runCatching {
                                 val provider = future.get()
                                 val preview = Preview.Builder().build().also {
                                     it.surfaceProvider = previewView.surfaceProvider

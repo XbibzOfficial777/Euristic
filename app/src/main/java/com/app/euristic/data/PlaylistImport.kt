@@ -143,7 +143,7 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         val jsonLd = Regex("""<script type="application/ld\+json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
             .findAll(html).map { it.groupValues[1] }.toList()
         for (blob in jsonLd) {
-            runCatching {
+            _ = runCatching {
                 val root = JSONObject(blob)
                 collectAppleTracks(root, tracks)
             }

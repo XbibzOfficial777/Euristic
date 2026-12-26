@@ -186,10 +186,10 @@ object ShareRender {
                     }
                 }
             } finally {
-                runCatching { codec.stop() }
+                _ = runCatching { codec.stop() }
                 codec.release()
                 surface.release()
-                if (muxerStarted) runCatching { muxer.stop() }
+                if (muxerStarted) _ = runCatching { muxer.stop() }
                 muxer.release()
             }
             check(outFile.exists() && outFile.length() > 0) { "video render failed" }

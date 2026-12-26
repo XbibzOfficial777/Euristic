@@ -106,7 +106,7 @@ object AccountSessions {
         store.remove(service.secureKey + "_name")
         store.remove(service.secureKey + "_avatar")
         // Also clear the WebView profile cookies for this service's domains.
-        runCatching {
+        _ = runCatching {
             val manager = cookieManagerFor(context, service)
             service.cookieUrls.forEach { url ->
                 manager.getCookie(url)?.split(";")?.forEach { part ->
@@ -126,7 +126,7 @@ object AccountSessions {
      */
     fun cookieManagerFor(context: Context, service: MusicService): CookieManager {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            runCatching {
+            _ = runCatching {
                 val store = androidx.webkit.ProfileStore.getInstance()
                 val profile = store.getOrCreateProfile("euristic_" + service.name.lowercase())
                 return profile.cookieManager
@@ -168,7 +168,7 @@ fun createLoginWebView(
 ): WebView {
     val webView = WebView(context)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-        runCatching {
+        _ = runCatching {
             WebViewCompat.setProfile(webView, "euristic_" + service.name.lowercase())
         }
     }

@@ -103,7 +103,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
             }
             if (uri != null) {
                 val retriever = MediaMetadataRetriever()
-                runCatching {
+                _ = runCatching {
                     retriever.setDataSource(context, uri)
                     val bitrate = retriever.extractMetadata(
                         MediaMetadataRetriever.METADATA_KEY_BITRATE,
@@ -120,7 +120,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                         sampleRate?.let { "$it Hz" },
                     ).joinToString(" · ")
                 }
-                runCatching { retriever.release() }
+                _ = runCatching { retriever.release() }
             }
         }
     }
