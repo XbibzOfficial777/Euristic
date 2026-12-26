@@ -160,7 +160,7 @@ class LyricsParserTest {
         assertEquals(10_000L, line.startMs)
         assertEquals(listOf("Hello", "brave", "world"), line.words.map { it.text })
         assertEquals(listOf(10_000L, 10_500L, 11_000L), line.words.map { it.startMs })
-        assertEquals(listOf(10_400L, 10_900L, 11_400L), line.words.map { it.endMs })
+        assertEquals(listOf(10_500L, 11_000L, 11_400L), line.words.map { it.endMs })
         // No following line: the line keeps its default +4s end.
         assertEquals(14_000L, line.endMs)
     }

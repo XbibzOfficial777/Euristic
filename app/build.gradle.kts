@@ -102,6 +102,7 @@ android {
             // code from the jar, drop its .bin dictionary resources.
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
             excludes += "/META-INF/CONTRIBUTORS.md"
+            excludes += "/META-INF/LICENSE.md"
         }
         jniLibs {
             // ONNX Runtime / libyuv ship per-ABI .so; keep first copy only.

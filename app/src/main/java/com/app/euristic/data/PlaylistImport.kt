@@ -34,7 +34,7 @@ class PlaylistImporter(private val innerTube: InnerTube) {
     fun detectSource(link: String): ImportSource {
         val trimmed = link.trim()
         if (trimmed.startsWith("spotify:playlist:")) return ImportSource.SPOTIFY
-        val host = runCatching { android.net.Uri.parse(trimmed).host?.lowercase() }.getOrNull()
+        val host = runCatching { java.net.URI(trimmed).host?.lowercase() }.getOrNull()
             ?: return ImportSource.UNKNOWN
         return when (host) {
             "open.spotify.com", "spotify.link" -> ImportSource.SPOTIFY
@@ -63,7 +63,7 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         // (spotify.link short links resolve to open.spotify.com).
         var current = url
         repeat(5) {
-            val host = runCatching { android.net.Uri.parse(current).host }.getOrNull()
+            val host = runCatching { java.net.URI(current).host }.getOrNull()
             if (!isAllowedImportHost(host)) error("Host tidak diizinkan: $host")
             val request = Request.Builder().url(current)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")

@@ -310,7 +310,7 @@ data class PersistedQueue(
                 positionMs = o.optLong("positionMs").coerceAtLeast(0),
                 shuffle = o.optBoolean("shuffle"),
                 repeatMode = o.optInt("repeatMode", Player.REPEAT_MODE_OFF)
-                    .takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ONE }
+                    .takeIf { it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL }
                     ?: Player.REPEAT_MODE_OFF,
                 speed = o.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f),
                 pitch = o.optDouble("pitch", 1.0).toFloat().coerceIn(0.5f, 2f),

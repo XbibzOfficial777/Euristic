@@ -815,7 +815,7 @@ object RendererParser {
             obj.optJSONObject("musicTwoRowItemRenderer")?.let { parseTwoRow(it)?.let(out::add) }
             obj.optJSONObject("playlistPanelVideoRenderer")?.let { parsePanelVideo(it)?.let(out::add) }
         }
-        return out
+        return out.distinctBy { it.id }
     }
 
     fun collectEntries(root: Any?, kind: BrowseEntry.Kind): List<BrowseEntry> {
@@ -1120,6 +1120,18 @@ object RendererParser {
                 ?.optJSONObject("text"),
         )
         if (title.isBlank()) return null
+        // Album/artist/playlist rows carry a browse page type on the title run.
+        val titleRuns = columns.optJSONObject(0)
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+            ?.optJSONObject("text")?.optJSONArray("runs")
+        if (titleRuns != null) {
+            for (i in 0 until titleRuns.length()) {
+                val pageType = titleRuns.optJSONObject(i)?.let { pageTypeOf(it) }.orEmpty()
+                if (pageType.contains("ALBUM") || pageType.contains("ARTIST") ||
+                    pageType.contains("PLAYLIST")
+                ) return null
+            }
+        }
         val subtitleObj = if (columns.length() > 1) {
             columns.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
                 ?.optJSONObject("text")

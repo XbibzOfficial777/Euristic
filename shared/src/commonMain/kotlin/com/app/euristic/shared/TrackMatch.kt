@@ -16,7 +16,7 @@ data class TrackRef(
  */
 object TrackMatch {
     private val bracketed = Regex("""\(.*?\)|\[.*?]""")
-    private val featuring = Regex("""feat\.?|ft\.?|featuring""")
+    private val featuring = Regex("""\b(featuring|feat\.?|ft\.?)\b""")
     private val nonWord = Regex("""[^a-z0-9\s]""")
     private val spaces = Regex("""\s+""")
 

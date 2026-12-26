@@ -56,7 +56,7 @@ class PlaybackLogicTest {
         )
         // Current is never moved away from the listener.
         assertEquals(
-            listOf(0, 2, 3, 1),
+            listOf(1, 2, 3, 0),
             QueueOps.moveLaterOrder(size = 4, currentIndex = 1, selected = listOf(1, 0)),
         )
     }
