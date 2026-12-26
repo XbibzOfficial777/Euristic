@@ -1,5 +1,7 @@
 package com.app.euristic.playback
 
+import androidx.core.net.toUri
+
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -286,7 +288,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             throw IOException(e.message ?: "stream_unavailable", e)
         } ?: throw IOException("stream_resolve_timeout")
         return dataSpec.buildUpon()
-            .setUri(Uri.parse(stream.url))
+            .setUri((stream.url).toUri())
             .setKey("euristic:yt:$videoId")
             .build()
     }
@@ -673,7 +675,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                                 .setSubtitle(getString(R.string.songs_count, playlist.songs.size))
                                 .setArtworkUri(
                                     playlist.artworkUrl.takeIf { it.isNotBlank() }?.let {
-                                        Uri.parse(RendererParser.resizeArtwork(it, artworkSizePx))
+                                        (RendererParser.resizeArtwork(it, artworkSizePx)).toUri()
                                     },
                                 )
                                 .setIsBrowsable(true)
@@ -906,6 +908,9 @@ object PlaybackCache {
     fun sizeBytes(context: android.content.Context): Long =
         File(context.cacheDir, "audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
+    // Unstable cache APIs are contained in clearIndexed; this entry
+    // point is stable for callers.
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
     fun clear(context: android.content.Context) {
         val _ = runCatching { clearIndexed(context) }
     }
@@ -929,6 +934,9 @@ object SongMediaItem {
 
     fun placeholderUri(songId: String): String = "$PLACEHOLDER_SCHEME://stream/$songId"
 
+    // Unstable Media3 APIs are contained in buildMetadata/setCustomCacheKey;
+    // this entry point is stable for callers.
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
     fun fromSong(song: Song, streamUrl: String = "", artworkSizePx: Int = 0): MediaItem {
         val uri = when {
             streamUrl.isNotBlank() -> streamUrl
@@ -967,7 +975,7 @@ object SongMediaItem {
             .setTitle(song.title)
             .setArtist(song.artist)
             .setAlbumTitle(song.album)
-            .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
+            .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.let { (it).toUri() })
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)

@@ -1,9 +1,10 @@
 package com.app.euristic.auth
 
+import androidx.core.net.toUri
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -206,7 +207,7 @@ fun createLoginWebView(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             // Never let a stray http page render inside the login view.
-            if (Uri.parse(url).scheme != "https") view.stopLoading()
+            if ((url).toUri().scheme != "https") view.stopLoading()
         }
 
         override fun onPageFinished(view: WebView, url: String) {

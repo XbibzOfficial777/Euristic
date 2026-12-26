@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import androidx.core.net.toUri
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -99,7 +101,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
             // Real local file probing for downloads/local songs.
             val uri = when {
                 downloadFile.exists() -> Uri.fromFile(downloadFile)
-                song.localUri.isNotBlank() -> Uri.parse(song.localUri)
+                song.localUri.isNotBlank() -> (song.localUri).toUri()
                 else -> null
             }
             if (uri != null) {

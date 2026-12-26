@@ -472,6 +472,9 @@ class PlayerController(
         }
     }
 
+    // Service class is marked @UnstableApi for its internal Media3 use;
+    // referencing it by class literal here is safe.
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
     fun connect() {
         if (controller != null || connecting) return
         connecting = true

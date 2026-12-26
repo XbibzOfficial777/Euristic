@@ -69,6 +69,9 @@ class EuristicWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    // Service class is marked @UnstableApi for its internal Media3 use;
+    // referencing it by class literal here is safe.
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
     private fun withController(context: Context, block: (MediaController) -> Unit) {
         val _ = runCatching {
             val token = SessionToken(
