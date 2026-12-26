@@ -97,7 +97,7 @@ jobs:
       - name: Unit tests, lint, assemble release APKs
         run: |
           set -o pipefail
-          ./gradlew --console=plain --warning-mode=all \
+          ./gradlew --console=plain --warning-mode=summary \
             test lint assembleRelease 2>&1 | tee ci-out/gradle.log
 
       - name: Zero-warning gate
