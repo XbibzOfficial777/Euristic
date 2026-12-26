@@ -21,7 +21,7 @@ object Contracts {
 
     @CheckReturnValue
     @Contract(pure = true)
-    fun requireSongId(@NonNull raw: String): String =
+    fun requireSongId(raw: @NonNull String): String =
         songIdOrNull(raw) ?: throw IllegalArgumentException("song id must not be blank")
 
     @VisibleForTesting
