@@ -1,6 +1,6 @@
 package com.app.euristic.audio
 
-import org.concentus.OpusDecoder
+import io.github.jaredmdobson.concentus.OpusDecoder
 import java.io.File
 
 data class OpusProbe(
