@@ -4,3 +4,4 @@
 # Format (one anchored regex per line, matched against the full log line):
 # ^exact warning text to tolerate$  # issue: <url> remove-by: YYYY-MM-DD
 ^Deprecated Gradle features were used in this build, making it incompatible with Gradle 10\.$  # issue: protobuf-gradle-plugin setVisible deprecation (dependency, not Euristic code) remove-by: 2027-06-30
+^1 warning$  # issue: Room3 KSP schema options unrecognized by javac/AutoValue (dependency) remove-by: 2027-06-30

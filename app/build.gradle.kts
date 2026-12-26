@@ -101,6 +101,7 @@ android {
             // by OnDemandAssets), never bundled: keep only the tokenizer
             // code from the jar, drop its .bin dictionary resources.
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
+            excludes += "/META-INF/CONTRIBUTORS.md"
         }
         jniLibs {
             // ONNX Runtime / libyuv ship per-ABI .so; keep first copy only.
