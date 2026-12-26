@@ -163,12 +163,12 @@ protobuf {
         artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
     }
     generateProtoTasks {
-        all().configureEach { task ->
-            task.builtins {
-                create("java") {
+        all().configureEach {
+            builtins {
+                register("java") {
                     option("lite")
                 }
-                create("kotlin") {
+                register("kotlin") {
                     option("lite")
                 }
             }
