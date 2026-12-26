@@ -140,6 +140,11 @@ fun LyricsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                             settings.lyricsAlignment == "end" -> Alignment.CenterEnd
                             else -> Alignment.Center
                         }
+                        val columnAlignment = when (alignment) {
+                            Alignment.CenterStart -> Alignment.Start
+                            Alignment.CenterEnd -> Alignment.End
+                            else -> Alignment.CenterHorizontally
+                        }
                         Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
                             val lineModifier = Modifier
                                 .alpha(
@@ -165,7 +170,7 @@ fun LyricsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     },
                                 )
                                 .testTag("lyrics_preview_line_$index")
-                            Column(horizontalAlignment = alignment) {
+                            Column(horizontalAlignment = columnAlignment) {
                                 Text(
                                     display,
                                     fontFamily = lyricsFamily,
