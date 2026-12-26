@@ -32,8 +32,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.foundation)
+            implementation(libs.cmp.runtime)
+            implementation(libs.cmp.foundation)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.atomicfu)
         }
