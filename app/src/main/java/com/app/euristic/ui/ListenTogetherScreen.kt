@@ -93,13 +93,14 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
     }
 
+    val qrUnrecognized = stringResource(R.string.msg_qr_unrecognized)
     if (scanning) {
         QrScannerScreen(
             onResult = { scanned ->
                 scanning = false
                 joinText = scanned
                 ListenPayload.decode(scanned)?.let { applyPayload(it) }
-                    ?: run { status = stringResource(R.string.msg_qr_unrecognized) }
+                    ?: run { status = qrUnrecognized }
             },
             onBack = { scanning = false },
         )
