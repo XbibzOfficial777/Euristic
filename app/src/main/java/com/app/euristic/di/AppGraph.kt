@@ -64,7 +64,7 @@ class AppModule {
 
     @Provides
     @Singleton
-    fun cachePolicy(): CachePolicy = CachePolicy.fromMegabytes(1024, 256, wifiOnly = false)
+    fun cachePolicy(): CachePolicy = CachePolicy.fromMegabytes(1024, 256, false)
 
     @Provides
     @Singleton
