@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.png" alt="Euristic logo" width="160"></p>
+
 # Euristic
 
 [English](README.md) · **Bahasa Indonesia** · [简体中文](README.zh-CN.md)
