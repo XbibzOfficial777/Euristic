@@ -94,6 +94,7 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 
     val qrUnrecognized = stringResource(R.string.msg_qr_unrecognized)
+    val linkUnrecognized = stringResource(R.string.msg_link_unrecognized)
     if (scanning) {
         QrScannerScreen(
             onResult = { scanned ->
@@ -205,7 +206,7 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
                     if (payload != null) {
                         applyPayload(payload)
                     } else {
-                        status = stringResource(R.string.msg_link_unrecognized)
+                        status = linkUnrecognized
                     }
                 }
                 SecondaryAction(
