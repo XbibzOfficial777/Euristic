@@ -134,10 +134,10 @@ fun HomeScreen(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
-                        shape = Capsule(),
+                        shape = Capsule,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
-                            .clip(Capsule())
+                            .clip(Capsule)
                             .clickable {
                                 val pool = (favorites + history.map { it.song } + local)
                                     .distinctBy { it.id }
@@ -348,7 +348,7 @@ private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> 
                 )
                 LinearProgressIndicator(
                     progress = { streak.levelProgress },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(Capsule())
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(Capsule)
                         .testTag("streak_progress"),
                     color = EmberOrange,
                 )
@@ -420,7 +420,7 @@ fun SongCard(song: Song, isCurrent: Boolean = false, onClick: () -> Unit) {
             Artwork(song, Modifier.size(136.dp), corner = 20)
             if (isCurrent) {
                 Surface(
-                    shape = Capsule(),
+                    shape = Capsule,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
                 ) {

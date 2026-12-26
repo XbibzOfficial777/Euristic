@@ -220,7 +220,7 @@ fun SourceRow(
             )
         }
         if (showConnect && accountName.isBlank()) {
-            Surface(shape = Capsule(), color = MaterialTheme.colorScheme.primary) {
+            Surface(shape = Capsule, color = MaterialTheme.colorScheme.primary) {
                 Text(
                     stringResource(R.string.source_connect),
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -630,7 +630,7 @@ private fun <T> ChoiceRow(
                             },
                         )
                     },
-                    shape = Capsule(),
+                    shape = Capsule,
                     modifier = Modifier.testTag("${testTag}_$value"),
                 )
             }

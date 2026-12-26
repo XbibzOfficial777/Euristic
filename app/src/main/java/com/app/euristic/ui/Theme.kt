@@ -134,7 +134,7 @@ private val EuristicShapes = Shapes(
     small = RoundedRectangle(12.dp),
     medium = RoundedRectangle(18.dp),
     large = RoundedRectangle(26.dp),
-    extraLarge = Capsule(),
+    extraLarge = Capsule,
 )
 
 @Composable

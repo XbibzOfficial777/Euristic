@@ -144,7 +144,7 @@ internal fun StatCard(testTag: String, content: @Composable () -> Unit) {
 @Composable
 internal fun StatChip(text: String, testTag: String, icon: ImageVector? = null) {
     Surface(
-        shape = Capsule(),
+        shape = Capsule,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.testTag(testTag),
     ) {
@@ -172,12 +172,12 @@ internal fun AnimatedBar(fraction: Float, testTag: String, color: Color = EmberO
         label = "animatedBar",
     )
     Box(
-        Modifier.fillMaxWidth().height(10.dp).clip(Capsule())
+        Modifier.fillMaxWidth().height(10.dp).clip(Capsule)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .testTag(testTag),
     ) {
         Box(
-            Modifier.fillMaxWidth(animated).height(10.dp).clip(Capsule())
+            Modifier.fillMaxWidth(animated).height(10.dp).clip(Capsule)
                 .background(Brush.horizontalGradient(listOf(EmberRed, color, EmberAmber))),
         )
     }
@@ -883,7 +883,7 @@ private fun BlendCard(
     ) {
         Row(
             Modifier.fillMaxWidth()
-                .clip(Capsule())
+                .clip(Capsule)
                 .background(Brush.horizontalGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 18.dp, vertical = 12.dp)

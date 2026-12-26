@@ -224,7 +224,7 @@ fun RecapScreen(
                                     offset = 0
                                 },
                                 label = { Text(stringResource(labelRes)) },
-                                shape = Capsule(),
+                                shape = Capsule,
                                 modifier = Modifier
                                     .testTag("recap_period_${value.name.lowercase()}"),
                             )
@@ -408,7 +408,7 @@ fun RecapScreen(
                                 selected = !topArtistsMode,
                                 onClick = { topArtistsMode = false },
                                 label = { Text(stringResource(R.string.recap_top_songs)) },
-                                shape = Capsule(),
+                                shape = Capsule,
                                 modifier = Modifier.testTag("recap_top_toggle_songs"),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -416,7 +416,7 @@ fun RecapScreen(
                                 selected = topArtistsMode,
                                 onClick = { topArtistsMode = true },
                                 label = { Text(stringResource(R.string.recap_top_artists)) },
-                                shape = Capsule(),
+                                shape = Capsule,
                                 modifier = Modifier.testTag("recap_top_toggle_artists"),
                             )
                         }
@@ -596,7 +596,7 @@ private fun RecapHero(
                 "recap_stat_days")
         }
         Surface(
-            shape = Capsule(), color = Color.White.copy(alpha = 0.22f),
+            shape = Capsule, color = Color.White.copy(alpha = 0.22f),
             modifier = Modifier.testTag("recap_streak_chip"),
         ) {
             Row(
@@ -911,7 +911,7 @@ private fun RecapStory(
             ) {
                 slides.indices.forEach { index ->
                     Box(
-                        Modifier.weight(1f).height(5.dp).clip(Capsule())
+                        Modifier.weight(1f).height(5.dp).clip(Capsule)
                             .background(
                                 if (index <= slideIndex) Color.White
                                 else Color.White.copy(alpha = 0.35f),
