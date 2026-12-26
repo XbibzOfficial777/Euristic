@@ -81,6 +81,8 @@ IMPORT_HINTS: dict[str, list[str]] = {
     "lucide": ["lucide"],
     "accompanist": ["com.google.accompanist"],
     "ionicons": ["ionicons"],
+    "cmp-runtime": ["androidx.compose.runtime"],
+    "cmp-foundation": ["androidx.compose.foundation"],
     "backdrop": ["com.kyant.backdrop"],
     "shapes": ["com.kyant.shapes"],
     "simple-icons": ["simpleicons", "simple_icons"],

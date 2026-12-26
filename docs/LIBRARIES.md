@@ -195,6 +195,7 @@ excluded from the APK and downloaded on demand.
 | `androidx-room3-runtime` / `androidx-room3-compiler` / `androidx-sqlite-android` | Room3 database + KSP compiler + SQLite driver | Apache-2.0 | Bundled (compiler is ksp) |
 | `material-components` | Material Components views (system EQ/panel interop, MCU 6.1 line to verify) | Apache-2.0 | Bundled |
 | `kotlinx-serialization-json` / `kotlinx-serialization-protobuf` | Backup/import JSON + protobuf serialization | Apache-2.0 | Bundled |
+| `cmp-runtime` / `cmp-foundation` | Compose Multiplatform runtime/foundation in shared KMP (StreakFlame Canvas) | Apache-2.0 | Bundled |
 | `atomicfu` | Lock-free playback/queue state (+ atomicfu plugin) | Apache-2.0 | Bundled |
 | `jetbrains-annotations` / `jspecify` / `checker-qual` / `error-prone-annotations` / `j2objc-annotations` / `jsr305` | Nullability/checker annotations, compileOnly, no runtime import expected | Apache-2.0 / MIT (jspecify) | Bundled compileOnly |
 | `auto-value-annotations` / `auto-value` | `@AutoValue` models; processor is annotationProcessor, no runtime import expected | Apache-2.0 | Bundled |
