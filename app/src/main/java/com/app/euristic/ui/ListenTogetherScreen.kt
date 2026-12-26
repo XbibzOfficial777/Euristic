@@ -129,7 +129,7 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 val qr = remember(payload.songId, roomCode) {
-                    QrDecoder.encodeQr(payload.encode(), size = 512)
+                    QrDecoder.encodeQr(payload.encode(), sizePx = 512)
                 }
                 if (qr != null) {
                     Image(
