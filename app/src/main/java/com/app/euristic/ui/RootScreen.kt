@@ -203,7 +203,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         route = Route.Main
         scope.launch {
             if (settings.reduceMotion) pagerState.scrollToPage(index)
-            else pagerState.animateScrollToPage(index)
+            else pagerState.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.spring(0.85f, 380f))
         }
     }
 
@@ -484,6 +484,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("main_pager"),
                     beyondViewportPageCount = 1,
                 ) { page ->
+                    Box(
+                        Modifier.fillMaxSize().androidx.compose.ui.graphics.graphicsLayer {
+                            val offset = kotlin.math.abs(
+                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction,
+                            ).coerceIn(0f, 1f)
+                            alpha = 1f - 0.35f * offset
+                            val scale = 1f - 0.03f * offset
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    ) {
                     when (page) {
                         0 -> HomeScreen(
                             vm = vm,
@@ -518,6 +529,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             bottomPadding = bottomPadding,
                             fixtureBlend = fixtureBlend,
                         )
+                    }
                     }
                 }
                 is Route.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -624,8 +636,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
 
             AnimatedVisibility(
                 visible = showNowPlaying && current != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = slideInVertically(
+                    animationSpec = androidx.compose.animation.core.spring(0.85f, 320f),
+                ) { it } + fadeIn(androidx.compose.animation.core.tween(180)),
+                exit = slideOutVertically(
+                    animationSpec = androidx.compose.animation.core.spring(0.9f, 380f),
+                ) { it } + fadeOut(androidx.compose.animation.core.tween(140)),
             ) {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     NowPlayingScreen(

@@ -107,11 +107,17 @@ private var lastAppliedLanguageTag: String? = null
  */
 fun applyLanguageTag(tag: String) {
     if (tag == lastAppliedLanguageTag) return
-    val firstApply = lastAppliedLanguageTag == null
     lastAppliedLanguageTag = tag
-    if (firstApply && tag.isBlank()) return // system locale already in effect
-    val locales = if (tag.isBlank()) LocaleListCompat.getEmptyLocaleList()
-        else LocaleListCompat.forLanguageTags(tag)
+    val effective = tag.ifBlank {
+        // Follow system explicitly: a stale per-app locale stored by an
+        // older build (English) must not survive a blank setting.
+        when (java.util.Locale.getDefault().language) {
+            "id", "in" -> "id"
+            "zh" -> "zh-CN"
+            else -> "en"
+        }
+    }
+    val locales = LocaleListCompat.forLanguageTags(effective)
     AppCompatDelegate.setApplicationLocales(locales)
 }
 

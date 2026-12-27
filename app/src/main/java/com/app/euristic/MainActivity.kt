@@ -190,9 +190,7 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
     LaunchedEffect(settings.languageTag) {
         if (!languageApplied) {
             languageApplied = true
-            if (settings.languageTag.isNotBlank()) {
-                val _ = runCatching { applyLanguageTag(settings.languageTag) }
-            }
+            val _ = runCatching { applyLanguageTag(settings.languageTag) }
         }
     }
 

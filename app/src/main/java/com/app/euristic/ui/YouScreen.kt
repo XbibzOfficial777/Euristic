@@ -404,8 +404,13 @@ fun YouScreen(
                         animate = settings.streakAnimation,
                     )
                     Spacer(Modifier.width(14.dp))
+                    val animatedMinutes by androidx.compose.animation.core.animateIntAsState(
+                        targetValue = todaySummary.minutes,
+                        animationSpec = androidx.compose.animation.core.tween(500),
+                        label = "todayMinutes",
+                    )
                     Text(
-                        todaySummary.minutes.toString(),
+                        animatedMinutes.toString(),
                         style = MaterialTheme.typography.displayLarge,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.testTag("you_today_minutes"),

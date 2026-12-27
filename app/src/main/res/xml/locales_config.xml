@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
-    <locale android:name="en" />
     <!-- Indonesian: "id" is the BCP 47 tag for per-app language (API 33+),
          while "in" is the legacy resource qualifier (res/values-in) that
          Android versions before 15 use to select those resources, so both
          spellings of the same language are declared. -->
     <locale android:name="id" />
     <locale android:name="in" />
+    <locale android:name="en" />
     <locale android:name="zh-CN" />
 </locale-config>

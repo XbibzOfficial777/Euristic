@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -251,11 +252,19 @@ fun SongRow(
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
 ) {
+    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (rowPressed) 0.98f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(0.7f, 420f),
+        label = "songRowPress",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
             .clip(RoundedRectangle(16.dp))
-            .clickable { onClick() }
+            .clickable(interactionSource = rowInteraction, indication = null) { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically,
