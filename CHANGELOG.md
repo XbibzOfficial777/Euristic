@@ -10,6 +10,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 > honest manual-test limits (real account login, Android Auto head
 > unit, lockscreen, physical device).
 
+## [1.1.0] - 2026-12-27
+
+### Changed
+- UI parity redesign matching the user's reference screenshots: dark
+  near-black theme with maroon top gradient by default (dynamic color off
+  for chrome, one-time migration for existing installs), grouped settings
+  index (Playback/Lyrics, Appearance/Dynamic Island & widget/Performance,
+  General/Data, Music sources, Euristic info), grouped library list,
+  compact liquid-glass navbar lens, reference-sized green glass toggles,
+  black Dynamic Island pill that no longer covers screen titles, bare
+  white Now Playing transport, left-aligned large lyrics by default, and
+  no broken chip wrapping. See docs/UI-PARITY.md.
+
 ## [Unreleased]
 
 ### Added

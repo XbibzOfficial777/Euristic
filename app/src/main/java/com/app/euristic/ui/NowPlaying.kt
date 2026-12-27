@@ -354,7 +354,8 @@ fun NowPlayingScreen(
                 sliderPosition = -1f
             },
             colors = SliderDefaults.colors(
-                thumbColor = EmberOrange, activeTrackColor = EmberOrange,
+                thumbColor = MaterialTheme.colorScheme.onSurface,
+                activeTrackColor = MaterialTheme.colorScheme.onSurface,
                 inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
             ),
             modifier = Modifier.testTag("np_seek"),
@@ -387,7 +388,7 @@ fun NowPlayingScreen(
             }
             Surface(
                 shape = CircleShape, color = Color.Transparent,
-                modifier = Modifier.size(76.dp).clip(CircleShape).background(EmberBrush)
+                modifier = Modifier.size(72.dp).clip(CircleShape)
                     .clickable { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -397,7 +398,7 @@ fun NowPlayingScreen(
                         Icon(
                             if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(if (state.isPlaying) R.string.pause else R.string.play),
-                            tint = Color.White, modifier = Modifier.size(42.dp),
+                            tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(54.dp),
                         )
                     }
                 }

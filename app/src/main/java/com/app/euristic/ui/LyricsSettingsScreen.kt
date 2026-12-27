@@ -106,7 +106,7 @@ fun LyricsSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         SectionCard {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .background(EmberBrush).padding(18.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(18.dp)
                     .testTag("lyrics_preview"),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacingDp)) {

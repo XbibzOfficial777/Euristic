@@ -11,7 +11,7 @@ on:
       version:
         description: Version to release (must match versionName, e.g. 1.0.0)
         required: true
-        default: "1.0.0"
+        default: "1.1.0"
       strict_ui:
         description: Fail KVM when a fixture screen is missing
         type: boolean

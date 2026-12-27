@@ -172,8 +172,7 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
-        else if (dark) Color(0xFF1C1C1E).copy(alpha = 0.66f)
-        else Color(0xFFF4F6F8).copy(alpha = 0.78f)
+        else Color(0xFF23262B).copy(alpha = 0.72f)
     val density = LocalDensity.current
     val blurPx = with(density) { 14.dp.toPx() }
     val lensHeightPx = with(density) { (lensAmountDp * 1.4f).dp.toPx() }
@@ -482,8 +481,7 @@ fun LiquidGlassNavbar(
                             NavIcon(tab, active)
                             Text(
                                 label,
-                                color = if (active) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (active) Color.White else Color(0xFF98989F),
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -529,7 +527,7 @@ fun NavGlyphOrIcon(icon: ImageVector, glyph: String, description: String, active
                 ?.let { FontCatalog.fontFamily(context, it.id) }
         }.getOrNull()
     }
-    val tint = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (active) Color.White else Color(0xFF98989F)
     if (symbolFont != null) {
         Text(
             glyph, fontFamily = symbolFont, fontSize = sizeDp.sp, color = tint,
@@ -569,10 +567,10 @@ fun LiquidGlassSwitch(
             else fraction.animateTo(target, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
         }
     }
-    val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF8E8E93).copy(alpha = 0.55f)
+    val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF3A3A3C)
     Box(
         modifier = modifier
-            .size(width = 62.dp, height = 38.dp)
+            .size(width = 56.dp, height = 34.dp)
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "on" else "off"
@@ -620,7 +618,7 @@ fun LiquidGlassSwitch(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(32.dp)
                 .clip(Capsule())
                 .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
                 .background(
@@ -632,8 +630,8 @@ fun LiquidGlassSwitch(
         // Oversized glass thumb.
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = (fraction.value * 24).dp.roundToPx(), y = 0) }
-                .size(width = 44.dp, height = 40.dp)
+                .offset { IntOffset(x = (2f + fraction.value * 8f).dp.roundToPx(), y = 0) }
+                .size(width = 44.dp, height = 28.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.5f
@@ -680,10 +678,10 @@ fun MiniPlayer(
             Artwork(song, Modifier.size(44.dp), corner = 10)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     song.artist, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF98989F),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -693,8 +691,7 @@ fun MiniPlayer(
                     contentDescription = stringResource(
                         if (isFavorite) R.string.unfavorite else R.string.favorite,
                     ),
-                    tint = if (isFavorite) EmberRed
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isFavorite) Color(0xFFFF453A) else Color(0xFF98989F),
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -766,7 +763,7 @@ fun DynamicIslandPill(
         modifier = modifier
             .liquidGlass(
                 backdrop, shape = LensShape, lensAmountDp = 14f,
-                tint = Color.Black.copy(alpha = 0.72f),
+                tint = Color.Black.copy(alpha = 0.88f),
             )
             .clip(Capsule())
             .clickable { onOpen() }
