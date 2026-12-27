@@ -18,6 +18,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,8 +40,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,16 +61,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
@@ -73,6 +89,7 @@ import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.share.PosterCard
 import com.app.euristic.share.PosterHistory
 import com.app.euristic.share.PosterLayout
+import com.app.euristic.share.PosterLayouts
 import com.app.euristic.share.PosterPreset
 import com.app.euristic.share.PosterRatio
 import com.app.euristic.share.ExportPolicy
@@ -178,6 +195,18 @@ fun PosterEditorScreen(
     fun edit(next: PosterState) {
         historyStack.push(state)
         state = next
+    }
+
+    // Slider drags preview on the canvas live; the pre-drag snapshot is
+    // pushed to undo once, when the drag finishes (not per tick).
+    var dragSnapshot by remember { mutableStateOf<PosterState?>(null) }
+    fun liveEdit(next: PosterState) {
+        if (dragSnapshot == null) dragSnapshot = state
+        state = next
+    }
+    fun finishLiveEdit() {
+        dragSnapshot?.let { historyStack.push(it) }
+        dragSnapshot = null
     }
 
     val floatPhase: androidx.compose.runtime.State<Float> =
@@ -302,7 +331,10 @@ fun PosterEditorScreen(
                             ),
                             shape = RoundedCornerShape(22.dp),
                         )
-                        .clickable { state = state.copy(selectedIndex = index) }
+                        .clickable {
+                            state = state.copy(selectedIndex = index)
+                            tool = PosterTool.ARRANGE
+                        }
                         .padding(8.dp)
                         .testTag("poster_card_$index"),
                 ) {
@@ -408,203 +440,313 @@ fun PosterEditorScreen(
             ) { edit(state.applyPreset(PosterPreset.RANDOM, Random(System.nanoTime()))) }
         }
 
+        // Tool panel + bottom toolbar (reference 2026-12-27): the panel
+        // sits above an 8-icon outline toolbar (Latar, Susun, Kaca,
+        // Cahaya, Film, Teks, Stiker, Lagu); the active tool is white
+        // and bold. Panel changes crossfade with a short rise (fade
+        // only under reduce-motion). Every control edits the canvas.
         SectionCard {
-            Text(stringResource(R.string.poster_ratio), style = MaterialTheme.typography.titleMedium)
-            ChoiceChips(
-                options = PosterRatio.entries.map { it.name to it.label },
-                selected = state.ratio.name,
-                testTagPrefix = "poster_ratio",
-            ) { value -> edit(state.copy(ratio = PosterRatio.valueOf(value))) }
-            Text(stringResource(R.string.poster_preset), style = MaterialTheme.typography.titleMedium)
-            ChoiceChips(
-                options = PosterPreset.entries.map { it.name to presetLabel(it) },
-                selected = state.preset.name,
-                testTagPrefix = "poster_preset",
-            ) { value -> edit(state.applyPreset(PosterPreset.valueOf(value))) }
-            Text(stringResource(R.string.poster_layout), style = MaterialTheme.typography.titleMedium)
-            ChoiceChips(
-                options = PosterLayout.entries.map { it.name to layoutLabel(it) },
-                selected = state.layout.name,
-                testTagPrefix = "poster_layout",
-            ) { value -> edit(state.applyLayout(PosterLayout.valueOf(value))) }
-        }
-
-        SectionCard {
-            Text(stringResource(R.string.poster_toolbar), style = MaterialTheme.typography.titleMedium)
-            ChoiceChips(
-                options = PosterTool.entries.map { it.name to toolLabel(it) },
-                selected = tool.name,
-                testTagPrefix = "poster_tool",
-            ) { value -> tool = PosterTool.valueOf(value) }
-
-            when (tool) {
-                PosterTool.BACKGROUND -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PosterState.PRESET_SEEDS.forEach { seed ->
-                            Box(
-                                Modifier.liquidStretch().size(42.dp).clip(CircleShape)
-                                    .background(Color(seed))
-                                    .glassTap { edit(state.copy(backgroundSeed = seed)) }
-                                    .testTag("poster_seed_$seed"),
-                            )
-                        }
-                    }
-                }
-                PosterTool.ARRANGE -> {
-                    val index = state.selectedIndex
-                    val card = state.cards.getOrNull(index)
-                    if (card == null) {
-                        BodyText(stringResource(R.string.poster_add_song))
+            AnimatedContent(
+                targetState = tool,
+                transitionSpec = {
+                    if (settings.reduceMotion) {
+                        fadeIn(tween(120)) togetherWith fadeOut(tween(120))
                     } else {
-                        var scale by remember(index, card.scale) { mutableFloatStateOf(card.scale) }
-                        var rotation by remember(index, card.rotationDeg) {
-                            mutableFloatStateOf(card.rotationDeg)
-                        }
-                        var posX by remember(index, card.x) { mutableFloatStateOf(card.x) }
-                        var posY by remember(index, card.y) { mutableFloatStateOf(card.y) }
-                        LabeledSlider("X", "%.2f".format(posX), posX, 0.05f..0.95f, "poster_card_x",
-                            onValueChange = { posX = it },
-                            onValueChangeFinished = {
-                                edit(state.updateCard(index) { c -> c.copy(x = posX) })
-                            })
-                        LabeledSlider("Y", "%.2f".format(posY), posY, 0.05f..0.95f, "poster_card_y",
-                            onValueChange = { posY = it },
-                            onValueChangeFinished = {
-                                edit(state.updateCard(index) { c -> c.copy(y = posY) })
-                            })
-                        LabeledSlider(
-                            stringResource(R.string.poster_scale), "%.2f".format(scale),
-                            scale, 0.3f..1.8f, "poster_card_scale",
-                            onValueChange = { scale = it },
-                            onValueChangeFinished = {
-                                edit(state.updateCard(index) { c -> c.copy(scale = scale) })
-                            })
-                        LabeledSlider(
-                            stringResource(R.string.poster_rotation),
-                            rotation.toInt().toString() + "°", rotation, -45f..45f,
-                            "poster_card_rotation",
-                            onValueChange = { rotation = it },
-                            onValueChangeFinished = {
-                                edit(state.updateCard(index) { c -> c.copy(rotationDeg = rotation) })
-                            })
+                        (fadeIn(tween(220)) +
+                            slideInVertically(tween(220)) { it / 6 }) togetherWith
+                            fadeOut(tween(160))
                     }
-                }
-                PosterTool.GLASS -> {
-                    var glass by remember(state.glassIntensity) {
-                        mutableFloatStateOf(state.glassIntensity)
-                    }
-                    LabeledSlider(
-                        stringResource(R.string.poster_glass), "%.0f%%".format(glass * 100), glass, 0f..1f, "poster_glass",
-                        onValueChange = { glass = it },
-                        onValueChangeFinished = { edit(state.copy(glassIntensity = glass)) },
-                    )
-                }
-                PosterTool.LIGHT -> {
-                    var light by remember(state.lightIntensity) {
-                        mutableFloatStateOf(state.lightIntensity)
-                    }
-                    LabeledSlider(
-                        stringResource(R.string.poster_background),
-                        "%.0f%%".format(light * 100), light, 0f..1f, "poster_light",
-                        onValueChange = { light = it },
-                        onValueChangeFinished = { edit(state.copy(lightIntensity = light)) },
-                    )
-                }
-                PosterTool.FILM -> {
-                    var grain by remember(state.filmGrain) { mutableFloatStateOf(state.filmGrain) }
-                    LabeledSlider(
-                        stringResource(R.string.poster_film), "%.0f%%".format(grain * 100), grain, 0f..1f, "poster_film",
-                        onValueChange = { grain = it },
-                        onValueChangeFinished = { edit(state.copy(filmGrain = grain)) },
-                    )
-                }
-                PosterTool.TEXT -> {
-                    OutlinedTextField(
-                        value = state.headline,
-                        onValueChange = { state = state.copy(headline = it) },
-                        label = { Text(stringResource(R.string.poster_headline)) },
-                        modifier = Modifier.fillMaxWidth().testTag("poster_text_input"),
-                    )
-                    SecondaryAction(
-                        text = "Aa · " + stringResource(R.string.poster_font),
-                        testTag = "poster_font_picker",
-                    ) { fontPickerOpen = true }
-                    val lyricText = lyrics?.lines?.firstOrNull { it.text.isNotBlank() }?.text
-                    if (!lyricText.isNullOrBlank()) {
-                        SecondaryAction(
-                            text = lyricText,
-                            testTag = "poster_use_lyric",
-                        ) { edit(state.copy(headline = lyricText)) }
-                    }
-                }
-                PosterTool.STICKER -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("★", "♥", "●", "♪", "✦").forEach { sticker ->
+                },
+                label = "posterToolPanel",
+            ) { shownTool ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (shownTool) {
+                        PosterTool.BACKGROUND -> {
                             Text(
-                                sticker,
-                                fontSize = 30.sp,
-                                modifier = Modifier.liquidStretch().glassTap {
-                                    edit(state.copy(stickers = state.stickers + sticker))
-                                }.testTag("poster_add_sticker_$sticker"),
+                                stringResource(R.string.poster_ratio),
+                                style = MaterialTheme.typography.titleMedium,
                             )
-                        }
-                    }
-                    if (state.stickers.isNotEmpty()) {
-                        SecondaryAction(
-                            text = stringResource(R.string.delete),
-                            testTag = "poster_clear_stickers",
-                        ) { edit(state.copy(stickers = emptyList())) }
-                    }
-                }
-                PosterTool.SONGS -> {
-                    val candidates = (
-                        playerQueueSongs +
-                            history.map { it.song } +
-                            favorites
-                        ).distinctBy { it.id }.take(20)
-                    candidates.forEach { candidate ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(candidate.title, maxLines = 1)
-                                Text(
-                                    candidate.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                            SecondaryAction(
-                                text = stringResource(R.string.poster_add_song),
-                                testTag = "poster_add_" + candidate.id.hashCode(),
+                            ChoiceChips(
+                                options = PosterRatio.entries.map { it.name to it.label },
+                                selected = state.ratio.name,
+                                testTagPrefix = "poster_ratio",
+                            ) { value -> edit(state.copy(ratio = PosterRatio.valueOf(value))) }
+                            Text(
+                                stringResource(R.string.poster_background),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                val newCard = PosterCard(
-                                    candidate.id, candidate.title,
-                                    candidate.artist, candidate.artworkUrl,
-                                )
-                                val index = state.selectedIndex
-                                edit(
-                                    if (index in state.cards.indices) {
-                                        state.updateCard(index) { old ->
-                                            newCard.copy(
-                                                x = old.x, y = old.y,
-                                                scale = old.scale,
-                                                rotationDeg = old.rotationDeg,
-                                                depth = old.depth,
+                                PosterState.PRESET_SEEDS.forEach { seed ->
+                                    Box(
+                                        Modifier.liquidStretch().size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(seed))
+                                            .border(
+                                                width = if (seed == state.backgroundSeed) {
+                                                    3.dp
+                                                } else {
+                                                    1.dp
+                                                },
+                                                color = if (seed == state.backgroundSeed) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    Color.White.copy(alpha = 0.25f)
+                                                },
+                                                shape = CircleShape,
+                                            )
+                                            .glassTap {
+                                                edit(state.copy(backgroundSeed = seed))
+                                            }
+                                            .testTag("poster_seed_$seed"),
+                                    )
+                                }
+                            }
+                        }
+                        PosterTool.ARRANGE -> {
+                            // Gaya siap: colored squircle thumbnails with a
+                            // white card silhouette; tapping one applies
+                            // the preset (layout + glass/light/film +
+                            // backdrop) to the canvas for real.
+                            Text(
+                                stringResource(R.string.poster_ready_styles),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("poster_ready_styles"),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PosterPreset.entries
+                                    .filter { it != PosterPreset.EURISTIC }
+                                    .forEach { preset ->
+                                        PresetThumbnail(
+                                            preset = preset,
+                                            selected = state.preset == preset,
+                                        ) {
+                                            edit(
+                                                state.applyPreset(
+                                                    preset, Random(System.nanoTime()),
+                                                ),
                                             )
                                         }
-                                    } else {
-                                        state.withCards(state.cards + newCard)
-                                    },
+                                    }
+                            }
+                            BodyText(stringResource(R.string.poster_tap_card_hint))
+                            // Susunan: layout silhouettes drawn from the
+                            // same arrange() math the canvas uses.
+                            Text(
+                                stringResource(R.string.poster_arrangement),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("poster_arrangements"),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PosterLayout.entries.forEach { layout ->
+                                    LayoutThumbnail(
+                                        layout = layout,
+                                        selected = state.layout == layout,
+                                    ) { edit(state.applyLayout(layout)) }
+                                }
+                            }
+                            val index = state.selectedIndex
+                            val card = state.cards.getOrNull(index)
+                            if (card == null) {
+                                if (state.cards.isEmpty()) {
+                                    BodyText(stringResource(R.string.poster_add_song))
+                                }
+                            } else {
+                                Text(
+                                    stringResource(R.string.poster_card_edit) +
+                                        " · " + card.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                LabeledSlider(
+                                    "X", "%.2f".format(card.x), card.x, 0.05f..0.95f,
+                                    "poster_card_x",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(x = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    "Y", "%.2f".format(card.y), card.y, 0.05f..0.95f,
+                                    "poster_card_y",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(y = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_scale),
+                                    "%.2f".format(card.scale),
+                                    card.scale, 0.3f..1.8f, "poster_card_scale",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(scale = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_rotation),
+                                    card.rotationDeg.toInt().toString() + "°",
+                                    card.rotationDeg, -45f..45f,
+                                    "poster_card_rotation",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(rotationDeg = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                            }
+                        }
+                        PosterTool.GLASS -> {
+                            LabeledSlider(
+                                stringResource(R.string.poster_glass),
+                                "%.0f%%".format(state.glassIntensity * 100),
+                                state.glassIntensity, 0f..1f, "poster_glass",
+                                onValueChange = { value ->
+                                    liveEdit(state.copy(glassIntensity = value))
+                                },
+                                onValueChangeFinished = { finishLiveEdit() },
+                            )
+                        }
+                        PosterTool.LIGHT -> {
+                            LabeledSlider(
+                                stringResource(R.string.poster_tool_light),
+                                "%.0f%%".format(state.lightIntensity * 100),
+                                state.lightIntensity, 0f..1f, "poster_light",
+                                onValueChange = { value ->
+                                    liveEdit(state.copy(lightIntensity = value))
+                                },
+                                onValueChangeFinished = { finishLiveEdit() },
+                            )
+                        }
+                        PosterTool.FILM -> {
+                            LabeledSlider(
+                                stringResource(R.string.poster_film),
+                                "%.0f%%".format(state.filmGrain * 100),
+                                state.filmGrain, 0f..1f, "poster_film",
+                                onValueChange = { value ->
+                                    liveEdit(state.copy(filmGrain = value))
+                                },
+                                onValueChangeFinished = { finishLiveEdit() },
+                            )
+                        }
+                        PosterTool.TEXT -> {
+                            OutlinedTextField(
+                                value = state.headline,
+                                onValueChange = { state = state.copy(headline = it) },
+                                label = { Text(stringResource(R.string.poster_headline)) },
+                                modifier = Modifier.fillMaxWidth()
+                                    .testTag("poster_text_input"),
+                            )
+                            SecondaryAction(
+                                text = "Aa · " + stringResource(R.string.poster_font),
+                                testTag = "poster_font_picker",
+                            ) { fontPickerOpen = true }
+                            val lyricText = lyrics?.lines
+                                ?.firstOrNull { it.text.isNotBlank() }?.text
+                            if (!lyricText.isNullOrBlank()) {
+                                SecondaryAction(
+                                    text = lyricText,
+                                    testTag = "poster_use_lyric",
+                                ) { edit(state.copy(headline = lyricText)) }
+                            }
+                        }
+                        PosterTool.STICKER -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                listOf("★", "♥", "●", "♪", "✦").forEach { sticker ->
+                                    Text(
+                                        sticker,
+                                        fontSize = 30.sp,
+                                        modifier = Modifier.liquidStretch().glassTap {
+                                            edit(
+                                                state.copy(
+                                                    stickers = state.stickers + sticker,
+                                                ),
+                                            )
+                                        }.testTag("poster_add_sticker_$sticker"),
+                                    )
+                                }
+                            }
+                            if (state.stickers.isNotEmpty()) {
+                                SecondaryAction(
+                                    text = stringResource(R.string.delete),
+                                    testTag = "poster_clear_stickers",
+                                ) { edit(state.copy(stickers = emptyList())) }
+                            }
+                        }
+                        PosterTool.SONGS -> {
+                            val candidates = (
+                                playerQueueSongs +
+                                    history.map { it.song } +
+                                    favorites
+                                ).distinctBy { it.id }.take(20)
+                            candidates.forEach { candidate ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(candidate.title, maxLines = 1)
+                                        Text(
+                                            candidate.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        text = stringResource(R.string.poster_add_song),
+                                        testTag = "poster_add_" +
+                                            candidate.id.hashCode(),
+                                    ) {
+                                        val newCard = PosterCard(
+                                            candidate.id, candidate.title,
+                                            candidate.artist, candidate.artworkUrl,
+                                        )
+                                        val index = state.selectedIndex
+                                        edit(
+                                            if (index in state.cards.indices) {
+                                                state.updateCard(index) { old ->
+                                                    newCard.copy(
+                                                        x = old.x, y = old.y,
+                                                        scale = old.scale,
+                                                        rotationDeg = old.rotationDeg,
+                                                        depth = old.depth,
+                                                    )
+                                                }
+                                            } else {
+                                                state.withCards(state.cards + newCard)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        PosterToolbar(tool = tool, onSelect = { tool = it })
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
@@ -692,6 +834,230 @@ fun PosterEditorScreen(
         )
     }
     }
+    }
+}
+
+private fun toolIcon(tool: PosterTool): ImageVector = when (tool) {
+    PosterTool.BACKGROUND -> CupertinoPosterBackgroundIcon
+    PosterTool.ARRANGE -> CupertinoPosterArrangeIcon
+    PosterTool.GLASS -> CupertinoPosterGlassIcon
+    PosterTool.LIGHT -> CupertinoPosterLightIcon
+    PosterTool.FILM -> CupertinoPosterFilmIcon
+    PosterTool.TEXT -> CupertinoPosterTextIcon
+    PosterTool.STICKER -> CupertinoPosterStickerIcon
+    PosterTool.SONGS -> CupertinoPosterSongsIcon
+}
+
+/**
+ * Bottom toolbar (reference 2026-12-27): eight outline Cupertino icons
+ * with labels; the active tool is white (onSurface) and bold, the rest
+ * muted. It is the last chrome above save/share inside the scaffold
+ * scroll, whose bottom padding keeps it clear of the floating navbar.
+ */
+@Composable
+private fun PosterToolbar(tool: PosterTool, onSelect: (PosterTool) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
+            .testTag("poster_toolbar"),
+    ) {
+        PosterTool.entries.forEach { entry ->
+            val active = entry == tool
+            val tint = if (active) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Column(
+                Modifier.weight(1f).liquidStretch()
+                    .glassTap { onSelect(entry) }
+                    .padding(vertical = 4.dp)
+                    .testTag("poster_tool_" + entry.name),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    toolIcon(entry),
+                    contentDescription = toolLabel(entry),
+                    tint = tint,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    toolLabel(entry),
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = tint,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Ready-style thumbnail: squircle in the preset's own backdrop color
+ * (same seed applyPreset installs) with a white card silhouette; Acak
+ * carries the shuffle mark instead. Selected = thick white outline.
+ */
+@Composable
+private fun PresetThumbnail(
+    preset: PosterPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier.width(68.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.size(64.dp).liquidStretch()
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) {
+                        Color.White
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                )
+                .padding(if (selected) 3.dp else 1.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(preset.seed), Color(0xFF120A06)),
+                    ),
+                )
+                .glassTap { onClick() }
+                .testTag("poster_preset_" + preset.name),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (preset == PosterPreset.RANDOM) {
+                Icon(
+                    CupertinoShuffleIcon,
+                    contentDescription = presetLabel(preset),
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else {
+                // White card silhouette floating on the style color.
+                Box(
+                    Modifier.size(width = 26.dp, height = 34.dp)
+                        .rotate(-6f)
+                        .shadow(4.dp, RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = 0.94f))
+                        .border(
+                            1.dp, Color.Black.copy(alpha = 0.18f),
+                            RoundedCornerShape(6.dp),
+                        )
+                        .padding(4.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(13.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(preset.seed).copy(alpha = 0.65f)),
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(0.8f).height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.Black.copy(alpha = 0.35f)),
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(0.55f).height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.Black.copy(alpha = 0.22f)),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            presetLabel(preset),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Arrangement thumbnail: white card silhouettes at the exact normalized
+ * positions/scales/rotations PosterLayouts.arrange gives six cards, so
+ * the preview is the layout, not a drawing of it. Selected = thick
+ * white outline (reference: Lingkar).
+ */
+@Composable
+private fun LayoutThumbnail(
+    layout: PosterLayout,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val silhouettes = remember(layout) {
+        PosterLayouts.arrange(
+            layout,
+            List(6) { PosterCard(songId = "", title = "", artist = "", artworkUrl = "") },
+        )
+    }
+    Column(
+        Modifier.width(68.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.size(64.dp).liquidStretch()
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) {
+                        Color.White
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                )
+                .padding(if (selected) 3.dp else 1.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF232326))
+                .glassTap { onClick() }
+                .testTag("poster_layout_" + layout.name),
+        ) {
+            Canvas(Modifier.fillMaxSize().padding(5.dp)) {
+                silhouettes.sortedBy { it.depth }.forEach { card ->
+                    val cardW = size.width * 0.34f * card.scale
+                    val cardH = cardW * 1.25f
+                    val center = Offset(size.width * card.x, size.height * card.y)
+                    withTransform({ rotate(card.rotationDeg, center) }) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.92f),
+                            topLeft = Offset(
+                                center.x - cardW / 2f, center.y - cardH / 2f,
+                            ),
+                            size = Size(cardW, cardH),
+                            cornerRadius = CornerRadius(cardW * 0.18f),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            layoutLabel(layout),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+        )
     }
 }
 
@@ -978,10 +1344,10 @@ private fun drawSparkle(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha
     }
     val path = android.graphics.Path().apply {
         moveTo(cx, cy - size)
-        quadraticBezierTo(cx, cy, cx + size, cy)
-        quadraticBezierTo(cx, cy, cx, cy + size)
-        quadraticBezierTo(cx, cy, cx - size, cy)
-        quadraticBezierTo(cx, cy, cx, cy - size)
+        quadTo(cx, cy, cx + size, cy)
+        quadTo(cx, cy, cx, cy + size)
+        quadTo(cx, cy, cx - size, cy)
+        quadTo(cx, cy, cx, cy - size)
         close()
     }
     canvas.drawPath(path, paint)

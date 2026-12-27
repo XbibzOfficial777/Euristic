@@ -875,6 +875,160 @@ val CupertinoSendIcon: ImageVector = cupertinoIcon("cupertino_send") {
     close()
 }
 
+/**
+ * Poster-editor toolbar glyphs (reference 2026-12-27): eight outline
+ * Cupertino icons — Latar, Susun, Kaca, Cahaya, Film, Teks, Stiker,
+ * Lagu — plus the shuffle mark on the Acak ready-style thumbnail.
+ * Same 1.9 stroke as the rest of the chrome set above.
+ */
+val CupertinoPosterBackgroundIcon: ImageVector = cupertinoIcon("cupertino_poster_background") {
+    // Photo frame: mountain + sun.
+    moveTo(4.2f, 6.2f)
+    lineTo(19.8f, 6.2f)
+    curveTo(20.6f, 6.2f, 21.2f, 6.8f, 21.2f, 7.6f)
+    lineTo(21.2f, 16.4f)
+    curveTo(21.2f, 17.2f, 20.6f, 17.8f, 19.8f, 17.8f)
+    lineTo(4.2f, 17.8f)
+    curveTo(3.4f, 17.8f, 2.8f, 17.2f, 2.8f, 16.4f)
+    lineTo(2.8f, 7.6f)
+    curveTo(2.8f, 6.8f, 3.4f, 6.2f, 4.2f, 6.2f)
+    close()
+    circle(8.2f, 10f, 1.6f)
+    moveTo(3.4f, 17.2f)
+    lineTo(9.4f, 12.4f)
+    lineTo(13.2f, 15.2f)
+    lineTo(16.4f, 12.8f)
+    lineTo(20.6f, 16.6f)
+}
+
+val CupertinoPosterArrangeIcon: ImageVector = cupertinoIcon("cupertino_poster_arrange") {
+    // Four rounded tiles (layout grid).
+    fun tile(x: Float, y: Float) {
+        moveTo(x + 1.2f, y)
+        lineTo(x + 6.2f, y)
+        curveTo(x + 6.9f, y, x + 7.4f, y + 0.5f, x + 7.4f, y + 1.2f)
+        lineTo(x + 7.4f, y + 6.2f)
+        curveTo(x + 7.4f, y + 6.9f, x + 6.9f, y + 7.4f, x + 6.2f, y + 7.4f)
+        lineTo(x + 1.2f, y + 7.4f)
+        curveTo(x + 0.5f, y + 7.4f, x, y + 6.9f, x, y + 6.2f)
+        lineTo(x, y + 1.2f)
+        curveTo(x, y + 0.5f, x + 0.5f, y, x + 1.2f, y)
+        close()
+    }
+    tile(3.4f, 3.4f)
+    tile(13.2f, 3.4f)
+    tile(3.4f, 13.2f)
+    tile(13.2f, 13.2f)
+}
+
+val CupertinoPosterGlassIcon: ImageVector = cupertinoIcon("cupertino_poster_glass") {
+    // Droplet outline.
+    moveTo(12f, 3.2f)
+    curveTo(12f, 3.2f, 5.8f, 10.2f, 5.8f, 14.2f)
+    curveTo(5.8f, 17.6f, 8.6f, 20.4f, 12f, 20.4f)
+    curveTo(15.4f, 20.4f, 18.2f, 17.6f, 18.2f, 14.2f)
+    curveTo(18.2f, 10.2f, 12f, 3.2f, 12f, 3.2f)
+    close()
+    moveTo(9.2f, 14.6f)
+    curveTo(9.2f, 16.4f, 10.4f, 17.8f, 12f, 18f)
+}
+
+val CupertinoPosterLightIcon: ImageVector = cupertinoIcon("cupertino_poster_light") {
+    // Sun: circle + eight rays.
+    circle(12f, 12f, 4.2f)
+    moveTo(12f, 2.8f); lineTo(12f, 5f)
+    moveTo(12f, 19f); lineTo(12f, 21.2f)
+    moveTo(2.8f, 12f); lineTo(5f, 12f)
+    moveTo(19f, 12f); lineTo(21.2f, 12f)
+    moveTo(5.5f, 5.5f); lineTo(7.1f, 7.1f)
+    moveTo(16.9f, 16.9f); lineTo(18.5f, 18.5f)
+    moveTo(18.5f, 5.5f); lineTo(16.9f, 7.1f)
+    moveTo(7.1f, 16.9f); lineTo(5.5f, 18.5f)
+}
+
+val CupertinoPosterFilmIcon: ImageVector = cupertinoIcon("cupertino_poster_film") {
+    // Film strip: frame, sprocket columns, frame lines.
+    moveTo(5.2f, 3.4f)
+    lineTo(18.8f, 3.4f)
+    curveTo(19.6f, 3.4f, 20.2f, 4f, 20.2f, 4.8f)
+    lineTo(20.2f, 19.2f)
+    curveTo(20.2f, 20f, 19.6f, 20.6f, 18.8f, 20.6f)
+    lineTo(5.2f, 20.6f)
+    curveTo(4.4f, 20.6f, 3.8f, 20f, 3.8f, 19.2f)
+    lineTo(3.8f, 4.8f)
+    curveTo(3.8f, 4f, 4.4f, 3.4f, 5.2f, 3.4f)
+    close()
+    moveTo(7.6f, 3.8f); lineTo(7.6f, 20.2f)
+    moveTo(16.4f, 3.8f); lineTo(16.4f, 20.2f)
+    moveTo(3.8f, 8.6f); lineTo(7.6f, 8.6f)
+    moveTo(3.8f, 15.4f); lineTo(7.6f, 15.4f)
+    moveTo(16.4f, 8.6f); lineTo(20.2f, 8.6f)
+    moveTo(16.4f, 15.4f); lineTo(20.2f, 15.4f)
+}
+
+val CupertinoPosterTextIcon: ImageVector = cupertinoIcon("cupertino_poster_text") {
+    // Capital T with serifs.
+    moveTo(4.6f, 5.4f)
+    lineTo(19.4f, 5.4f)
+    moveTo(12f, 5.4f)
+    lineTo(12f, 18.8f)
+    moveTo(8.8f, 18.8f)
+    lineTo(15.2f, 18.8f)
+}
+
+val CupertinoPosterStickerIcon: ImageVector = cupertinoIcon("cupertino_poster_sticker") {
+    // Sticker square with the bottom-right corner peeling up.
+    moveTo(5.2f, 3.8f)
+    lineTo(18.8f, 3.8f)
+    curveTo(19.6f, 3.8f, 20.2f, 4.4f, 20.2f, 5.2f)
+    lineTo(20.2f, 13.6f)
+    lineTo(13.6f, 20.2f)
+    lineTo(5.2f, 20.2f)
+    curveTo(4.4f, 20.2f, 3.8f, 19.6f, 3.8f, 18.8f)
+    lineTo(3.8f, 5.2f)
+    curveTo(3.8f, 4.4f, 4.4f, 3.8f, 5.2f, 3.8f)
+    close()
+    moveTo(20.2f, 13.6f)
+    lineTo(14.8f, 13.6f)
+    curveTo(14.1f, 13.6f, 13.6f, 14.1f, 13.6f, 14.8f)
+    lineTo(13.6f, 20.2f)
+    // Smile inside.
+    circle(9.6f, 9.4f, 0.9f)
+    circle(14.6f, 9.4f, 0.9f)
+    moveTo(8.4f, 12.6f)
+    curveTo(9.6f, 14.2f, 12.2f, 14.6f, 13.8f, 13.4f)
+}
+
+val CupertinoPosterSongsIcon: ImageVector = cupertinoIcon("cupertino_poster_songs") {
+    // Music note outline.
+    moveTo(9.4f, 18.2f)
+    lineTo(9.4f, 5.8f)
+    lineTo(19f, 3.8f)
+    lineTo(19f, 16.2f)
+    circle(6.6f, 18.2f, 2.8f)
+    circle(16.2f, 16.2f, 2.8f)
+}
+
+val CupertinoShuffleIcon: ImageVector = cupertinoIcon("cupertino_shuffle") {
+    // Two crossing arrows (Acak ready style).
+    moveTo(3.6f, 6.4f)
+    lineTo(7.4f, 6.4f)
+    curveTo(11f, 6.4f, 13f, 17.6f, 16.6f, 17.6f)
+    lineTo(20.4f, 17.6f)
+    moveTo(17.2f, 14.4f)
+    lineTo(20.6f, 17.6f)
+    lineTo(17.2f, 20.8f)
+    moveTo(3.6f, 17.6f)
+    lineTo(7.4f, 17.6f)
+    curveTo(9.2f, 17.6f, 10.4f, 15.4f, 11.6f, 12.6f)
+    moveTo(14.2f, 8.6f)
+    curveTo(15f, 7.2f, 15.8f, 6.4f, 16.6f, 6.4f)
+    lineTo(20.4f, 6.4f)
+    moveTo(17.2f, 3.2f)
+    lineTo(20.6f, 6.4f)
+    lineTo(17.2f, 9.6f)
+}
+
 @Composable
 fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
     Box(

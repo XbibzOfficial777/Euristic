@@ -1145,7 +1145,7 @@ object ShareRender {
                 )
                 setInteger(
                     MediaFormat.KEY_LEVEL,
-                    MediaCodecInfo.CodecProfileLevel.AVCLevel40,
+                    MediaCodecInfo.CodecProfileLevel.AVCLevel4,
                 )
             }
         }

@@ -642,6 +642,44 @@ run_locale() {
   fi
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
+  # Reference editor (2026-12-27): Susun panel (Gaya siap thumbnails +
+  # tap-card hint + Susunan silhouettes) above the 8-icon toolbar.
+  # Scroll the tall canvas away, screenshot panel+toolbar, verify tags,
+  # then tap the Lingkar layout thumbnail so the canvas re-arranges.
+  swipe_rel 0.5 0.8 0.5 0.3 500
+  swipe_rel 0.5 0.8 0.5 0.3 500
+  shot "${tag}_65b_poster_arrange_panel"
+  poster_panel_dump="$(dump_ui "${tag}_65b_poster_arrange_panel")"
+  poster_panel_missing=""
+  for poster_tag in poster_ready_styles poster_arrangements poster_toolbar \
+      poster_tool_BACKGROUND poster_tool_ARRANGE poster_tool_GLASS \
+      poster_tool_LIGHT poster_tool_FILM poster_tool_TEXT \
+      poster_tool_STICKER poster_tool_SONGS poster_preset_RANDOM \
+      poster_preset_RAIN poster_preset_CITY poster_layout_CIRCLE \
+      poster_layout_RIBBON; do
+    grep -q "$poster_tag" "$poster_panel_dump" 2>/dev/null \
+      || poster_panel_missing="$poster_panel_missing $poster_tag"
+  done
+  grep -qE 'Ketuk kartu untuk mengubahnya|Tap a card to edit it|点按卡片进行编辑' \
+    "$poster_panel_dump" 2>/dev/null \
+    || poster_panel_missing="$poster_panel_missing tap-card-hint"
+  grep -qE 'Gaya siap|Ready styles|现成样式' "$poster_panel_dump" 2>/dev/null \
+    || poster_panel_missing="$poster_panel_missing ready-styles-label"
+  if [[ -z "$poster_panel_missing" ]]; then
+    record "poster-arrange-panel:$locale" PASS \
+      "Gaya siap + Susunan + 8-icon toolbar present"
+  else
+    record "poster-arrange-panel:$locale" WARN \
+      "missing:$poster_panel_missing"
+  fi
+  if tap_match 'poster_layout_CIRCLE'; then
+    sleep 1
+    shot "${tag}_65c_poster_layout_circle"
+    record "poster-layout-tap:$locale" PASS "tapped Lingkar thumbnail"
+  else
+    record "poster-layout-tap:$locale" WARN \
+      "poster_layout_CIRCLE not on screen after scrolling"
+  fi
   fixture_screen "${tag}_66_song_info" "song-info" \
     'song_info_sheet|Info lagu|Song info|歌曲信息|statistik|stats'
   fixture_screen "${tag}_67_dynamic_island" "dynamic-island" \

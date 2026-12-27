@@ -30,6 +30,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -339,10 +340,14 @@ fun PosterShareSheet(
                                 modifier = Modifier.testTag("poster_start_value"),
                             )
                             Spacer(Modifier.width(14.dp))
-                            Slider(
+                            val startRange = 0f..maxStartSec.coerceAtLeast(1f)
+                            val startState = rememberSliderState(
                                 value = startSec.coerceIn(0f, maxStartSec),
-                                onValueChange = { startSec = it },
-                                valueRange = 0f..maxStartSec.coerceAtLeast(1f),
+                                trackRange = startRange,
+                            )
+                            Slider(
+                                state = startState,
+                                onValueChange = { startState.value = it; startSec = it },
                                 enabled = !busy,
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color.White,

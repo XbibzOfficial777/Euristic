@@ -716,6 +716,10 @@
     <string name="poster_tool_text">文字</string>
     <string name="poster_tool_sticker">贴纸</string>
     <string name="poster_tool_songs">歌曲</string>
+    <string name="poster_ready_styles">现成样式</string>
+    <string name="poster_arrangement">排布</string>
+    <string name="poster_tap_card_hint">点按卡片进行编辑</string>
+    <string name="poster_card_edit">编辑卡片</string>
     <string name="lyrics_send_title">发送歌词</string>
     <string name="lyrics_make_image">生成图片</string>
     <string name="lyrics_make_video">生成视频</string>

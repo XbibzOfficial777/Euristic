@@ -16,7 +16,22 @@ enum class PosterLayout {
     GRID, SHELF, TOWER, HERO, CIRCLE, CAROUSEL, STACK, STAIRS, RIBBON,
 }
 
-enum class PosterPreset { RANDOM, CONCERT, ROOM, RAIN, CITY, SUNSET, GALLERY, EURISTIC }
+/**
+ * Ready styles ("Gaya siap", reference 2026-12-27). [seed] is both the
+ * canvas backdrop color applyPreset installs and the thumbnail color the
+ * editor paints, so the swatch can never promise a different canvas:
+ * Kamar cokelat, Hujan biru, Kota marun, Senja cokelat.
+ */
+enum class PosterPreset(val seed: Int) {
+    RANDOM(0xFF6A1B9A.toInt()),
+    CONCERT(0xFFB71C1C.toInt()),
+    ROOM(0xFF6D4C41.toInt()),
+    RAIN(0xFF1565C0.toInt()),
+    CITY(0xFF6A1B2A.toInt()),
+    SUNSET(0xFF5D4037.toInt()),
+    GALLERY(0xFFECEFF1.toInt()),
+    EURISTIC(0xFFFF6D00.toInt()),
+}
 
 data class PosterCard(
     val songId: String,
@@ -68,31 +83,31 @@ data class PosterState(
             )
             PosterPreset.CONCERT -> copy(
                 layout = PosterLayout.TOWER, glassIntensity = 0.35f,
-                lightIntensity = 0.9f, filmGrain = 0.45f, backgroundSeed = 0xFFFF2D00.toInt(),
+                lightIntensity = 0.9f, filmGrain = 0.45f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.ROOM -> copy(
                 layout = PosterLayout.SHELF, glassIntensity = 0.5f,
-                lightIntensity = 0.35f, filmGrain = 0.2f, backgroundSeed = 0xFF8D6E63.toInt(),
+                lightIntensity = 0.35f, filmGrain = 0.2f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.RAIN -> copy(
                 layout = PosterLayout.RIBBON, glassIntensity = 0.85f,
-                lightIntensity = 0.25f, filmGrain = 0.3f, backgroundSeed = 0xFF455A64.toInt(),
+                lightIntensity = 0.25f, filmGrain = 0.3f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.CITY -> copy(
                 layout = PosterLayout.GRID, glassIntensity = 0.55f,
-                lightIntensity = 0.6f, filmGrain = 0.35f, backgroundSeed = 0xFF263238.toInt(),
+                lightIntensity = 0.6f, filmGrain = 0.35f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.SUNSET -> copy(
                 layout = PosterLayout.CIRCLE, glassIntensity = 0.65f,
-                lightIntensity = 0.8f, filmGrain = 0.15f, backgroundSeed = 0xFFFF8F00.toInt(),
+                lightIntensity = 0.8f, filmGrain = 0.15f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.GALLERY -> copy(
                 layout = PosterLayout.GRID, glassIntensity = 0.25f,
-                lightIntensity = 0.45f, filmGrain = 0.05f, backgroundSeed = 0xFFECEFF1.toInt(),
+                lightIntensity = 0.45f, filmGrain = 0.05f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.EURISTIC -> copy(
                 layout = PosterLayout.HERO, glassIntensity = 0.6f,
-                lightIntensity = 0.5f, filmGrain = 0.25f, backgroundSeed = 0xFFFF6D00.toInt(),
+                lightIntensity = 0.5f, filmGrain = 0.25f, backgroundSeed = newPreset.seed,
             )
         }
         return base.copy(
@@ -102,9 +117,13 @@ data class PosterState(
     }
 
     companion object {
+        // Backdrop palette: the ready-style seeds (Latar swatches +
+        // the Acak roll pool), one source for both.
         val PRESET_SEEDS: List<Int> = listOf(
-            0xFFFF2D00.toInt(), 0xFFFF6D00.toInt(), 0xFFFFA000.toInt(),
-            0xFF455A64.toInt(), 0xFF6A1B9A.toInt(), 0xFF00695C.toInt(),
+            PosterPreset.CONCERT.seed, PosterPreset.ROOM.seed,
+            PosterPreset.RAIN.seed, PosterPreset.CITY.seed,
+            PosterPreset.SUNSET.seed, PosterPreset.EURISTIC.seed,
+            PosterPreset.RANDOM.seed, 0xFF00695C.toInt(),
         )
 
         fun fromSongs(songs: List<Song>): PosterState = PosterState(

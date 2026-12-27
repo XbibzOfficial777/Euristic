@@ -716,6 +716,10 @@
     <string name="poster_tool_text">Teks</string>
     <string name="poster_tool_sticker">Stiker</string>
     <string name="poster_tool_songs">Lagu</string>
+    <string name="poster_ready_styles">Gaya siap</string>
+    <string name="poster_arrangement">Susunan</string>
+    <string name="poster_tap_card_hint">Ketuk kartu untuk mengubahnya</string>
+    <string name="poster_card_edit">Ubah kartu</string>
     <string name="lyrics_send_title">Kirim lirik</string>
     <string name="lyrics_make_image">Buat gambar</string>
     <string name="lyrics_make_video">Buat video</string>

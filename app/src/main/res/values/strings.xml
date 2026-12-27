@@ -722,6 +722,10 @@
     <string name="poster_tool_text">Text</string>
     <string name="poster_tool_sticker">Stickers</string>
     <string name="poster_tool_songs">Songs</string>
+    <string name="poster_ready_styles">Ready styles</string>
+    <string name="poster_arrangement">Arrangement</string>
+    <string name="poster_tap_card_hint">Tap a card to edit it</string>
+    <string name="poster_card_edit">Edit card</string>
     <string name="lyrics_send_title">Send lyrics</string>
     <string name="lyrics_make_image">Make image</string>
     <string name="lyrics_make_video">Make video</string>

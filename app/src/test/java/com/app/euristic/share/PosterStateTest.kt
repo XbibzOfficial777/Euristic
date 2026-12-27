@@ -57,6 +57,26 @@ class PosterStateTest {
     }
 
     @Test
+    fun `ready styles install their thumbnail seed on the canvas`() {
+        // Reference 2026-12-27: Kamar cokelat, Hujan biru, Kota marun,
+        // Senja cokelat — the swatch color is the canvas backdrop.
+        val base = PosterState.fromSongs(songs(4))
+        assertEquals(0xFF6D4C41.toInt(), PosterPreset.ROOM.seed)
+        assertEquals(0xFF1565C0.toInt(), PosterPreset.RAIN.seed)
+        assertEquals(0xFF6A1B2A.toInt(), PosterPreset.CITY.seed)
+        assertEquals(0xFF5D4037.toInt(), PosterPreset.SUNSET.seed)
+        PosterPreset.entries.filter { it != PosterPreset.RANDOM }.forEach { preset ->
+            val applied = base.applyPreset(preset)
+            assertEquals("$preset seed", preset.seed, applied.backgroundSeed)
+            assertEquals("$preset preset", preset, applied.preset)
+        }
+        // Applying a style re-arranges the cards, never drops them.
+        val rain = base.applyPreset(PosterPreset.RAIN)
+        assertEquals(PosterLayout.RIBBON, rain.layout)
+        assertEquals(base.cards.size, rain.cards.size)
+    }
+
+    @Test
     fun `updateCard ignores out of range index`() {
         val state = PosterState.fromSongs(songs(2))
         assertEquals(state, state.updateCard(9) { it.copy(x = 0f) })
