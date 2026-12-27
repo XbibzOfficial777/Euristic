@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,6 +92,11 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -185,6 +192,22 @@ fun NowPlayingScreen(
     // controls sit in the lower half over it.
     Box(Modifier.fillMaxSize().testTag("now_playing")) {
         Artwork(song, Modifier.fillMaxSize(), corner = 0)
+        val lyricsScrim by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (showLyrics) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
+            label = "lyricsScrim",
+        )
+        if (lyricsScrim > 0.01f) {
+            Box(
+                Modifier.fillMaxSize()
+                    .alpha(lyricsScrim)
+                    .blur(48.dp)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+            ) {
+                Artwork(song, Modifier.fillMaxSize(), corner = 0)
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f * lyricsScrim)))
+        }
         Box(
             Modifier.fillMaxSize().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -207,42 +230,18 @@ fun NowPlayingScreen(
                 Icon(Icons.Rounded.KeyboardArrowDown,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
-            // Audio / Video glass toggle.
-            // backdrop = null on purpose: NowPlaying is composed INSIDE the
-            // layerBackdrop recorded layer in RootScreen, so drawing that same
-            // backdrop here makes the recorded GraphicsLayer contain a draw of
-            // itself. The cyclic RenderNode tree recurses forever in
-            // libhwui prepareTreeImpl and kills RenderThread with a stack
-            // overflow (KVM API 35 crash on the lyrics fixture). The fallback
-            // tint capsule looks the same over this opaque background; the
-            // backdrop is still passed to QueueSheet, whose bottom sheet is a
-            // separate window outside the recorded layer.
-            Row(
-                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f)
-                    .clip(Capsule()).padding(4.dp).testTag("np_audio_video"),
-            ) {
-                listOf(false to R.string.np_audio, true to R.string.np_video).forEach { (isVideo, labelRes) ->
-                    val selected = videoMode == isVideo
-                    Surface(
-                        shape = Capsule(),
-                        color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                        modifier = Modifier.clip(Capsule()).clickable {
-                            if (isVideo && !videoAvailable) {
-                                vm.showMessageRes(R.string.np_video_unavailable)
-                            } else {
-                                videoMode = isVideo
-                            }
-                        }.testTag(if (isVideo) "np_video" else "np_audio"),
-                    ) {
-                        Text(
-                            stringResource(labelRes),
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.surface
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            Column(Modifier.padding(start = 2.dp)) {
+                Text(
+                    stringResource(R.string.now_playing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
+                Text(
+                    song.album.ifBlank { song.artist },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.weight(1f))
             // Cast / share / menu glass capsule.
@@ -251,6 +250,18 @@ fun NowPlayingScreen(
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    onClick = {
+                        if (!videoMode && !videoAvailable) vm.showMessageRes(R.string.np_video_unavailable)
+                        else videoMode = !videoMode
+                    },
+                    modifier = Modifier.testTag("np_video_toggle"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Cast, contentDescription = stringResource(R.string.np_video),
+                        tint = if (videoMode) Color.White else Color.White.copy(alpha = 0.55f),
+                    )
+                }
                 IconButton(onClick = onOpenOutput, modifier = Modifier.testTag("np_cast")) {
                     Icon(Icons.Rounded.Cast, contentDescription = stringResource(R.string.np_cast))
                 }
@@ -327,7 +338,7 @@ fun NowPlayingScreen(
                     Text(
                         currentLyric,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = Color.White.copy(alpha = 0.65f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("np_lyric_line")
                             .semantics { contentDescription = currentLyric },
@@ -336,7 +347,8 @@ fun NowPlayingScreen(
             }
             IconButton(
                 onClick = { vm.library.toggleFavorite(song) },
-                modifier = Modifier.testTag("np_like"),
+                modifier = Modifier.size(48.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f)).testTag("np_like"),
             ) {
                 val liked = favorites.any { it.id == song.id }
                 Icon(
@@ -449,37 +461,12 @@ fun NowPlayingScreen(
                 Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
                     modifier = Modifier.size(40.dp))
             }
-            IconButton(onClick = { showQueue = true }, modifier = Modifier.testTag("np_queue")) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = stringResource(R.string.queue),
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            SleepTimerButton(vm)
-            SpeedButton(vm)
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("np_equalizer")) {
-                Icon(Icons.Rounded.Equalizer, contentDescription = stringResource(R.string.equalizer))
-            }
-            Box {
-                val downloaded = downloads.any { it.id == song.id }
-                val progressValue = downloadProgress[song.id]
-                IconButton(
-                    onClick = { if (!downloaded && !song.isLocal) vm.download(song) },
-                    modifier = Modifier.testTag("np_download"),
-                ) {
-                    when {
-                        downloaded -> Icon(Icons.Rounded.DownloadDone,
-                            contentDescription = stringResource(R.string.downloaded), tint = EmberOrange)
-                        progressValue != null -> CircularProgressIndicator(
-                            progress = { progressValue }, modifier = Modifier.size(24.dp),
-                        )
-                        else -> Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.download))
-                    }
-                }
+                Icon(
+                    Icons.Rounded.Equalizer,
+                    contentDescription = stringResource(R.string.equalizer),
+                    tint = Color.White, modifier = Modifier.size(28.dp),
+                )
             }
         }
 
@@ -627,6 +614,7 @@ private fun SpeedButton(vm: AppViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
@@ -653,16 +641,24 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
         "relaxed", "wide", "loose" -> 26f
         else -> settings.lyricsSpacing.toFloatOrNull()?.coerceIn(2f, 40f) ?: 16f
     }
+    val reduceMotion = LocalReduceMotion.current
 
     Column(Modifier.fillMaxSize().testTag("lyrics_view")) {
+        // Source is automatic; the Aa button is the only (advanced) override.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.lyrics), style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             Box {
                 TextButton(onClick = { providerMenu = true }, modifier = Modifier.testTag("lyrics_source")) {
-                    Text(stringResource(R.string.lyrics_change_source))
+                    Text("Aa", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 }
                 DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.lyrics_auto)) },
+                        onClick = {
+                            providerMenu = false
+                            song?.let { vm.loadLyrics(it) }
+                        },
+                    )
                     LyricsRepository.providerNames.forEach { provider ->
                         DropdownMenuItem(
                             text = { Text(provider) },
@@ -681,20 +677,31 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = Color.White)
                 Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.lyrics_loading))
+                Text(stringResource(R.string.lyrics_loading), color = Color.White)
             }
             lyrics == null -> EmptyState(stringResource(R.string.lyrics), stringResource(R.string.lyrics_none))
             else -> {
                 val result = lyrics ?: return@Column
                 val activeIndex = if (result.sync == LyricsSync.PLAIN) -1
-                    else result.lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
+                    else result.lines.indexOfLast { it.startMs <= position }
                 val listState = rememberLazyListState()
-                // Follow playback only when the user is not scrolling themselves.
+                var manualUntilMs by remember { mutableLongStateOf(0L) }
+                LaunchedEffect(listState) {
+                    snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                        if (scrolling) manualUntilMs = System.currentTimeMillis() + 4_000
+                    }
+                }
                 LaunchedEffect(activeIndex, settings.lyricsFollow) {
-                    if (settings.lyricsFollow && activeIndex > 2 && !listState.isScrollInProgress) {
-                        listState.animateScrollToItem(activeIndex - 2)
+                    if (settings.lyricsFollow && activeIndex >= 0 &&
+                        !listState.isScrollInProgress &&
+                        System.currentTimeMillis() > manualUntilMs
+                    ) {
+                        val viewport = listState.layoutInfo.viewportSize.height
+                        val offset = if (viewport > 0) -(viewport * 0.36f).toInt() else 0
+                        if (reduceMotion) listState.scrollToItem(activeIndex, offset)
+                        else listState.animateScrollToItem(activeIndex, offset)
                     }
                 }
                 val inPause = settings.lyricsPauseDots && activeIndex >= 0 &&
@@ -703,17 +710,31 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 24.dp),
+                    contentPadding = PaddingValues(top = 120.dp, bottom = 220.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing.dp),
                 ) {
                     itemsIndexed(result.lines, key = { index, line -> "$index-${line.startMs}" }) { index, line ->
                         val isActive = index == activeIndex
-                        val alpha = when {
+                        val distance = if (activeIndex < 0) 0 else kotlin.math.abs(index - activeIndex)
+                        val targetAlpha = when {
                             result.sync == LyricsSync.PLAIN -> 0.92f
                             isActive -> 1f
-                            settings.lyricsDimOthers -> 0.38f
-                            else -> 0.72f
+                            !settings.lyricsDimOthers -> 0.72f
+                            distance == 1 -> 0.55f
+                            distance == 2 -> 0.34f
+                            distance == 3 -> 0.20f
+                            else -> 0.12f
                         }
+                        val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = targetAlpha,
+                            animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
+                            label = "lyricAlpha",
+                        )
+                        val lineScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (isActive || reduceMotion) 1f else 0.96f,
+                            animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
+                            label = "lyricScale",
+                        )
                         val duetSide = settings.lyricsDuet && index % 2 == 1
                         val textAlign = when {
                             duetSide -> TextAlign.End
@@ -723,10 +744,25 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         }
                         Box(
                             Modifier.fillMaxWidth()
+                                .graphicsLayer {
+                                    alpha = lineAlpha
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                                        if (alignCenter) 0.5f else 0f, 0.5f,
+                                    )
+                                }
+                                .then(
+                                    if (!isActive && distance >= 2 && !reduceMotion) {
+                                        Modifier.blur((distance.coerceAtMost(4) * 1.2f).dp)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clip(RoundedRectangle(14.dp))
                                 .background(
                                     if (chatStyle && isActive)
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        Color.White.copy(alpha = 0.14f)
                                     else Color.Transparent,
                                 )
                                 .clickable(enabled = settings.lyricsTapSeek && result.sync != LyricsSync.PLAIN) {
@@ -735,38 +771,21 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                                 .testTag("lyric_line_$index"),
                         ) {
-                            val lineSize = if (isActive) fontSize else fontSize * 0.86f
-                            if (isActive && line.words.size > 1) {
-                                Text(
-                                    buildAnnotatedString {
-                                        line.words.forEachIndexed { wordIndex, word ->
-                                            val wordActive = position in word.startMs..word.endMs
-                                            val wordPast = position > word.endMs
-                                            withStyle(
-                                                SpanStyle(
-                                                    color = when {
-                                                        wordActive -> EmberOrange
-                                                        wordPast -> MaterialTheme.colorScheme.onSurface
-                                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                                                    },
-                                                    fontWeight = if (wordActive) FontWeight.ExtraBold else FontWeight.Bold,
-                                                ),
-                                            ) { append(word.text) }
-                                            if (wordIndex < line.words.lastIndex) append(" ")
-                                        }
-                                    },
+                            if (isActive && result.sync != LyricsSync.PLAIN) {
+                                KaraokeLine(
+                                    line = line,
+                                    positionMs = position,
                                     fontFamily = lyricsFont,
-                                    fontSize = lineSize.sp, lineHeight = (lineSize * 1.3f).sp,
+                                    fontSize = fontSize,
                                     textAlign = textAlign,
-                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             } else {
                                 Text(
                                     line.text,
                                     fontFamily = lyricsFont,
-                                    fontSize = lineSize.sp, lineHeight = (lineSize * 1.3f).sp,
-                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                                    fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     textAlign = textAlign,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -775,7 +794,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         if (inPause && index == activeIndex) {
                             Text(
                                 stringResource(R.string.lyrics_pause),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color.White.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = 10.dp).testTag("lyrics_pause_dots"),
                             )
                         }
@@ -792,11 +811,85 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         Text(
                             stringResource(R.string.lyrics_source, result.attribution),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.55f),
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Karaoke fill: each word renders dim underneath and bright on top, the
+ * bright layer clipped to the sung fraction of the word. Line-synced lines
+ * get synthetic word timings proportional to word length.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KaraokeLine(
+    line: com.app.euristic.lyrics.LyricLine,
+    positionMs: Long,
+    fontFamily: FontFamily,
+    fontSize: Float,
+    textAlign: TextAlign,
+) {
+    val words = remember(line) {
+        if (line.words.size > 1) {
+            line.words
+        } else {
+            val parts = line.text.split(" ").filter { it.isNotBlank() }
+            val totalChars = parts.sumOf { it.length }.coerceAtLeast(1)
+            val span = (line.endMs - line.startMs).coerceAtLeast(1)
+            var cursor = line.startMs
+            parts.map { part ->
+                val dur = span * part.length / totalChars
+                val word = com.app.euristic.lyrics.LyricWord(part, cursor, cursor + dur)
+                cursor += dur
+                word
+            }
+        }
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = when (textAlign) {
+            TextAlign.Center -> Arrangement.Center
+            TextAlign.End -> Arrangement.End
+            else -> Arrangement.Start
+        },
+    ) {
+        words.forEach { word ->
+            val fraction = when {
+                positionMs <= word.startMs -> 0f
+                positionMs >= word.endMs -> 1f
+                else -> (positionMs - word.startMs).toFloat() /
+                    (word.endMs - word.startMs).coerceAtLeast(1)
+            }
+            Box {
+                Text(
+                    word.text,
+                    fontFamily = fontFamily,
+                    fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.38f),
+                )
+                if (fraction > 0f) {
+                    Text(
+                        word.text,
+                        fontFamily = fontFamily,
+                        fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.drawWithContent {
+                            val w = size.width * fraction
+                            androidx.compose.ui.graphics.drawscope.clipRect(
+                                left = 0f, top = 0f, right = w, bottom = size.height,
+                            ) { this@drawWithContent.drawContent() }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.width((fontSize * 0.28f).dp))
         }
     }
 }

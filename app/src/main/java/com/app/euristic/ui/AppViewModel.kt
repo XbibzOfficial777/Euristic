@@ -138,6 +138,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (song != null && song.id != lastLyricsSongId) {
                     lastLyricsSongId = song.id
                     loadLyrics(song)
+                    // Prefetch the next queue song's lyrics automatically.
+                    state.queue.getOrNull(state.queueIndex + 1)?.let { next ->
+                        viewModelScope.launch {
+                            runCatching { lyricsRepository.fetch(next) }
+                        }
+                    }
                     refreshArtworkSeed(song)
                 }
             }

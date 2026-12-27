@@ -140,9 +140,9 @@ class LyricsRepository(context: Context) {
         val submitter = root.optJSONObject("submitter")?.optString("name").orEmpty()
             .ifBlank { data.optJSONObject("submitter")?.optString("name").orEmpty() }
         val attribution = if (submitter.isNotBlank()) {
-            "Lyrics from Unison, submitted by $submitter"
+            "Unison · $submitter"
         } else {
-            "Lyrics from Unison"
+            "Unison"
         }
         val ttml = data.optString("ttml").ifBlank { data.optString("lyrics") }
         val parsed = when {
@@ -184,7 +184,7 @@ class LyricsRepository(context: Context) {
         }
         val ttml = get("https://lrc.red/s/${enc(isrc)}.ttml") ?: return null
         val parsed = LyricsParser.parseTtml(ttml, "lrc.red") ?: return null
-        return parsed.copy(attribution = "Lyrics from lrc.red", attributionUrl = "https://lrc.red")
+        return parsed.copy(attribution = "lrc.red", attributionUrl = "https://lrc.red")
     }
 
     /** Better Lyrics API: cache hits only (no key embedded); 401/429 is treated as a miss. */
@@ -208,7 +208,7 @@ class LyricsRepository(context: Context) {
             body.contains("[") -> LyricsParser.parseLrc(body, "Better Lyrics")
             else -> null
         } ?: return null
-        return parsed.copy(attribution = "Lyrics from Better Lyrics", attributionUrl = "https://betterlyrics.org")
+        return parsed.copy(attribution = "Better Lyrics", attributionUrl = "https://betterlyrics.org")
     }
 
     /** LyricsPlus community instance: word-timed JSON. Optional, lower priority. */
@@ -244,7 +244,7 @@ class LyricsRepository(context: Context) {
         val sync = if (lines.any { it.words.size > 1 }) LyricsSync.WORD else LyricsSync.LINE
         return LyricsResult(
             lines.sortedBy { it.startMs }, sync, "LyricsPlus",
-            attribution = "Lyrics from LyricsPlus", attributionUrl = "https://github.com/ibratabian17/LyricsPlus",
+            attribution = "LyricsPlus", attributionUrl = "https://github.com/ibratabian17/LyricsPlus",
         )
     }
 
@@ -259,7 +259,7 @@ class LyricsRepository(context: Context) {
         val parsed = LyricsParser.parseLrc(text, "SimpMusic")
             ?: LyricsParser.parsePlain(text, "SimpMusic")
             ?: return null
-        return parsed.copy(attribution = "Lyrics from SimpMusic", attributionUrl = "https://simpmusic.org")
+        return parsed.copy(attribution = "SimpMusic", attributionUrl = "https://simpmusic.org")
     }
 
     /** LRCLib: stable line-synced / plain fallback with strict duration matching. */
@@ -300,7 +300,7 @@ class LyricsRepository(context: Context) {
             plain.isNotBlank() -> LyricsParser.parsePlain(plain, "LRCLib")
             else -> null
         } ?: return null
-        return parsed.copy(attribution = "Lyrics from LRCLib", attributionUrl = "https://lrclib.net")
+        return parsed.copy(attribution = "LRCLib", attributionUrl = "https://lrclib.net")
     }
 
     /**

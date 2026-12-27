@@ -438,7 +438,7 @@ fun LiquidGlassNavbar(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BoxWithConstraints(Modifier.weight(1f)) {
             val barWidth = maxWidth
@@ -507,7 +507,7 @@ fun LiquidGlassNavbar(
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
                 }
-                if (glass && combinedBackdrop != null && backdrop != null) {
+                if (glass && combinedBackdrop != null) {
                     // 2) Hidden accent copy recorded into its own backdrop, so
                     //    the lens above can refract the white icon + label.
                     Box(
@@ -552,9 +552,8 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    val grow = 1f + 0.42f * p
-                                    scaleX = grow * (1f + squash)
-                                    scaleY = grow * (1f - squash * 0.55f)
+                                    scaleX = (1f + 0.42f * p) * (1f + squash)
+                                    scaleY = (1f + 0.56f * p) * (1f - squash * 0.55f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
@@ -607,7 +606,7 @@ fun LiquidGlassNavbar(
 @Composable
 private fun NavIcon(tab: Tab, tint: Color) {
     Canvas(
-        Modifier.size(25.dp)
+        Modifier.size(22.dp)
             .semantics { contentDescription = "" },
     ) {
         val w = size.width

@@ -555,4 +555,8 @@
     <string name="diagnostics_copy">复制诊断</string>
     <string name="diagnostics_copied">诊断已复制</string>
     <string name="diagnostics_locale">应用语言 / 区域</string>
+    <string name="menu_in_section">位于</string>
+    <string name="menu_download_sub">离线收听</string>
+    <string name="playlist_source_local">Euristic 播放列表</string>
+    <string name="lyrics_auto">自动</string>
 </resources>

@@ -555,4 +555,8 @@
     <string name="diagnostics_copy">Salin diagnostik</string>
     <string name="diagnostics_copied">Diagnostik disalin</string>
     <string name="diagnostics_locale">Bahasa aplikasi / locale</string>
+    <string name="menu_in_section">Ada di</string>
+    <string name="menu_download_sub">Untuk didengar tanpa internet</string>
+    <string name="playlist_source_local">Playlist Euristic</string>
+    <string name="lyrics_auto">Otomatis</string>
 </resources>

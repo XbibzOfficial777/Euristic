@@ -56,11 +56,11 @@ private val DarkScheme = darkColorScheme(
     // v1.1.0 UI parity (video pixel sampling): near-black blue-gray
     // #0D1114 background, #171B1E-#1C2023 cards, white text. Brown/maroon
     // appears only as dynamic artwork tint painted by RootScreen.
-    primary = Color(0xFFFF453A), onPrimary = Color.White,
+    primary = Color.White, onPrimary = Color.Black,
     primaryContainer = Color(0xFF3A3A3C), onPrimaryContainer = Color.White,
-    secondary = EmberAmber, onSecondary = Color(0xFF3A2500),
+    secondary = Color(0xFFE5E5EA), onSecondary = Color.Black,
     secondaryContainer = Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFF2F2F7),
-    tertiary = EmberOrange, onTertiary = Color.White,
+    tertiary = Color(0xFF9AA0A6), onTertiary = Color.Black,
     tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFF2F2F7),
     error = Color(0xFFFF453A), onError = Color.White,
     errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
@@ -71,12 +71,12 @@ private val DarkScheme = darkColorScheme(
     surfaceContainer = Color(0xFF171B1E), surfaceContainerHigh = Color(0xFF1C2023),
     surfaceContainerHighest = Color(0xFF23282D), surfaceBright = Color(0xFF2E343A),
     surfaceDim = Color(0xFF0D1114), inverseSurface = Color(0xFFF2F2F7),
-    inverseOnSurface = Color(0xFF1C1C1E), inversePrimary = Color(0xFFFF453A),
+    inverseOnSurface = Color(0xFF1C1C1E), inversePrimary = Color.Black,
     outline = Color(0xFF3A4147), outlineVariant = Color(0xFF23282D), scrim = Color.Black,
 )
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFFFF3B30), onPrimary = Color.White,
+    primary = Color.Black, onPrimary = Color.White,
     primaryContainer = Color(0xFFE5E5EA), onPrimaryContainer = Color(0xFF1C1C1E),
     secondary = Color(0xFF9A6200), onSecondary = Color.White,
     secondaryContainer = Color(0xFFF2F2F7), onSecondaryContainer = Color(0xFF1C1C1E),
@@ -91,7 +91,7 @@ private val LightScheme = lightColorScheme(
     surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF2F2F7),
     surfaceContainerHighest = Color(0xFFE5E5EA), surfaceBright = Color.White,
     surfaceDim = Color(0xFFE5E5EA), inverseSurface = Color(0xFF1C1C1E),
-    inverseOnSurface = Color(0xFFF2F2F7), inversePrimary = Color(0xFFFF453A),
+    inverseOnSurface = Color(0xFFF2F2F7), inversePrimary = Color.Black,
     outline = Color(0xFFAEAEB2), outlineVariant = Color(0xFFD1D1D6), scrim = Color.Black,
 )
 

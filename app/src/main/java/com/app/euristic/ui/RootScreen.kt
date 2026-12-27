@@ -21,23 +21,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -471,7 +465,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
     }
     val topWash = if (background.luminanceIsDark() && artworkSeed != null) {
-        val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.28f)
+        val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f)
         Brush.verticalGradient(
             0f to tint,
             0.35f to androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f),
@@ -661,7 +655,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             lyricLine.isNotBlank() -> lyricLine
             else -> current?.title.orEmpty()
         }
-        if ((settings.dynamicIsland || fixtureIsland) && !showNowPlaying &&
+        if (fixtureIsland && !showNowPlaying &&
             (current != null || fixtureIsland) && islandText.isNotBlank()
         ) {
             DynamicIslandPill(
@@ -679,8 +673,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 15.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 if (current != null) {
                     MiniPlayer(
@@ -705,6 +699,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     onSearch = { route = Route.Search() },
                     reduceMotion = settings.reduceMotion,
                     fixturePosition = fixtureNavbar,
+                    modifier = Modifier.padding(horizontal = 3.dp),
                 )
             }
         }
@@ -718,7 +713,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // ---- Overlays / sheets ----
     menuSong?.let { song ->
         SongContextMenu(
-            vm = vm, song = song,
+            vm = vm, song = song, backdrop = backdrop,
             onDismiss = { menuSong = null },
             onOpenEqualizer = {
                 menuSong = null
@@ -837,8 +832,7 @@ private fun PlaylistRoute(
     )
 }
 
-/** Glass song context menu (original Euristic layout). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Floating glass song context menu, right-aligned panel over blurred page. */
 @Composable
 fun SongContextMenu(
     vm: AppViewModel,
@@ -849,6 +843,7 @@ fun SongContextMenu(
     onShare: () -> Unit,
     onPoster: () -> Unit,
     onInfo: () -> Unit,
+    backdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
@@ -858,140 +853,221 @@ fun SongContextMenu(
     val inLibrary = liked || downloads.any { it.id == song.id } ||
         playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
     val downloaded = downloads.any { it.id == song.id }
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+    val panelScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.92f,
+        animationSpec = androidx.compose.animation.core.spring(0.75f, 420f),
+        label = "contextMenuScale",
+    )
+    val panelAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(160),
+        label = "contextMenuAlpha",
+    )
 
-    ModalBottomSheet(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        modifier = Modifier.testTag("song_context_menu"),
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        LazyColumn(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(bottom = 28.dp),
+        Box(
+            Modifier.fillMaxSize()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { onDismiss() }
+                .padding(12.dp),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            item {
+            Column(
+                Modifier
+                    .width(332.dp)
+                    .androidx.compose.ui.draw.alpha(panelAlpha)
+                    .androidx.compose.ui.graphics.graphicsLayer {
+                        scaleX = panelScale
+                        scaleY = panelScale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                    }
+                    .liquidGlass(
+                        backdrop,
+                        shape = RoundedRectangle(28.dp),
+                        lensAmountDp = 18f,
+                        chromatic = false,
+                    )
+                    .clip(RoundedRectangle(28.dp))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { }
+                    .padding(vertical = 10.dp)
+                    .testTag("song_context_menu"),
+            ) {
+                // Header: artwork + title/artist/album, chevron to info.
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    Modifier.fillMaxWidth()
+                        .clickable { onInfo() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(song, Modifier.size(56.dp), corner = 16)
-                    Spacer(Modifier.width(14.dp))
+                    Artwork(song, Modifier.size(48.dp), corner = 12)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(song.title, style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            song.artist + if (song.album.isNotBlank()) " • ${song.album}" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(song.title, style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artist, style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB9BDC2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (song.album.isNotBlank()) {
+                            Text(song.album, style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF8E9299), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    Text("›", color = Color(0xFFB9BDC2), style = MaterialTheme.typography.titleLarge)
                 }
-            }
-            item {
+                ContextDivider()
                 ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                     "context_sound") { onOpenEqualizer() }
-            }
-            item {
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
                     "context_ambient") { onOpenAmbient() }
-            }
-            item {
                 ContextRow(LucideIcons.Play, stringResource(R.string.menu_chorus),
                     "context_chorus") { vm.jumpToChorus(); onDismiss() }
-            }
-            item {
-                ContextRow(LucideIcons.Play, stringResource(R.string.menu_play_after),
-                    "context_play_after") { vm.playAfterCurrent(listOf(song)); onDismiss() }
-            }
-            item {
-                ContextRow(LucideIcons.ListMusic, stringResource(R.string.menu_insert_queue),
-                    "context_insert_queue") { vm.player.playNext(song); onDismiss() }
-            }
-            item {
-                ContextRow(LucideIcons.Plus, stringResource(R.string.menu_add_end),
-                    "context_add_end") { vm.addSongsToQueueEnd(listOf(song)); onDismiss() }
-            }
-            item {
+                ContextDivider()
+                // Three quick queue actions side by side.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ContextMiniAction(
+                        LucideIcons.Play, stringResource(R.string.menu_play_after),
+                        "context_play_after", Modifier.weight(1f),
+                    ) { vm.playAfterCurrent(listOf(song)); onDismiss() }
+                    ContextMiniAction(
+                        LucideIcons.ListMusic, stringResource(R.string.menu_insert_queue),
+                        "context_insert_queue", Modifier.weight(1f),
+                    ) { vm.player.playNext(song); onDismiss() }
+                    ContextMiniAction(
+                        LucideIcons.Plus, stringResource(R.string.menu_add_end),
+                        "context_add_end", Modifier.weight(1f),
+                    ) { vm.addSongsToQueueEnd(listOf(song)); onDismiss() }
+                }
+                ContextDivider()
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
                     "context_similar") { vm.playSimilar(song); onDismiss() }
-            }
-            item {
                 ContextRow(
                     LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
                     "context_add_playlist",
                 ) { showPlaylists = !showPlaylists }
-            }
-            if (showPlaylists) {
-                items(playlists, key = { it.id }) { playlist ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
-                            .clickable {
-                                vm.addSongsToPlaylist(playlist.id, listOf(song))
-                                onDismiss()
+                if (showPlaylists) {
+                    playlists.forEach { playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                .clickable {
+                                    vm.addSongsToPlaylist(playlist.id, listOf(song))
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("context_playlist_${playlist.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(playlist.name, Modifier.weight(1f), color = Color.White,
+                                style = MaterialTheme.typography.bodyLarge)
+                            if (playlist.songs.any { it.id == song.id }) {
+                                Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.confirm),
+                                    tint = Color.White, modifier = Modifier.size(20.dp))
                             }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .testTag("context_playlist_${playlist.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(playlist.name, Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge)
-                        if (playlist.songs.any { it.id == song.id }) {
-                            Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.confirm),
-                                tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-            }
-            if (downloaded) {
-                item {
+                if (downloaded) {
                     ContextRow(LucideIcons.Trash2, stringResource(R.string.menu_remove_download),
                         "context_remove_download", destructive = true) {
                         vm.removeDownload(song); onDismiss()
                     }
+                } else if (!song.isLocal) {
+                    ContextRow(
+                        LucideIcons.Download, stringResource(R.string.download),
+                        "context_download", subtitle = stringResource(R.string.menu_download_sub),
+                    ) { vm.download(song); onDismiss() }
                 }
-            } else if (!song.isLocal) {
-                item {
-                    ContextRow(LucideIcons.Download, stringResource(R.string.download),
-                        "context_download") { vm.download(song); onDismiss() }
-                }
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("context_in_library"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Favorite, contentDescription = null,
-                        tint = if (liked) EmberRed else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.menu_in_liked), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.menu_in_library),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (liked) {
-                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.menu_in_liked),
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
-                    if (inLibrary) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.menu_in_library),
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-            item {
+                ContextDivider()
+                Text(
+                    stringResource(R.string.menu_in_section),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF8E9299),
+                    modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                )
+                ContextCheckRow(
+                    stringResource(R.string.menu_in_liked), liked, "context_in_liked",
+                ) { vm.library.toggleFavorite(song) }
+                ContextCheckRow(
+                    stringResource(R.string.menu_in_library), inLibrary, "context_in_library",
+                ) { }
+                ContextDivider()
                 ContextRow(LucideIcons.Info, stringResource(R.string.menu_song_info),
                     "context_info") { onInfo() }
-            }
-            item {
                 ContextRow(Icons.Rounded.Share, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
-            }
-            item {
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
             }
+        }
+    }
+}
+
+@Composable
+private fun ContextDivider() {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+            .size(width = 1.dp, height = 0.7.dp)
+            .background(Color.White.copy(alpha = 0.10f)),
+    )
+}
+
+@Composable
+private fun ContextMiniAction(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedRectangle(16.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 10.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.size(5.dp))
+        Text(
+            label, color = Color.White, style = MaterialTheme.typography.labelSmall,
+            maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun ContextCheckRow(
+    label: String,
+    checked: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), color = Color.White,
+            style = MaterialTheme.typography.bodyLarge)
+        if (checked) {
+            Icon(Icons.Rounded.Check, contentDescription = label,
+                tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1002,26 +1078,24 @@ private fun ContextRow(
     label: String,
     testTag: String,
     destructive: Boolean = false,
+    subtitle: String = "",
     onClick: () -> Unit,
 ) {
+    val color = if (destructive) Color(0xFFFF453A) else Color.White
     Row(
         Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 13.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon, contentDescription = null,
-            tint = if (destructive) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Text(
-            label, style = MaterialTheme.typography.bodyLarge,
-            color = if (destructive) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = color)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8E9299))
+            }
+        }
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(21.dp))
     }
 }
