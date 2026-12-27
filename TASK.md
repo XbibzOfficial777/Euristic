@@ -58,7 +58,7 @@ Proses wajib tiap layar: gambar berdampingan frame referensi | screenshot KVM sk
 - [ ] Cari (Jelajahi 2×2 warna, Tanya Euristic, riwayat)
 - [ ] Kamu (profil, Titik Temu/Dengar Bersama, hari ini, Tebak Lagu, Pekan ini, Kilas Balik, Pola dengar)
 - [ ] Streak sheet (Obor→Api unggun, statistik, toggle kaca)
-- [ ] Tanya Euristic (on-device, aksi nyata)
+- [ ] Tanya Euristic (on-device, aksi nyata). Verdict 17:06: layar Inggris semua (Ask Euristic/Hi! What can I help with?/chip/input), island menutupi judul, intent salah ("kamu siapa" malah "Searching and playing: kamu siapa" — harusnya WHO_ARE_YOU), input menimpa mini-player. Bahasa id/en/zh, intent sapaan/siapa/bantuan/statistik tidak boleh jadi perintah putar lagu, island tidak menutupi judul, layout input di atas mini-player rapi seperti referensi t042 ("Selamat pagi, <nama> / Ada yang bisa aku bantu?", chip Lagu apa ini?/Suka lagu ini/Lagu teratas bulan ini, input "Tanya atau suruh sesuatu").
 - [ ] Pengaturan (grup rapi, Akun Euristic, Asal musik) + semua sub-layar (Pemutaran, Lirik, Tampilan, Island/widget, Performa, Umum, Data/cache, Diagnostik, Info/lisensi)
 - [ ] Playlist (header kolase, Putar/Acak, segmented, statistik Hangat/dingin/lama, daftar lagu)
 - [ ] Now Playing (full-bleed, Audio/Video, badge, Setelah ini) + output panel + ambient + antrean + info lagu + poster editor
