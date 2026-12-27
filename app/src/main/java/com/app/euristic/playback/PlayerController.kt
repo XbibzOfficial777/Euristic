@@ -979,9 +979,13 @@ class PlayerController(
         if (crossfadeJob?.isActive == true) return
         crossfadeJob = scope.launch {
             while (true) {
+                val player = controller
+                if (player == null || crossfadeSeconds <= 0 || !player.isPlaying) {
+                    // Idle: wake rarely instead of 10x/second forever.
+                    delay(2_000)
+                    continue
+                }
                 delay(100)
-                val player = controller ?: continue
-                if (crossfadeSeconds <= 0 || !player.isPlaying) continue
                 val duration = player.duration
                 if (duration <= 0) continue
                 val remaining = duration - player.currentPosition

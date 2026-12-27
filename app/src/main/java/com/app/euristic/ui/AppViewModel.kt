@@ -119,7 +119,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 player.tick()
-                delay(500)
+                // Position only moves while playing; paused/background does
+                // not need a 2 Hz wakeup (and its queue-state file writes).
+                delay(if (playerState.value.isPlaying) 500 else 5_000)
             }
         }
         viewModelScope.launch {

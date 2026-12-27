@@ -426,8 +426,8 @@ class EuristicPlaybackService : MediaLibraryService() {
         val exo = player
         val song = exo?.currentMediaItem?.let { SongMediaItem.toSong(it) }
         sendBroadcast(
-            Intent("com.app.euristic.widget.UPDATE")
-                .setPackage(packageName)
+            Intent(this, com.app.euristic.widget.EuristicWidgetControlReceiver::class.java)
+                .setAction("com.app.euristic.widget.UPDATE")
                 .putExtra("songId", song?.id.orEmpty())
                 .putExtra("title", song?.title.orEmpty())
                 .putExtra("artist", song?.artist.orEmpty())

@@ -786,6 +786,79 @@ record "lockscreen-lyrics" WARN "emulator keyguard only; real lockscreen lyrics 
 launch_app
 shot "86_after_unlock"
 
+
+# --- deep checks v1.1.1: diagnostics, rotation, font scale, offline,
+# --- process death, monkey stress -------------------------------------------
+fixture_screen "88_diagnostics" "diagnostics" 'diagnostics_panel|Diagnostik|Diagnostics|诊断'
+diag_dump="$(dump_ui 88_diagnostics)"
+if grep -qE 'VISIONOS|IOS_PRODUCER|diagnostics_empty' "$diag_dump" 2>/dev/null; then
+  record "diagnostics-attempts" PASS "per-client stream attempts (or empty state) visible"
+else
+  record "diagnostics-attempts" WARN "diagnostics attempts not confirmed in dump"
+fi
+if grep -qiE 'googlevideo|SAPISID|pot=' "$diag_dump" 2>/dev/null; then
+  record "diagnostics-no-secrets" FAIL "diagnostics dump leaks URL/cookie/token"
+else
+  record "diagnostics-no-secrets" PASS "no stream URL/cookie/token in diagnostics"
+fi
+
+# Rotation: landscape then back, app must stay alive and foreground.
+adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+adb shell settings put system user_rotation 1 >/dev/null 2>&1 || true
+sleep 2
+shot "89_rotation_landscape"
+if app_alive; then record "rotation" PASS "alive in landscape"; else record "rotation" FAIL "died on rotation"; fi
+adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
+adb shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
+sleep 1
+
+# Large font scale.
+adb shell settings put system font_scale 1.3 >/dev/null 2>&1 || true
+launch_app
+sleep 2
+shot "90_font_scale_1_3"
+if app_alive; then record "font-scale" PASS "alive at font_scale 1.3"; else record "font-scale" FAIL "died at font_scale 1.3"; fi
+adb shell settings put system font_scale 1.0 >/dev/null 2>&1 || true
+
+# Offline -> online: airplane mode on, launch, off, relaunch.
+adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || \
+  adb shell settings put global airplane_mode_on 1 >/dev/null 2>&1 || true
+sleep 2
+launch_app
+sleep 2
+shot "91_offline"
+if app_alive; then record "offline-launch" PASS "alive offline"; else record "offline-launch" FAIL "died offline"; fi
+adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || \
+  adb shell settings put global airplane_mode_on 0 >/dev/null 2>&1 || true
+sleep 3
+launch_app
+sleep 2
+if app_alive; then record "online-restore" PASS "alive after connectivity returns"; else record "online-restore" FAIL "died after connectivity returns"; fi
+
+# Process death + restore: kill, relaunch, queue/UI must come back.
+adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+sleep 1
+launch_app
+sleep 3
+shot "92_process_death_restore"
+if app_alive; then record "process-death-restore" PASS "relaunched after force-stop"; else record "process-death-restore" FAIL "did not relaunch"; fi
+
+# Back gesture from a deep screen must not exit/crash.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/settings" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 1
+if app_alive; then record "back-gesture" PASS "alive after back from settings"; else record "back-gesture" FAIL "died on back"; fi
+
+# Short monkey stress (seeded, throttled): crashes surface in logcat gate.
+adb shell monkey -p "$PACKAGE" --seed 42 --throttle 120 \
+  --pct-syskeys 0 --pct-nav 10 --pct-majornav 10 300 >/dev/null 2>&1 || true
+sleep 2
+launch_app
+if app_alive; then record "monkey-stress" PASS "alive after 300-event monkey"; else record "monkey-stress" FAIL "died during monkey"; fi
+shot "93_after_monkey"
+
 # --- logcat crash / ANR gate ------------------------------------------------
 adb logcat -d >"$OUT_DIR/logs/logcat.txt" 2>&1 || true
 crash_hits="$(grep -E 'FATAL EXCEPTION|ANR in com\.app\.euristic|Process com\.app\.euristic.*has died|ForegroundServiceDidNotStartInTime|Input dispatching timed out.*euristic' \

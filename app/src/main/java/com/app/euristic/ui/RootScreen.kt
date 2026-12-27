@@ -190,6 +190,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
 
     var route by rememberSaveable(stateSaver = RouteSaver) { mutableStateOf<Route>(Route.Main) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var fixtureDiagnostics by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -266,6 +267,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureBlend = false
                 fixtureIsland = false
                 fixtureLyrics = false
+                fixtureDiagnostics = false
                 fixtureVideo = false
                 when (request.fixture.lowercase()) {
                     "home" -> goTab(0)
@@ -280,6 +282,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "streak" -> { goTab(0); fixtureStreak = true }
                     "search" -> route = Route.Search()
                     "settings", "language" -> route = Route.Settings
+                    "diagnostics", "diagnostik" -> {
+                        fixtureDiagnostics = true
+                        route = Route.Settings
+                    }
                     "sources-connected" -> {
                         // KVM fixture: connected Asal musik rows with a real
                         // profile photo (fixture name/avatar only).
@@ -548,6 +554,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             )
                         },
                         bottomPadding = bottomPadding,
+                        initialSection = if (fixtureDiagnostics) "diagnostics" else null,
                     )
                 }
                 is Route.Feature -> Box(Modifier.fillMaxSize().statusBarsPadding()) {

@@ -216,7 +216,7 @@ class DownloadManager(
         val stream = innerTube.resolveStream(song.id, maxBitrateBps)
         val requestBuilder = Request.Builder()
             .url(stream.url)
-            .header("User-Agent", Http.USER_AGENT)
+            .header("User-Agent", stream.userAgent.ifBlank { Http.USER_AGENT })
         DownloadResumePolicy.rangeHeader(existing)?.let { requestBuilder.header("Range", it) }
 
         Http.client.newCall(requestBuilder.build()).execute().use { response ->

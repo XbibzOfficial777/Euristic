@@ -22,7 +22,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * instantly and survives process death; playback updates arrive via
  * [ACTION_UPDATE] broadcasts.
  */
-class EuristicWidgetProvider : AppWidgetProvider() {
+open class EuristicWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
         context: Context,
@@ -154,7 +154,7 @@ class EuristicWidgetProvider : AppWidgetProvider() {
     private fun actionIntent(context: Context, action: String, requestCode: Int): PendingIntent =
         PendingIntent.getBroadcast(
             context, requestCode,
-            Intent(context, EuristicWidgetProvider::class.java).setAction(action),
+            Intent(context, EuristicWidgetControlReceiver::class.java).setAction(action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -177,7 +177,7 @@ class EuristicWidgetProvider : AppWidgetProvider() {
         /** Called by playback/UI code when the current song or state changes. */
         fun notifyState(context: Context, title: String, artist: String, playing: Boolean) {
             context.sendBroadcast(
-                Intent(context, EuristicWidgetProvider::class.java)
+                Intent(context, EuristicWidgetControlReceiver::class.java)
                     .setAction(ACTION_UPDATE)
                     .putExtra(EXTRA_TITLE, title)
                     .putExtra(EXTRA_ARTIST, artist)
@@ -186,3 +186,10 @@ class EuristicWidgetProvider : AppWidgetProvider() {
         }
     }
 }
+
+/**
+ * Non-exported twin receiving widget control/update actions. The exported
+ * provider above only accepts APPWIDGET_UPDATE from the system, so other
+ * apps cannot broadcast PLAY_PAUSE/NEXT or fake the widget title.
+ */
+class EuristicWidgetControlReceiver : EuristicWidgetProvider()

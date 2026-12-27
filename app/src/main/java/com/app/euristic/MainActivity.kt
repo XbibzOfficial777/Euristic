@@ -42,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.app.euristic.BuildConfig
 import com.app.euristic.data.ShareLinks
 import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.ui.AppViewModel
@@ -112,13 +113,23 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return null
         intentCounter++
         val id = intentCounter
-        // KVM fixture: extra or euristic://fixture/<screen>
-        val fixtureExtra = intent.getStringExtra("euristic_fixture").orEmpty()
+        // KVM fixture: extra or euristic://fixture/<screen>. Debug builds
+        // only — in release another app must not drive fixture screens or
+        // write fake account state through them.
+        val fixtureExtra = if (BuildConfig.DEBUG) {
+            intent.getStringExtra("euristic_fixture").orEmpty()
+        } else {
+            ""
+        }
         val data: Uri? = intent.data
         if (fixtureExtra.isNotBlank()) return RootIntent(id, fixture = fixtureExtra)
         if (data != null && data.scheme == "euristic") {
             return when (data.host) {
-                "fixture" -> RootIntent(id, fixture = data.pathSegments.firstOrNull().orEmpty())
+                "fixture" -> if (BuildConfig.DEBUG) {
+                    RootIntent(id, fixture = data.pathSegments.firstOrNull().orEmpty())
+                } else {
+                    RootIntent(id, tab = 0)
+                }
                 "search" -> RootIntent(id, openSearch = true, searchQuery = data.getQueryParameter("q").orEmpty())
                 "library" -> RootIntent(id, tab = 1)
                 "you" -> RootIntent(id, tab = 2)

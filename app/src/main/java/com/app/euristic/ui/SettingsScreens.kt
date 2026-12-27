@@ -296,12 +296,13 @@ fun SettingsScreen(
     onConnectService: (com.app.euristic.auth.MusicService) -> Unit =
         { onNavigate(SettingsEntry.ACCOUNTS) },
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    initialSection: String? = null,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // v1.1.0 UI parity: settings opens on the grouped index list (like the
     // reference); each row opens its detail section. Null = index.
-    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),

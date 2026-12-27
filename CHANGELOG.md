@@ -10,6 +10,33 @@ versions follow [Semantic Versioning](https://semver.org/).
 > honest manual-test limits (real account login, Android Auto head
 > unit, lockscreen, physical device).
 
+## [1.1.1] - 2026-12-27
+
+### Fixed
+- Streaming still failed on a real phone: every client in the old order
+  (ANDROID_VR, IOS, ANDROID_MUSIC, WEB_REMIX) is now PO-token/cipher gated.
+  Resolution now starts with VISIONOS direct audio and an IOS_PRODUCER
+  muxed fallback, sends a coherent visitorData (body + header), rotates
+  the visitor once on a bot wall, and maps playability reasons to specific
+  localized errors. See docs/PLAYBACK-AUDIT.md.
+- Error banner appeared in English on an Indonesian locale (startup reset
+  AppCompat locales); blank language setting now follows the system.
+- QR camera kept running after leaving the scanner; fixture deep links
+  and widget control broadcasts were reachable by other apps in release;
+  backups missed the Room database and DataStore settings.
+
+### Added
+- Settings > Diagnostics: last stream attempts per client (outcome,
+  playability, HTTP code, itag, format) with copy button; no URLs,
+  cookies or tokens.
+- Deep KVM checks: diagnostics, rotation, large font, offline/online,
+  process-death restore, back gesture, monkey stress.
+
+### Changed
+- Optimization audit (docs/AUDIT-OPTIMASI.md): locale resources trimmed to
+  en/in/zh-CN, idle polling slowed (crossfade loop, UI tick), downloads
+  use the stream persona user-agent.
+
 ## [1.1.0] - 2026-12-27
 
 ### Changed

@@ -94,7 +94,15 @@ fun QrScannerScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
             val delivered = remember { AtomicBoolean(false) }
             val executor = remember { Executors.newSingleThreadExecutor() }
             DisposableEffect(Unit) {
-                onDispose { executor.shutdown() }
+                onDispose {
+                    // Bound to the Activity lifecycle, so without this the
+                    // camera + ZXing analyzer keep running after leaving
+                    // the screen (battery + privacy).
+                    val _ = runCatching {
+                        ProcessCameraProvider.getInstance(context).get().unbindAll()
+                    }
+                    executor.shutdown()
+                }
             }
             Box(
                 Modifier.fillMaxSize().testTag("qr_preview"),

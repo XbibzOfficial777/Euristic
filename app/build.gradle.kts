@@ -117,6 +117,11 @@ android {
             pickFirsts += "**/libonnxruntime.so"
         }
     }
+    androidResources {
+        // App ships exactly id/en/zh-CN; library locale resources beyond
+        // those (~80 configs from AppCompat/Material/CameraX) are dead weight.
+        localeFilters += listOf("en", "in", "zh-rCN")
+    }
     lint {
         warningsAsErrors = true
         abortOnError = true
