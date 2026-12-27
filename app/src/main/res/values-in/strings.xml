@@ -542,7 +542,7 @@
     <string name="ask_done_search">Mencari dan memutar: %1$s</string>
     <string name="ask_no_song">Belum ada lagu yang diputar.</string>
     <string name="ask_now_playing">Sedang diputar: %1$s</string>
-    <string name="ask_stats">Kamu dengar %1$d menit hari ini.</string>
+    <plurals name="ask_stats"><item quantity="other">Kamu dengar %1$d menit hari ini.</item></plurals>
     <string name="ask_help">Coba: "putar &lt;lagu&gt;", "jeda", "berikutnya", "suka lagu ini", "lirik", "equalizer", "berapa menit hari ini".</string>
     <string name="ask_about">Euristic adalah pemutar musikmu: streaming, lirik, equalizer, cache, dan statistik, semua di ponsel ini.</string>
     <string name="ask_greeting_reply">Halo! Suruh aku memutar lagu atau mengontrol pemutaran.</string>

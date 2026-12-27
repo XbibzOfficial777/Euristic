@@ -134,7 +134,7 @@ fun AskScreen(
                 val minutes = (ListeningStats.today(
                     history, ZoneId.systemDefault(), LocalDate.now(),
                 ).estimatedMs / 60_000L).toInt()
-                reply(resources.getString(R.string.ask_stats, minutes))
+                reply(resources.getQuantityString(R.plurals.ask_stats, minutes, minutes))
             }
             AskIntent.NOW_PLAYING -> {
                 if (current == null) reply(noSong) else {

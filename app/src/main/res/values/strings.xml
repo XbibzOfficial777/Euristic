@@ -548,7 +548,7 @@
     <string name="ask_done_search">Searching and playing: %1$s</string>
     <string name="ask_no_song">No song is playing yet.</string>
     <string name="ask_now_playing">Now playing: %1$s</string>
-    <string name="ask_stats">You listened %1$d minutes today.</string>
+    <plurals name="ask_stats"><item quantity="one">You listened %1$d minute today.</item><item quantity="other">You listened %1$d minutes today.</item></plurals>
     <string name="ask_help">Try: "play &lt;song&gt;", "pause", "next", "like this song", "lyrics", "equalizer", "minutes listened today".</string>
     <string name="ask_about">Euristic is your music player: streaming, lyrics, equalizer, cache and stats, all on this phone.</string>
     <string name="ask_greeting_reply">Hello! Ask me to play a song or control playback.</string>
