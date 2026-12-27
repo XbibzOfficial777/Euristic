@@ -305,20 +305,6 @@ fun NowPlayingScreen(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        if (settings.lyricsOnCover && currentLyric.isNotBlank()) {
-                            Text(
-                                currentLyric,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                                    .padding(16.dp)
-                                    .clip(RoundedRectangle(14.dp))
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("np_cover_lyric"),
-                            )
-                        }
                     }
                 }
             }
@@ -336,14 +322,29 @@ fun NowPlayingScreen(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (currentLyric.isNotBlank() && !showLyrics) {
-                    Text(
-                        currentLyric,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("np_lyric_line")
-                            .semantics { contentDescription = currentLyric },
-                    )
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = currentLyric,
+                        transitionSpec = {
+                            (androidx.compose.animation.slideInVertically(
+                                animationSpec = androidx.compose.animation.core.spring(0.85f, 300f),
+                            ) { it / 2 } + androidx.compose.animation.fadeIn())
+                                .togetherWith(
+                                    androidx.compose.animation.slideOutVertically(
+                                        animationSpec = androidx.compose.animation.core.spring(0.9f, 360f),
+                                    ) { -it / 2 } + androidx.compose.animation.fadeOut(),
+                                )
+                        },
+                        label = "npLyricLine",
+                    ) { line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("np_lyric_line")
+                                .semantics { contentDescription = line },
+                        )
+                    }
                 }
             }
             IconButton(
