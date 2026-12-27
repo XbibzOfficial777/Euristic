@@ -54,3 +54,14 @@ account card + groups, Pemutaran quality card, playlist collage header,
 Now Playing full-bleed, queue, context menu, song info, ambient clock,
 lyrics + island pill). KVM screenshots are compared against the
 reference frames screen by screen.
+
+## v1.1.0 verification (2026-12-27)
+
+KVM API 35 debug build, id-ID dark default: 299 PASS / 7 WARN / 3 FAIL on
+run 52055166247; the 3 FAILs were the direct-login dump check (dialog
+testTags do not reach uiautomator dumps) while screenshots proved the
+Google/Spotify/Apple login pages open with the correct host label. The
+check now asserts the visible host. Local playback PASS (PLAYING +
+duration filled); stream playback WARN: every InnerTube client returns
+LOGIN_REQUIRED from the GitHub datacenter IP (probe runs 52045938576,
+52047313082), error banner shown instead of silent --:--.

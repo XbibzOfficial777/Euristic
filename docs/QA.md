@@ -167,3 +167,13 @@ OFF for debug. Only the release workflow builds `assembleRelease` with
 R8 full mode + minify + shrinkResources + PNG crunch ON, per-ABI +
 universal, signing v2+v3+v4 + .idsig, verified by verify-apks.py.
 Release still gates on CI + KVM green first.
+
+## v1.1.0 runs
+
+- CI debug fast build: 52054290136 success (2m20s), 52055166186 success,
+  52058106948 success. Release-mode CI before: 52052205379 (8m10s).
+- KVM debug: 52055166247 API 29 success, API 35 299 PASS/7 WARN/3 FAIL
+  (direct-login dump check, fixed); local playback PASS, stream WARN
+  (datacenter LOGIN_REQUIRED, banner shown).
+- Stream probe: 52045938576, 52047313082 — all clients bot/login gated
+  from GitHub IPs; real-network stream proof needs a residential IP.

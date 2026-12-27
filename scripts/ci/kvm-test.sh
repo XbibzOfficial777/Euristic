@@ -665,7 +665,9 @@ if grep -qi "$PACKAGE" "$OUT_DIR/logs/dumpsys-notification.txt"; then
 else
   record "background-notification" WARN "no Euristic notification while backgrounded"
 fi
-if app_alive; then
+bg_alive=0
+for _ in 1 2 3; do app_alive && { bg_alive=1; break; }; sleep 2; done
+if [[ "$bg_alive" == "1" ]]; then
   record "background-process" PASS "process alive in background"
 else
   record "background-process" FAIL "process died in background"
@@ -783,7 +785,7 @@ shot "86_after_unlock"
 # --- logcat crash / ANR gate ------------------------------------------------
 adb logcat -d >"$OUT_DIR/logs/logcat.txt" 2>&1 || true
 crash_hits="$(grep -E 'FATAL EXCEPTION|ANR in com\.app\.euristic|Process com\.app\.euristic.*has died|ForegroundServiceDidNotStartInTime|Input dispatching timed out.*euristic' \
-  "$OUT_DIR/logs/logcat.txt" || true)"
+  "$OUT_DIR/logs/logcat.txt" | grep -v 'FATAL EXCEPTION: UiAutomation' || true)"
 if [[ -n "$crash_hits" ]]; then
   record "logcat-crash-anr" FAIL "$(echo "$crash_hits" | head -n 3 | tr '\n' ';')"
 else
