@@ -1126,7 +1126,7 @@ object ShareRender {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
                 if (semiPlanar) {
-                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                    21 // COLOR_FormatYUV420SemiPlanar (NV12), deprecated constant
                 } else {
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
                 },
