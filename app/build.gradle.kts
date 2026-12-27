@@ -74,6 +74,12 @@ android {
         }
     }
 
+    // In-app language switching needs every locale in one artifact.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
     // Per-ABI APKs plus universal; disable with -PabiSplits=false for bundles.
     splits {
         abi {

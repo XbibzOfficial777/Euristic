@@ -93,22 +93,22 @@ object ArtworkEnhancer {
         return env to env.createSession(modelPath, options)
     }
 
+    /** Run one inference on an already-open [session] (created once per
+     *  enhance run by the caller and closed with `use` there). */
     private fun runModel(
-        modelPath: String,
+        env: OrtEnvironment,
+        session: OrtSession,
         input: FloatArray,
         shape: LongArray,
     ): Pair<FloatArray, LongArray> {
-        val (env, session) = session(modelPath)
-        session.use { ort ->
-            val inputName = ort.inputNames.firstOrNull() ?: error("model has no input")
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
-                ort.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result[0] as? OnnxTensor ?: error("model output is not a tensor")
-                    val buffer = output.floatBuffer
-                    val data = FloatArray(buffer.remaining())
-                    buffer.get(data)
-                    return data to output.info.shape
-                }
+        val inputName = session.inputNames.firstOrNull() ?: error("model has no input")
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
+            session.run(mapOf(inputName to tensor)).use { result ->
+                val output = result[0] as? OnnxTensor ?: error("model output is not a tensor")
+                val buffer = output.floatBuffer
+                val data = FloatArray(buffer.remaining())
+                buffer.get(data)
+                return data to output.info.shape
             }
         }
     }
@@ -129,7 +129,10 @@ object ArtworkEnhancer {
             input[w * h + i] = (((pixel shr 8) and 0xFF) - 127.5f) / 127.5f
             input[2 * w * h + i] = ((pixel and 0xFF) - 127.5f) / 127.5f
         }
-        val (alpha, _) = runModel(modelPath, input, longArrayOf(1, 3, h.toLong(), w.toLong()))
+        val (env, ortSession) = session(modelPath)
+        val (alpha, _) = ortSession.use {
+            runModel(env, it, input, longArrayOf(1, 3, h.toLong(), w.toLong()))
+        }
         val matte = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val mattePixels = IntArray(w * h)
         for (i in mattePixels.indices) {
@@ -157,33 +160,37 @@ object ArtworkEnhancer {
         val out = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val step = TILE - TILE_OVERLAP
-        var y = 0
-        while (y < source.height) {
-            var x = 0
-            val tileH = min(TILE, source.height - y)
-            while (x < source.width) {
-                val tileW = min(TILE, source.width - x)
-                val tile = Bitmap.createBitmap(source, x, y, tileW, tileH)
-                val upscaled = realEsrganTile(modelPath, tile)
-                // Crop the overlap margin (except at image edges) to hide seams.
-                val cropLeft = if (x == 0) 0 else TILE_OVERLAP / 2 * 4
-                val cropTop = if (y == 0) 0 else TILE_OVERLAP / 2 * 4
-                val drawW = min(upscaled.width - cropLeft, outW - (x * 4 + cropLeft))
-                val drawH = min(upscaled.height - cropTop, outH - (y * 4 + cropTop))
-                if (drawW > 0 && drawH > 0) {
-                    val piece = Bitmap.createBitmap(upscaled, cropLeft, cropTop, drawW, drawH)
-                    canvas.drawBitmap(piece, (x * 4 + cropLeft).toFloat(), (y * 4 + cropTop).toFloat(), null)
+        // One session for all tiles (was: a fresh optimized session per tile).
+        val (env, ortSession) = session(modelPath)
+        ortSession.use { ort ->
+            var y = 0
+            while (y < source.height) {
+                var x = 0
+                val tileH = min(TILE, source.height - y)
+                while (x < source.width) {
+                    val tileW = min(TILE, source.width - x)
+                    val tile = Bitmap.createBitmap(source, x, y, tileW, tileH)
+                    val upscaled = realEsrganTile(env, ort, tile)
+                    // Crop the overlap margin (except at image edges) to hide seams.
+                    val cropLeft = if (x == 0) 0 else TILE_OVERLAP / 2 * 4
+                    val cropTop = if (y == 0) 0 else TILE_OVERLAP / 2 * 4
+                    val drawW = min(upscaled.width - cropLeft, outW - (x * 4 + cropLeft))
+                    val drawH = min(upscaled.height - cropTop, outH - (y * 4 + cropTop))
+                    if (drawW > 0 && drawH > 0) {
+                        val piece = Bitmap.createBitmap(upscaled, cropLeft, cropTop, drawW, drawH)
+                        canvas.drawBitmap(piece, (x * 4 + cropLeft).toFloat(), (y * 4 + cropTop).toFloat(), null)
+                    }
+                    if (x + tileW >= source.width) break
+                    x += step
                 }
-                if (x + tileW >= source.width) break
-                x += step
+                if (y + tileH >= source.height) break
+                y += step
             }
-            if (y + tileH >= source.height) break
-            y += step
         }
         return out
     }
 
-    private fun realEsrganTile(modelPath: String, tile: Bitmap): Bitmap {
+    private fun realEsrganTile(env: OrtEnvironment, session: OrtSession, tile: Bitmap): Bitmap {
         val w = tile.width
         val h = tile.height
         val input = FloatArray(3 * w * h)
@@ -195,7 +202,7 @@ object ArtworkEnhancer {
             input[w * h + i] = ((pixel shr 8) and 0xFF) / 255f
             input[2 * w * h + i] = (pixel and 0xFF) / 255f
         }
-        val (data, shape) = runModel(modelPath, input, longArrayOf(1, 3, h.toLong(), w.toLong()))
+        val (data, shape) = runModel(env, session, input, longArrayOf(1, 3, h.toLong(), w.toLong()))
         val outH = if (shape.size == 4) shape[2].toInt() else h * 4
         val outW = if (shape.size == 4) shape[3].toInt() else w * 4
         val outPixels = IntArray(outW * outH)

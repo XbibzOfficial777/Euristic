@@ -1,6 +1,8 @@
 package com.app.euristic.playback
 
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
+import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import org.junit.Assert.assertEquals
@@ -234,5 +236,50 @@ class PlaybackLogicTest {
         assertEquals("a", roundTrip?.songId)
         assertEquals("Judul", roundTrip?.title)
         assertNull(ListenTogetherPayload.fromJson("{}"))
+    }
+
+    // ---- lockscreen / notification media buttons ----
+
+    @androidx.media3.common.util.UnstableApi
+    @Test
+    fun `media button repeat cycles off all one like the queue bar`() {
+        assertEquals(Player.REPEAT_MODE_ALL, MediaButtonPolicy.nextRepeatMode(Player.REPEAT_MODE_OFF))
+        assertEquals(Player.REPEAT_MODE_ONE, MediaButtonPolicy.nextRepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, MediaButtonPolicy.nextRepeatMode(Player.REPEAT_MODE_ONE))
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    @Test
+    fun `media button states map to distinct icons labels and vectors`() {
+        val repeatIcons = listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE)
+            .map { MediaButtonPolicy.repeatIcon(it) }
+        assertEquals(
+            listOf(
+                CommandButton.ICON_REPEAT_OFF,
+                CommandButton.ICON_REPEAT_ALL,
+                CommandButton.ICON_REPEAT_ONE,
+            ),
+            repeatIcons,
+        )
+        assertEquals(R.string.media_repeat_off, MediaButtonPolicy.repeatLabelRes(Player.REPEAT_MODE_OFF))
+        assertEquals(R.string.media_repeat_all, MediaButtonPolicy.repeatLabelRes(Player.REPEAT_MODE_ALL))
+        assertEquals(R.string.media_repeat_one, MediaButtonPolicy.repeatLabelRes(Player.REPEAT_MODE_ONE))
+        val repeatDrawables = listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE)
+            .map { MediaButtonPolicy.repeatDrawableRes(it) }
+        assertEquals(3, repeatDrawables.distinct().size)
+
+        assertEquals(CommandButton.ICON_SHUFFLE_ON, MediaButtonPolicy.shuffleIcon(true))
+        assertEquals(CommandButton.ICON_SHUFFLE_OFF, MediaButtonPolicy.shuffleIcon(false))
+        assertEquals(R.string.media_shuffle_on, MediaButtonPolicy.shuffleLabelRes(true))
+        assertEquals(R.string.media_shuffle_off, MediaButtonPolicy.shuffleLabelRes(false))
+        assertTrue(
+            MediaButtonPolicy.shuffleDrawableRes(true) != MediaButtonPolicy.shuffleDrawableRes(false),
+        )
+
+        assertEquals(CommandButton.ICON_HEART_FILLED, MediaButtonPolicy.favoriteIcon(true))
+        assertEquals(CommandButton.ICON_HEART_UNFILLED, MediaButtonPolicy.favoriteIcon(false))
+        assertTrue(
+            MediaButtonPolicy.favoriteDrawableRes(true) != MediaButtonPolicy.favoriteDrawableRes(false),
+        )
     }
 }

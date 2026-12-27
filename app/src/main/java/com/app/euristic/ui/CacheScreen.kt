@@ -166,15 +166,15 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Row {
                         TextButton(
                             onClick = { vm.downloads.pauseAll() },
-                            modifier = Modifier.testTag("download_pause_all"),
+                            modifier = Modifier.liquidStretch().testTag("download_pause_all"),
                         ) { Text(stringResource(R.string.download_pause_all)) }
                         TextButton(
                             onClick = { vm.downloads.resumeAll() },
-                            modifier = Modifier.testTag("download_resume_all"),
+                            modifier = Modifier.liquidStretch().testTag("download_resume_all"),
                         ) { Text(stringResource(R.string.download_resume)) }
                         TextButton(
                             onClick = { vm.downloads.cancelAll(); refresh() },
-                            modifier = Modifier.testTag("download_cancel_all"),
+                            modifier = Modifier.liquidStretch().testTag("download_cancel_all"),
                         ) { Text(stringResource(R.string.download_cancel_all)) }
                     }
                 }
@@ -246,28 +246,28 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                             DownloadState.QUEUED, DownloadState.DOWNLOADING -> {
                                 TextButton(
                                     onClick = { vm.downloads.pause(task.song.id) },
-                                    modifier = Modifier
+                                    modifier = Modifier.liquidStretch()
                                         .testTag("download_pause_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_pause)) }
                             }
                             DownloadState.PAUSED -> {
                                 TextButton(
                                     onClick = { vm.downloads.resume(task.song.id) },
-                                    modifier = Modifier
+                                    modifier = Modifier.liquidStretch()
                                         .testTag("download_resume_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_resume)) }
                             }
                             DownloadState.FAILED -> {
                                 TextButton(
                                     onClick = { vm.downloads.retry(task.song.id) },
-                                    modifier = Modifier
+                                    modifier = Modifier.liquidStretch()
                                         .testTag("download_retry_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_retry)) }
                             }
                         }
                         TextButton(
                             onClick = { vm.downloads.cancel(task.song.id); refresh() },
-                            modifier = Modifier.testTag("download_cancel_" + task.song.id),
+                            modifier = Modifier.liquidStretch().testTag("download_cancel_" + task.song.id),
                         ) { Text(stringResource(R.string.download_cancel)) }
                     }
                 }
@@ -290,7 +290,7 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text(formatBytes(vm.downloads.fileSizeBytes(song).coerceAtLeast(0L)))
                         TextButton(
                             onClick = { confirmDeleteSong = song },
-                            modifier = Modifier.testTag("download_delete_" + song.id),
+                            modifier = Modifier.liquidStretch().testTag("download_delete_" + song.id),
                         ) { Text(stringResource(R.string.download_delete)) }
                     }
                 }
@@ -416,7 +416,7 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     clear(category)
                                 }
                             },
-                            modifier = Modifier
+                            modifier = Modifier.liquidStretch()
                                 .testTag("cache_clear_" + category.name.lowercase()),
                         ) { Text(stringResource(R.string.cache_clear)) }
                     }
@@ -449,11 +449,11 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                             refresh()
                         }
                     },
-                    modifier = Modifier.testTag("download_confirm_delete"),
+                    modifier = Modifier.liquidStretch().testTag("download_confirm_delete"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteSong = null }) {
+                TextButton(onClick = { confirmDeleteSong = null }, modifier = Modifier.liquidStretch()) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -483,11 +483,11 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(
                     onClick = { clear(category); confirmCategory = null },
-                    modifier = Modifier.testTag("cache_confirm_clear"),
+                    modifier = Modifier.liquidStretch().testTag("cache_confirm_clear"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmCategory = null }) {
+                TextButton(onClick = { confirmCategory = null }, modifier = Modifier.liquidStretch()) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -509,11 +509,11 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
                             refresh()
                         }
                     },
-                    modifier = Modifier.testTag("cache_confirm_all"),
+                    modifier = Modifier.liquidStretch().testTag("cache_confirm_all"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmAll = false }) {
+                TextButton(onClick = { confirmAll = false }, modifier = Modifier.liquidStretch()) {
                     Text(stringResource(R.string.cancel))
                 }
             },

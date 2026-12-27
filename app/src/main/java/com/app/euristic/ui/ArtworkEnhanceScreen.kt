@@ -45,7 +45,7 @@ fun ArtworkEnhanceScreen(vm: AppViewModel, onBack: () -> Unit) {
     val playerState by vm.playerState.collectAsState()
     val scope = rememberCoroutineScope()
     val song = playerState.current
-    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb)
+    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     var mode by remember { mutableStateOf(EnhanceMode.CUTOUT) }
     var quality by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Bitmap?>(null) }
@@ -167,7 +167,7 @@ fun ArtworkEnhanceScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 OnDemandAssets.delete(context, asset)
                                 version++
                             },
-                            modifier = Modifier.testTag("model_delete_" + asset.id),
+                            modifier = Modifier.liquidStretch().testTag("model_delete_" + asset.id),
                         ) { Text(stringResource(R.string.delete)) }
                     } else {
                         PrimaryAction(

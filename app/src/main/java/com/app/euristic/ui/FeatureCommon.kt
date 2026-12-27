@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -76,9 +74,9 @@ internal fun FeatureScaffold(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag(testTag + "_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag(testTag + "_back")) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    CupertinoBackIcon,
                     contentDescription = stringResource(R.string.back),
                 )
             }
@@ -174,7 +172,7 @@ internal fun ChoiceChips(
                     selectedLabelColor = MaterialTheme.colorScheme.surface,
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                modifier = Modifier.testTag(testTagPrefix + "_" + value),
+                modifier = Modifier.liquidStretch().testTag(testTagPrefix + "_" + value),
             )
         }
     }
@@ -262,14 +260,14 @@ internal fun LabeledSlider(
 
 @Composable
 internal fun PrimaryAction(text: String, testTag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag(testTag)) {
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
         Text(text)
     }
 }
 
 @Composable
 internal fun SecondaryAction(text: String, testTag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag(testTag)) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
         Text(text)
     }
 }
@@ -279,11 +277,31 @@ internal fun BodyText(text: String, color: Color = MaterialTheme.colorScheme.onS
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
 }
 
+/**
+ * Artwork bitmap decoded at [maxDimensionPx] (power-of-two sample), never
+ * full-res: callers need a color seed (256), ambient/share preview (512)
+ * or an export source (1024) -- a full 1200px+ cover bitmap is ~6MB held
+ * in RAM per surface. Sample size is pure + unit-testable.
+ */
+internal fun artworkSampleSize(width: Int, height: Int, maxDimensionPx: Int): Int {
+    var sample = 1
+    while (width / (sample * 2) >= maxDimensionPx && height / (sample * 2) >= maxDimensionPx) {
+        sample *= 2
+    }
+    return sample
+}
+
 @Composable
-internal fun rememberArtworkBitmap(song: Song?, imageCacheLimitMb: Int = 256): Bitmap? {
+internal fun rememberArtworkBitmap(
+    song: Song?,
+    imageCacheLimitMb: Int = 256,
+    maxDimensionPx: Int = 512,
+): Bitmap? {
     val context = LocalContext.current
-    var bitmap by remember(song?.id, song?.artworkUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(song?.id, song?.artworkUrl) {
+    var bitmap by remember(song?.id, song?.artworkUrl, maxDimensionPx) {
+        mutableStateOf<Bitmap?>(null)
+    }
+    LaunchedEffect(song?.id, song?.artworkUrl, maxDimensionPx) {
         val url = song?.artworkUrl.orEmpty()
         bitmap = if (url.isBlank()) {
             null
@@ -293,7 +311,16 @@ internal fun rememberArtworkBitmap(song: Song?, imageCacheLimitMb: Int = 256): B
                     Http.cachedClient(context, imageCacheLimitMb)
                         .newCall(Request.Builder().url(url).build()).execute().use { response ->
                             val bytes = response.body?.bytes() ?: return@use null
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            val bounds = BitmapFactory.Options().apply {
+                                inJustDecodeBounds = true
+                            }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            val options = BitmapFactory.Options().apply {
+                                inSampleSize = artworkSampleSize(
+                                    bounds.outWidth, bounds.outHeight, maxDimensionPx,
+                                )
+                            }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         }
                 }.getOrNull()
             }

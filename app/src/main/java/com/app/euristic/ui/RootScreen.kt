@@ -20,15 +20,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -46,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +62,11 @@ import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
@@ -75,6 +80,7 @@ import compose.icons.lucideicons.SlidersHorizontal
 import compose.icons.lucideicons.Sparkles
 import compose.icons.lucideicons.Trash2
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** One-shot navigation request from MainActivity intents / deep links. */
@@ -173,10 +179,16 @@ private val RouteSaver: Saver<Route, String> = Saver(
 @Composable
 fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    // Perf (verdict 18:32, menu kaca ngelag): the root must NOT collect the
+    // whole PlayerState -- its position ticks 2x/s while playing and used to
+    // recompose the entire tree (pager pages, navbar, mini-player and any
+    // open menu/sheet) plus re-record the full-screen layerBackdrop.
+    // Root only needs the current song; position/isPlaying/progress are
+    // read in leaf composables (MiniPlayerLeaf / IslandLeaf) below.
+    val current by remember(vm) {
+        vm.playerState.map { it.current }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val message by vm.message.collectAsStateWithLifecycle()
-    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
-    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val localSongs by vm.localSongs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -384,9 +396,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ambient", "oled", "lockscreen" -> route = Route.Ambient
                     "about", "info-app" -> route = Route.About
                     "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
-                        if (playerState.queue.size < 4) {
+                        if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
-                            if (playerState.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
+                            if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
                                 vm.player.cycleRepeat()
                             }
                         }
@@ -428,7 +440,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         showNowPlaying = true
                     }
                     "queue", "queue-edit", "queue-confirm", "queue-clear" -> {
-                        if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
+                        if (vm.playerState.value.current == null) vm.play(listOf(fixtureSong()), 0)
                         fixtureQueue = when (request.fixture.lowercase()) {
                             "queue-edit" -> "edit"
                             "queue-confirm", "queue-clear" -> "confirm"
@@ -437,17 +449,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "context", "menu", "song-context" -> {
                         route = Route.Main
-                        menuSong = playerState.current ?: fixtureSong()
+                        menuSong = vm.playerState.value.current ?: fixtureSong()
                     }
                     "share" -> {
                         route = Route.Main
-                        shareSong = playerState.current ?: fixtureSong()
+                        shareSong = vm.playerState.value.current ?: fixtureSong()
                     }
                     "poster", "poster-editor", "poster-export" ->
-                        route = Route.Poster(listOf(playerState.current ?: fixtureSong()))
+                        route = Route.Poster(listOf(vm.playerState.value.current ?: fixtureSong()))
                     "info", "song-info" -> {
                         route = Route.Main
-                        infoSong = playerState.current ?: fixtureSong()
+                        infoSong = vm.playerState.value.current ?: fixtureSong()
                     }
                     "output" -> {
                         route = Route.Main
@@ -477,13 +489,19 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
     }
 
-    val current = playerState.current
     val bottomPadding = PaddingValues(
         bottom = if (current != null && !showNowPlaying) 176.dp else 104.dp,
     )
-    val lyricLine = remember(lyrics, playerState.positionMs) {
-        lyrics?.lines?.lastOrNull { it.startMs <= playerState.positionMs }?.text.orEmpty()
-    }
+    // One glass surface at a time: while a menu/sheet/dialog overlay is
+    // open, navbar + mini-player + island drop their backdrop blur/lens
+    // (tint fallback, dimmed under the overlay scrim anyway) so the open
+    // panel is the only backdrop effect on screen. This was the main
+    // menu-open jank: 6-7 simultaneous blur+lens surfaces (navbar bar,
+    // hidden accent copy, lens, search circle, mini-player, island, menu)
+    // each sampling the full-screen recorded layer.
+    val overlayOpen = menuSong != null || shareSong != null || infoSong != null ||
+        showOutput || fixtureQueue != null
+    val chromeBackdrop = if (overlayOpen) null else backdrop
 
     BackHandler(enabled = showNowPlaying || route != Route.Main) {
         when {
@@ -497,7 +515,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
     // top wash is a dynamic tint of the currently playing artwork (brown
     // after a warm cover), never a fixed maroon. Light mode stays flat.
-    val artworkBitmap = rememberArtworkBitmap(current, settings.imageCacheLimitMb)
+    val artworkBitmap = rememberArtworkBitmap(current, settings.imageCacheLimitMb, maxDimensionPx = 256)
     val artworkSeed = remember(artworkBitmap) {
         ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
     }
@@ -706,19 +724,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             }
         }
 
-        // Dynamic Island pill.
-        val islandText = when {
-            fixtureIsland -> fixtureTitle
-            lyricLine.isNotBlank() -> lyricLine
-            else -> current?.title.orEmpty()
-        }
+        // Dynamic Island pill (leaf: lyric position tick stays local).
         if ((fixtureIsland || settings.dynamicIsland) && !showNowPlaying &&
-            (current != null || fixtureIsland) && islandText.isNotBlank()
+            (current != null || fixtureIsland)
         ) {
-            DynamicIslandPill(
-                backdrop = backdrop,
-                lyricLine = islandText,
-                isPlaying = playerState.isPlaying,
+            IslandLeaf(
+                vm = vm,
+                backdrop = chromeBackdrop,
+                fixtureIsland = fixtureIsland,
+                fixtureTitle = fixtureTitle,
+                currentTitle = current?.title.orEmpty(),
                 onOpen = { if (current != null) showNowPlaying = true },
                 modifier = Modifier.align(Alignment.TopCenter)
                     .statusBarsPadding().padding(top = 6.dp, start = 84.dp, end = 84.dp),
@@ -734,22 +749,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 verticalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 if (current != null) {
-                    MiniPlayer(
-                        backdrop = backdrop,
+                    MiniPlayerLeaf(
+                        vm = vm,
+                        backdrop = chromeBackdrop,
                         song = current,
-                        isPlaying = playerState.isPlaying,
-                        resolving = playerState.resolving,
-                        progress = if (playerState.durationMs > 0)
-                            playerState.positionMs.toFloat() / playerState.durationMs else 0f,
-                        onToggle = { vm.player.togglePlayPause() },
-                        onNext = { vm.player.next() },
                         onOpen = { showNowPlaying = true },
-                        isFavorite = favorites.any { it.id == current.id },
-                        onToggleFavorite = { vm.library.toggleFavorite(current) },
                     )
                 }
                 LiquidGlassNavbar(
-                    backdrop = backdrop,
+                    backdrop = chromeBackdrop,
                     pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     selectedIndex = pagerState.currentPage,
                     onSelect = { goTab(it) },
@@ -771,6 +779,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     menuSong?.let { song ->
         SongContextMenu(
             vm = vm, song = song, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
             onDismiss = { menuSong = null },
             onOpenEqualizer = {
                 menuSong = null
@@ -889,6 +898,96 @@ private fun PlaylistRoute(
     )
 }
 
+
+/** Mini-player leaf: the only root subtree reading the 2 Hz position tick. */
+@Composable
+private fun MiniPlayerLeaf(
+    vm: AppViewModel,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    song: Song,
+    onOpen: () -> Unit,
+) {
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    MiniPlayer(
+        backdrop = backdrop,
+        song = song,
+        isPlaying = playerState.isPlaying,
+        resolving = playerState.resolving,
+        progress = if (playerState.durationMs > 0)
+            playerState.positionMs.toFloat() / playerState.durationMs else 0f,
+        onToggle = { vm.player.togglePlayPause() },
+        onNext = { vm.player.next() },
+        onOpen = onOpen,
+        isFavorite = favorites.any { it.id == song.id },
+        onToggleFavorite = { vm.library.toggleFavorite(song) },
+    )
+}
+
+/** Island leaf: lyric-line lookup on the position tick stays local. */
+@Composable
+private fun IslandLeaf(
+    vm: AppViewModel,
+    backdrop: com.kyant.backdrop.Backdrop?,
+    fixtureIsland: Boolean,
+    fixtureTitle: String,
+    currentTitle: String,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val lyricLine = remember(lyrics, playerState.positionMs) {
+        lyrics?.lines?.lastOrNull { it.startMs <= playerState.positionMs }?.text.orEmpty()
+    }
+    val islandText = when {
+        fixtureIsland -> fixtureTitle
+        lyricLine.isNotBlank() -> lyricLine
+        else -> currentTitle
+    }
+    if (islandText.isBlank()) return
+    DynamicIslandPill(
+        backdrop = backdrop,
+        lyricLine = islandText,
+        isPlaying = playerState.isPlaying,
+        onOpen = onOpen,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Cheap glass for large panels (context menu): the shared liquidGlass()
+ * runs vibrancy + 8dp blur + 18dp lens + 14dp shadow + inner shadow over
+ * the whole ~332x600dp panel, re-sampled every animation frame. A panel
+ * this size reads as glass with half the blur, a shallow lens, no
+ * vibrancy pass and a small shadow -- roughly a third of the GPU work,
+ * same look over the dimmed page. Falls back to the tint surface below
+ * API 31 / without a backdrop, exactly like liquidGlass().
+ */
+@Composable
+private fun Modifier.cheapPanelGlass(backdrop: com.kyant.backdrop.Backdrop?): Modifier {
+    if (backdrop == null || !glassEffectsSupported) {
+        return liquidGlass(backdrop = null, shape = RoundedRectangle(28.dp), chromatic = false)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val blurPx = with(density) { 4.dp.toPx() }
+    val lensHeightPx = with(density) { 6.dp.toPx() }
+    val lensAmountPx = with(density) { 8.dp.toPx() }
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { RoundedRectangle(28.dp) },
+        effects = {
+            blur(blurPx)
+            if (lensEffectsSupported) {
+                lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = false)
+            }
+        },
+        highlight = { Highlight.Default.copy(alpha = 0.4f) },
+        shadow = { Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.3f)) },
+        onDrawSurface = { drawRect(Color(0xFF101214).copy(alpha = 0.42f)) },
+    )
+}
+
 /** Floating glass song context menu, right-aligned panel over blurred page. */
 @Composable
 fun SongContextMenu(
@@ -901,25 +1000,36 @@ fun SongContextMenu(
     onPoster: () -> Unit,
     onInfo: () -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
+    reduceMotion: Boolean = false,
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
-    val liked = favorites.any { it.id == song.id }
-    val inLibrary = liked || downloads.any { it.id == song.id } ||
-        playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
-    val downloaded = downloads.any { it.id == song.id }
-    var appeared by remember { mutableStateOf(false) }
+    // Derived once per library change, not nested scans per recomposition.
+    val liked = remember(favorites, song.id) { favorites.any { it.id == song.id } }
+    val downloaded = remember(downloads, song.id) { downloads.any { it.id == song.id } }
+    val inLibrary = remember(liked, downloaded, playlists, song.id) {
+        liked || downloaded ||
+            playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
+    }
+    var appeared by remember { mutableStateOf(reduceMotion) }
     LaunchedEffect(Unit) { appeared = true }
-    val panelScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.92f,
-        animationSpec = androidx.compose.animation.core.spring(0.75f, 420f),
+    // 160ms fade+scale (reference menu timing 100-200ms). Both values are
+    // State read ONLY inside graphicsLayer below: the old .alpha(panelAlpha)
+    // modifier read alpha in composition, recomposing the whole menu panel
+    // every animation frame on top of the backdrop blur.
+    val panelScale = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.94f,
+        animationSpec = androidx.compose.animation.core.tween(
+            if (reduceMotion) 0 else 160,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
         label = "contextMenuScale",
     )
-    val panelAlpha by androidx.compose.animation.core.animateFloatAsState(
+    val panelAlpha = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(160),
+        animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 140),
         label = "contextMenuAlpha",
     )
 
@@ -939,18 +1049,13 @@ fun SongContextMenu(
             Column(
                 Modifier
                     .width(332.dp)
-                    .alpha(panelAlpha)
                     .graphicsLayer {
-                        scaleX = panelScale
-                        scaleY = panelScale
+                        alpha = panelAlpha.value
+                        scaleX = panelScale.value
+                        scaleY = panelScale.value
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
                     }
-                    .liquidGlass(
-                        backdrop,
-                        shape = RoundedRectangle(28.dp),
-                        lensAmountDp = 18f,
-                        chromatic = false,
-                    )
+                    .cheapPanelGlass(backdrop)
                     .clip(RoundedRectangle(28.dp))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -961,8 +1066,8 @@ fun SongContextMenu(
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
                 Row(
-                    Modifier.fillMaxWidth()
-                        .clickable { onInfo() }
+                    Modifier.liquidStretch().fillMaxWidth()
+                        .glassTap { onInfo() }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1015,22 +1120,28 @@ fun SongContextMenu(
                     "context_add_playlist",
                 ) { showPlaylists = !showPlaylists }
                 if (showPlaylists) {
-                    playlists.forEach { playlist ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
-                                .clickable {
-                                    vm.addSongsToPlaylist(playlist.id, listOf(song))
-                                    onDismiss()
+                    // Lazy + height-capped: a large library must not compose
+                    // every playlist row inside the menu panel (or overflow
+                    // the screen with no way to scroll).
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            Row(
+                                Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                    .glassTap {
+                                        vm.addSongsToPlaylist(playlist.id, listOf(song))
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("context_playlist_${playlist.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(playlist.name, Modifier.weight(1f), color = Color.White,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (playlist.songs.any { it.id == song.id }) {
+                                    Icon(CupertinoCheckIcon, contentDescription = stringResource(R.string.confirm),
+                                        tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .testTag("context_playlist_${playlist.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(playlist.name, Modifier.weight(1f), color = Color.White,
-                                style = MaterialTheme.typography.bodyLarge)
-                            if (playlist.songs.any { it.id == song.id }) {
-                                Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.confirm),
-                                    tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1066,7 +1177,7 @@ fun SongContextMenu(
                 ContextDivider()
                 ContextRow(LucideIcons.Info, stringResource(R.string.menu_song_info),
                     "context_info") { onInfo() }
-                ContextRow(Icons.Rounded.Share, stringResource(R.string.menu_share_song),
+                ContextRow(CupertinoShareIcon, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
@@ -1093,10 +1204,10 @@ private fun ContextMiniAction(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier
+        modifier.liquidStretch()
             .clip(RoundedRectangle(16.dp))
             .background(Color.White.copy(alpha = 0.07f))
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1120,8 +1231,8 @@ private fun ContextCheckRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
-            .clickable { onClick() }
+        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .glassTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -1130,7 +1241,7 @@ private fun ContextCheckRow(
         // so labels stay aligned under the "Ada di" eyebrow.
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             if (checked) {
-                Icon(Icons.Rounded.Check, contentDescription = label,
+                Icon(CupertinoCheckIcon, contentDescription = label,
                     tint = Color.White, modifier = Modifier.size(19.dp))
             }
         }
@@ -1153,8 +1264,8 @@ private fun ContextRow(
 ) {
     val color = if (destructive) Color(0xFFFF453A) else Color.White
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
-            .clickable { onClick() }
+        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .glassTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

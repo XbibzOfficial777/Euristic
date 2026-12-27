@@ -2,7 +2,6 @@ package com.app.euristic.ui
 
 import android.content.Intent
 import androidx.core.net.toUri
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -128,8 +127,8 @@ fun LicensesScreen(onBack: () -> Unit) {
         SectionCard {
             entries.forEach { entry ->
                 Row(
-                    Modifier.fillMaxWidth()
-                        .clickable(enabled = entry.url.isNotBlank()) {
+                    Modifier.liquidStretch(enabled = entry.url.isNotBlank()).fillMaxWidth()
+                        .glassTap(enabled = entry.url.isNotBlank()) {
                             val _ = runCatching {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, entry.url.toUri()),

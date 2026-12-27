@@ -2,7 +2,6 @@ package com.app.euristic.ui
 
 import android.media.AudioManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -277,13 +273,13 @@ fun AskScreen(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape)
+                Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { onBack() }.testTag("ask_back"),
+                    .glassTap { onBack() }.testTag("ask_back"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    CupertinoBackIcon,
                     contentDescription = stringResource(R.string.back),
                     modifier = Modifier.size(22.dp),
                 )
@@ -303,9 +299,9 @@ fun AskScreen(
             ).forEach { labelRes ->
                 val label = stringResource(labelRes)
                 Box(
-                    Modifier.clip(RoundedCornerShape(percent = 50))
+                    Modifier.liquidStretch().clip(RoundedCornerShape(percent = 50))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { handle(label) }
+                        .glassTap { handle(label) }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                         .testTag("ask_chip_$labelRes"),
                 ) {
@@ -351,7 +347,7 @@ fun AskScreen(
                     Text(
                         stringResource(R.string.ask_model_cancel),
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable { modelJob?.cancel() }
+                        modifier = Modifier.liquidStretch().glassTap { modelJob?.cancel() }
                             .padding(vertical = 4.dp)
                             .testTag("ask_model_cancel"),
                     )
@@ -374,7 +370,7 @@ fun AskScreen(
                             stringResource(R.string.ask_model_delete),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.clickable {
+                            modifier = Modifier.liquidStretch().glassTap {
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
                                         OnDemandAssets.delete(
@@ -400,7 +396,7 @@ fun AskScreen(
                     Text(
                         stringResource(R.string.ask_model_download),
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable { downloadModel() }
+                        modifier = Modifier.liquidStretch().glassTap { downloadModel() }
                             .padding(vertical = 4.dp)
                             .testTag("ask_model_download"),
                     )
@@ -465,13 +461,13 @@ fun AskScreen(
                 ),
             )
             Box(
-                Modifier.size(48.dp).clip(CircleShape)
+                Modifier.liquidStretch().size(48.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurface)
-                    .clickable { handle(input) }.testTag("ask_send"),
+                    .glassTap { handle(input) }.testTag("ask_send"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.Send,
+                    CupertinoSendIcon,
                     contentDescription = stringResource(R.string.ask_title),
                     tint = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.size(22.dp),

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Smartphone
@@ -277,7 +275,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                                 containerColor = Color.White.copy(alpha = 0.10f),
                                 labelColor = Color.White,
                             ),
-                            modifier = Modifier.testTag("sleep_$minutes"),
+                            modifier = Modifier.liquidStretch().testTag("sleep_$minutes"),
                         )
                     }
                 }
@@ -371,11 +369,11 @@ private fun OutputCard(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.fillMaxWidth()
+        modifier.liquidStretch().fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(CardGlass)
             .border(1.dp, CardEdge, RoundedCornerShape(26.dp))
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -407,7 +405,7 @@ private fun OutputCard(
             )
         }
         Icon(
-            Icons.Rounded.ChevronRight,
+            CupertinoChevronRightIcon,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.55f),
         )

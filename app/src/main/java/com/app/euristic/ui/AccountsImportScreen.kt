@@ -7,21 +7,30 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,8 +38,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,10 +57,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -73,6 +86,7 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.playlistOriginSource
 import com.app.euristic.data.toOrigin
+import com.kyant.shapes.Capsule
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
@@ -182,6 +196,18 @@ internal fun syncErrorMessageRes(code: String): Int = when (code) {
 }
 
 /**
+ * Import failure -> localized string. PlaylistImporter throws Indonesian
+ * detail messages; showing them raw leaks the wrong language in en/zh, so
+ * the UI maps the known cases and falls back to a localized generic error.
+ */
+internal fun importErrorMessageRes(message: String): Int = when {
+    message.contains("privat", ignoreCase = true) ||
+        message.contains("private", ignoreCase = true) -> R.string.import_private
+    message.contains("tidak dikenali", ignoreCase = true) -> R.string.import_link_unknown
+    else -> R.string.msg_import_failed
+}
+
+/**
  * Auto-sync status + "Sinkronkan sekarang" for one provider, shown in
  * Asal musik and reused by Pustaka. Error/unavailable states explain
  * themselves in the current locale and offer Coba lagi where retrying
@@ -193,6 +219,7 @@ internal fun ProviderSyncRow(
     connected: Boolean,
     testTagPrefix: String,
     onSyncNow: () -> Unit,
+    showSyncButton: Boolean = true,
 ) {
     val status = state?.status ?: SyncStatus.IDLE
     Column(
@@ -272,7 +299,7 @@ internal fun ProviderSyncRow(
             )
             else -> Unit
         }
-        if (connected) {
+        if (connected && showSyncButton) {
             OutlinedButton(
                 onClick = onSyncNow,
                 enabled = status != SyncStatus.SYNCING,
@@ -323,6 +350,14 @@ fun AccountsImportScreen(
     var importError by remember { mutableStateOf<String?>(null) }
     var importJob by remember { mutableStateOf<Job?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    // Disconnect always asks first (glass verification dialog); tapping
+    // Putuskan never disconnects immediately.
+    var disconnectService by remember { mutableStateOf<MusicService?>(null) }
+    // Preview row index being fixed by manual search, rows the user
+    // already replaced by hand, and whether all preview rows are shown.
+    var manualMatchIndex by remember { mutableStateOf<Int?>(null) }
+    var manualPicks by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var previewExpanded by remember { mutableStateOf(false) }
     val importer = remember(vm) { PlaylistImporter(vm.innerTube) }
 
     fun verify(service: MusicService) {
@@ -399,6 +434,8 @@ fun AccountsImportScreen(
         if (target.isBlank()) return
         importJob?.cancel()
         preview = null
+        manualPicks = emptySet()
+        previewExpanded = false
         importError = null
         progress = 0 to 0
         importJob = scope.launch {
@@ -465,13 +502,16 @@ fun AccountsImportScreen(
                             .background(serviceColor(service).copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (service == MusicService.YOUTUBE_MUSIC && avatarUrl.isNotBlank()) {
+                        if (avatarUrl.isNotBlank()) {
                             AsyncImage(
                                 model = avatarUrl,
                                 contentDescription = name,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                             )
-                        } else if (service == MusicService.YOUTUBE_MUSIC && name.isNotBlank()) {
+                        } else if (name.isNotBlank() &&
+                            status == AccountStatus.CONNECTED
+                        ) {
                             Text(
                                 name.take(1).uppercase(),
                                 style = MaterialTheme.typography.titleLarge,
@@ -514,7 +554,9 @@ fun AccountsImportScreen(
                         Text(
                             when (status) {
                                 AccountStatus.CONNECTED -> stringResource(R.string.account_connected)
-                                AccountStatus.EXPIRED -> stringResource(R.string.account_not_connected) + " · expired"
+                                AccountStatus.EXPIRED ->
+                                    stringResource(R.string.account_not_connected) +
+                                        " · " + stringResource(R.string.account_expired)
                                 AccountStatus.NOT_CONNECTED -> stringResource(R.string.account_not_connected)
                             },
                             style = MaterialTheme.typography.labelMedium,
@@ -526,6 +568,13 @@ fun AccountsImportScreen(
                             modifier = Modifier.testTag(
                                 "account_status_" + service.name.lowercase(),
                             ),
+                        )
+                    }
+                    if (status == AccountStatus.CONNECTED) {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -542,25 +591,70 @@ fun AccountsImportScreen(
                             vm.sourceFor(service), force = true, manual = true,
                         )
                     },
+                    showSyncButton = false,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { loginService = service },
-                        modifier = Modifier.weight(1f)
-                            .testTag("account_connect_" + service.name.lowercase()),
-                    ) { Text(stringResource(R.string.account_connect)) }
-                    if (status != AccountStatus.NOT_CONNECTED) {
+                if (status == AccountStatus.CONNECTED) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         OutlinedButton(
                             onClick = {
-                                AccountState.disconnect(context, vm.secureStore, service)
-                                vm.onAccountDisconnected(service)
-                                verified = verified + (service to null)
-                                accountNames = accountNames - service
-                                statusVersion++
+                                vm.syncAccount(
+                                    vm.sourceFor(service), force = true, manual = true,
+                                )
                             },
+                            enabled = syncStates[vm.sourceFor(service)]?.status !=
+                                SyncStatus.SYNCING,
+                            modifier = Modifier.weight(1f)
+                                .testTag(
+                                    "account_" + service.name.lowercase() + "_sync_now",
+                                ),
+                        ) { Text(stringResource(R.string.account_sync_playlists)) }
+                        OutlinedButton(
+                            onClick = { disconnectService = service },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
                             modifier = Modifier.weight(1f)
                                 .testTag("account_disconnect_" + service.name.lowercase()),
                         ) { Text(stringResource(R.string.account_disconnect)) }
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = Capsule(),
+                            color = Color.White,
+                            modifier = Modifier
+                                .clickable { loginService = service }
+                                .testTag("account_connect_" + service.name.lowercase()),
+                        ) {
+                            Text(
+                                stringResource(R.string.source_connect),
+                                modifier = Modifier.padding(
+                                    horizontal = 20.dp, vertical = 10.dp,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.Black,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (status == AccountStatus.EXPIRED) {
+                            OutlinedButton(
+                                onClick = { disconnectService = service },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                modifier = Modifier.testTag(
+                                    "account_disconnect_" + service.name.lowercase(),
+                                ),
+                            ) { Text(stringResource(R.string.account_disconnect)) }
+                        }
                     }
                 }
             }
@@ -568,11 +662,24 @@ fun AccountsImportScreen(
 
         SectionCard {
             Text(stringResource(R.string.import_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.import_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it },
-                label = { Text(stringResource(R.string.import_hint)) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.import_link_placeholder),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                shape = RoundedCornerShape(16.dp),
                 singleLine = false,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth().testTag("import_link"),
                 trailingIcon = {
                     IconButton(
@@ -611,13 +718,20 @@ fun AccountsImportScreen(
                     enabled = link.isNotBlank(),
                 ) { startImport() }
             }
-            importError?.let { BodyText(it, MaterialTheme.colorScheme.error) }
+            importError?.let {
+                BodyText(
+                    stringResource(importErrorMessageRes(it)),
+                    MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         preview?.let { result ->
             // Derived once per preview, not on every recompose (progress
             // ticks and link typing recompose this whole screen).
-            val previewRows = remember(result) { result.matched.take(30) }
+            val previewRows = remember(result, previewExpanded) {
+                if (previewExpanded) result.matched else result.matched.take(30)
+            }
             val previewMatchedCount = remember(result) { result.matchedCount }
             SectionCard {
                 Text(
@@ -645,22 +759,91 @@ fun AccountsImportScreen(
                         modifier = Modifier.testTag("import_duplicates"),
                     )
                 }
-                previewRows.forEach { (track, matched) ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                previewRows.forEachIndexed { index, (track, matched) ->
+                    // Not-found rows (and rows already replaced by hand)
+                    // open manual search so the user can pick a match.
+                    val canFix = matched == null || index in manualPicks
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(
+                                if (canFix) {
+                                    Modifier.clickable { manualMatchIndex = index }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(vertical = 6.dp)
+                            .testTag("import_preview_row_$index"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                track.artist,
+                                if (matched != null && index in manualPicks) {
+                                    matched.title + " — " + matched.artist
+                                } else {
+                                    track.artist
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (matched != null) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("✓", color = Color(0xFF1DB954))
+                                if (index in manualPicks) {
+                                    Text(
+                                        stringResource(R.string.import_change_match),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    stringResource(R.string.import_not_found),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        stringResource(R.string.import_search_manual),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag(
+                                            "import_manual_search_$index",
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (result.matched.size > 30) {
+                    TextButton(
+                        onClick = { previewExpanded = !previewExpanded },
+                        modifier = Modifier.testTag("import_show_all"),
+                    ) {
                         Text(
-                            if (matched != null) "✓" else stringResource(R.string.import_not_found),
-                            color = if (matched != null) {
-                                Color(0xFF1DB954)
+                            if (previewExpanded) {
+                                stringResource(R.string.import_show_less)
                             } else {
-                                MaterialTheme.colorScheme.error
+                                stringResource(
+                                    R.string.import_show_all, result.matched.size,
+                                )
                             },
                         )
                     }
@@ -680,6 +863,8 @@ fun AccountsImportScreen(
                         sourcePlaylistId = result.sourcePlaylistId,
                     )
                     preview = null
+                    manualPicks = emptySet()
+                    previewExpanded = false
                     vm.showMessageRes(
                         if (upsert.updated) R.string.msg_import_updated else R.string.msg_import_saved,
                         result.name,
@@ -690,6 +875,11 @@ fun AccountsImportScreen(
         if (settings.cacheWifiOnly) {
             BodyText(stringResource(R.string.settings_wifi_only))
         }
+        // Navbar + mini-player float above this screen (RootScreen
+        // reserves 176dp with a song playing, 104dp without;
+        // FeatureScaffold already adds 28dp). Without this the save
+        // button ends up hidden under them (verdict HP 18:28).
+        Spacer(Modifier.height(148.dp))
     }
 
     loginService?.let { service ->
@@ -706,6 +896,313 @@ fun AccountsImportScreen(
             },
             capture = { AccountSessions.capture(context, vm.secureStore, service) },
         )
+    }
+
+    disconnectService?.let { service ->
+        DisconnectDialog(
+            service = service,
+            onDismiss = { disconnectService = null },
+            onConfirm = {
+                disconnectService = null
+                AccountState.disconnect(context, vm.secureStore, service)
+                vm.onAccountDisconnected(service)
+                verified = verified + (service to null)
+                accountNames = accountNames - service
+                statusVersion++
+            },
+        )
+    }
+
+    val manualIndex = manualMatchIndex
+    val currentPreview = preview
+    if (manualIndex != null && currentPreview != null) {
+        currentPreview.matched.getOrNull(manualIndex)?.let { (track, _) ->
+            ManualMatchDialog(
+                track = track,
+                search = { query -> vm.innerTube.search(query) },
+                onDismiss = { manualMatchIndex = null },
+                onPick = { song ->
+                    preview = currentPreview.copy(
+                        matched = currentPreview.matched.mapIndexed { i, pair ->
+                            if (i == manualIndex) pair.first to song else pair
+                        },
+                    )
+                    manualPicks = manualPicks + manualIndex
+                    manualMatchIndex = null
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Glass verification before disconnecting any provider: synced/imported
+ * playlists stay in Euristic, only the session is removed. Batal keeps
+ * the connection; Putuskan (red) is the only path that disconnects.
+ */
+@Composable
+private fun DisconnectDialog(
+    service: MusicService,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .liquidGlass(backdrop = null, shape = RoundedCornerShape(28.dp))
+                .padding(22.dp)
+                .testTag("account_disconnect_dialog"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(serviceColor(service).copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        serviceIcon(service),
+                        contentDescription = service.displayName,
+                        tint = serviceColor(service),
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Text(
+                    stringResource(
+                        R.string.account_disconnect_title, service.displayName,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
+            Text(
+                stringResource(
+                    R.string.account_disconnect_body, service.displayName,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.75f),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.weight(1f)
+                        .testTag("account_disconnect_cancel"),
+                ) { Text(stringResource(R.string.cancel)) }
+                Button(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF3B30),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.weight(1f)
+                        .testTag("account_disconnect_confirm"),
+                ) { Text(stringResource(R.string.account_disconnect)) }
+            }
+        }
+    }
+}
+
+/**
+ * Manual replacement search for a not-found import row, using the same
+ * InnerTube search as the Cari tab. Picking a result swaps it into the
+ * preview; nothing is saved until Simpan sebagai playlist.
+ */
+@Composable
+private fun ManualMatchDialog(
+    track: ImportTrack,
+    search: suspend (String) -> List<Song>,
+    onDismiss: () -> Unit,
+    onPick: (Song) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember(track) { mutableStateOf(track.title + " " + track.artist) }
+    var results by remember(track) { mutableStateOf<List<Song>>(emptyList()) }
+    var searching by remember(track) { mutableStateOf(false) }
+    var searched by remember(track) { mutableStateOf(false) }
+    var failed by remember(track) { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun runSearch() {
+        val target = query.trim()
+        if (target.isBlank()) return
+        searchJob?.cancel()
+        searching = true
+        failed = false
+        searchJob = scope.launch {
+            try {
+                results = search(target)
+                searched = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed = true
+            } finally {
+                searching = false
+            }
+        }
+    }
+    LaunchedEffect(track) { runSearch() }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .liquidGlass(backdrop = null, shape = RoundedCornerShape(28.dp))
+                .padding(22.dp)
+                .testTag("import_manual_dialog"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.import_manual_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Text(
+                track.title + " — " + track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.search_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                    cursorColor = Color.White,
+                    focusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
+                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("import_manual_query"),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.weight(1f)
+                        .testTag("import_manual_cancel"),
+                ) { Text(stringResource(R.string.cancel)) }
+                Button(
+                    onClick = { runSearch() },
+                    enabled = query.isNotBlank() && !searching,
+                    modifier = Modifier.weight(1f)
+                        .testTag("import_manual_search_button"),
+                ) { Text(stringResource(R.string.search_title)) }
+            }
+            when {
+                searching -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        Modifier.size(18.dp), color = Color.White,
+                    )
+                    Text(
+                        stringResource(R.string.import_searching),
+                        color = Color.White.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                failed -> Text(
+                    stringResource(R.string.import_search_failed),
+                    color = Color(0xFFFF6961),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("import_manual_error"),
+                )
+                searched && results.isEmpty() -> Text(
+                    stringResource(R.string.search_no_results, query.trim()),
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("import_manual_empty"),
+                )
+                else -> Column(
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    results.forEachIndexed { index, song ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onPick(song) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("import_manual_result_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (song.artworkUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = song.artworkUrl,
+                                    contentDescription = song.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                )
+                            } else {
+                                Box(
+                                    Modifier.size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        serviceIcon(MusicService.YOUTUBE_MUSIC),
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    song.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    song.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

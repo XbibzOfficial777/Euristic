@@ -50,23 +50,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -93,6 +87,8 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,7 +109,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -260,22 +255,16 @@ fun NowPlayingScreen(
                 ),
             ),
         )
-        val lyricsScrim by androidx.compose.animation.core.animateFloatAsState(
+        val lyricsScrim = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (showLyrics) 1f else 0f,
             animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
             label = "lyricsScrim",
         )
-        if (lyricsScrim > 0.01f) {
-            Box(
-                Modifier.fillMaxSize()
-                    .alpha(lyricsScrim)
-                    .blur(48.dp)
-                    .background(Color.Black.copy(alpha = 0.62f)),
-            ) {
-                Artwork(song, Modifier.fillMaxSize(), corner = 0)
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f * lyricsScrim)))
-        }
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = lyricsScrim.value }
+                .background(Color.Black.copy(alpha = 0.74f)),
+        )
         Box(
             Modifier.fillMaxSize().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -295,8 +284,8 @@ fun NowPlayingScreen(
             .padding(horizontal = 24.dp, vertical = 8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.testTag("np_close")) {
-                Icon(Icons.Rounded.KeyboardArrowDown,
+            IconButton(onClick = onClose, modifier = Modifier.liquidStretch().testTag("np_close")) {
+                Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
             Column(Modifier.padding(start = 2.dp)) {
@@ -321,14 +310,14 @@ fun NowPlayingScreen(
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onOpenOutput, modifier = Modifier.testTag("np_cast")) {
+                IconButton(onClick = onOpenOutput, modifier = Modifier.liquidStretch().testTag("np_cast")) {
                     Icon(Icons.Rounded.Cast, contentDescription = stringResource(R.string.np_cast))
                 }
-                IconButton(onClick = { onShare(song) }, modifier = Modifier.testTag("np_share")) {
-                    Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.share))
+                IconButton(onClick = { onShare(song) }, modifier = Modifier.liquidStretch().testTag("np_share")) {
+                    Icon(CupertinoShareIcon, contentDescription = stringResource(R.string.share))
                 }
-                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.testTag("np_menu")) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.liquidStretch().testTag("np_menu")) {
+                    Icon(CupertinoMoreIcon, contentDescription = stringResource(R.string.more_options))
                 }
             }
         }
@@ -471,7 +460,7 @@ fun NowPlayingScreen(
                         }
                         vm.library.toggleFavorite(song)
                     },
-                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                    modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f)).testTag("np_like"),
                 ) {
                     Icon(
@@ -515,7 +504,7 @@ fun NowPlayingScreen(
                 )
                 TextButton(
                     onClick = { vm.player.retryPlayback() },
-                    modifier = Modifier.testTag("np_error_retry"),
+                    modifier = Modifier.liquidStretch().testTag("np_error_retry"),
                 ) {
                     Text(stringResource(R.string.retry))
                 }
@@ -531,7 +520,7 @@ fun NowPlayingScreen(
         ) {
             IconButton(
                 onClick = { showLyrics = !showLyrics },
-                modifier = Modifier.size(48.dp).clip(CircleShape)
+                modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
                     .background(if (showLyrics) Color.White else Color.Transparent)
                     .testTag("np_lyrics_toggle"),
             ) {
@@ -541,14 +530,14 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(26.dp),
                 )
             }
-            IconButton(onClick = { vm.player.previous() }, modifier = Modifier.testTag("np_previous")) {
+            IconButton(onClick = { vm.player.previous() }, modifier = Modifier.liquidStretch().testTag("np_previous")) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.previous),
                     tint = Color.White, modifier = Modifier.size(40.dp))
             }
             Surface(
                 shape = CircleShape, color = Color.Transparent,
-                modifier = Modifier.size(72.dp).clip(CircleShape)
-                    .clickable { vm.player.togglePlayPause() }.testTag("np_play_pause"),
+                modifier = Modifier.liquidStretch().size(72.dp).clip(CircleShape)
+                    .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     AnimatedContent(
@@ -590,11 +579,11 @@ fun NowPlayingScreen(
                     }
                 }
             }
-            IconButton(onClick = { vm.player.next() }, modifier = Modifier.testTag("np_next")) {
+            IconButton(onClick = { vm.player.next() }, modifier = Modifier.liquidStretch().testTag("np_next")) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
                     tint = Color.White, modifier = Modifier.size(40.dp))
             }
-            IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("np_equalizer")) {
+            IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
                 Icon(
                     Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.equalizer),
@@ -606,10 +595,10 @@ fun NowPlayingScreen(
         if (upNext != null) {
             Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.liquidStretch().fillMaxWidth()
                     .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f)
                     .clip(RoundedRectangle(24.dp))
-                    .clickable { showQueue = true }
+                    .glassTap { showQueue = true }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("np_up_next"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -625,7 +614,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.toggleShuffle() },
-                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                         .background(if (state.shuffle) Color.White else Color.Transparent)
                         .testTag("np_shuffle"),
                 ) {
@@ -634,7 +623,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.cycleRepeat() },
-                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                         .background(
                             if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.White
                             else Color.Transparent,
@@ -721,8 +710,8 @@ private fun AudioVideoSegment(
     )
     val fg = if (active) Color.Black else Color.White.copy(alpha = 0.75f)
     Row(
-        Modifier.clip(Capsule()).background(bg)
-            .clickable { onClick() }
+        Modifier.liquidStretch().clip(Capsule()).background(bg)
+            .glassTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -929,6 +918,34 @@ fun rememberInterpolatedPosition(basePositionMs: Long, isPlaying: Boolean, speed
     return position
 }
 
+/**
+ * Same interpolation as [rememberInterpolatedPosition] but as State, so
+ * callers can read it in a leaf/derivedState instead of recomposing a
+ * whole panel every frame.
+ */
+@Composable
+fun rememberInterpolatedPositionState(
+    basePositionMs: Long,
+    isPlaying: Boolean,
+    speed: Float,
+): State<Long> {
+    val position = remember { mutableLongStateOf(basePositionMs) }
+    LaunchedEffect(basePositionMs, isPlaying, speed) {
+        position.longValue = basePositionMs
+        if (!isPlaying) return@LaunchedEffect
+        var lastFrame = -1L
+        while (true) {
+            withFrameMillis { frame ->
+                if (lastFrame >= 0) {
+                    position.longValue += ((frame - lastFrame) * speed).toLong()
+                }
+                lastFrame = frame
+            }
+        }
+    }
+    return position
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
@@ -940,21 +957,37 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     var providerMenu by remember { mutableStateOf(false) }
-    val playerPosition = positionMs
-        ?: rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    // Perf: position is State, never read directly in this panel's body.
+    // Reading the per-frame interpolated Long here recomposed the whole
+    // lyrics panel (header + every visible line) 60x/s while playing.
+    // Only activeIndex/pauseDots (derived, change per line) and the one
+    // active KaraokeLine read it now.
+    val interpolated = rememberInterpolatedPositionState(
+        state.positionMs, state.isPlaying, state.speed,
+    )
+    val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives
     // karaoke fill / spring scroll / pause dots from a looping clock.
     // Release builds never take this branch.
     val fixtureClock = BuildConfig.DEBUG &&
         LyricsFixture.kindForSongId(song?.id.orEmpty()) != null
-    var fixtureElapsedMs by remember(song?.id) { mutableLongStateOf(0L) }
+    val fixtureElapsed = remember(song?.id) { mutableLongStateOf(0L) }
     LaunchedEffect(fixtureClock, song?.id) {
         while (fixtureClock) {
             delay(100L)
-            fixtureElapsedMs = (fixtureElapsedMs + 100L) % LyricsFixture.durationMs
+            fixtureElapsed.longValue =
+                (fixtureElapsed.longValue + 100L) % LyricsFixture.durationMs
         }
     }
-    val position = if (fixtureClock) fixtureElapsedMs else playerPosition
+    val positionState: State<Long> = remember(fixtureClock) {
+        derivedStateOf {
+            when {
+                fixtureClock -> fixtureElapsed.longValue
+                fixedPosition.value != null -> fixedPosition.value ?: 0L
+                else -> interpolated.value
+            }
+        }
+    }
     val lyricsFont: FontFamily = remember(settings.lyricsFontId) {
         runCatching { FontCatalog.fontFamily(context, settings.lyricsFontId) }.getOrNull()
             ?: EuristicFontFamily
@@ -1013,7 +1046,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             }
             Spacer(Modifier.weight(1f))
             Box {
-                TextButton(onClick = { providerMenu = true }, modifier = Modifier.testTag("lyrics_source")) {
+                TextButton(onClick = { providerMenu = true }, modifier = Modifier.liquidStretch().testTag("lyrics_source")) {
                     Text("Aa", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 }
                 DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
@@ -1022,7 +1055,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         onClick = {
                             providerMenu = false
                             song?.let { vm.loadLyrics(it) }
-                        },
+                        }, modifier = Modifier.liquidStretch()
                     )
                     LyricsRepository.providerNames.forEach { provider ->
                         DropdownMenuItem(
@@ -1030,7 +1063,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             onClick = {
                                 providerMenu = false
                                 song?.let { vm.loadLyrics(it, forceProvider = provider) }
-                            },
+                            }, modifier = Modifier.liquidStretch()
                         )
                     }
                 }
@@ -1049,7 +1082,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             lyrics == null -> EmptyState(stringResource(R.string.lyrics), stringResource(R.string.lyrics_none))
             else -> {
                 val result = lyrics ?: return@Column
-                val activeIndex = result.activeIndexAt(position)
+                val activeIndex by remember(result) {
+                    derivedStateOf { result.activeIndexAt(positionState.value) }
+                }
                 val listState = rememberLazyListState()
                 var manualUntilMs by remember { mutableLongStateOf(0L) }
                 LaunchedEffect(listState) {
@@ -1068,10 +1103,14 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         else listState.animateScrollToItem(activeIndex, offset)
                     }
                 }
-                val pauseDots = if (settings.lyricsPauseDots) {
-                    result.pauseDotsAt(position)
-                } else {
-                    null
+                val pauseDots by remember(result, settings.lyricsPauseDots) {
+                    derivedStateOf {
+                        if (settings.lyricsPauseDots) {
+                            result.pauseDotsAt(positionState.value)
+                        } else {
+                            null
+                        }
+                    }
                 }
                 LazyColumn(
                     state = listState,
@@ -1137,7 +1176,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 if (isActive && result.sync != LyricsSync.PLAIN) {
                                     KaraokeLine(
                                         line = line,
-                                        positionMs = position,
+                                        positionState = positionState,
                                         fontFamily = lyricsFont,
                                         fontSize = fontSize,
                                         textAlign = textAlign,
@@ -1192,7 +1231,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             if (result.attributionUrl.isNotBlank()) {
                                 val _ = runCatching { uriHandler.openUri(result.attributionUrl) }
                             }
-                        },
+                        }, modifier = Modifier.liquidStretch()
                     ) {
                         Text(
                             stringResource(R.string.lyrics_source, result.attribution),
@@ -1215,7 +1254,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
 @Composable
 private fun KaraokeLine(
     line: com.app.euristic.lyrics.LyricLine,
-    positionMs: Long,
+    positionState: State<Long>,
     fontFamily: FontFamily,
     fontSize: Float,
     textAlign: TextAlign,
@@ -1223,6 +1262,8 @@ private fun KaraokeLine(
     // Provider word timings, or synthetic ones for line-synced lines;
     // background-vocal words keep their timings and render dimmer.
     val words = remember(line) { line.effectiveWords() }
+    // Only this active line recomposes per frame for the word fill.
+    val positionMs = positionState.value
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = when (textAlign) {
@@ -1373,7 +1414,7 @@ fun QueueSheet(
                     if (editMode) {
                         TextButton(
                             onClick = { editMode = false; selected = emptySet() },
-                            modifier = Modifier.testTag("queue_done"),
+                            modifier = Modifier.liquidStretch().testTag("queue_done"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_done),
@@ -1384,7 +1425,7 @@ fun QueueSheet(
                     } else {
                         TextButton(
                             onClick = { showClearConfirm = true },
-                            modifier = Modifier.testTag("queue_clear"),
+                            modifier = Modifier.liquidStretch().testTag("queue_clear"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_clear),
@@ -1394,7 +1435,7 @@ fun QueueSheet(
                         }
                         TextButton(
                             onClick = { editMode = true },
-                            modifier = Modifier.testTag("queue_edit"),
+                            modifier = Modifier.liquidStretch().testTag("queue_edit"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_edit),
@@ -1441,7 +1482,7 @@ fun QueueSheet(
                         Box {
                             TextButton(
                                 onClick = { otherMenu = true },
-                                modifier = Modifier.testTag("queue_edit_menu"),
+                                modifier = Modifier.liquidStretch().testTag("queue_edit_menu"),
                             ) {
                                 Text(
                                     stringResource(R.string.queue_pick_songs),
@@ -1451,23 +1492,23 @@ fun QueueSheet(
                             DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
-                                    onClick = { selected = queue.indices.toSet(); otherMenu = false },
+                                    onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_played)) },
-                                    onClick = { selected = played.indices.toSet(); otherMenu = false },
+                                    onClick = { selected = played.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_add_playlist)) },
-                                    onClick = { otherMenu = false },
+                                    onClick = { otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_ambient)) },
-                                    onClick = { otherMenu = false; onOpenAmbient() },
+                                    onClick = { otherMenu = false; onOpenAmbient() }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) },
-                                    onClick = { otherMenu = false; showClearConfirm = true },
+                                    onClick = { otherMenu = false; showClearConfirm = true }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -1484,8 +1525,8 @@ fun QueueSheet(
                         if (played.isNotEmpty()) {
                             item {
                                 Row(
-                                    Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
-                                        .clickable { playedExpanded = !playedExpanded }
+                                    Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                        .glassTap { playedExpanded = !playedExpanded }
                                         .padding(vertical = 10.dp)
                                         .testTag("queue_played_toggle"),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1496,7 +1537,7 @@ fun QueueSheet(
                                         color = Color.White.copy(alpha = 0.75f),
                                     )
                                     Icon(
-                                        if (playedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        if (playedExpanded) CupertinoChevronUpIcon else CupertinoChevronDownIcon,
                                         contentDescription = stringResource(R.string.queue_played, played.size),
                                         tint = Color.White.copy(alpha = 0.75f),
                                         modifier = Modifier.size(20.dp),
@@ -1589,7 +1630,7 @@ fun QueueSheet(
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .liquidGlass(backdrop, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f)
+                        .liquidGlass(backdrop = null, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f)
                         .clip(RoundedRectangle(26.dp))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                         .testTag("queue_edit_bar"),
@@ -1600,12 +1641,12 @@ fun QueueSheet(
                     TextButton(
                         onClick = { vm.playAfterCurrent(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.testTag("queue_bulk_after"),
+                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_after"),
                     ) { Text(stringResource(R.string.queue_after_this)) }
                     TextButton(
                         onClick = { vm.addSongsToQueueEnd(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.testTag("queue_bulk_later"),
+                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_later"),
                     ) { Text(stringResource(R.string.queue_later)) }
                     TextButton(
                         onClick = {
@@ -1613,7 +1654,7 @@ fun QueueSheet(
                             selected = emptySet()
                         },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.testTag("queue_bulk_remove"),
+                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_remove"),
                     ) {
                         Text(stringResource(R.string.queue_remove_selected),
                             color = MaterialTheme.colorScheme.error)
@@ -1623,7 +1664,7 @@ fun QueueSheet(
                         TextButton(
                             onClick = { bulkOther = true },
                             enabled = selectedSongs.isNotEmpty(),
-                            modifier = Modifier.testTag("queue_bulk_other"),
+                            modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
                         DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }) {
                             playlists.forEach { playlist ->
@@ -1633,7 +1674,7 @@ fun QueueSheet(
                                         vm.addSongsToPlaylist(playlist.id, selectedSongs)
                                         selected = emptySet()
                                         bulkOther = false
-                                    },
+                                    }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -1664,8 +1705,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .clickable {
+                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .glassTap {
                             vm.clearQueueKeepingCurrent()
                             showClearConfirm = false
                             selected = emptySet()
@@ -1683,8 +1724,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .clickable { showClearConfirm = false }
+                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .glassTap { showClearConfirm = false }
                         .testTag("queue_clear_cancel"),
                 ) {
                     Text(
@@ -1711,7 +1752,7 @@ private fun QueueModeButton(
     Surface(
         shape = Capsule(),
         color = if (active) Color.White else Color.White.copy(alpha = 0.12f),
-        modifier = modifier.clip(Capsule()).clickable { onClick() },
+        modifier = modifier.liquidStretch().clip(Capsule()).glassTap { onClick() },
     ) {
         Row(
             Modifier.padding(vertical = 16.dp),
@@ -1755,7 +1796,8 @@ private fun QueueRow(
     var dragOffsetY by remember(index, song.id) { mutableFloatStateOf(0f) }
     val rowContent: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth()
+            Modifier.liquidStretch()
+                .fillMaxWidth()
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                 .clip(RoundedRectangle(18.dp))
@@ -1877,7 +1919,7 @@ private fun QueueRow(
             ) {
                 Icon(
                     if (direction == SwipeToDismissBoxValue.StartToEnd)
-                        Icons.Rounded.Favorite else Icons.Rounded.Close,
+                        Icons.Rounded.Favorite else CupertinoCloseIcon,
                     contentDescription = stringResource(
                         if (direction == SwipeToDismissBoxValue.StartToEnd)
                             R.string.favorite else R.string.queue_remove_selected,

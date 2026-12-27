@@ -122,8 +122,21 @@
     <string name="accounts_title">Akun</string>
     <string name="account_connected">Terhubung</string>
     <string name="account_not_connected">Belum terhubung</string>
-    <string name="account_connect">Hubungkan</string>
+    <string name="account_connect">Sambungkan</string>
     <string name="account_disconnect">Putuskan</string>
+    <string name="import_link_placeholder">Tempel link playlist…</string>
+    <string name="account_expired">Sesi kedaluwarsa</string>
+    <string name="account_sync_playlists">Sinkronkan playlist</string>
+    <string name="account_disconnect_title">Putuskan %1$s?</string>
+    <string name="account_disconnect_body">Playlist hasil sinkron dan impor tetap ada di Euristic. Hanya sesi %1$s yang dihapus dari perangkat ini, dan kamu bisa menyambungkan lagi kapan saja.</string>
+    <string name="import_link_unknown">Link tidak dikenali. Tempel link playlist Spotify, Apple Music, atau YouTube Music.</string>
+    <string name="import_search_manual">Cari manual</string>
+    <string name="import_change_match">Ubah</string>
+    <string name="import_manual_title">Cari pengganti</string>
+    <string name="import_searching">Mencari…</string>
+    <string name="import_search_failed">Pencarian gagal. Cek koneksimu, lalu coba lagi.</string>
+    <string name="import_show_all">Tampilkan semua %1$d lagu</string>
+    <string name="import_show_less">Tampilkan lebih sedikit</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_enable">Aktifkan equalizer</string>
     <string name="eq_preset">Preset</string>
@@ -727,4 +740,9 @@
     <string name="library_empty_connected">Akunmu sudah terhubung tapi belum ada playlist di sini. Sinkronkan sekarang untuk mengambilnya.</string>
     <string name="library_import_playlist">Impor playlist</string>
     <string name="msg_sync_done">%1$s tersinkron: %2$d playlist, %3$d lagu</string>
+    <string name="media_repeat_off">Ulangi mati</string>
+    <string name="media_repeat_all">Ulangi semua</string>
+    <string name="media_repeat_one">Ulangi satu</string>
+    <string name="media_shuffle_on">Acak nyala</string>
+    <string name="media_shuffle_off">Acak mati</string>
 </resources>

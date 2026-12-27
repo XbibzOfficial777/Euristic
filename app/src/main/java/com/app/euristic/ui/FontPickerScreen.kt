@@ -144,7 +144,7 @@ fun FontPickerScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 FontCatalog.delete(context, item.id)
                                 version++
                             },
-                            modifier = Modifier.testTag("font_delete_" + item.id),
+                            modifier = Modifier.liquidStretch().testTag("font_delete_" + item.id),
                         ) { Text(stringResource(R.string.delete)) }
                     }
                 }

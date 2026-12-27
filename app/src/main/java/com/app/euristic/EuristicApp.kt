@@ -56,7 +56,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
+                    .maxSizePercent(context, 0.12)
                     .build()
             }
             .diskCache {
@@ -65,7 +65,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
                     .maxSizeBytes(graph.cachePolicy().imageCacheBytes())
                     .build()
             }
-            .crossfade(true)
+            .crossfade(120)
             .build()
     }
 }

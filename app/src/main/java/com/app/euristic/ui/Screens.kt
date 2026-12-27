@@ -1,7 +1,6 @@
 package com.app.euristic.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +60,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.app.euristic.data.ListeningStats
 import java.time.LocalDate
 import java.time.ZoneId
@@ -106,7 +101,9 @@ fun HomeScreen(
     val history by vm.library.history.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val local by vm.localSongs.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val currentSongId by remember(vm) {
+        vm.playerState.map { it.current?.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val settings by vm.settings.collectAsStateWithLifecycle()
     var showStreakSheet by rememberSaveable { mutableStateOf(fixtureStreakSheet) }
     val streakState by vm.library.streak.collectAsStateWithLifecycle()
@@ -148,9 +145,9 @@ fun HomeScreen(
                     Surface(
                         shape = Capsule(),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
+                        modifier = Modifier.liquidStretch()
                             .clip(Capsule())
-                            .clickable {
+                            .glassTap {
                                 val pool = (favorites + history.map { it.song } + local)
                                     .distinctBy { it.id }
                                 if (pool.isEmpty()) {
@@ -197,9 +194,9 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                    Modifier.liquidStretch(enabled = pool.isNotEmpty()).fillMaxWidth().clip(RoundedRectangle(24.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable(enabled = pool.isNotEmpty()) { vm.play(pool.shuffled(), 0) }
+                        .glassTap(enabled = pool.isNotEmpty()) { vm.play(pool.shuffled(), 0) }
                         .padding(14.dp).testTag("home_hour_card"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -260,14 +257,14 @@ fun HomeScreen(
                     )
                     tiles.forEach { (labelRes, songs, raised) ->
                         Column(
-                            Modifier.weight(1f)
+                            Modifier.liquidStretch(enabled = songs.isNotEmpty()).weight(1f)
                                 .height(if (raised) 118.dp else 92.dp)
                                 .clip(RoundedRectangle(20.dp))
                                 .background(
                                     if (raised) Color.White
                                     else MaterialTheme.colorScheme.surfaceContainer,
                                 )
-                                .clickable(enabled = songs.isNotEmpty()) {
+                                .glassTap(enabled = songs.isNotEmpty()) {
                                     vm.play(songs.shuffled(), 0)
                                 }
                                 .padding(14.dp),
@@ -296,7 +293,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(history.take(12), key = { it.song.id }) { entry ->
-                        SongCard(entry.song, isCurrent = playerState.current?.id == entry.song.id) {
+                        SongCard(entry.song, isCurrent = currentSongId == entry.song.id) {
                             vm.play(history.map { it.song }, history.indexOf(entry))
                         }
                     }
@@ -309,7 +306,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(favorites.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id) {
                             vm.play(favorites, favorites.indexOf(song))
                         }
                     }
@@ -322,7 +319,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(local.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id) {
                             vm.play(local, local.indexOf(song))
                         }
                     }
@@ -351,7 +348,7 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = { vm.loadHome() }) { Text(stringResource(R.string.retry)) }
+                    Button(onClick = { vm.loadHome() }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.retry)) }
                 }
             }
         }
@@ -361,7 +358,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(section.songs, key = { _, song -> song.id }) { index, song ->
-                        SongCard(song, isCurrent = playerState.current?.id == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id) {
                             vm.play(section.songs, index)
                         }
                     }
@@ -378,11 +375,11 @@ fun HomeScreen(
 @Composable
 private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Unit) {
     Row(
-        modifier = Modifier
+        modifier = Modifier.liquidStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(20.dp)
             .testTag("streak_card"),
         verticalAlignment = Alignment.CenterVertically,
@@ -406,7 +403,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
             )
         }
         Icon(
-            Icons.Rounded.ChevronRight,
+            CupertinoChevronRightIcon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(24.dp),
@@ -525,10 +522,10 @@ fun SectionTitle(text: String) {
 @Composable
 fun SongCard(song: Song, isCurrent: Boolean = false, onClick: () -> Unit) {
     Column(
-        modifier = Modifier
+        modifier = Modifier.liquidStretch()
             .width(148.dp)
             .clip(RoundedRectangle(16.dp))
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(6.dp)
             .testTag("song_card_${song.id}"),
     ) {
@@ -573,7 +570,9 @@ fun SearchScreen(
     val searching by vm.searching.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val currentSongId by remember(vm) {
+        vm.playerState.map { it.current?.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(initialQuery) {
@@ -591,8 +590,8 @@ fun SearchScreen(
                 style = MaterialTheme.typography.displayMedium,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onBack, modifier = Modifier.testTag("search_back")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("search_back")) {
+                Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -605,15 +604,15 @@ fun SearchScreen(
                 onValueChange = { query = it; vm.search(it) },
                 modifier = Modifier.weight(1f).focusRequester(focusRequester).testTag("search_field"),
                 placeholder = { Text(stringResource(R.string.search_hint)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                leadingIcon = { Icon(CupertinoSearchIcon, contentDescription = null) },
                 trailingIcon = {
                     when {
                         searching -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         query.isNotEmpty() -> IconButton(
                             onClick = { query = ""; vm.search("") },
-                            modifier = Modifier.testTag("search_clear"),
+                            modifier = Modifier.liquidStretch().testTag("search_clear"),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_search))
+                            Icon(CupertinoCloseIcon, contentDescription = stringResource(R.string.clear_search))
                         }
                     }
                 },
@@ -651,10 +650,10 @@ fun SearchScreen(
                     ) {
                         rowCards.forEach { (labelRes, color, searchQuery) ->
                             Box(
-                                Modifier.weight(1f).height(112.dp)
+                                Modifier.liquidStretch().weight(1f).height(112.dp)
                                     .clip(RoundedRectangle(16.dp))
                                     .background(color)
-                                    .clickable {
+                                    .glassTap {
                                         query = searchQuery
                                         vm.search(searchQuery)
                                     }
@@ -671,9 +670,9 @@ fun SearchScreen(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onOpenAsk() }
+                        .glassTap { onOpenAsk() }
                         .padding(16.dp).testTag("search_ask_card"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -693,7 +692,7 @@ fun SearchScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                    Icon(CupertinoChevronRightIcon, contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -710,7 +709,7 @@ fun SearchScreen(
                     itemsIndexed(localResults, key = { _, s -> s.id }) { index, song ->
                         SongRow(
                             song = song,
-                            isCurrent = playerState.current?.id == song.id,
+                            isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
                             onClick = { vm.play(localResults, index) },
                             onMore = { onSongMenu(song) },
@@ -722,7 +721,7 @@ fun SearchScreen(
                     itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
                         SongRow(
                             song = song,
-                            isCurrent = playerState.current?.id == song.id,
+                            isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
                             isDownloaded = downloads.any { it.id == song.id },
                             onClick = { vm.play(results, index) },
@@ -775,11 +774,11 @@ fun LibraryScreen(
                 )
                 IconButton(
                     onClick = { showCreate = true },
-                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                    modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .testTag("library_create"),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.create_playlist))
+                    Icon(CupertinoPlusIcon, contentDescription = stringResource(R.string.create_playlist))
                 }
             }
         }
@@ -796,7 +795,7 @@ fun LibraryScreen(
                 },
                 leadingIcon = {
                     Icon(
-                        Icons.Rounded.Search, contentDescription = null,
+                        CupertinoSearchIcon, contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -854,7 +853,7 @@ fun LibraryScreen(
                     }
                     Button(
                         onClick = { vm.syncAllAccounts(force = true, manual = true) },
-                        modifier = Modifier.testTag("library_sync_all"),
+                        modifier = Modifier.liquidStretch().testTag("library_sync_all"),
                     ) { Text(stringResource(R.string.sync_now)) }
                 }
             }
@@ -864,7 +863,7 @@ fun LibraryScreen(
                 SectionTitle(stringResource(R.string.library_pinned))
                 Spacer(Modifier.height(10.dp))
                 Column(
-                    Modifier.width(132.dp).clickable { onOpenSongs("favorites", favorites) }
+                    Modifier.liquidStretch().width(132.dp).glassTap { onOpenSongs("favorites", favorites) }
                         .testTag("library_pinned_favorites"),
                 ) {
                     Box(Modifier.size(132.dp).clip(RoundedRectangle(18.dp))) {
@@ -911,7 +910,7 @@ fun LibraryScreen(
                     .padding(vertical = 6.dp),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().clickable { onOpenSongs("your", yourSongs) }
+                    Modifier.liquidStretch().fillMaxWidth().glassTap { onOpenSongs("your", yourSongs) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("library_your_songs"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -931,8 +930,8 @@ fun LibraryScreen(
                         )
                     }
                     Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(Color.White)
-                            .clickable(enabled = yourSongs.isNotEmpty()) { vm.play(yourSongs, 0) },
+                        Modifier.liquidStretch(enabled = yourSongs.isNotEmpty()).size(52.dp).clip(CircleShape).background(Color.White)
+                            .glassTap(enabled = yourSongs.isNotEmpty()) { vm.play(yourSongs, 0) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play),
@@ -986,22 +985,22 @@ fun LibraryScreen(
                             onClick = {
                                 vm.syncAllAccounts(force = true, manual = true)
                             },
-                            modifier = Modifier.testTag("library_empty_sync"),
+                            modifier = Modifier.liquidStretch().testTag("library_empty_sync"),
                         ) { Text(stringResource(R.string.sync_now)) }
                     }
                     TextButton(
                         onClick = onOpenAccounts,
-                        modifier = Modifier.testTag("library_empty_import"),
+                        modifier = Modifier.liquidStretch().testTag("library_empty_import"),
                     ) { Text(stringResource(R.string.library_import_playlist)) }
                 }
             }
         }
         items(visiblePlaylists, key = { it.id }) { playlist ->
             Row(
-                modifier = Modifier
+                modifier = Modifier.liquidStretch()
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
-                    .clickable { onOpenPlaylist(playlist) }
+                    .glassTap { onOpenPlaylist(playlist) }
                     .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag("playlist_${playlist.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1030,7 +1029,7 @@ fun LibraryScreen(
                         PlaylistSourceBadge(playlist.origin)
                     }
                 }
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = null,
+                Icon(CupertinoMoreIcon, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1055,10 +1054,10 @@ fun LibraryScreen(
                     if (newName.isNotBlank()) vm.library.createPlaylist(newName.trim())
                     newName = ""
                     showCreate = false
-                }) { Text(stringResource(R.string.create)) }
+                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreate = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showCreate = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1091,9 +1090,9 @@ fun PlaylistSourceBadge(origin: String) {
 @Composable
 private fun LibraryEntry(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
     Row(
-        modifier = Modifier
+        modifier = Modifier.liquidStretch()
             .fillMaxWidth()
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1120,7 +1119,9 @@ fun SongListScreen(
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val currentSongId by remember(vm) {
+        vm.playerState.map { it.current?.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     var sort by rememberSaveable { mutableStateOf("recent") }
     var showRename by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
@@ -1137,8 +1138,8 @@ fun SongListScreen(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("song_list_back")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("song_list_back")) {
+                Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1150,15 +1151,15 @@ fun SongListScreen(
                 ImportedPlaylistSourceBadge(playlist)
             }
             if (playlist != null) {
-                TextButton(onClick = { showRename = true }, modifier = Modifier.testTag("playlist_rename")) {
+                TextButton(onClick = { showRename = true }, modifier = Modifier.liquidStretch().testTag("playlist_rename")) {
                     Text(stringResource(R.string.rename))
                 }
-                TextButton(onClick = { showDelete = true }, modifier = Modifier.testTag("playlist_delete")) {
+                TextButton(onClick = { showDelete = true }, modifier = Modifier.liquidStretch().testTag("playlist_delete")) {
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             }
             if (songs.isNotEmpty()) {
-                Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.testTag("song_list_play")) {
+                Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.liquidStretch().testTag("song_list_play")) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.play))
@@ -1170,11 +1171,11 @@ fun SongListScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(selected = sort == "recent", onClick = { sort = "recent" },
-                label = { Text(stringResource(R.string.sort_recent)) })
+                label = { Text(stringResource(R.string.sort_recent)) }, modifier = Modifier.liquidStretch())
             FilterChip(selected = sort == "title", onClick = { sort = "title" },
-                label = { Text(stringResource(R.string.sort_title)) })
+                label = { Text(stringResource(R.string.sort_title)) }, modifier = Modifier.liquidStretch())
             FilterChip(selected = sort == "artist", onClick = { sort = "artist" },
-                label = { Text(stringResource(R.string.sort_artist)) })
+                label = { Text(stringResource(R.string.sort_artist)) }, modifier = Modifier.liquidStretch())
         }
         Spacer(Modifier.height(8.dp))
         if (songs.isEmpty()) {
@@ -1189,7 +1190,7 @@ fun SongListScreen(
                 itemsIndexed(sorted, key = { _, s -> s.id }) { index, song ->
                     SongRow(
                         song = song,
-                        isCurrent = playerState.current?.id == song.id,
+                        isCurrent = currentSongId == song.id,
                         isFavorite = favorites.any { it.id == song.id },
                         isDownloaded = downloads.any { it.id == song.id },
                         onClick = { vm.play(sorted, index) },
@@ -1214,10 +1215,10 @@ fun SongListScreen(
                 TextButton(onClick = {
                     if (renameText.isNotBlank()) vm.library.renamePlaylist(playlist.id, renameText.trim())
                     showRename = false
-                }) { Text(stringResource(R.string.confirm)) }
+                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showRename = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1231,10 +1232,10 @@ fun SongListScreen(
                     vm.library.deletePlaylist(playlist.id)
                     showDelete = false
                     onBack()
-                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { showDelete = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showDelete = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

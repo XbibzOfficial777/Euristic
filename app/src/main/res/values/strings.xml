@@ -125,6 +125,19 @@
     <string name="account_not_connected">Not connected</string>
     <string name="account_connect">Connect</string>
     <string name="account_disconnect">Disconnect</string>
+    <string name="import_link_placeholder">Paste a playlist link…</string>
+    <string name="account_expired">Session expired</string>
+    <string name="account_sync_playlists">Sync playlists</string>
+    <string name="account_disconnect_title">Disconnect %1$s?</string>
+    <string name="account_disconnect_body">Your synced and imported playlists stay in Euristic. Only the %1$s session is removed from this device, and you can connect again any time.</string>
+    <string name="import_link_unknown">Link not recognized. Paste a Spotify, Apple Music or YouTube Music playlist link.</string>
+    <string name="import_search_manual">Find manually</string>
+    <string name="import_change_match">Change</string>
+    <string name="import_manual_title">Find a replacement</string>
+    <string name="import_searching">Searching…</string>
+    <string name="import_search_failed">Search failed. Check your connection and try again.</string>
+    <string name="import_show_all">Show all · %1$d</string>
+    <string name="import_show_less">Show less</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_enable">Enable equalizer</string>
     <string name="eq_preset">Preset</string>
@@ -561,7 +574,7 @@
     <string name="diagnostics_copy">Copy diagnostics</string>
     <string name="diagnostics_copied">Diagnostics copied</string>
     <string name="diagnostics_locale">App language / locale</string>
-    <string name="menu_in_section">In</string>
+    <string name="menu_in_section">Saved in</string>
     <string name="menu_download_sub">Listen offline</string>
     <string name="playlist_source_local">Euristic playlist</string>
     <string name="playlist_source_synced">%1$s · synced %2$s</string>
@@ -717,9 +730,9 @@
     <string name="sync_syncing">Syncing account playlists…</string>
     <string name="sync_never">Account playlists have not synced yet.</string>
     <string name="sync_last">Last synced %1$s</string>
-    <string name="sync_result">%1$d playlists · %2$d songs synced</string>
+    <string name="sync_result">Synced · %1$d · %2$d</string>
     <string name="sync_empty_account">No playlists found on this account yet.</string>
-    <string name="sync_partial_failed">%1$d playlists could not be synced.</string>
+    <string name="sync_partial_failed">Could not sync · %1$d</string>
     <string name="sync_error_login_expired">Session expired. Sign in again, then sync.</string>
     <string name="sync_error_offline">No connection. Check your network, then try again.</string>
     <string name="sync_error_rate_limited">Too many requests. Wait a moment, then try again.</string>
@@ -733,4 +746,9 @@
     <string name="library_empty_connected">Your account is connected but no playlists are here yet. Sync now to pull them in.</string>
     <string name="library_import_playlist">Import playlist</string>
     <string name="msg_sync_done">%1$s synced: %2$d playlists, %3$d songs</string>
+    <string name="media_repeat_off">Repeat off</string>
+    <string name="media_repeat_all">Repeat all</string>
+    <string name="media_repeat_one">Repeat one</string>
+    <string name="media_shuffle_on">Shuffle on</string>
+    <string name="media_shuffle_off">Shuffle off</string>
 </resources>

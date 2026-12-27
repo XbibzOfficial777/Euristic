@@ -1,6 +1,7 @@
 package com.app.euristic.util
 
 import android.content.Context
+import androidx.core.content.edit
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
@@ -97,7 +98,7 @@ object AppLocale {
 
     fun cacheSettingTag(context: Context, settingTag: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_SETTING_TAG, settingTag).apply()
+            .edit { putString(KEY_SETTING_TAG, settingTag) }
     }
 
     /**

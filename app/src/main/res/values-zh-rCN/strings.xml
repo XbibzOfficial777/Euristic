@@ -124,6 +124,19 @@
     <string name="account_not_connected">未连接</string>
     <string name="account_connect">连接</string>
     <string name="account_disconnect">断开连接</string>
+    <string name="import_link_placeholder">粘贴播放列表链接…</string>
+    <string name="account_expired">登录已过期</string>
+    <string name="account_sync_playlists">同步歌单</string>
+    <string name="account_disconnect_title">断开 %1$s？</string>
+    <string name="account_disconnect_body">已同步和导入的歌单会保留在 Euristic 中。只会从此设备移除 %1$s 的登录会话，你可以随时重新连接。</string>
+    <string name="import_link_unknown">无法识别此链接。请粘贴 Spotify、Apple Music 或 YouTube Music 播放列表链接。</string>
+    <string name="import_search_manual">手动查找</string>
+    <string name="import_change_match">更换</string>
+    <string name="import_manual_title">查找替代歌曲</string>
+    <string name="import_searching">正在搜索…</string>
+    <string name="import_search_failed">搜索失败，请检查网络后重试。</string>
+    <string name="import_show_all">显示全部 %1$d 首歌曲</string>
+    <string name="import_show_less">收起</string>
     <string name="eq_title">均衡器</string>
     <string name="eq_enable">启用均衡器</string>
     <string name="eq_preset">预设</string>
@@ -555,7 +568,7 @@
     <string name="diagnostics_copy">复制诊断</string>
     <string name="diagnostics_copied">诊断已复制</string>
     <string name="diagnostics_locale">应用语言 / 区域</string>
-    <string name="menu_in_section">位于</string>
+    <string name="menu_in_section">保存在</string>
     <string name="menu_download_sub">离线收听</string>
     <string name="playlist_source_local">Euristic 播放列表</string>
     <string name="playlist_source_synced">%1$s · 已同步 %2$s</string>
@@ -727,4 +740,9 @@
     <string name="library_empty_connected">账号已连接，但这里还没有歌单。立即同步即可拉取。</string>
     <string name="library_import_playlist">导入歌单</string>
     <string name="msg_sync_done">%1$s 已同步：%2$d 个歌单，%3$d 首歌曲</string>
+    <string name="media_repeat_off">循环播放已关</string>
+    <string name="media_repeat_all">全部循环</string>
+    <string name="media_repeat_one">单曲循环</string>
+    <string name="media_shuffle_on">随机播放已开</string>
+    <string name="media_shuffle_off">随机播放已关</string>
 </resources>

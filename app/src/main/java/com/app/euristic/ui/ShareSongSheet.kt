@@ -48,7 +48,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val settings by vm.settings.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
     val scope = rememberCoroutineScope()
-    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb)
+    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }

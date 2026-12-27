@@ -52,6 +52,7 @@ import com.app.euristic.ui.LiquidGlassSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
 import com.app.euristic.ui.applyLanguageTag
+import com.app.euristic.ui.liquidStretch
 import com.google.android.material.color.DynamicColors
 
 class MainActivity : ComponentActivity() {
@@ -304,7 +305,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                         }
                     }
                 },
-                modifier = Modifier.testTag("battery_allow"),
+                modifier = Modifier.liquidStretch().testTag("battery_allow"),
             ) { Text(stringResource(R.string.battery_allow)) }
         },
         dismissButton = {
@@ -313,7 +314,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                     dismissed = true
                     vm.updateSettings { it.copy(batteryPromptShown = true) }
                 },
-                modifier = Modifier.testTag("battery_later"),
+                modifier = Modifier.liquidStretch().testTag("battery_later"),
             ) { Text(stringResource(R.string.battery_later)) }
         },
         modifier = Modifier.padding(8.dp).testTag("battery_prompt"),

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,15 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,15 +65,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import coil3.compose.AsyncImage
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
@@ -107,27 +104,6 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** Shared small pieces for Kamu / Kilas Balik / Tebak Lagu. */
-
-@Composable
-internal fun GlassIconButton(
-    icon: ImageVector,
-    description: String,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .liquidGlass(backdrop = null, shape = CircleShape, lensAmountDp = 14f)
-            .clip(CircleShape)
-            .clickable(role = Role.Button) { onClick() }
-            .semantics { role = Role.Button; contentDescription = description }
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-    }
-}
 
 @Composable
 internal fun StatCard(testTag: String, content: @Composable () -> Unit) {
@@ -166,7 +142,7 @@ internal fun StatChip(text: String, testTag: String, icon: ImageVector? = null) 
 @Composable
 internal fun AnimatedBar(fraction: Float, testTag: String, color: Color = EmberOrange) {
     val reduceMotion = LocalReduceMotion.current
-    val animated by animateFloatAsState(
+    val animated = animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
         animationSpec = if (reduceMotion) tween(0)
             else spring(dampingRatio = 0.82f, stiffness = 140f),
@@ -178,7 +154,12 @@ internal fun AnimatedBar(fraction: Float, testTag: String, color: Color = EmberO
             .testTag(testTag),
     ) {
         Box(
-            Modifier.fillMaxWidth(animated).height(10.dp).clip(Capsule())
+            Modifier.fillMaxWidth().height(10.dp)
+                .graphicsLayer {
+                    scaleX = animated.value.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .clip(Capsule())
                 .background(Brush.horizontalGradient(listOf(EmberRed, color, EmberAmber))),
         )
     }
@@ -240,7 +221,10 @@ fun YouScreen(
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val localSongs by vm.localSongs.collectAsStateWithLifecycle()
     val streakState by vm.library.streak.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val currentPlayback by remember(vm) {
+        vm.playerState.map { it.current?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+    val (currentSongId, isPlayingNow) = currentPlayback
     val settings by vm.settings.collectAsStateWithLifecycle()
 
     val zone = remember { ZoneId.systemDefault() }
@@ -299,21 +283,23 @@ fun YouScreen(
                 horizontalArrangement = Arrangement.End,
             ) {
                 GlassIconButton(
-                    Icons.AutoMirrored.Rounded.Help,
-                    stringResource(R.string.you_help), "you_help",
+                    description = stringResource(R.string.you_help),
+                    testTag = "you_help",
+                    glyph = CupertinoHelpIcon,
                 ) { onOpenAsk() }
                 Spacer(Modifier.width(10.dp))
                 GlassIconButton(
-                    Icons.Rounded.Settings,
-                    stringResource(R.string.settings_open), "you_open_settings",
+                    description = stringResource(R.string.settings_open),
+                    testTag = "you_open_settings",
+                    glyph = CupertinoSettingsIcon,
                 ) { onOpenSettings() }
             }
         }
 
         item(key = "profile") {
             Row(
-                Modifier.fillMaxWidth()
-                    .clickable { editingProfile = true }
+                Modifier.liquidStretch().fillMaxWidth()
+                    .glassTap { editingProfile = true }
                     .padding(vertical = 6.dp)
                     .semantics {
                         contentDescription = displayName
@@ -441,8 +427,8 @@ fun YouScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp))
-                            .clickable {
+                        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(18.dp))
+                            .glassTap {
                                 val songs = history.map { it.song }
                                 val index = songs.indexOfFirst { it.id == last.song.id }
                                 if (index >= 0) vm.play(songs, index) else vm.playSong(last.song)
@@ -465,7 +451,7 @@ fun YouScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (playerState.current?.id == last.song.id && playerState.isPlaying) {
+                        if (currentSongId == last.song.id && isPlayingNow) {
                             EqBars(isPlaying = true)
                             Spacer(Modifier.width(8.dp))
                         }
@@ -529,11 +515,11 @@ fun YouScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { onOpenGuess(false) },
-                        modifier = Modifier.weight(1f).testTag("you_guess_collection"),
+                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_guess_collection"),
                     ) { Text(stringResource(R.string.you_guess_collection)) }
                     OutlinedButton(
                         onClick = { onOpenGuess(true) },
-                        modifier = Modifier.weight(1f).testTag("you_guess_daily"),
+                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_guess_daily"),
                     ) { Text(stringResource(R.string.you_guess_daily)) }
                 }
             }
@@ -588,10 +574,10 @@ fun YouScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White, contentColor = EmberRed,
                     ),
-                    modifier = Modifier.testTag("you_recap_open"),
+                    modifier = Modifier.liquidStretch().testTag("you_recap_open"),
                 ) {
                     Text(stringResource(R.string.you_recap_open))
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                    Icon(CupertinoChevronRightIcon, contentDescription = null)
                 }
             }
         }
@@ -709,11 +695,11 @@ fun YouScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { showHelp = false; onOpenSettings() },
-                        modifier = Modifier.weight(1f).testTag("you_help_settings"),
+                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_help_settings"),
                     ) { Text(stringResource(R.string.settings_title)) }
                     OutlinedButton(
                         onClick = { showHelp = false; onNavigate(SettingsEntry.LICENSES) },
-                        modifier = Modifier.weight(1f).testTag("you_help_licenses"),
+                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_help_licenses"),
                     ) { Text(stringResource(R.string.settings_licenses)) }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -765,11 +751,11 @@ private fun EditProfileDialog(
         confirmButton = {
             TextButton(
                 onClick = { onSave(LocalProfile(name, handle)) },
-                modifier = Modifier.testTag("you_profile_save"),
+                modifier = Modifier.liquidStretch().testTag("you_profile_save"),
             ) { Text(stringResource(R.string.confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("you_profile_cancel")) {
+            TextButton(onClick = onDismiss, modifier = Modifier.liquidStretch().testTag("you_profile_cancel")) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -800,10 +786,10 @@ private fun BlendCard(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.weight(1f)
+                Modifier.liquidStretch().weight(1f)
                     .clip(Capsule())
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { expanded = !expanded }
+                    .glassTap { expanded = !expanded }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("you_blend_pill"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -818,10 +804,10 @@ private fun BlendCard(
                 )
             }
             Row(
-                Modifier.weight(1.25f)
+                Modifier.liquidStretch().weight(1.25f)
                     .clip(Capsule())
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { onOpenListenTogether() }
+                    .glassTap { onOpenListenTogether() }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("you_listen_together_pill"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -879,7 +865,7 @@ private fun BlendCard(
                         }
                     },
                     enabled = favorites.isNotEmpty(),
-                    modifier = Modifier.weight(1f).testTag("you_blend_share"),
+                    modifier = Modifier.liquidStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_share"),
                 ) { Text(blendShareTitle) }
                 OutlinedButton(
                     onClick = {
@@ -889,7 +875,7 @@ private fun BlendCard(
                         vm.showMessageRes(R.string.you_blend_copied)
                     },
                     enabled = favorites.isNotEmpty(),
-                    modifier = Modifier.weight(1f).testTag("you_blend_copy"),
+                    modifier = Modifier.liquidStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_copy"),
                 ) { Text(stringResource(R.string.you_blend_copy_code)) }
             }
             OutlinedTextField(
@@ -916,11 +902,11 @@ private fun BlendCard(
                         }
                     },
                     enabled = input.isNotBlank(),
-                    modifier = Modifier.weight(1f).testTag("you_blend_match"),
+                    modifier = Modifier.liquidStretch(enabled = input.isNotBlank()).weight(1f).testTag("you_blend_match"),
                 ) { Text(stringResource(R.string.you_blend_match_button)) }
                 OutlinedButton(
                     onClick = onOpenListenTogether,
-                    modifier = Modifier.weight(1f).testTag("you_blend_listen_together"),
+                    modifier = Modifier.liquidStretch().weight(1f).testTag("you_blend_listen_together"),
                 ) { Text(stringResource(R.string.settings_listen_together)) }
             }
             if (invalid) {
@@ -960,8 +946,8 @@ private fun BlendCard(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(blend.commonSongs, key = { it.id }) { song ->
                                 Column(
-                                    Modifier.width(96.dp)
-                                        .clickable { vm.playSong(song) }
+                                    Modifier.liquidStretch().width(96.dp)
+                                        .glassTap { vm.playSong(song) }
                                         .testTag("you_blend_song_${song.id}"),
                                 ) {
                                     Artwork(song, Modifier.size(96.dp), corner = 18)
@@ -980,7 +966,7 @@ private fun BlendCard(
                         }
                         Button(
                             onClick = { vm.play(blend.commonSongs, 0) },
-                            modifier = Modifier.fillMaxWidth().testTag("you_blend_play_common"),
+                            modifier = Modifier.liquidStretch().fillMaxWidth().testTag("you_blend_play_common"),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -1008,7 +994,7 @@ private fun WeekChart(
     ) {
         week.forEach { day ->
             val fraction = (day.minutes.toFloat() / maxMinutes).coerceIn(0f, 1f)
-            val animated by animateFloatAsState(
+            val animated = animateFloatAsState(
                 targetValue = fraction,
                 animationSpec = if (reduceMotion) tween(0)
                     else spring(dampingRatio = 0.8f, stiffness = 120f),
@@ -1039,7 +1025,11 @@ private fun WeekChart(
                 ) {
                     Box(
                         Modifier.fillMaxWidth(0.72f)
-                            .height((92f * animated).coerceAtLeast(5f).dp)
+                            .height(92.dp)
+                            .graphicsLayer {
+                                scaleY = (92f * animated.value).coerceAtLeast(5f) / 92f
+                                transformOrigin = TransformOrigin(0.5f, 1f)
+                            }
                             .clip(RoundedRectangle(10.dp))
                             .background(
                                 if (isToday) {
@@ -1079,7 +1069,7 @@ private fun HourHistogram(hourCounts: List<Int>, dominantHour: Int, locale: Loca
         ) {
             hourCounts.forEachIndexed { hour, count ->
                 val fraction = count.toFloat() / maxCount
-                val animated by animateFloatAsState(
+                val animated = animateFloatAsState(
                     targetValue = fraction,
                     animationSpec = if (reduceMotion) tween(0)
                         else spring(dampingRatio = 0.85f, stiffness = 160f),
@@ -1096,7 +1086,11 @@ private fun HourHistogram(hourCounts: List<Int>, dominantHour: Int, locale: Loca
                 ) {
                     Box(
                         Modifier.fillMaxWidth()
-                            .height((84f * animated).coerceAtLeast(4f).dp)
+                            .height(84.dp)
+                            .graphicsLayer {
+                                scaleY = (84f * animated.value).coerceAtLeast(4f) / 84f
+                                transformOrigin = TransformOrigin(0.5f, 1f)
+                            }
                             .clip(RoundedRectangle(4.dp))
                             .background(
                                 if (hour == dominantHour) EmberOrange

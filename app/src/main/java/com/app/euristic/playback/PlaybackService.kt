@@ -25,6 +25,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -128,6 +129,59 @@ object PlaybackRecordPolicy {
 }
 
 /**
+ * Pure lockscreen/notification button policy: which icon + label each
+ * queue-mode state shows, and the repeat cycle order. Unit-tested; the
+ * service only binds these to real [CommandButton]s. Overflow order is
+ * repeat, shuffle, favorite: Android 13+ system media controls expose
+ * exactly two overflow slots next to previous/play/next, so repeat and
+ * shuffle (the queue modes the user asked for) land there, while the
+ * heart still reaches expanded notifications, Android Auto secondary
+ * slots and other controllers as the third preference.
+ */
+@androidx.media3.common.util.UnstableApi
+object MediaButtonPolicy {
+    /** Repeat cycle, identical to the in-app queue bar: off -> all -> one. */
+    fun nextRepeatMode(current: Int): Int = when (current) {
+        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+        else -> Player.REPEAT_MODE_OFF
+    }
+
+    fun repeatIcon(repeatMode: Int): Int = when (repeatMode) {
+        Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+        Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+        else -> CommandButton.ICON_REPEAT_OFF
+    }
+
+    fun repeatLabelRes(repeatMode: Int): Int = when (repeatMode) {
+        Player.REPEAT_MODE_ALL -> R.string.media_repeat_all
+        Player.REPEAT_MODE_ONE -> R.string.media_repeat_one
+        else -> R.string.media_repeat_off
+    }
+
+    fun repeatDrawableRes(repeatMode: Int): Int = when (repeatMode) {
+        Player.REPEAT_MODE_ALL -> R.drawable.ic_media_repeat
+        Player.REPEAT_MODE_ONE -> R.drawable.ic_media_repeat_one
+        else -> R.drawable.ic_media_repeat_off
+    }
+
+    fun shuffleIcon(shuffle: Boolean): Int =
+        if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+
+    fun shuffleLabelRes(shuffle: Boolean): Int =
+        if (shuffle) R.string.media_shuffle_on else R.string.media_shuffle_off
+
+    fun shuffleDrawableRes(shuffle: Boolean): Int =
+        if (shuffle) R.drawable.ic_media_shuffle else R.drawable.ic_media_shuffle_off
+
+    fun favoriteIcon(liked: Boolean): Int =
+        if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+
+    fun favoriteDrawableRes(liked: Boolean): Int =
+        if (liked) R.drawable.ic_media_heart else R.drawable.ic_media_heart_outline
+}
+
+/**
  * Euristic playback: foreground MediaLibraryService (mediaPlayback type).
  *
  * Queue items for YouTube songs are placeholders (`euristic://stream/<id>`);
@@ -160,6 +214,7 @@ class EuristicPlaybackService : MediaLibraryService() {
     private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
     private val lastClientByVideo = ConcurrentHashMap<String, String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastMediaButtonsKey: String = ""
     private val searchCache = ConcurrentHashMap<String, List<Song>>()
 
     override fun onCreate() {
@@ -211,6 +266,8 @@ class EuristicPlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivity)
             .build()
         publishSessionExtras(exo.audioSessionId)
+        refreshMediaButtons(force = true)
+        observeFavoritesForMediaButtons()
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(CHANNEL_ID)
@@ -315,6 +372,17 @@ class EuristicPlaybackService : MediaLibraryService() {
             lastLyricLine = ""
             scheduleRecordPlay(mediaItem, reason)
             updateWidget()
+            // Heart state is per-song.
+            refreshMediaButtons()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            // Covers in-app queue-bar changes too: lockscreen follows app.
+            refreshMediaButtons()
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            refreshMediaButtons()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -436,6 +504,75 @@ class EuristicPlaybackService : MediaLibraryService() {
         )
     }
 
+    // ------------------------------------------------- media buttons
+
+    /**
+     * Lockscreen / notification / Auto buttons beyond prev-play-next:
+     * repeat (off/all/one), shuffle (on/off) and favorite heart, each
+     * showing its current state via icon + localized display name.
+     * Predefined Media3 icons let SystemUI render its own glyphs;
+     * [CommandButton.Builder.setCustomIconResId] vectors are the
+     * fallback for the pre-Android-13 notification and OEM surfaces
+     * without the predefined icon. Repeat/shuffle take the two
+     * overflow slots Android 13+ shows; the heart is third and also
+     * claims the back-secondary slot surfaces like Android Auto use.
+     */
+    private fun mediaButtons(): List<CommandButton> {
+        val exo = player
+        val repeatMode = exo?.repeatMode ?: Player.REPEAT_MODE_OFF
+        val shuffle = exo?.shuffleModeEnabled == true
+        val songId = exo?.currentMediaItem?.mediaId.orEmpty()
+        val liked = songId.isNotBlank() && library.isFavorite(songId)
+        return listOf(
+            CommandButton.Builder(MediaButtonPolicy.repeatIcon(repeatMode))
+                .setDisplayName(getString(MediaButtonPolicy.repeatLabelRes(repeatMode)))
+                .setCustomIconResId(MediaButtonPolicy.repeatDrawableRes(repeatMode))
+                .setSessionCommand(SessionCommand(COMMAND_CYCLE_REPEAT, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .build(),
+            CommandButton.Builder(MediaButtonPolicy.shuffleIcon(shuffle))
+                .setDisplayName(getString(MediaButtonPolicy.shuffleLabelRes(shuffle)))
+                .setCustomIconResId(MediaButtonPolicy.shuffleDrawableRes(shuffle))
+                .setSessionCommand(SessionCommand(COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build(),
+            CommandButton.Builder(MediaButtonPolicy.favoriteIcon(liked))
+                .setDisplayName(getString(if (liked) R.string.unfavorite else R.string.favorite))
+                .setCustomIconResId(MediaButtonPolicy.favoriteDrawableRes(liked))
+                .setSessionCommand(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .setEnabled(songId.isNotBlank())
+                .build(),
+        )
+    }
+
+    /** Broadcast new button states only when something actually changed. */
+    private fun refreshMediaButtons(force: Boolean = false) {
+        val session = mediaSession ?: return
+        val exo = player
+        val songId = exo?.currentMediaItem?.mediaId.orEmpty()
+        val key = listOf(
+            exo?.repeatMode ?: Player.REPEAT_MODE_OFF,
+            exo?.shuffleModeEnabled == true,
+            songId,
+            songId.isNotBlank() && library.isFavorite(songId),
+        ).joinToString("|")
+        if (!force && key == lastMediaButtonsKey) return
+        lastMediaButtonsKey = key
+        session.setMediaButtonPreferences(mediaButtons())
+    }
+
+    /**
+     * Heart toggled in-app (or merged by account sync) must flip the
+     * lockscreen heart too. LibraryStore is a process-wide singleton,
+     * so this flow is the same one the UI collects.
+     */
+    private fun observeFavoritesForMediaButtons() {
+        scope.launch {
+            library.favorites.collect { refreshMediaButtons() }
+        }
+    }
+
     // ---------------------------------------------------------- sleep timer
 
     /** Service-side sleep timer so it survives the UI process being killed. */
@@ -522,21 +659,29 @@ class EuristicPlaybackService : MediaLibraryService() {
         // must not be killed when the task is swiped away.
     }
 
-    private fun saveQueueState(exo: ExoPlayer) {
-        if (exo.mediaItemCount == 0) return
+    private fun persistedQueue(exo: ExoPlayer): PersistedQueue? {
+        if (exo.mediaItemCount == 0) return null
         val songs = (0 until exo.mediaItemCount).map { SongMediaItem.toSong(exo.getMediaItemAt(it)) }
-        QueueStateStore.save(
-            this,
-            PersistedQueue(
-                songs = songs,
-                index = exo.currentMediaItemIndex.coerceAtLeast(0),
-                positionMs = exo.currentPosition.coerceAtLeast(0),
-                shuffle = exo.shuffleModeEnabled,
-                repeatMode = exo.repeatMode,
-                speed = exo.playbackParameters.speed,
-                pitch = exo.playbackParameters.pitch,
-            ),
+        return PersistedQueue(
+            songs = songs,
+            index = exo.currentMediaItemIndex.coerceAtLeast(0),
+            positionMs = exo.currentPosition.coerceAtLeast(0),
+            shuffle = exo.shuffleModeEnabled,
+            repeatMode = exo.repeatMode,
+            speed = exo.playbackParameters.speed,
+            pitch = exo.playbackParameters.pitch,
         )
+    }
+
+    /** Synchronous: onDestroy/onTaskRemoved must land before scope cancel. */
+    private fun saveQueueState(exo: ExoPlayer) {
+        persistedQueue(exo)?.let { QueueStateStore.save(this, it) }
+    }
+
+    /** Tap handlers: snapshot on the player thread, write JSON on IO. */
+    private fun saveQueueStateAsync(exo: ExoPlayer) {
+        val queue = persistedQueue(exo) ?: return
+        scope.launch(Dispatchers.IO) { QueueStateStore.save(this@EuristicPlaybackService, queue) }
     }
 
     override fun onDestroy() {
@@ -566,9 +711,16 @@ class EuristicPlaybackService : MediaLibraryService() {
             val trusted = isTrustedController(controller)
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
+                // Repeat/shuffle/favorite go to every controller, not just
+                // trusted ones: OEM lockscreen/SystemUI controllers must
+                // hold the command or the button renders disabled/absent,
+                // and these are the same trust level as the transport
+                // commands every controller already gets by default.
+                .add(SessionCommand(COMMAND_CYCLE_REPEAT, Bundle.EMPTY))
+                .add(SessionCommand(COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
             if (trusted) {
                 sessionCommands
-                    .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
                     .add(SessionCommand(COMMAND_SLEEP_TIMER, Bundle.EMPTY))
                     .add(SessionCommand(COMMAND_REFRESH_LOCKSCREEN_LYRICS, Bundle.EMPTY))
             }
@@ -583,10 +735,33 @@ class EuristicPlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (!isTrustedController(controller)) {
+            val publicCommand = customCommand.customAction in PUBLIC_COMMANDS
+            if (!publicCommand && !isTrustedController(controller)) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
             }
             val result = when (customCommand.customAction) {
+                COMMAND_CYCLE_REPEAT -> {
+                    val exo = player
+                    if (exo == null) {
+                        SessionResult(SessionError.ERROR_INVALID_STATE)
+                    } else {
+                        exo.repeatMode = MediaButtonPolicy.nextRepeatMode(exo.repeatMode)
+                        saveQueueStateAsync(exo)
+                        refreshMediaButtons()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+                }
+                COMMAND_TOGGLE_SHUFFLE -> {
+                    val exo = player
+                    if (exo == null) {
+                        SessionResult(SessionError.ERROR_INVALID_STATE)
+                    } else {
+                        exo.shuffleModeEnabled = !exo.shuffleModeEnabled
+                        saveQueueStateAsync(exo)
+                        refreshMediaButtons()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+                }
                 COMMAND_TOGGLE_FAVORITE -> {
                     val song = player?.currentMediaItem?.let { SongMediaItem.toSong(it) }
                     if (song == null) {
@@ -887,6 +1062,15 @@ class EuristicPlaybackService : MediaLibraryService() {
         const val CHANNEL_ID = "euristic_playback"
         const val NOTIFICATION_ID = 1001
         const val COMMAND_TOGGLE_FAVORITE = "com.app.euristic.TOGGLE_FAVORITE"
+        const val COMMAND_CYCLE_REPEAT = "com.app.euristic.CYCLE_REPEAT"
+        const val COMMAND_TOGGLE_SHUFFLE = "com.app.euristic.TOGGLE_SHUFFLE"
+
+        /** Lockscreen-safe commands any connected controller may send. */
+        private val PUBLIC_COMMANDS = setOf(
+            COMMAND_TOGGLE_FAVORITE,
+            COMMAND_CYCLE_REPEAT,
+            COMMAND_TOGGLE_SHUFFLE,
+        )
         const val COMMAND_SLEEP_TIMER = "com.app.euristic.SLEEP_TIMER"
         const val COMMAND_REFRESH_LOCKSCREEN_LYRICS = "com.app.euristic.REFRESH_LOCKSCREEN_LYRICS"
         private const val ROOT_ID = "root"

@@ -141,9 +141,11 @@ object LyricsMotion {
         else -> 0.12f
     }
 
-    /** Blur radius in dp; the active line and its neighbour stay sharp. */
+    /** Blur radius in dp; the active line and its neighbour stay sharp.
+     *  Capped at 3dp: every blurred line is its own RenderEffect pass, and
+     *  past ~3dp the extra radius is invisible under the alpha dimming. */
     fun blurDpFor(distance: Int): Float =
-        if (distance < 2) 0f else (distance.coerceAtMost(4) * 1.2f)
+        if (distance < 2) 0f else (distance.coerceAtMost(3) * 1.0f)
 
     fun scaleFor(distance: Int): Float = if (distance <= 0) 1f else 0.96f
 }

@@ -14,7 +14,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +40,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
@@ -77,10 +78,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -100,6 +111,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -284,6 +296,534 @@ fun Modifier.liquidGlass(
 fun Color.luminanceIsDark(): Boolean =
     (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
 
+/**
+ * Liquid-glass stretch for EVERY button (verdict HP 2026-12-27 18:29:
+ * reference glass buttons are pulled and stretched by the finger, then
+ * spring back; the old Kamu header buttons were white-filled circles with
+ * a thin rainbow outline and did not move at all).
+ *
+ * [liquidStretch] is observation-only: it watches the pointer in the
+ * Initial pass and never consumes moves, so it can wrap Material
+ * Button/IconButton/TextButton/Chip, custom clickables, rows and pills
+ * alike without breaking scrolling (a scroll takeover is detected via the
+ * Final pass and the stretch springs back) or TalkBack (semantics are
+ * untouched). The one thing it does consume is the UP event after a big
+ * drag released inside the bounds, so a wide button dragged far does not
+ * fire a wrong click; a small drag never cancels the tap, and releasing
+ * outside the bounds is already cancelled by the inner clickable.
+ *
+ * Motion: press grows the surface a little with a spring, dragging
+ * stretches it asymmetrically from the touch point (transform origin =
+ * where the finger landed, perpendicular squash, slight follow
+ * translation, rubber-band resistance), release springs back with
+ * overshoot. Absolute growth is capped in dp, so small round buttons
+ * stretch dramatically while full-width rows only breathe a few percent.
+ * All animation state is read inside graphicsLayer, so drag frames never
+ * recompose. Reduce-motion removes the layer entirely (tap accuracy and
+ * the light haptic stay). Put it FIRST in a modifier chain so the whole
+ * surface (background, clip, content) stretches, not just the content.
+ */
+@Composable
+fun Modifier.liquidStretch(
+    enabled: Boolean = true,
+    maxStretch: Float = 0.24f,
+): Modifier {
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(0f) }
+    val dragX = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    val originX = remember { Animatable(0.5f) }
+    val originY = remember { Animatable(0.5f) }
+    if (!enabled) return this
+    val observed = this.pointerInput(reduceMotion) {
+        val cancelPx = maxOf(viewConfiguration.touchSlop * 3f, 44.dp.toPx())
+        val releasePx = 118.dp.toPx()
+        var tracked: PointerId? = null
+        var down = Offset.Zero
+        var maxExcursion = 0f
+        var cancelled = false
+        var crossedCancel = false
+        fun springBack() {
+            scope.launch { press.animateTo(0f, spring(0.52f, 330f)) }
+            scope.launch { dragX.animateTo(0f, spring(0.42f, 270f)) }
+            scope.launch { dragY.animateTo(0f, spring(0.42f, 270f)) }
+        }
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = if (tracked != null) {
+                    event.changes.firstOrNull { it.id == tracked }
+                } else {
+                    event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                }
+                if (change != null) {
+                    when {
+                        tracked == null && change.pressed -> {
+                            tracked = change.id
+                            down = change.position
+                            maxExcursion = 0f
+                            cancelled = false
+                            crossedCancel = false
+                            if (!reduceMotion) {
+                                scope.launch {
+                                    originX.snapTo(
+                                        (change.position.x / size.width.coerceAtLeast(1))
+                                            .coerceIn(0f, 1f),
+                                    )
+                                }
+                                scope.launch {
+                                    originY.snapTo(
+                                        (change.position.y / size.height.coerceAtLeast(1))
+                                            .coerceIn(0f, 1f),
+                                    )
+                                }
+                                scope.launch { dragX.snapTo(0f) }
+                                scope.launch { dragY.snapTo(0f) }
+                                scope.launch { press.animateTo(1f, spring(0.58f, 430f)) }
+                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        change.pressed -> {
+                            val delta = change.position - down
+                            maxExcursion = maxOf(maxExcursion, delta.getDistance())
+                            if (!crossedCancel && maxExcursion > cancelPx) {
+                                crossedCancel = true
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            if (!cancelled && maxExcursion > releasePx) {
+                                // Dragged far away: let go visually instead
+                                // of stretching across the screen (also the
+                                // scroll-away case the Final pass missed).
+                                cancelled = true
+                                if (!reduceMotion) springBack()
+                            }
+                            if (!cancelled && !reduceMotion) {
+                                // Rubber band: 1:1 near the button, resisting
+                                // as the finger pulls away from it.
+                                val nx = liquidRubber(delta.x, size.width.toFloat())
+                                val ny = liquidRubber(delta.y, size.height.toFloat())
+                                scope.launch { dragX.snapTo(nx) }
+                                scope.launch { dragY.snapTo(ny) }
+                            }
+                        }
+                        else -> {
+                            // UP / cancel of the tracked pointer. A big drag
+                            // released inside must not click; consuming the
+                            // UP in Initial stops the inner clickable (and
+                            // any parent clickable) from firing. Outside the
+                            // bounds the clickable already cancelled itself,
+                            // and consuming there would kill scroll fling.
+                            val margin = 8.dp.toPx()
+                            val inside = change.position.x in -margin..(size.width + margin) &&
+                                change.position.y in -margin..(size.height + margin)
+                            if (maxExcursion > cancelPx && inside && !cancelled) {
+                                change.consume()
+                            }
+                            tracked = null
+                            if (!reduceMotion) springBack()
+                        }
+                    }
+                }
+                // Final pass of the SAME event: if a move was consumed by
+                // someone else (scrollable ancestor, child drag), the
+                // gesture is no longer a button press — spring back and
+                // stop stretching while the list scrolls away.
+                val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                if (tracked != null && !cancelled) {
+                    val finalChange = finalEvent.changes.firstOrNull { it.id == tracked }
+                    if (finalChange != null && finalChange.pressed &&
+                        finalChange.isConsumed && maxExcursion > viewConfiguration.touchSlop
+                    ) {
+                        cancelled = true
+                        if (!reduceMotion) springBack()
+                    }
+                }
+            }
+        }
+    }
+    if (reduceMotion) return observed
+    return observed.graphicsLayer {
+        // Layer phase only: press/drag frames never recompose the button.
+        val p = press.value
+        val dx = dragX.value
+        val dy = dragY.value
+        val w = size.width.coerceAtLeast(1f)
+        val h = size.height.coerceAtLeast(1f)
+        // Cap absolute growth (~34dp) so wide rows stay subtle.
+        val capX = liquidCap(maxStretch, w, 34.dp.toPx())
+        val capY = liquidCap(maxStretch, h, 34.dp.toPx())
+        scaleX = liquidScale(p, dx, capX, dy, capY)
+        scaleY = liquidScale(p, dy, capY, dx, capX)
+        translationX = dx * minOf(10.dp.toPx(), w * 0.10f)
+        translationY = dy * minOf(10.dp.toPx(), h * 0.10f)
+        transformOrigin = TransformOrigin(originX.value, originY.value)
+    }
+}
+
+/** Rubber-band drag normalization: 1:1 near the button, resisting far away.
+ *  Result is in (-1, 1); dragging one button-width gives ~0.64. */
+internal fun liquidRubber(deltaPx: Float, sizePx: Float): Float =
+    deltaPx / (abs(deltaPx) + sizePx.coerceAtLeast(1f) * 0.55f)
+
+/** Absolute growth cap: small buttons may stretch [maxStretch], wide rows
+ *  are limited to [capPx] of growth so they only breathe. */
+internal fun liquidCap(maxStretch: Float, sizePx: Float, capPx: Float): Float =
+    minOf(maxStretch, capPx / sizePx.coerceAtLeast(1f))
+
+/** One axis of the stretch: press grow + drag stretch - perpendicular squash. */
+internal fun liquidScale(
+    press: Float,
+    drag: Float,
+    cap: Float,
+    perpendicularDrag: Float,
+    perpendicularCap: Float,
+): Float = (1f + 0.045f * press + abs(drag) * cap -
+    abs(perpendicularDrag) * perpendicularCap * 0.38f).coerceAtLeast(0.90f)
+
+/**
+ * Tap handling for custom glass buttons, replacing `.clickable` (no Material
+ * ripple on glass). Pair with [liquidStretch] first in the chain, or use
+ * [liquidStretchClickable]. Same accuracy contract: small drag still taps,
+ * big drag / scroll takeover / release outside never fires. TalkBack gets
+ * Role + onClick semantics, keyboard/DPAD gets focus + Enter/Space with a
+ * visible focus ring.
+ */
+@Composable
+fun Modifier.glassTap(
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    contentDescription: String? = null,
+    onClick: () -> Unit,
+): Modifier {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val focusColor = MaterialTheme.colorScheme.primary
+    var result = this
+        .semantics {
+            this.role = role
+            if (contentDescription != null) this.contentDescription = contentDescription
+            if (!enabled) disabled()
+            onClick {
+                if (!enabled) false else {
+                    currentOnClick()
+                    true
+                }
+            }
+        }
+        .focusable(enabled = enabled, interactionSource = interaction)
+        .onKeyEvent { event ->
+            val confirm = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                event.key == Key.Spacebar || event.key == Key.DirectionCenter
+            when {
+                !enabled || !confirm -> false
+                event.type == KeyEventType.KeyUp -> {
+                    currentOnClick()
+                    true
+                }
+                else -> true // swallow key-down so Space does not scroll
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            if (focused) {
+                val inset = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = focusColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    cornerRadius = CornerRadius(size.minDimension / 2f, size.minDimension / 2f),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+    if (enabled) {
+        result = result.pointerInput(Unit) {
+            val cancelPx = maxOf(viewConfiguration.touchSlop * 3f, 44.dp.toPx())
+            awaitPointerEventScope {
+                while (true) {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                    val downChange = downEvent.changes
+                        .firstOrNull { it.pressed && !it.previousPressed }
+                        ?: continue
+                    downChange.consume()
+                    val id = downChange.id
+                    val downPos = downChange.position
+                    var maxExcursion = 0f
+                    var cancelled = false
+                    var upPos: Offset? = null
+                    while (upPos == null) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == id } ?: continue
+                        maxExcursion = maxOf(
+                            maxExcursion,
+                            (change.position - downPos).getDistance(),
+                        )
+                        if (change.pressed) {
+                            // Do not consume moves: an ancestor scrollable
+                            // may still take over, which cancels the tap.
+                            val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                            val finalChange = finalEvent.changes
+                                .firstOrNull { it.id == id }
+                            if (finalChange != null && finalChange.isConsumed &&
+                                maxExcursion > viewConfiguration.touchSlop
+                            ) {
+                                cancelled = true
+                            }
+                        } else {
+                            upPos = change.position
+                            if (!cancelled && maxExcursion <= cancelPx) {
+                                val margin = 8.dp.toPx()
+                                val inside = upPos.x in -margin..(size.width + margin) &&
+                                    upPos.y in -margin..(size.height + margin)
+                                if (inside) {
+                                    change.consume()
+                                    currentOnClick()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return result
+}
+
+/** [liquidStretch] + [glassTap] for custom buttons built from scratch. */
+@Composable
+fun Modifier.liquidStretchClickable(
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    contentDescription: String? = null,
+    onClick: () -> Unit,
+): Modifier = this
+    .liquidStretch(enabled = enabled)
+    .glassTap(enabled = enabled, role = role, contentDescription = contentDescription, onClick = onClick)
+
+/**
+ * Glass button surface WITHOUT the rainbow chromatic rim and without a
+ * white fill (verdict 18:29): translucent tint, specular top gradient,
+ * hairline light border. With a real [backdrop] it refracts like the
+ * navbar; inside a recorded backdrop layer pass null (see [liquidGlass]).
+ */
+@Composable
+fun Modifier.glassButtonSurface(
+    shape: Shape = CircleShape,
+    backdrop: Backdrop? = null,
+): Modifier {
+    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
+    if (backdrop != null && glassEffectsSupported) {
+        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false)
+    }
+    val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.14f)
+    return this
+        .shadow(8.dp, shape)
+        .clip(shape)
+        .background(fill)
+        .background(
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.45f), Color.Transparent),
+            ),
+        )
+        .border(1.dp, borderColor, shape)
+}
+
+/**
+ * The shared round glass icon button (Kamu header help/settings, Recap
+ * share, ...): outline Cupertino glyph on translucent glass, stretchy.
+ * Pass a [glyph] for the hand-drawn outline icons or any [icon] vector
+ * (Lucide outline icons fit; filled Material icons do not).
+ */
+@Composable
+fun GlassIconButton(
+    description: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    glyph: ImageVector? = null,
+    size: Dp = 48.dp,
+    backdrop: Backdrop? = null,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .liquidStretch()
+            .size(size)
+            .glassButtonSurface(CircleShape, backdrop)
+            .glassTap(contentDescription = description) { onClick() }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        val vector = glyph ?: icon
+        if (vector != null) {
+            Icon(
+                vector,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(size * 0.48f),
+            )
+        }
+    }
+}
+
+/** Stroke-only Cupertino-style chrome icons, drawn as vectors so they can
+ *  drop into any Icon() slot. 24dp viewport, 1.9 stroke, round caps —
+ *  matching the navbar glyphs. Filled Material icons stay only where the
+ *  reference itself is filled (play/pause/skip, active heart). */
+private fun cupertinoIcon(name: String, block: PathBuilderScope.() -> Unit): ImageVector =
+    ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = SolidColor(Color.Transparent),
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) { block(PathBuilderScope(this)) }
+    }.build()
+
+/** Thin wrapper so [cupertinoIcon] blocks read like the Canvas glyph code. */
+private class PathBuilderScope(private val builder: androidx.compose.ui.graphics.vector.PathBuilder) {
+    fun moveTo(x: Float, y: Float) = builder.moveTo(x, y)
+    fun lineTo(x: Float, y: Float) = builder.lineTo(x, y)
+    fun curveTo(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) =
+        builder.curveTo(x1, y1, x2, y2, x3, y3)
+    fun arcTo(rx: Float, ry: Float, theta: Float, large: Boolean, sweep: Boolean, x: Float, y: Float) =
+        builder.arcTo(rx, ry, theta, large, sweep, x, y)
+    fun close() = builder.close()
+    fun circle(cx: Float, cy: Float, r: Float) {
+        moveTo(cx - r, cy)
+        arcTo(r, r, 0f, true, true, cx + r, cy)
+        arcTo(r, r, 0f, true, true, cx - r, cy)
+        close()
+    }
+}
+
+val CupertinoHelpIcon: ImageVector = cupertinoIcon("cupertino_help") {
+    circle(12f, 12f, 8.6f)
+    // Question mark: open arc into a short stem, dot below.
+    moveTo(9.4f, 9.2f)
+    curveTo(9.6f, 7.6f, 11f, 6.8f, 12.2f, 6.9f)
+    curveTo(13.8f, 7f, 14.8f, 8.1f, 14.6f, 9.5f)
+    curveTo(14.4f, 10.9f, 12.2f, 11.2f, 12.1f, 13.2f)
+    moveTo(12.1f, 16.4f)
+    lineTo(12.1f, 16.5f)
+}
+
+val CupertinoSettingsIcon: ImageVector = cupertinoIcon("cupertino_settings") {
+    // Gear outline: 8 teeth as a smoothed alternating-radius polygon.
+    val teeth = 8
+    val steps = teeth * 12
+    for (i in 0..steps) {
+        val angle = i.toFloat() / steps * (2f * Math.PI.toFloat())
+        val wave = sin(angle * teeth)
+        val radius = 7.9f + 1.5f * wave / (0.35f + abs(wave))
+        val x = 12f + radius * kotlin.math.cos(angle)
+        val y = 12f + radius * sin(angle)
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+    circle(12f, 12f, 3.1f)
+}
+
+val CupertinoShareIcon: ImageVector = cupertinoIcon("cupertino_share") {
+    // Box with an arrow rising out of it (iOS share).
+    moveTo(12f, 3.4f)
+    lineTo(12f, 14.6f)
+    moveTo(7.6f, 7.4f)
+    lineTo(12f, 3.2f)
+    lineTo(16.4f, 7.4f)
+    moveTo(5.4f, 10.4f)
+    lineTo(5.4f, 19.4f)
+    curveTo(5.4f, 20.2f, 6f, 20.8f, 6.9f, 20.8f)
+    lineTo(17.1f, 20.8f)
+    curveTo(18f, 20.8f, 18.6f, 20.2f, 18.6f, 19.4f)
+    lineTo(18.6f, 10.4f)
+}
+
+val CupertinoBackIcon: ImageVector = cupertinoIcon("cupertino_back") {
+    moveTo(14.6f, 4.8f)
+    lineTo(7.8f, 12f)
+    lineTo(14.6f, 19.2f)
+}
+
+val CupertinoChevronRightIcon: ImageVector = cupertinoIcon("cupertino_chevron_right") {
+    moveTo(9.4f, 4.8f)
+    lineTo(16.2f, 12f)
+    lineTo(9.4f, 19.2f)
+}
+
+val CupertinoChevronLeftIcon: ImageVector = cupertinoIcon("cupertino_chevron_left") {
+    moveTo(14.6f, 4.8f)
+    lineTo(7.8f, 12f)
+    lineTo(14.6f, 19.2f)
+}
+
+val CupertinoChevronDownIcon: ImageVector = cupertinoIcon("cupertino_chevron_down") {
+    moveTo(4.8f, 9.4f)
+    lineTo(12f, 16.2f)
+    lineTo(19.2f, 9.4f)
+}
+
+val CupertinoChevronUpIcon: ImageVector = cupertinoIcon("cupertino_chevron_up") {
+    moveTo(4.8f, 14.6f)
+    lineTo(12f, 7.8f)
+    lineTo(19.2f, 14.6f)
+}
+
+val CupertinoCloseIcon: ImageVector = cupertinoIcon("cupertino_close") {
+    moveTo(6.2f, 6.2f)
+    lineTo(17.8f, 17.8f)
+    moveTo(17.8f, 6.2f)
+    lineTo(6.2f, 17.8f)
+}
+
+val CupertinoPlusIcon: ImageVector = cupertinoIcon("cupertino_plus") {
+    moveTo(12f, 5f)
+    lineTo(12f, 19f)
+    moveTo(5f, 12f)
+    lineTo(19f, 12f)
+}
+
+val CupertinoSearchIcon: ImageVector = cupertinoIcon("cupertino_search") {
+    circle(10.6f, 10.6f, 6.4f)
+    moveTo(15.4f, 15.4f)
+    lineTo(20.4f, 20.4f)
+}
+
+val CupertinoCheckIcon: ImageVector = cupertinoIcon("cupertino_check") {
+    moveTo(4.6f, 12.6f)
+    lineTo(9.6f, 17.4f)
+    lineTo(19.4f, 6.8f)
+}
+
+val CupertinoMoreIcon: ImageVector = cupertinoIcon("cupertino_more") {
+    // Three outline dots (ellipsis), horizontal.
+    circle(5f, 12f, 1.7f)
+    circle(12f, 12f, 1.7f)
+    circle(19f, 12f, 1.7f)
+}
+
+val CupertinoSendIcon: ImageVector = cupertinoIcon("cupertino_send") {
+    // Paper plane outline.
+    moveTo(20.6f, 3.6f)
+    lineTo(10.8f, 13.4f)
+    moveTo(20.6f, 3.6f)
+    lineTo(14.2f, 20.4f)
+    lineTo(10.8f, 13.4f)
+    lineTo(3.6f, 10f)
+    close()
+}
+
 @Composable
 fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
     Box(
@@ -319,19 +859,12 @@ fun SongRow(
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
 ) {
-    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val rowPressed by rowInteraction.collectIsPressedAsState()
-    val rowScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (rowPressed) 0.98f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(0.7f, 420f),
-        label = "songRowPress",
-    )
     Row(
         modifier = modifier
+            .liquidStretch()
             .fillMaxWidth()
-            .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
             .clip(RoundedRectangle(16.dp))
-            .clickable(interactionSource = rowInteraction, indication = null) { onClick() }
+            .glassTap { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -370,8 +903,8 @@ fun SongRow(
             Spacer(Modifier.width(6.dp))
         }
         if (onMore != null) {
-            IconButton(onClick = onMore, modifier = Modifier.testTag("song_more_${song.id}")) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+            IconButton(onClick = onMore, modifier = Modifier.liquidStretch().testTag("song_more_${song.id}")) {
+                Icon(CupertinoMoreIcon, contentDescription = stringResource(R.string.more_options))
             }
         }
     }
@@ -697,11 +1230,11 @@ fun LiquidGlassNavbar(
         // Separate circular glass search button, diameter = bar height.
         Box(
             modifier = Modifier
+                .liquidStretch()
                 .size(barHeight)
                 .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false)
                 .clip(CircleShape)
-                .clickable(role = Role.Button) { onSearch() }
-                .semantics { contentDescription = searchLabel }
+                .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
@@ -981,11 +1514,11 @@ fun MiniPlayer(
     onToggleFavorite: () -> Unit = {},
 ) {
     Column(
-        modifier = modifier
+        modifier = modifier.liquidStretch()
             .fillMaxWidth()
             .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false)
             .clip(Capsule())
-            .clickable { onOpen() }
+            .glassTap { onOpen() }
             .testTag("mini_player"),
     ) {
         Row(
@@ -1002,7 +1535,7 @@ fun MiniPlayer(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("mini_player_favorite")) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.liquidStretch().testTag("mini_player_favorite")) {
                 Icon(
                     if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = stringResource(
@@ -1015,7 +1548,7 @@ fun MiniPlayer(
             if (resolving) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
-                IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
+                IconButton(onClick = onToggle, modifier = Modifier.liquidStretch().testTag("mini_player_toggle")) {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
@@ -1024,7 +1557,7 @@ fun MiniPlayer(
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
+            IconButton(onClick = onNext, modifier = Modifier.liquidStretch().testTag("mini_player_next")) {
                 Icon(
                     Icons.Rounded.SkipNext,
                     contentDescription = stringResource(R.string.next),
@@ -1083,13 +1616,13 @@ fun DynamicIslandPill(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
+        modifier = modifier.liquidStretch()
             .liquidGlass(
                 backdrop, shape = LensShape, lensAmountDp = 14f,
                 tint = Color.Black.copy(alpha = 0.88f),
             )
             .clip(Capsule())
-            .clickable { onOpen() }
+            .glassTap { onOpen() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag("dynamic_island"),
         verticalAlignment = Alignment.CenterVertically,

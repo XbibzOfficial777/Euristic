@@ -133,7 +133,7 @@ fun JapaneseLyricsScreen(vm: AppViewModel, onBack: () -> Unit) {
                             dictionaryReady = false
                             tokenizerReady = false
                         },
-                        modifier = Modifier.testTag("japanese_delete"),
+                        modifier = Modifier.liquidStretch().testTag("japanese_delete"),
                     ) { Text(stringResource(R.string.delete)) }
                 }
             }

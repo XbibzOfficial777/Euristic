@@ -74,6 +74,8 @@ import com.app.euristic.share.PosterState
 import com.app.euristic.share.ShareRender
 import com.app.euristic.util.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
@@ -89,7 +91,12 @@ fun PosterEditorScreen(
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
-    val playerState by vm.playerState.collectAsState()
+    // Queue/current only: collecting whole PlayerState recomposed the
+    // editor on every 2 Hz position tick while a song played.
+    val playerQueue by remember(vm) {
+        vm.playerState.map { it.current to it.queue }.distinctUntilChanged()
+    }.collectAsState(initial = null to emptyList())
+    val (playerCurrent, playerQueueSongs) = playerQueue
     val history by vm.library.history.collectAsState()
     val favorites by vm.library.favorites.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -99,8 +106,8 @@ fun PosterEditorScreen(
         // on an empty canvas: pad with queue/history/favorites (real songs,
         // replaceable in the Songs tool, exported exactly as previewed).
         val seedSongs = (
-            initialSongs.ifEmpty { listOfNotNull(playerState.current) } +
-                playerState.queue +
+            initialSongs.ifEmpty { listOfNotNull(playerCurrent) } +
+                playerQueueSongs +
                 history.map { it.song } +
                 favorites
             ).distinctBy { it.id }.take(6)
@@ -122,17 +129,21 @@ fun PosterEditorScreen(
         state = next
     }
 
-    val transition = rememberInfiniteTransition(label = "poster_float")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(
-            tween(if (paused || settings.reduceMotion) 1 else 5200, easing = LinearEasing),
-            RepeatMode.Restart,
-        ),
-        label = "poster_phase",
-    )
-    val floatPhase = if (paused || settings.reduceMotion) 0f else phase
+    val floatPhase: androidx.compose.runtime.State<Float> =
+        if (paused || settings.reduceMotion) {
+            remember { mutableFloatStateOf(0f) }
+        } else {
+            val transition = rememberInfiniteTransition(label = "poster_float")
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = (Math.PI * 2).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    tween(5200, easing = LinearEasing),
+                    RepeatMode.Restart,
+                ),
+                label = "poster_phase",
+            )
+        }
 
     FeatureScaffold(
         title = stringResource(R.string.poster_title),
@@ -158,19 +169,20 @@ fun PosterEditorScreen(
             val canvasH = maxHeight
             state.cards.sortedBy { it.depth }.forEach { card ->
                 val index = state.cards.indexOf(card)
-                val floatY = sin(floatPhase + index * 0.9f) * 7f
                 val cardSize = (canvasW.value * 0.42f * card.scale).dp
                 Box(
                     Modifier
                         .offset(
                             x = (canvasW.value * card.x - cardSize.value / 2).dp,
-                            y = (canvasH.value * card.y - cardSize.value / 2 + floatY).dp,
+                            y = (canvasH.value * card.y - cardSize.value / 2).dp,
                         )
                         .size(cardSize)
                         .rotate(card.rotationDeg)
                         .graphicsLayer {
-                            rotationY = sin(floatPhase + index) * 7f
-                            rotationX = sin(floatPhase * 0.8f + index) * 4f
+                            val phase = floatPhase.value
+                            translationY = sin(phase + index * 0.9f) * 7.dp.toPx()
+                            rotationY = sin(phase + index) * 7f
+                            rotationX = sin(phase * 0.8f + index) * 4f
                             cameraDistance = 18f * density
                         }
                         .shadow(18.dp, RoundedCornerShape(22.dp))
@@ -325,9 +337,9 @@ fun PosterEditorScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PosterState.PRESET_SEEDS.forEach { seed ->
                             Box(
-                                Modifier.size(42.dp).clip(CircleShape)
+                                Modifier.liquidStretch().size(42.dp).clip(CircleShape)
                                     .background(Color(seed))
-                                    .clickable { edit(state.copy(backgroundSeed = seed)) }
+                                    .glassTap { edit(state.copy(backgroundSeed = seed)) }
                                     .testTag("poster_seed_$seed"),
                             )
                         }
@@ -426,7 +438,7 @@ fun PosterEditorScreen(
                             Text(
                                 sticker,
                                 fontSize = 30.sp,
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.liquidStretch().glassTap {
                                     edit(state.copy(stickers = state.stickers + sticker))
                                 }.testTag("poster_add_sticker_$sticker"),
                             )
@@ -441,7 +453,7 @@ fun PosterEditorScreen(
                 }
                 PosterTool.SONGS -> {
                     val candidates = (
-                        playerState.queue +
+                        playerQueueSongs +
                             history.map { it.song } +
                             favorites
                         ).distinctBy { it.id }.take(20)

@@ -339,6 +339,8 @@ run_locale() {
   adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-library.txt" 2>&1 || true
   grep -E 'Total frames|Janky frames|90th percentile|99th percentile' "$OUT_DIR/logs/gfxinfo-${tag}-library.txt" >"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null || true
   record "gfxinfo:$locale" PASS "$(tr '\n' ';' <"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null)"
+  adb shell dumpsys meminfo "$PACKAGE" >"$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>&1 || true
+  record "meminfo:$locale" PASS "$(grep -E 'TOTAL PSS|TOTAL RSS' "$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>/dev/null | tr '\n' ';')"
 
   # Tabs by label in all three languages (3-tab Beranda/Pustaka/Kamu +
   # search button, or legacy 4-tab): try text, fall back to coordinates.

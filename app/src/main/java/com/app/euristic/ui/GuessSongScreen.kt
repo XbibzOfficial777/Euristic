@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
@@ -276,10 +273,10 @@ fun GuessSongScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { stopSnippet(); onBack() },
-                    modifier = Modifier.testTag("guess_back"),
+                    modifier = Modifier.liquidStretch().testTag("guess_back"),
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        CupertinoBackIcon,
                         contentDescription = stringResource(R.string.back),
                     )
                 }
@@ -302,14 +299,14 @@ fun GuessSongScreen(
                     onClick = { daily = false },
                     label = { Text(stringResource(R.string.guess_mode_collection)) },
                     shape = Capsule(),
-                    modifier = Modifier.testTag("guess_mode_collection"),
+                    modifier = Modifier.liquidStretch().testTag("guess_mode_collection"),
                 )
                 FilterChip(
                     selected = daily,
                     onClick = { daily = true },
                     label = { Text(stringResource(R.string.guess_mode_daily)) },
                     shape = Capsule(),
-                    modifier = Modifier.testTag("guess_mode_daily"),
+                    modifier = Modifier.liquidStretch().testTag("guess_mode_daily"),
                 )
             }
         }
@@ -374,7 +371,7 @@ fun GuessSongScreen(
                     )
                     Button(
                         onClick = { startDaily() },
-                        modifier = Modifier.fillMaxWidth().testTag("guess_play_again"),
+                        modifier = Modifier.liquidStretch().fillMaxWidth().testTag("guess_play_again"),
                     ) {
                         Icon(Icons.Rounded.Replay, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -427,7 +424,8 @@ fun GuessSongScreen(
                         onClick = { playSnippet() },
                         enabled = snippetState != SnippetState.LOADING &&
                             snippetState != SnippetState.PLAYING,
-                        modifier = Modifier.fillMaxWidth().height(58.dp)
+                        modifier = Modifier.liquidStretch(enabled = snippetState != SnippetState.LOADING &&
+                            snippetState != SnippetState.PLAYING).fillMaxWidth().height(58.dp)
                             .testTag("guess_play_snippet"),
                     ) {
                         if (snippetState == SnippetState.LOADING) {
@@ -493,7 +491,7 @@ fun GuessSongScreen(
                                 disabledContentColor = content,
                             ),
                             shape = RoundedRectangle(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.liquidStretch(enabled = !answered).fillMaxWidth()
                                 .semantics {
                                     contentDescription = choice.title + " · " + choice.artist
                                 }
@@ -517,9 +515,9 @@ fun GuessSongScreen(
                                     )
                                 }
                                 if (answered && isAnswer) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null)
+                                    Icon(CupertinoCheckIcon, contentDescription = null)
                                 } else if (answered && isSelected) {
-                                    Icon(Icons.Rounded.Close, contentDescription = null)
+                                    Icon(CupertinoCloseIcon, contentDescription = null)
                                 }
                             }
                         }
@@ -550,7 +548,7 @@ fun GuessSongScreen(
                         )
                         Button(
                             onClick = { next() },
-                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                            modifier = Modifier.liquidStretch().fillMaxWidth().height(54.dp)
                                 .testTag("guess_next"),
                         ) {
                             Text(
@@ -565,7 +563,7 @@ fun GuessSongScreen(
                         }
                         OutlinedButton(
                             onClick = { vm.playSong(currentRound.answer) },
-                            modifier = Modifier.fillMaxWidth().testTag("guess_play_full"),
+                            modifier = Modifier.liquidStretch().fillMaxWidth().testTag("guess_play_full"),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))

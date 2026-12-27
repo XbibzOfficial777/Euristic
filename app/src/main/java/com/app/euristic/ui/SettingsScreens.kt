@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -128,10 +123,10 @@ fun SettingsRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.liquidStretch().fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable { onClick() }
+            .glassTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,7 +140,7 @@ fun SettingsRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+        Icon(CupertinoChevronRightIcon, contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -218,8 +213,8 @@ fun SourceRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .clickable { onClick() }
+        Modifier.liquidStretch().fillMaxWidth()
+            .glassTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -264,7 +259,14 @@ fun SourceRow(
             Spacer(Modifier.width(6.dp))
         }
         if (showConnect && accountName.isBlank()) {
-            Surface(shape = Capsule(), color = Color.White) {
+            Surface(
+                shape = Capsule(),
+                color = Color.White,
+                modifier = Modifier.liquidStretch()
+                    .glassTap(contentDescription = stringResource(R.string.source_connect)) {
+                        onClick()
+                    },
+            ) {
                 Text(
                     stringResource(R.string.source_connect),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -275,7 +277,7 @@ fun SourceRow(
             }
         } else {
             Icon(
-                Icons.Rounded.ChevronRight, contentDescription = null,
+                CupertinoChevronRightIcon, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -334,13 +336,13 @@ fun SettingsScreen(
         item {
             Box(Modifier.fillMaxWidth().height(56.dp)) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape)
+                    Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { if (section != null) section = null else onBack() }
+                        .glassTap { if (section != null) section = null else onBack() }
                         .testTag("settings_back"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack,
+                    Icon(CupertinoBackIcon,
                         contentDescription = stringResource(R.string.back),
                         modifier = Modifier.size(22.dp))
                 }
@@ -396,7 +398,7 @@ fun SettingsScreen(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = null,
+                            Icon(CupertinoSearchIcon, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp))
                         },
@@ -413,14 +415,14 @@ fun SettingsScreen(
                         sectionNames.filter { it.second.contains(settingsQuery, ignoreCase = true) }
                             .forEach { (key, label) ->
                                 Row(
-                                    Modifier.fillMaxWidth().clickable { section = key }
+                                    Modifier.liquidStretch().fillMaxWidth().glassTap { section = key }
                                         .padding(horizontal = 8.dp, vertical = 12.dp)
                                         .testTag("settings_search_$key"),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(label, Modifier.weight(1f),
                                         style = MaterialTheme.typography.bodyLarge)
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                                    Icon(CupertinoChevronRightIcon, contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -435,7 +437,7 @@ fun SettingsScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { onNavigate(SettingsEntry.ACCOUNTS) }
+                        Modifier.liquidStretch().fillMaxWidth().glassTap { onNavigate(SettingsEntry.ACCOUNTS) }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("settings_account_profile"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -465,7 +467,7 @@ fun SettingsScreen(
                             )
                         }
                         Icon(
-                            Icons.Rounded.ChevronRight, contentDescription = null,
+                            CupertinoChevronRightIcon, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -724,7 +726,7 @@ fun SettingsScreen(
                 // ComponentActivity does not pick up per-app locales by
                 // itself on every API level; recreate so resources (via
                 // attachBaseContext wrap) switch immediately.
-                val current = context.resources.configuration.locales[0].language
+                val current = LocalConfiguration.current.locales[0].language
                 if (!com.app.euristic.util.AppLocale.isApplied(
                         listOf(current), effective,
                     )
@@ -764,7 +766,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { exportLauncher.launch("euristic-backup.json") },
-                        modifier = Modifier.testTag("backup_export"),
+                        modifier = Modifier.liquidStretch().testTag("backup_export"),
                     ) {
                         Icon(LucideIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -772,7 +774,7 @@ fun SettingsScreen(
                     }
                     TextButton(
                         onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                        modifier = Modifier.testTag("backup_import"),
+                        modifier = Modifier.liquidStretch().testTag("backup_import"),
                     ) {
                         Icon(LucideIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -831,7 +833,7 @@ fun SettingsScreen(
                         )
                         copied = true
                     },
-                    modifier = Modifier.testTag("diagnostics_copy"),
+                    modifier = Modifier.liquidStretch().testTag("diagnostics_copy"),
                 ) {
                     Text(stringResource(
                         if (copied) R.string.diagnostics_copied else R.string.diagnostics_copy,
@@ -950,7 +952,7 @@ private fun SettingsIndexGroup(entries: List<SettingsIndexEntry>) {
                 )
             }
             Row(
-                Modifier.fillMaxWidth().clickable { entry.onClick() }
+                Modifier.liquidStretch().fillMaxWidth().glassTap { entry.onClick() }
                     .padding(horizontal = 14.dp, vertical = 13.dp)
                     .testTag(entry.testTag),
                 verticalAlignment = Alignment.CenterVertically,
@@ -964,7 +966,7 @@ private fun SettingsIndexGroup(entries: List<SettingsIndexEntry>) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    Icons.Rounded.ChevronRight, contentDescription = null,
+                    CupertinoChevronRightIcon, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
@@ -1014,7 +1016,7 @@ private fun <T> ChoiceRow(
                         selectedLabelColor = MaterialTheme.colorScheme.surface,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
-                    modifier = Modifier.testTag("${testTag}_$value"),
+                    modifier = Modifier.liquidStretch().testTag("${testTag}_$value"),
                 )
             }
         }
@@ -1034,8 +1036,8 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("about_back")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("about_back")) {
+                Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.headlineMedium)
         }
@@ -1063,7 +1065,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             stringResource(R.string.about_body),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Button(onClick = onOpenLicenses, modifier = Modifier.testTag("about_licenses")) {
+        Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
             Text(stringResource(R.string.settings_licenses))
         }
     }
