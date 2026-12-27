@@ -9,6 +9,7 @@ user-agent. Prints status/format/probe facts only -- never stream URLs,
 cookies or tokens.
 """
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -20,32 +21,47 @@ WEB_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 CLIENTS = [
+    ("VISIONOS", "1.02", "101",
+     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+     "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+     {"deviceModel": "RealityDevice17,1", "osName": "visionOS",
+      "osVersion": "26.5.23O471"}),
+    ("IOS_PRODUCER", "0.147.945", "92",
+     "com.google.ios.youtube.producer/0.147.945 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X)",
+     {"deviceModel": "iPhone16,2", "osName": "iOS", "osVersion": "18.5"}),
+    ("ANDROID_VR", "1.65.10", "28",
+     "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip",
+     {"androidSdkVersion": 32, "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L"}),
+    ("WEB_REMIX", "1.20250101.01.00", "67", WEB_UA, {}),
     ("ANDROID_MUSIC", "8.39.42", "21",
      "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 14) gzip",
      {"androidSdkVersion": 34, "osName": "Android", "osVersion": "14"}),
     ("IOS", "21.26.4", "5",
      "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X)",
      {"deviceModel": "iPhone16,2", "osName": "iOS", "osVersion": "18.5"}),
-    ("ANDROID_VR", "1.65.10", "28",
-     "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip",
-     {"androidSdkVersion": 32, "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L"}),
-    ("TVHTML5", "7.20250101.10.00", "7",
-     "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebkit/537.1 (KHTML, like Gecko) SamsungBrowser/4.0 TV Safari/537.1",
-     {}),
-    ("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "85",
-     "Mozilla/5.0 (PlayStation 4 3.11) AppleWebKit/537.73 (KHTML, like Gecko)",
-     {}),
-    ("WEB_REMIX", "1.20250101.01.00", "67", WEB_UA, {}),
-    ("MWEB", "2.20250101.01.00", "2",
-     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
-     {}),
-    ("ANDROID_TESTSUITE", "1.9", "30",
-     "com.google.android.youtube.testsuite/1.9 (Linux; U; Android 14) gzip",
-     {"androidSdkVersion": 34, "osName": "Android", "osVersion": "14"}),
-    ("ANDROID", "19.47.53", "3",
-     "com.google.android.youtube/19.47.53 (Linux; U; Android 14) gzip",
+    ("ANDROID", "21.26.364", "3",
+     "com.google.android.youtube/21.26.364 (Linux; U; Android 14) gzip",
      {"androidSdkVersion": 34, "osName": "Android", "osVersion": "14"}),
 ]
+
+
+VISITOR = {"data": None}
+
+
+def bootstrap_visitor():
+    """Server-issued visitorData from the music page, like the app harvests."""
+    try:
+        req = urllib.request.Request("https://music.youtube.com/",
+                                     headers={"User-Agent": WEB_UA})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8", "replace")
+        m = re.search(r'"VISITOR_DATA"\s*:\s*"([^"]+)"', html)
+        if m:
+            VISITOR["data"] = m.group(1)
+    except Exception as e:  # noqa: BLE001
+        print(f"visitor bootstrap failed: {type(e).__name__}")
+    print(f"visitorData={'present' if VISITOR['data'] else 'absent'}")
+    return VISITOR["data"]
 
 
 def post(host, endpoint, body, client_name, client_version, client_id, ua):
@@ -62,6 +78,8 @@ def post(host, endpoint, body, client_name, client_version, client_id, ua):
         },
         method="POST",
     )
+    if VISITOR["data"]:
+        req.add_header("X-Goog-Visitor-Id", VISITOR["data"])
     if host == "music.youtube.com":
         req.add_header("Origin", "https://music.youtube.com")
         req.add_header("Referer", "https://music.youtube.com/")
@@ -73,6 +91,8 @@ def context(name, version, extra=None):
     client = {"clientName": name, "clientVersion": version, "hl": "id", "gl": "ID"}
     if extra:
         client.update(extra)
+    if VISITOR["data"]:
+        client["visitorData"] = VISITOR["data"]
     return {"context": {"client": client}}
 
 
@@ -119,6 +139,7 @@ def probe(url, ua, start, end):
 
 def main():
     query = sys.argv[1] if len(sys.argv) > 1 else "Negoro Angin Silvy Kumalasari"
+    bootstrap_visitor()
     video_id = find_video_id(query)
     print(f"search query={query!r} videoId={video_id}")
     if not video_id:
@@ -151,9 +172,11 @@ def main():
               f"directAudio={len(direct_audio)} cipherAudio={len(cipher_audio)} "
               f"dash={'yes' if streaming.get('dashManifestUrl') else 'no'} "
               f"hls={'yes' if streaming.get('hlsManifestUrl') else 'no'}")
-        if status != "OK" or not direct_audio:
+        muxed = [f for f in progressive if f.get("url")]
+        if status != "OK" or (not direct_audio and not muxed):
             continue
-        chosen = sorted(direct_audio, key=lambda f: f.get("bitrate", 0))[-1]
+        chosen = sorted(direct_audio, key=lambda f: f.get("bitrate", 0))[-1] \
+            if direct_audio else muxed[0]
         length = int(chosen.get("contentLength") or 0)
         print(f"chosen itag={chosen.get('itag')} mime={chosen.get('mimeType')} "
               f"bitrate={chosen.get('bitrate')} contentLength={length} "

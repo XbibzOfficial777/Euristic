@@ -62,6 +62,7 @@ import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.AudioQualityPref
 import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.InnerTube
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -95,8 +96,19 @@ enum class SettingsEntry {
     QR, LISTEN_TOGETHER, AMBIENT, ABOUT,
 }
 
-/** Apply the in-app language; empty tag follows the system locale. */
+private var lastAppliedLanguageTag: String? = null
+
+/**
+ * Apply the in-app language; empty tag follows the system locale. Only call
+ * AppCompat on an actual change: repeatedly setting an empty locale list on
+ * every recomposition can reset OEM locale handling back to the default
+ * (English) resources on some devices.
+ */
 fun applyLanguageTag(tag: String) {
+    if (tag == lastAppliedLanguageTag) return
+    val firstApply = lastAppliedLanguageTag == null
+    lastAppliedLanguageTag = tag
+    if (firstApply && tag.isBlank()) return // system locale already in effect
     val locales = if (tag.isBlank()) LocaleListCompat.getEmptyLocaleList()
         else LocaleListCompat.forLanguageTags(tag)
     AppCompatDelegate.setApplicationLocales(locales)
@@ -345,6 +357,7 @@ fun SettingsScreen(
                         "performance" -> stringResource(R.string.sec_performance)
                         "general" -> stringResource(R.string.sec_general)
                         "data" -> stringResource(R.string.sec_data_short)
+                        "diagnostics" -> stringResource(R.string.sec_diagnostics)
                         else -> stringResource(R.string.settings_title)
                     },
                     style = MaterialTheme.typography.titleLarge,
@@ -431,6 +444,7 @@ fun SettingsScreen(
                     listOf(
                         SettingsIndexEntry(LucideIcons.Settings, R.string.sec_general, "settings_index_general") { section = "general" },
                         SettingsIndexEntry(LucideIcons.Database, R.string.sec_data_short, "settings_index_data") { section = "data" },
+                        SettingsIndexEntry(LucideIcons.Activity, R.string.sec_diagnostics, "settings_index_diagnostics") { section = "diagnostics" },
                     ),
                 )
             }
@@ -700,6 +714,64 @@ fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.backup_import))
                     }
+                }
+            }
+        }
+
+        }
+        // ---- Diagnostics ----
+        if (section == "diagnostics") {
+        item { SettingsSectionTitle(stringResource(R.string.sec_diagnostics), "section_diagnostics") }
+        item {
+            val attempts by InnerTube.streamAttempts.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            var copied by remember { mutableStateOf(false) }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp)
+                    .testTag("diagnostics_panel"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.diagnostics_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.diagnostics_locale) + ": " +
+                        java.util.Locale.getDefault().toLanguageTag() +
+                        " / " + settings.languageTag.ifBlank { "system" } +
+                        " / v" + BuildConfig.VERSION_NAME,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("diagnostics_locale"),
+                )
+                if (attempts.isEmpty()) {
+                    Text(stringResource(R.string.diagnostics_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("diagnostics_empty"))
+                } else {
+                    attempts.take(20).forEach { attempt ->
+                        Text(attempt.toLine(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Button(
+                    onClick = {
+                        val text = buildString {
+                            appendLine("Euristic " + BuildConfig.VERSION_NAME + " diagnostics")
+                            appendLine("locale=" + java.util.Locale.getDefault().toLanguageTag() +
+                                " setting=" + settings.languageTag.ifBlank { "system" })
+                            attempts.forEach { appendLine(it.toLine()) }
+                        }
+                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("Euristic diagnostics", text),
+                        )
+                        copied = true
+                    },
+                    modifier = Modifier.testTag("diagnostics_copy"),
+                ) {
+                    Text(stringResource(
+                        if (copied) R.string.diagnostics_copied else R.string.diagnostics_copy,
+                    ))
                 }
             }
         }

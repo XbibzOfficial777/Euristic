@@ -553,4 +553,12 @@
     <string name="ask_about">Euristic is your music player: streaming, lyrics, equalizer, cache and stats, all on this phone.</string>
     <string name="ask_greeting_reply">Hello! Ask me to play a song or control playback.</string>
     <string name="ask_unknown">I did not get that. Try "help".</string>
+    <string name="error_stream_age">This song is age-restricted on YouTube Music and needs a signed-in account.</string>
+    <string name="error_stream_no_format">YouTube Music did not offer a playable audio format for this song.</string>
+    <string name="sec_diagnostics">Diagnostics</string>
+    <string name="diagnostics_body">Latest stream attempts per client. No links, cookies or tokens are shown.</string>
+    <string name="diagnostics_empty">No stream attempt yet. Play a song, then come back here.</string>
+    <string name="diagnostics_copy">Copy diagnostics</string>
+    <string name="diagnostics_copied">Diagnostics copied</string>
+    <string name="diagnostics_locale">App language / locale</string>
 </resources>

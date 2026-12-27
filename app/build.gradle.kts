@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.poko)
 }
 
-val appVersionName = "1.1.0"
-val appVersionCode = 110
+val appVersionName = "1.1.1"
+val appVersionCode = 111
 
 android {
     namespace = "com.app.euristic"

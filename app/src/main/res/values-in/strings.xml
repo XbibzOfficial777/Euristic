@@ -547,4 +547,12 @@
     <string name="ask_about">Euristic adalah pemutar musikmu: streaming, lirik, equalizer, cache, dan statistik, semua di ponsel ini.</string>
     <string name="ask_greeting_reply">Halo! Suruh aku memutar lagu atau mengontrol pemutaran.</string>
     <string name="ask_unknown">Aku belum paham. Coba "bantuan".</string>
+    <string name="error_stream_age">Lagu ini dibatasi umur di YouTube Music dan butuh akun yang sudah masuk.</string>
+    <string name="error_stream_no_format">YouTube Music tidak menawarkan format audio yang bisa diputar untuk lagu ini.</string>
+    <string name="sec_diagnostics">Diagnostik</string>
+    <string name="diagnostics_body">Percobaan stream terakhir per client. Tidak ada tautan, cookie, atau token yang ditampilkan.</string>
+    <string name="diagnostics_empty">Belum ada percobaan stream. Putar lagu dulu, lalu kembali ke sini.</string>
+    <string name="diagnostics_copy">Salin diagnostik</string>
+    <string name="diagnostics_copied">Diagnostik disalin</string>
+    <string name="diagnostics_locale">Bahasa aplikasi / locale</string>
 </resources>

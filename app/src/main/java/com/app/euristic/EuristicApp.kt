@@ -35,7 +35,12 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         CoroutineScope(Dispatchers.Main).launch {
             val _ = runCatching {
                 val settings = graph.settingsStore().settings.first()
-                SettingsStore.applyAppLanguage(settings.languageTag)
+                // Blank = follow system: never touch AppCompat locales, an
+                // empty setApplicationLocales() at startup resets some OEMs
+                // to default (English) resources despite an id system locale.
+                if (settings.languageTag.isNotBlank()) {
+                    SettingsStore.applyAppLanguage(settings.languageTag)
+                }
             }
         }
     }

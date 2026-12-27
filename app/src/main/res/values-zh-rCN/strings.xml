@@ -547,4 +547,12 @@
     <string name="ask_about">Euristic 是你的音乐播放器：串流、歌词、均衡器、缓存和统计都在这台手机上。</string>
     <string name="ask_greeting_reply">你好！让我播放歌曲或控制播放吧。</string>
     <string name="ask_unknown">我没听懂，试试“帮助”。</string>
+    <string name="error_stream_age">这首歌在 YouTube Music 上有年龄限制，需要登录账号。</string>
+    <string name="error_stream_no_format">YouTube Music 没有为这首歌提供可播放的音频格式。</string>
+    <string name="sec_diagnostics">诊断</string>
+    <string name="diagnostics_body">每个客户端最近的串流尝试。不会显示链接、Cookie 或令牌。</string>
+    <string name="diagnostics_empty">尚无串流尝试。先播放一首歌，再回到这里。</string>
+    <string name="diagnostics_copy">复制诊断</string>
+    <string name="diagnostics_copied">诊断已复制</string>
+    <string name="diagnostics_locale">应用语言 / 区域</string>
 </resources>

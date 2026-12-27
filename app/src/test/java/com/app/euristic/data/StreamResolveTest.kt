@@ -99,10 +99,60 @@ class StreamResolveTest {
     }
 
     @Test
-    fun `client order tries login-free clients before android music`() {
+    fun `client order is visionos then ios producer then gated clients`() {
         val names = InnerTube.PLAYER_CLIENTS.map { it.name }
+        assertEquals("VISIONOS", names.first())
+        assertEquals("IOS_PRODUCER", names[1])
         assertTrue(names.indexOf("ANDROID_VR") < names.indexOf("ANDROID_MUSIC"))
-        assertTrue(names.indexOf("IOS") < names.indexOf("ANDROID_MUSIC"))
         assertEquals(names.size, names.distinct().size)
+    }
+
+    @Test
+    fun `muxed itag 18 is audio fallback when no adaptive audio`() {
+        val json = JSONObject(
+            """
+            {"playabilityStatus": {"status": "OK"},
+             "videoDetails": {"lengthSeconds": "200"},
+             "streamingData": {"expiresInSeconds": 21540,
+               "adaptiveFormats": [],
+               "formats": [{"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+                 "bitrate": 512000, "url": "https://example.invalid/muxed18",
+                 "contentLength": "9000000", "width": 640, "height": 360}]}}
+            """.trimIndent(),
+        )
+        val producer = InnerTube.PLAYER_CLIENTS.first { it.name == "IOS_PRODUCER" }
+        val stream = innerTube.pickStream(json, 0, false, producer)
+        assertNotNull(stream)
+        assertEquals(18, stream!!.itag)
+        assertEquals("aac", stream.codec)
+        assertEquals(200_000L, stream.durationMs)
+    }
+
+    @Test
+    fun `playability reasons map to human codes`() {
+        assertEquals(
+            "stream_login_required",
+            innerTube.playabilityCode("LOGIN_REQUIRED", "Sign in to confirm you're not a bot"),
+        )
+        assertEquals(
+            "stream_age_restricted",
+            innerTube.playabilityCode("LOGIN_REQUIRED", "Sign in to confirm your age"),
+        )
+        assertEquals(
+            "stream_unplayable",
+            innerTube.playabilityCode("UNPLAYABLE", "Not available in your country"),
+        )
+    }
+
+    @Test
+    fun `diagnostic line carries facts but never a url`() {
+        val line = InnerTube.StreamAttempt(
+            atMs = 0L, videoId = "abc", client = "VISIONOS", outcome = "ok",
+            playability = "OK", itag = 251, mimeType = "audio/webm; codecs=\"opus\"",
+            bitrate = 136_000,
+        ).toLine()
+        assertTrue(line.contains("VISIONOS ok"))
+        assertTrue(line.contains("itag=251"))
+        assertTrue(!line.contains("http"))
     }
 }

@@ -360,6 +360,8 @@ fun NowPlayingScreen(
                 Text(
                     stringResource(
                         when {
+                            errorCode.contains("age") -> R.string.error_stream_age
+                            errorCode.contains("no_direct_format") -> R.string.error_stream_no_format
                             errorCode.contains("login") -> R.string.error_stream_login
                             errorCode.contains("unplayable") -> R.string.error_stream_unplayable
                             errorCode.contains("network") || errorCode.contains("offline") ->

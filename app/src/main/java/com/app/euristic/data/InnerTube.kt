@@ -86,6 +86,11 @@ class InnerTube(
             .header("X-YouTube-Client-Name", clientIdFor(clientName))
             .header("X-YouTube-Client-Version", clientVersion)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
+        // visitorData must agree in body context, this header and the cookie
+        // jar; a body-only visitor reads as a bot to the player gate.
+        (visitorDataProvider()?.takeIf { it.isNotBlank() } ?: cachedVisitorData)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { builder.header("X-Goog-Visitor-Id", it) }
         if (host == "music.youtube.com") {
             builder.header("Origin", "https://music.youtube.com")
             builder.header("Referer", "https://music.youtube.com/")
@@ -126,6 +131,9 @@ class InnerTube(
     }
 
     private fun clientIdFor(name: String): String = when (name) {
+        "VISIONOS" -> "101"
+        "IOS_PRODUCER" -> "92"
+        "TVHTML5" -> "7"
         "ANDROID_MUSIC" -> "21"
         "IOS" -> "5"
         "ANDROID_VR" -> "28"
@@ -423,6 +431,7 @@ class InnerTube(
         /** Persona user-agent the stream URL was minted for. */
         val userAgent: String = "",
         val contentLength: Long = 0L,
+        val itag: Int = 0,
     ) {
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         val qualityLabel: String get() = StreamQuality.label(mimeType, bitrate, sampleRateHz)
@@ -443,6 +452,18 @@ class InnerTube(
      * [StreamInfo.videoUrl]/[StreamInfo.dashManifestUrl] and the audio URL
      * stays primary, so audio playback never breaks for lack of a muxer.
      */
+    /**
+     * Resolve a playable stream, recording one [StreamAttempt] per client for
+     * the in-app diagnostics screen (never URLs/cookies/tokens).
+     *
+     * Client order follows the Dec 2026 reality (docs/PLAYBACK-AUDIT.md):
+     * ANDROID_VR anonymous died in Aug 2026 (403 after ~1 MiB), IOS and
+     * ANDROID_MUSIC are PO-token gated, WEB_REMIX is signatureCipher/SABR.
+     * VISIONOS serves direct plain-URL audio with only a coherent
+     * visitorData; IOS_PRODUCER serves a muxed itag 18 as last resort.
+     * A LOGIN_REQUIRED wall triggers exactly one visitor rotation + retry of
+     * the tokenless clients, never a hammer loop.
+     */
     suspend fun resolveStream(
         videoId: String,
         maxBitrateBps: Int,
@@ -452,50 +473,127 @@ class InnerTube(
         if (excludedClients.isEmpty()) {
             cachedStream(videoId, maxBitrateBps, wantVideo)?.let { return it }
         }
-        // Harvest visitorData (cached) so player contexts carry it; bare
-        // contexts are bot-gated more aggressively.
         val _ = runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
-        for (client in PLAYER_CLIENTS) {
-            if (client.name in excludedClients) continue
-            try {
-                val json = playerResponse(videoId, client)
-                val status = json.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
-                if (status != "OK") {
-                    // Per-client verdict, never definitive: ANDROID_MUSIC
-                    // routinely answers LOGIN_REQUIRED (bot/PO-token gate)
-                    // while IOS/ANDROID_VR serve the same song fine. The
-                    // v1.0.0 code broke out of the loop here, so playback
-                    // silently never started on real phones.
-                    throw InnerTubeException(
-                        when (status) {
-                            "LOGIN_REQUIRED" -> "stream_login_required"
-                            "UNPLAYABLE", "ERROR" -> "stream_unplayable"
-                            else -> "stream_unavailable"
-                        },
+        var rotatedVisitor = false
+        var clients = PLAYER_CLIENTS.filter { it.name !in excludedClients }
+        while (true) {
+            for (client in clients) {
+                val startedAt = System.currentTimeMillis()
+                try {
+                    val json = playerResponse(videoId, client)
+                    val playability = json.optJSONObject("playabilityStatus")
+                    val status = playability?.optString("status").orEmpty()
+                    if (status != "OK") {
+                        val reason = playability?.optString("reason").orEmpty()
+                        val code = playabilityCode(status, reason)
+                        recordAttempt(
+                            StreamAttempt(
+                                atMs = startedAt, videoId = videoId, client = client.name,
+                                outcome = code, playability = status,
+                                detail = reason.take(120),
+                            ),
+                        )
+                        throw InnerTubeException(code)
+                    }
+                    val stream = pickStream(json, maxBitrateBps, wantVideo, client)
+                    if (stream == null) {
+                        recordAttempt(
+                            StreamAttempt(
+                                atMs = startedAt, videoId = videoId, client = client.name,
+                                outcome = "stream_no_direct_format", playability = status,
+                                detail = formatSummary(json),
+                            ),
+                        )
+                        throw InnerTubeException("stream_no_direct_format")
+                    }
+                    if (!probe(stream)) {
+                        recordAttempt(
+                            StreamAttempt(
+                                atMs = startedAt, videoId = videoId, client = client.name,
+                                outcome = "stream_probe_failed", playability = status,
+                                itag = stream.itag, mimeType = stream.mimeType,
+                                bitrate = stream.bitrate,
+                            ),
+                        )
+                        throw InnerTubeException("stream_probe_failed")
+                    }
+                    recordAttempt(
+                        StreamAttempt(
+                            atMs = startedAt, videoId = videoId, client = client.name,
+                            outcome = "ok", playability = status, itag = stream.itag,
+                            mimeType = stream.mimeType, bitrate = stream.bitrate,
+                            durationMs = stream.durationMs,
+                        ),
                     )
+                    Log.i(TAG, "stream resolved client=${client.name} itag=${stream.itag} " +
+                        "mime=${stream.mimeType} bitrate=${stream.bitrate}")
+                    cacheStream(videoId, maxBitrateBps, wantVideo, stream)
+                    return stream
+                } catch (e: Exception) {
+                    val code = (e as? InnerTubeException)?.code ?: "stream_unavailable"
+                    if (code !in RECORDED_CODES) {
+                        recordAttempt(
+                            StreamAttempt(
+                                atMs = startedAt, videoId = videoId, client = client.name,
+                                outcome = code,
+                                httpCode = (e as? InnerTubeException)?.httpCode ?: 0,
+                            ),
+                        )
+                    }
+                    Log.w(TAG, "stream client=${client.name} failed code=$code")
+                    errors += (e as? InnerTubeException) ?: InnerTubeException(code)
                 }
-                val stream = pickStream(json, maxBitrateBps, wantVideo, client)
-                    ?: throw InnerTubeException("stream_unavailable")
-                if (!probe(stream)) {
-                    throw InnerTubeException("stream_probe_failed")
-                }
-                Log.i(TAG, "stream resolved client=${client.name} mime=${stream.mimeType} " +
-                    "bitrate=${stream.bitrate} durationMs=${stream.durationMs}")
-                cacheStream(videoId, maxBitrateBps, wantVideo, stream)
-                return stream
-            } catch (e: Exception) {
-                val code = (e as? InnerTubeException)?.code ?: "stream_unavailable"
-                Log.w(TAG, "stream client=${client.name} failed code=$code")
-                errors += (e as? InnerTubeException) ?: InnerTubeException(code)
             }
+            // One visitor rotation when every tokenless client hit the bot
+            // wall: a fresh server-issued visitor often clears it, hammering
+            // the same visitor only extends the block.
+            val botWalled = errors.any { it.code == "stream_login_required" } &&
+                errors.none { it.code == "stream_probe_failed" }
+            if (!rotatedVisitor && botWalled && excludedClients.isEmpty()) {
+                rotatedVisitor = true
+                cachedVisitorData = null
+                val _ = runCatching { webRemixVersion() }
+                clients = PLAYER_CLIENTS.filter { it.name in TOKENLESS_CLIENTS }
+                continue
+            }
+            break
         }
-        // A login gate from the working clients is the actionable error;
-        // a stale client's HTTP 400 must not mask it.
         throw errors.firstOrNull { it.code == "stream_probe_failed" }
             ?: errors.firstOrNull { it.code == "stream_login_required" }
             ?: errors.firstOrNull()
             ?: InnerTubeException("stream_unavailable")
+    }
+
+    /** Map playability status+reason to a stable, human-mappable code. */
+    internal fun playabilityCode(status: String, reason: String): String {
+        val r = reason.lowercase(Locale.ROOT)
+        return when {
+            status == "LOGIN_REQUIRED" && ("age" in r || "confirm your age" in r) ->
+                "stream_age_restricted"
+            status == "LOGIN_REQUIRED" -> "stream_login_required"
+            status == "UNPLAYABLE" && ("private" in r || "unavailable" in r) ->
+                "stream_unavailable"
+            status == "UNPLAYABLE" || status == "ERROR" -> "stream_unplayable"
+            else -> "stream_unavailable"
+        }
+    }
+
+    /** Counts only, for diagnostics: how many formats were direct vs cipher. */
+    private fun formatSummary(json: JSONObject): String {
+        val streaming = json.optJSONObject("streamingData") ?: return "no streamingData"
+        val adaptive = streaming.optJSONArray("adaptiveFormats")
+        var direct = 0
+        var cipher = 0
+        if (adaptive != null) {
+            for (i in 0 until adaptive.length()) {
+                val f = adaptive.optJSONObject(i) ?: continue
+                if (!f.optString("mimeType").startsWith("audio/")) continue
+                if (f.optString("url").isNotBlank()) direct++ else cipher++
+            }
+        }
+        val sabr = if (streaming.optString("serverAbrStreamingUrl").isNotBlank()) " sabr=yes" else ""
+        return "audioDirect=$direct audioCipher=$cipher$sabr"
     }
 
     /** Song info sheet data: views/description plus best audio format facts. */
@@ -601,10 +699,35 @@ class InnerTube(
                 clientName = client.name,
                 userAgent = client.userAgent,
                 contentLength = chosen.optString("contentLength").toLongOrNull() ?: 0L,
+                itag = chosen.optInt("itag"),
             )
         }
 
-        if (audio.isEmpty()) return null
+        if (audio.isEmpty()) {
+            // IOS_PRODUCER serves only a muxed progressive format (itag 18,
+            // 360p video + AAC). Media3 plays its audio track, so it is a
+            // valid last-resort audio source rather than no stream at all.
+            val muxedAudio = muxed.firstOrNull() ?: return null
+            val muxedMime = muxedAudio.optString("mimeType")
+            return StreamInfo(
+                url = muxedAudio.optString("url"),
+                mimeType = muxedMime,
+                bitrate = muxedAudio.optInt("bitrate"),
+                durationMs = durationSec * 1000,
+                codec = "aac",
+                sampleRateHz = muxedAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
+                expiresAtMs = expiresAt(muxedAudio.optString("url")),
+                isVideo = false,
+                isVideoAvailable = true,
+                dashManifestUrl = dash,
+                width = muxedAudio.optInt("width"),
+                height = muxedAudio.optInt("height"),
+                clientName = client.name,
+                userAgent = client.userAgent,
+                contentLength = muxedAudio.optString("contentLength").toLongOrNull() ?: 0L,
+                itag = muxedAudio.optInt("itag"),
+            )
+        }
         val chosenAudio = if (maxBitrateBps > 0) {
             audio.lastOrNull { it.optInt("bitrate") in 1..maxBitrateBps } ?: audio.first()
         } else {
@@ -629,6 +752,7 @@ class InnerTube(
             clientName = client.name,
             userAgent = client.userAgent,
             contentLength = chosenAudio.optString("contentLength").toLongOrNull() ?: 0L,
+            itag = chosenAudio.optInt("itag"),
         )
     }
 
@@ -675,6 +799,31 @@ class InnerTube(
         val host: String = "www.youtube.com",
     )
 
+    /** One resolve attempt, safe to show/copy: no URL, cookie or token. */
+    data class StreamAttempt(
+        val atMs: Long,
+        val videoId: String,
+        val client: String,
+        val outcome: String,
+        val playability: String = "",
+        val httpCode: Int = 0,
+        val itag: Int = 0,
+        val mimeType: String = "",
+        val bitrate: Int = 0,
+        val durationMs: Long = 0L,
+        val detail: String = "",
+    ) {
+        fun toLine(): String = buildString {
+            append(client).append(' ').append(outcome)
+            if (playability.isNotBlank()) append(" playability=").append(playability)
+            if (httpCode != 0) append(" http=").append(httpCode)
+            if (itag != 0) append(" itag=").append(itag)
+            if (mimeType.isNotBlank()) append(' ').append(mimeType.substringBefore(';'))
+            if (bitrate > 0) append(' ').append(bitrate / 1000).append("kbps")
+            if (detail.isNotBlank()) append(" (").append(detail).append(')')
+        }
+    }
+
     companion object {
         // Public web-client key shipped in music.youtube.com page config.
         private const val TAG = "EuristicStream"
@@ -691,13 +840,39 @@ class InnerTube(
         private val CLIENT_VERSION_REGEX = Regex("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([^\"]+)\"")
         private val VISITOR_DATA_REGEX = Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"")
 
-        // Pinned native personas, tried in order. Name, version, user-agent and
-        // device fields must stay consistent with each other per client.
+        // Player personas in evidence order (docs/PLAYBACK-AUDIT.md, Dec
+        // 2026). Name, version, user-agent and device fields must agree.
         internal val PLAYER_CLIENTS = listOf(
-            // ANDROID_VR / IOS first: in practice they serve direct audio
-            // without the login/PO-token gate ANDROID_MUSIC now applies to
-            // unauthenticated requests. Music-only tracks that VR cannot
-            // serve fall through to the next client.
+            // VISIONOS: direct plain-URL audio (Opus 251 / AAC 140) with
+            // only a coherent visitorData; no PO token, no decipher. The
+            // legacy 0.1 persona is rejected since Sep 2026.
+            PlayerClient(
+                name = "VISIONOS",
+                version = "1.02",
+                userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+                    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+                extra = mapOf(
+                    "deviceModel" to "RealityDevice17,1",
+                    "osName" to "visionOS",
+                    "osVersion" to "26.5.23O471",
+                ),
+            ),
+            // IOS_PRODUCER: muxed itag 18 only, no PO token/login; also
+            // serves kids/explicit that VISIONOS refuses. Last-resort audio.
+            PlayerClient(
+                name = "IOS_PRODUCER",
+                version = "0.147.945",
+                userAgent = "com.google.ios.youtube.producer/0.147.945 " +
+                    "(iPhone16,2; U; CPU iOS 18_5 like Mac OS X)",
+                extra = mapOf(
+                    "deviceModel" to "iPhone16,2",
+                    "osName" to "iOS",
+                    "osVersion" to "18.5",
+                ),
+            ),
+            // ANDROID_VR anonymous died Aug 2026 (403 after ~1 MiB) but is
+            // kept after the tokenless pair: some egresses still serve it,
+            // and the head+tail probe rejects poisoned URLs.
             PlayerClient(
                 name = "ANDROID_VR",
                 version = "1.65.10",
@@ -707,6 +882,27 @@ class InnerTube(
                     "deviceModel" to "Quest 3",
                     "osName" to "Android",
                     "osVersion" to "12L",
+                ),
+            ),
+            PlayerClient(
+                // Signed-in WEB_REMIX: the user's own session. Formats are
+                // usually signatureCipher/SABR and are skipped until the
+                // decipher+SABR phase lands; plain formats still play.
+                name = "WEB_REMIX",
+                version = WEB_REMIX_FALLBACK_VERSION,
+                userAgent = WEB_USER_AGENT,
+                extra = emptyMap(),
+                authenticated = true,
+                host = "music.youtube.com",
+            ),
+            PlayerClient(
+                name = "ANDROID_MUSIC",
+                version = "8.39.42",
+                userAgent = "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 14) gzip",
+                extra = mapOf(
+                    "androidSdkVersion" to 34,
+                    "osName" to "Android",
+                    "osVersion" to "14",
                 ),
             ),
             PlayerClient(
@@ -720,30 +916,9 @@ class InnerTube(
                 ),
             ),
             PlayerClient(
-                name = "ANDROID_MUSIC",
-                version = "8.39.42",
-                userAgent = "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 14) gzip",
-                extra = mapOf(
-                    "androidSdkVersion" to 34,
-                    "osName" to "Android",
-                    "osVersion" to "14",
-                ),
-            ),
-            PlayerClient(
-                // Last resort when the user is signed in: their own
-                // WEB_REMIX session. Only plain-URL formats are accepted,
-                // ciphered ones are skipped like everywhere else.
-                name = "WEB_REMIX",
-                version = WEB_REMIX_FALLBACK_VERSION,
-                userAgent = WEB_USER_AGENT,
-                extra = emptyMap(),
-                authenticated = true,
-                host = "music.youtube.com",
-            ),
-            PlayerClient(
                 name = "ANDROID",
-                version = "19.47.53",
-                userAgent = "com.google.android.youtube/19.47.53 (Linux; U; Android 14) gzip",
+                version = "21.26.364",
+                userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 14) gzip",
                 extra = mapOf(
                     "androidSdkVersion" to 34,
                     "osName" to "Android",
@@ -756,6 +931,19 @@ class InnerTube(
         // controller share entries, so a label lookup never re-probes a stream
         // the player is already using. URLs are never persisted to disk.
         private val streamCache = ConcurrentHashMap<String, StreamInfo>()
+
+        private val RECORDED_CODES = setOf(
+            "stream_login_required", "stream_age_restricted", "stream_unplayable",
+            "stream_unavailable", "stream_no_direct_format", "stream_probe_failed",
+        )
+        private val TOKENLESS_CLIENTS = setOf("VISIONOS", "IOS_PRODUCER")
+
+        /** Last resolve attempts, newest first, for Pengaturan > Diagnostik. */
+        val streamAttempts = kotlinx.coroutines.flow.MutableStateFlow<List<StreamAttempt>>(emptyList())
+
+        internal fun recordAttempt(attempt: StreamAttempt) {
+            streamAttempts.value = (listOf(attempt) + streamAttempts.value).take(60)
+        }
 
         private fun cacheKey(videoId: String, maxBitrateBps: Int, wantVideo: Boolean): String =
             "$videoId|${if (maxBitrateBps > 0) maxBitrateBps else 0}|${if (wantVideo) "v" else "a"}"
