@@ -809,7 +809,7 @@
     <string name="library_empty_sync_body">Sambungkan YouTube Music, Spotify, atau Apple Music untuk menyinkronkan playlist akunmu ke sini, atau impor link playlist.</string>
     <string name="library_empty_connected">Akunmu sudah terhubung tapi belum ada playlist di sini. Sinkronkan sekarang untuk mengambilnya.</string>
     <string name="library_import_playlist">Impor playlist</string>
-    <string name="msg_sync_done">%1$s tersinkron: %2$d playlist, %3$d lagu</string>
+    <string name="msg_sync_done">%1$s tersinkron — playlist: %2$d, lagu: %3$d</string>
     <string name="media_repeat_off">Ulangi mati</string>
     <string name="media_repeat_all">Ulangi semua</string>
     <string name="media_repeat_one">Ulangi satu</string>

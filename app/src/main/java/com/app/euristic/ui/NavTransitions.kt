@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import android.annotation.SuppressLint
+
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -150,6 +152,7 @@ fun AnimatedDetailOverlay(
  * the screen. Register this AFTER (inside) any parent back handler so
  * the innermost surface wins the gesture.
  */
+@SuppressLint("ModifierFactoryExtensionFunction")
 @Composable
 fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
     val reduceMotion = LocalReduceMotion.current
@@ -247,6 +250,7 @@ fun AnimatedDetailDialog(
  * reorder, search results): spring placement + short fade, layer-phase
  * only, no effect while scrolling. Reduce-motion disables all three.
  */
+@SuppressLint("ModifierFactoryExtensionFunction")
 fun androidx.compose.foundation.lazy.LazyItemScope.detailAnimateItem(
     reduceMotion: Boolean,
 ): Modifier = if (reduceMotion) {

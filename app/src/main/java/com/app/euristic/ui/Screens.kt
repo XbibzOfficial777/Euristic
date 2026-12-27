@@ -526,7 +526,7 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun SongCard(song: Song, isCurrent: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SongCard(song: Song, modifier: Modifier = Modifier, isCurrent: Boolean = false, onClick: () -> Unit) {
     Column(
         modifier = modifier.liquidStretch()
             .width(148.dp)

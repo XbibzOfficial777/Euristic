@@ -87,7 +87,7 @@ fun LyricsSettingsScreen(
     // this screen on every 500 ms position tick while a song plays.
     val currentSong by remember(vm) {
         vm.playerState.map { it.current }.distinctUntilChanged()
-    }.collectAsState(initial = vm.playerState.value.current)
+    }.collectAsState(initial = null)
     val view = LocalView.current
     var fontSize by remember(settings.lyricsFontSize) {
         mutableFloatStateOf(settings.lyricsFontSize.toFloat())

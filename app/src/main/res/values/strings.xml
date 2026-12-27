@@ -815,7 +815,7 @@
     <string name="library_empty_sync_body">Connect YouTube Music, Spotify or Apple Music to sync your account playlists here, or import a playlist link.</string>
     <string name="library_empty_connected">Your account is connected but no playlists are here yet. Sync now to pull them in.</string>
     <string name="library_import_playlist">Import playlist</string>
-    <string name="msg_sync_done">%1$s synced: %2$d playlists, %3$d songs</string>
+    <string name="msg_sync_done">%1$s synced — playlists: %2$d, songs: %3$d</string>
     <string name="media_repeat_off">Repeat off</string>
     <string name="media_repeat_all">Repeat all</string>
     <string name="media_repeat_one">Repeat one</string>

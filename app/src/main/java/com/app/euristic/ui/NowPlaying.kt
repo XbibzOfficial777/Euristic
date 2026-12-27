@@ -779,8 +779,8 @@ private fun AudioVideoSegment(
 private fun NpLyricLine(
     line: com.app.euristic.lyrics.LyricLine,
     positionMs: Long,
-    highlightMode: LyricsHighlightMode = LyricsHighlightMode.WORD,
     modifier: Modifier = Modifier,
+    highlightMode: LyricsHighlightMode = LyricsHighlightMode.WORD,
 ) {
     val text = remember(line, positionMs, highlightMode) {
         if (line.effectiveHighlight(highlightMode) == LyricsHighlightMode.WORD) {
@@ -1962,9 +1962,9 @@ private fun QueueRow(
     onClick: () -> Unit,
     onRemoved: (Song) -> Unit,
     onMore: () -> Unit,
+    modifier: Modifier = Modifier,
     swipeEnabled: Boolean = true,
     trailing: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     var dragOffsetY by remember(index, song.id) { mutableFloatStateOf(0f) }

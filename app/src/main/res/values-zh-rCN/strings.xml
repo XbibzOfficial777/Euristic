@@ -809,7 +809,7 @@
     <string name="library_empty_sync_body">连接 YouTube Music、Spotify 或 Apple Music，将账号歌单同步到这里，或导入歌单链接。</string>
     <string name="library_empty_connected">账号已连接，但这里还没有歌单。立即同步即可拉取。</string>
     <string name="library_import_playlist">导入歌单</string>
-    <string name="msg_sync_done">%1$s 已同步：%2$d 个歌单，%3$d 首歌曲</string>
+    <string name="msg_sync_done">%1$s 已同步 — 歌单：%2$d，歌曲：%3$d</string>
     <string name="media_repeat_off">循环播放已关</string>
     <string name="media_repeat_all">全部循环</string>
     <string name="media_repeat_one">单曲循环</string>
