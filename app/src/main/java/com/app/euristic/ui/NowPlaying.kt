@@ -1142,7 +1142,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             else Modifier.clickable {
                                 runCatching {
                                     uriHandler.openUri(resultForLabel.attributionUrl)
-                                }
+                                }.getOrNull()
                             },
                         )
                         .testTag("lyrics_source_label"),
