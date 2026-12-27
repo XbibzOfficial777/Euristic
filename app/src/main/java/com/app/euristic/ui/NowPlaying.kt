@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FastForward
@@ -2130,7 +2131,7 @@ private fun QueueRow(
                         // Swipe performs the opposite of the current
                         // state: filled = will like, outline = will unlike.
                         isFavorite ->
-                            androidx.compose.material.icons.outlined.FavoriteBorder
+                            Icons.Rounded.FavoriteBorder
                         else -> Icons.Rounded.Favorite
                     },
                     contentDescription = stringResource(
