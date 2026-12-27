@@ -9,6 +9,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.app.euristic.di.AppGraph
+import com.app.euristic.data.CacheManager
 import com.app.euristic.data.SettingsStore
 import com.app.euristic.di.DaggerAppGraph
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         // Re-apply the persisted per-app language before any activity shows.
+        CoroutineScope(Dispatchers.IO).launch { runCatching { CacheManager.enforceOnStartup(applicationContext) } }
         CoroutineScope(Dispatchers.Main).launch {
             val _ = runCatching {
                 val settings = graph.settingsStore().settings.first()

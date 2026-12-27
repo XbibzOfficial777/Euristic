@@ -1062,6 +1062,7 @@ fun SongListScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                ImportedPlaylistSourceBadge(playlist)
             }
             if (playlist != null) {
                 TextButton(onClick = { showRename = true }, modifier = Modifier.testTag("playlist_rename")) {

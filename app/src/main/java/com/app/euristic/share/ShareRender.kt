@@ -1,34 +1,142 @@
 package com.app.euristic.share
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
-import androidx.core.graphics.withScale
+import androidx.core.graphics.withRotation
 import androidx.core.net.toUri
 import com.app.euristic.data.Song
+import com.app.euristic.data.downloadFileName
 import com.app.euristic.data.formatDuration
+import com.app.euristic.lyrics.LyricLine
+import com.app.euristic.lyrics.LyricWord
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.min
 
+/** Editor aspect ratios (reference: Status 9:16, Postingan 4:5, Kotak 1:1, Mendatar 16:9). */
+enum class ShareAspect(val imageWidth: Int, val imageHeight: Int, val videoWidth: Int, val videoHeight: Int) {
+    STATUS_9_16(1080, 1920, 720, 1280),
+    POST_4_5(1080, 1350, 864, 1080),
+    SQUARE_1_1(1440, 1440, 960, 960),
+    WIDE_16_9(1920, 1080, 1280, 720),
+}
+
+/** Editor styles (reference: Sorot, Kutipan, Selotip, Pemutar). */
+enum class LyricShareStyle { HIGHLIGHT, QUOTE, TAPE, PLAYER }
+
+/** Editor backdrops (reference: Kabut, Sampul, Bening, Warna). */
+enum class ShareBackdrop { MIST, COVER, CLEAR, COLOR }
+
 /**
- * Local share rendering: song card / poster bitmaps and a short lyric video
- * (MediaCodec H.264 + MediaMuxer), all written under cacheDir/share so Cache
- * management accounts for them. Sharing goes through FileProvider only.
+ * Everything the lyric share editor controls, in one pure value so the
+ * preview, the image export and the video export render identically and
+ * unit tests can pin the clamping rules.
+ */
+data class LyricShareConfig(
+    val aspect: ShareAspect = ShareAspect.STATUS_9_16,
+    val style: LyricShareStyle = LyricShareStyle.HIGHLIGHT,
+    val backdrop: ShareBackdrop = ShareBackdrop.MIST,
+    /** Index (into the shared lines) of the highlighted line for stills. */
+    val highlightIndex: Int = 0,
+    /** Sweep the active line word by word (Isi kata). */
+    val fillWords: Boolean = true,
+    /** Include the song audio clip in a video export (Volume toggle). */
+    val volume: Boolean = true,
+    /** Where in the song the video clip starts (Potongan). */
+    val clipStartMs: Long = 0L,
+    val durationMs: Long = 12_000L,
+    val textScale: Float = 1f,
+    val alignCenter: Boolean = false,
+    val seedColor: Int = Color.rgb(255, 45, 0),
+    val textColor: Int = Color.WHITE,
+) {
+    fun normalized(lineCount: Int): LyricShareConfig = copy(
+        highlightIndex = if (lineCount <= 0) 0 else highlightIndex.coerceIn(0, lineCount - 1),
+        clipStartMs = clipStartMs.coerceAtLeast(0L),
+        durationMs = durationMs.coerceIn(MIN_DURATION_MS, MAX_DURATION_MS),
+        textScale = textScale.coerceIn(0.8f, 1.4f),
+    )
+
+    companion object {
+        const val MIN_DURATION_MS = 3_000L
+        const val MAX_DURATION_MS = 30_000L
+    }
+}
+
+/** Typed export failures so the UI can say exactly what went wrong, in locale. */
+enum class ShareExportError {
+    NO_LINES,
+    ENCODER_FAILED,
+    AUDIO_UNAVAILABLE,
+    AUDIO_UNSUPPORTED,
+    MUXER_FAILED,
+    GALLERY_FAILED,
+    INVALID_OUTPUT,
+}
+
+class ShareExportException(
+    val error: ShareExportError,
+    cause: Throwable? = null,
+) : Exception(error.name, cause)
+
+/** Pure video parameters derived from a config; pinned by unit tests. */
+data class LyricVideoSpec(
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val bitRate: Int,
+    val durationMs: Long,
+) {
+    val frames: Int get() = ((durationMs * fps) / 1000L).toInt().coerceAtLeast(fps)
+
+    /** Exact presentation timestamp of [frame]; never wall-clock. */
+    fun framePtsUs(frame: Int): Long = frame * 1_000_000L / fps
+
+    fun framePositionMs(frame: Int): Long = frame * 1000L / fps
+}
+
+/**
+ * Local share rendering: song card / lyric card bitmaps and a lyric video
+ * (MediaCodec H.264 + optional AAC song clip + MediaMuxer), written under
+ * cacheDir/share so Cache management accounts for them. Sharing goes through
+ * FileProvider; [saveToGallery] publishes to MediaStore on request.
+ *
+ * Video pipeline notes (the old export failed on device): frames are fed to
+ * the encoder as YUV byte buffers with explicit presentation timestamps.
+ * The previous Surface/Canvas path could not set timestamps, so frames were
+ * stamped with render wall-clock time, and the muxer track index was reset
+ * on every drain call, silently dropping almost every encoded sample. The
+ * result was a corrupt/near-empty MP4. Output is now validated with
+ * MediaExtractor (dimensions, duration, audio track) before success.
  */
 object ShareRender {
     fun shareDir(context: Context): File = File(context.cacheDir, "share").apply { mkdirs() }
@@ -49,6 +157,23 @@ object ShareRender {
         putExtra(Intent.EXTRA_TEXT, text)
     }
 
+    fun videoSpec(config: LyricShareConfig): LyricVideoSpec {
+        val normalized = config.normalized(lineCount = Int.MAX_VALUE)
+        val width = normalized.aspect.videoWidth
+        val height = normalized.aspect.videoHeight
+        // ~0.11 bits/pixel/frame at 24fps: clean text edges, small file.
+        val bitRate = (width * height * 24 * 11 / 100).coerceIn(1_200_000, 6_000_000)
+        return LyricVideoSpec(width, height, fps = 24, bitRate = bitRate, durationMs = normalized.durationMs)
+    }
+
+    /** Active line index for a clip position; plain/untimed lines spread evenly. */
+    fun activeLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
+        if (lines.isEmpty()) return -1
+        val timed = lines.any { it.endMs > it.startMs }
+        if (!timed) return -1
+        return lines.indexOfLast { it.startMs <= positionMs }
+    }
+
     /**
      * Now-playing style card. [volumePercent] is drawn only when the
      * shareVolume setting is on (caller passes null otherwise).
@@ -60,7 +185,7 @@ object ShareRender {
         volumePercent: Int? = null,
         width: Int = 1080,
         height: Int = 1350,
-        seedColor: Int = android.graphics.Color.rgb(255, 109, 0),
+        seedColor: Int = Color.rgb(255, 109, 0),
     ): Bitmap {
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -97,7 +222,7 @@ object ShareRender {
         artwork: Bitmap?,
         width: Int = 1080,
         height: Int = 1920,
-        seedColor: Int = android.graphics.Color.rgb(255, 45, 0),
+        seedColor: Int = Color.rgb(255, 45, 0),
     ): Bitmap {
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -107,11 +232,15 @@ object ShareRender {
         val artSize = width * 0.34f
         drawArtwork(canvas, artwork, RectF(margin, y, margin + artSize, y + artSize), width * 0.04f)
         val titlePaint = textPaint(width * 0.045f, bold = true)
-        drawWrapped(canvas, song.title, margin + artSize + margin * 0.5f, y + width * 0.06f,
-            width - margin * 2 - artSize, titlePaint, 2)
+        drawWrapped(
+            canvas, song.title, margin + artSize + margin * 0.5f, y + width * 0.06f,
+            width - margin * 2 - artSize, titlePaint, 2,
+        )
         val artistPaint = textPaint(width * 0.034f, alpha = 210)
-        drawWrapped(canvas, song.artist, margin + artSize + margin * 0.5f, y + width * 0.20f,
-            width - margin * 2 - artSize, artistPaint, 1)
+        drawWrapped(
+            canvas, song.artist, margin + artSize + margin * 0.5f, y + width * 0.20f,
+            width - margin * 2 - artSize, artistPaint, 1,
+        )
         y += artSize + height * 0.07f
         val lyricPaint = textPaint(width * 0.052f, bold = true)
         for (line in lines.take(8)) {
@@ -123,20 +252,592 @@ object ShareRender {
         return bitmap
     }
 
+    /** Editor still image at the aspect's image resolution. */
+    fun renderLyricCard(
+        song: Song,
+        lines: List<LyricLine>,
+        artwork: Bitmap?,
+        config: LyricShareConfig,
+    ): Bitmap {
+        val normalized = config.normalized(lines.size)
+        val width = normalized.aspect.imageWidth
+        val height = normalized.aspect.imageHeight
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        drawLyricCard(
+            Canvas(bitmap), width, height, song, artwork, lines, normalized,
+            positionMs = null, opaque = false,
+        )
+        return bitmap
+    }
+
+    /**
+     * One editor frame. [positionMs] null renders the still (highlight line
+     * fully lit); a position renders the video frame at that song time with
+     * the active line and word sweep following the timings. [opaque] forces
+     * an opaque backdrop for video (MP4 has no alpha; Bening becomes dark).
+     */
+    fun drawLyricCard(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        positionMs: Long?,
+        opaque: Boolean,
+    ) {
+        val normalized = config.normalized(lines.size)
+        drawShareBackdrop(canvas, width, height, artwork, normalized, opaque)
+        val active = when {
+            lines.isEmpty() -> -1
+            positionMs == null -> normalized.highlightIndex
+            else -> activeLineIndex(lines, positionMs)
+                .takeIf { it >= 0 } ?: normalized.highlightIndex
+        }
+        when (normalized.style) {
+            LyricShareStyle.PLAYER -> drawPlayerStyle(
+                canvas, width, height, song, artwork, lines, normalized, active, positionMs,
+            )
+            LyricShareStyle.TAPE -> drawTapeStyle(
+                canvas, width, height, song, artwork, lines, normalized, active, positionMs,
+            )
+            LyricShareStyle.QUOTE -> drawQuoteStyle(
+                canvas, width, height, song, artwork, lines, normalized, active, positionMs,
+            )
+            LyricShareStyle.HIGHLIGHT -> drawHighlightStyle(
+                canvas, width, height, song, artwork, lines, normalized, active, positionMs,
+            )
+        }
+        drawWatermark(canvas, width, height)
+    }
+
+    private fun drawShareBackdrop(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        artwork: Bitmap?,
+        config: LyricShareConfig,
+        opaque: Boolean,
+    ) {
+        when (config.backdrop) {
+            ShareBackdrop.CLEAR -> if (opaque) {
+                canvas.drawColor(Color.rgb(13, 17, 20))
+            }
+            ShareBackdrop.COLOR -> drawBackdrop(canvas, width, height, config.seedColor)
+            ShareBackdrop.COVER, ShareBackdrop.MIST -> {
+                if (artwork != null) {
+                    val src = centerCrop(artwork.width, artwork.height, width.toFloat() / height)
+                    canvas.drawBitmap(
+                        artwork, src, RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                        Paint(Paint.FILTER_BITMAP_FLAG),
+                    )
+                } else {
+                    drawBackdrop(canvas, width, height, config.seedColor)
+                }
+                // Kabut is a heavy dark mist over the cover; Sampul keeps the
+                // cover readable with a lighter scrim. Both keep white lyric
+                // text legible on bright/red artwork.
+                val topAlpha = if (config.backdrop == ShareBackdrop.MIST) 205 else 120
+                val bottomAlpha = if (config.backdrop == ShareBackdrop.MIST) 235 else 190
+                val scrim = Paint().apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, height.toFloat(),
+                        intArrayOf(
+                            Color.argb(topAlpha, 8, 10, 12),
+                            Color.argb(bottomAlpha, 5, 6, 8),
+                        ),
+                        null, Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrim)
+            }
+        }
+    }
+
+    private fun lyricPaint(
+        width: Int,
+        config: LyricShareConfig,
+        serif: Boolean,
+        alpha: Int,
+    ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = config.textColor
+        this.alpha = alpha
+        textSize = width * 0.058f * config.textScale
+        typeface = if (serif) {
+            Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        } else {
+            Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+
+    private fun drawHighlightStyle(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        active: Int,
+        positionMs: Long?,
+    ) {
+        val margin = width * 0.09f
+        val maxWidth = width - margin * 2
+        var y = height * 0.16f
+        lines.take(8).forEachIndexed { index, line ->
+            if (y > height * 0.78f) return@forEachIndexed
+            val distance = abs(index - active)
+            val alpha = when {
+                index == active -> 255
+                distance == 1 -> 150
+                distance == 2 -> 105
+                else -> 72
+            }
+            val paint = lyricPaint(width, config, serif = true, alpha = alpha)
+            y = if (index == active && positionMs != null && config.fillWords) {
+                drawKaraokeLine(canvas, line, margin, y, maxWidth, paint, positionMs, config)
+            } else {
+                drawAligned(canvas, line.text, margin, y, maxWidth, paint, config.alignCenter, 3)
+            }
+            y += height * 0.026f
+        }
+        drawSongPill(canvas, width, height, song, artwork, config)
+    }
+
+    private fun drawQuoteStyle(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        active: Int,
+        positionMs: Long?,
+    ) {
+        val margin = width * 0.10f
+        val maxWidth = width - margin * 2
+        val quotePaint = lyricPaint(width, config, serif = true, alpha = 160).apply {
+            textSize = width * 0.16f
+        }
+        canvas.drawText("“", margin, height * 0.24f, quotePaint)
+        var y = height * 0.34f
+        lines.take(6).forEachIndexed { index, line ->
+            if (y > height * 0.76f) return@forEachIndexed
+            val paint = lyricPaint(
+                width, config, serif = true,
+                alpha = if (index == active) 255 else 140,
+            ).apply { typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC) }
+            y = if (index == active && positionMs != null && config.fillWords) {
+                drawKaraokeLine(canvas, line, margin, y, maxWidth, paint, positionMs, config)
+            } else {
+                drawAligned(canvas, line.text, margin, y, maxWidth, paint, config.alignCenter, 3)
+            }
+            y += height * 0.024f
+        }
+        drawSongPill(canvas, width, height, song, artwork, config)
+    }
+
+    private fun drawTapeStyle(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        active: Int,
+        positionMs: Long?,
+    ) {
+        val margin = width * 0.09f
+        val maxWidth = width - margin * 2
+        var y = height * 0.18f
+        lines.take(7).forEachIndexed { index, line ->
+            if (y > height * 0.78f) return@forEachIndexed
+            val paint = lyricPaint(width, config, serif = false, alpha = 255).apply {
+                color = Color.rgb(17, 19, 22)
+                textSize = width * 0.05f * config.textScale
+            }
+            val rows = wrapRows(line.text, paint, maxWidth - width * 0.06f, 2)
+            val lineHeight = paint.textSize * 1.3f
+            val blockHeight = lineHeight * rows.size + width * 0.035f
+            val blockWidth = min(
+                maxWidth,
+                (rows.maxOfOrNull { paint.measureText(it) } ?: 0f) + width * 0.07f,
+            )
+            val left = if (config.alignCenter) (width - blockWidth) / 2f else margin
+            val angle = if (index % 2 == 0) -1.4f else 1.1f
+            canvas.withRotation(angle, left + blockWidth / 2f, y + blockHeight / 2f) {
+                val tape = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (index == active) {
+                        Color.argb(245, 255, 255, 255)
+                    } else {
+                        Color.argb(170, 235, 238, 240)
+                    }
+                }
+                drawRoundRect(
+                    RectF(left, y, left + blockWidth, y + blockHeight),
+                    width * 0.018f, width * 0.018f, tape,
+                )
+                if (index == active && positionMs != null) {
+                    val fraction = line.progressAt(positionMs)
+                    val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(255, 45, 0)
+                        strokeWidth = width * 0.008f
+                        strokeCap = Paint.Cap.ROUND
+                    }
+                    drawLine(
+                        left + width * 0.035f, y + blockHeight - width * 0.012f,
+                        left + width * 0.035f +
+                            (blockWidth - width * 0.07f) * fraction,
+                        y + blockHeight - width * 0.012f, progressPaint,
+                    )
+                }
+                var rowY = y + width * 0.02f + paint.textSize
+                rows.forEach { row ->
+                    val rowX = if (config.alignCenter) {
+                        left + (blockWidth - paint.measureText(row)) / 2f
+                    } else {
+                        left + width * 0.035f
+                    }
+                    drawText(row, rowX, rowY, paint)
+                    rowY += lineHeight
+                }
+            }
+            y += blockHeight + height * 0.022f
+        }
+        drawSongPill(canvas, width, height, song, artwork, config)
+    }
+
+    private fun drawPlayerStyle(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        active: Int,
+        positionMs: Long?,
+    ) {
+        val margin = width * 0.09f
+        val artSize = min(width - margin * 2, height * 0.42f)
+        val artLeft = (width - artSize) / 2f
+        drawArtwork(
+            canvas, artwork,
+            RectF(artLeft, height * 0.07f, artLeft + artSize, height * 0.07f + artSize),
+            width * 0.045f,
+        )
+        var y = height * 0.07f + artSize + height * 0.055f
+        val titlePaint = textPaint(width * 0.05f, bold = true).apply { color = config.textColor }
+        y = drawAligned(canvas, song.title, margin, y, width - margin * 2, titlePaint, true, 1)
+        val artistPaint = textPaint(width * 0.038f, alpha = 205).apply { color = config.textColor }
+        y = drawAligned(
+            canvas, song.artist, margin, y + height * 0.008f,
+            width - margin * 2, artistPaint, true, 1,
+        )
+        y += height * 0.035f
+        val visible = lines.indices
+            .filter { abs(it - active) <= 1 }
+            .ifEmpty { lines.indices.take(3) }
+        visible.forEach { index ->
+            if (y > height * 0.84f) return@forEach
+            val paint = lyricPaint(
+                width, config, serif = false,
+                alpha = if (index == active) 255 else 130,
+            ).apply { textSize = width * 0.044f * config.textScale }
+            y = if (index == active && positionMs != null && config.fillWords) {
+                drawKaraokeLine(
+                    canvas, lines[index], margin, y, width - margin * 2, paint, positionMs,
+                    config.copy(alignCenter = true),
+                )
+            } else {
+                drawAligned(canvas, lines[index].text, margin, y, width - margin * 2, paint, true, 2)
+            }
+            y += height * 0.018f
+        }
+        // Progress + transport, drawn as shapes (no icon font in Canvas).
+        val barY = height * 0.90f
+        val barLeft = margin
+        val barRight = width - margin
+        val fraction = when {
+            positionMs != null && config.durationMs > 0 ->
+                ((positionMs - config.clipStartMs).toFloat() / config.durationMs).coerceIn(0f, 1f)
+            lines.isNotEmpty() -> (active + 1).toFloat() / lines.size
+            else -> 0f
+        }
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(90, 255, 255, 255)
+            strokeWidth = width * 0.008f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(barLeft, barY, barRight, barY, track)
+        val fill = Paint(track).apply { color = config.textColor }
+        canvas.drawLine(barLeft, barY, barLeft + (barRight - barLeft) * fraction, barY, fill)
+        val cy = height * 0.955f
+        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = config.textColor }
+        drawTransportGlyph(canvas, width * 0.36f, cy, width * 0.028f, -1, glyph)
+        drawTransportGlyph(canvas, width * 0.50f, cy, width * 0.04f, 0, glyph)
+        drawTransportGlyph(canvas, width * 0.64f, cy, width * 0.028f, 1, glyph)
+        if (config.volume) {
+            val volY = height * 0.985f
+            canvas.drawLine(barLeft, volY, barRight, volY, track)
+            canvas.drawLine(barLeft, volY, barLeft + (barRight - barLeft) * 0.7f, volY, fill)
+        }
+    }
+
+    /** direction -1 previous, 0 play, 1 next. */
+    private fun drawTransportGlyph(canvas: Canvas, cx: Float, cy: Float, size: Float, direction: Int, paint: Paint) {
+        fun triangle(centerX: Float, pointingRight: Boolean) {
+            val path = Path()
+            if (pointingRight) {
+                path.moveTo(centerX - size * 0.7f, cy - size)
+                path.lineTo(centerX + size, cy)
+                path.lineTo(centerX - size * 0.7f, cy + size)
+            } else {
+                path.moveTo(centerX + size * 0.7f, cy - size)
+                path.lineTo(centerX - size, cy)
+                path.lineTo(centerX + size * 0.7f, cy + size)
+            }
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+        when (direction) {
+            0 -> triangle(cx, pointingRight = true)
+            1 -> {
+                triangle(cx - size * 0.5f, pointingRight = true)
+                canvas.drawRect(cx + size * 0.9f, cy - size, cx + size * 1.25f, cy + size, paint)
+            }
+            else -> {
+                triangle(cx + size * 0.5f, pointingRight = false)
+                canvas.drawRect(cx - size * 1.25f, cy - size, cx - size * 0.9f, cy + size, paint)
+            }
+        }
+    }
+
+    /** Black song pill: round artwork, title/artist, equalizer bars. */
+    private fun drawSongPill(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        song: Song,
+        artwork: Bitmap?,
+        config: LyricShareConfig,
+    ) {
+        val pillHeight = height * 0.075f
+        val margin = width * 0.09f
+        val pill = RectF(margin, height * 0.86f, width - margin, height * 0.86f + pillHeight)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(215, 10, 11, 13) }
+        canvas.drawRoundRect(pill, pillHeight / 2f, pillHeight / 2f, bg)
+        val artSize = pillHeight * 0.78f
+        val artRect = RectF(
+            pill.left + pillHeight * 0.11f, pill.centerY() - artSize / 2f,
+            pill.left + pillHeight * 0.11f + artSize, pill.centerY() + artSize / 2f,
+        )
+        drawArtwork(canvas, artwork, artRect, artSize / 2f)
+        val textX = artRect.right + width * 0.035f
+        val textWidth = pill.right - textX - width * 0.12f
+        val titlePaint = textPaint(width * 0.036f, bold = true)
+        drawWrapped(canvas, song.title, textX, pill.centerY() - height * 0.004f, textWidth, titlePaint, 1)
+        val artistPaint = textPaint(width * 0.03f, alpha = 200)
+        drawWrapped(
+            canvas, song.artist, textX, pill.centerY() + height * 0.026f,
+            textWidth, artistPaint, 1,
+        )
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = config.textColor
+            strokeWidth = width * 0.009f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val eqX = pill.right - width * 0.085f
+        listOf(0.35f, 0.8f, 0.55f).forEachIndexed { index, level ->
+            val x = eqX + index * width * 0.022f
+            val half = pillHeight * 0.22f * level
+            canvas.drawLine(x, pill.centerY() - half, x, pill.centerY() + half, barPaint)
+        }
+    }
+
+    /**
+     * Active line with the karaoke sweep: dim words underneath, bright words
+     * clipped to each word's sung fraction. Words wrap as units.
+     */
+    private fun drawKaraokeLine(
+        canvas: Canvas,
+        line: LyricLine,
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        paint: Paint,
+        positionMs: Long,
+        config: LyricShareConfig,
+    ): Float {
+        val words = line.effectiveWords().filter { !it.isBackground }
+        if (words.isEmpty()) {
+            return drawAligned(canvas, line.text, x, y, maxWidth, paint, config.alignCenter, 3)
+        }
+        val space = paint.measureText(" ")
+        val rows = mutableListOf<MutableList<LyricWord>>()
+        var row = mutableListOf<LyricWord>()
+        var rowWidth = 0f
+        for (word in words) {
+            val wordWidth = paint.measureText(word.text)
+            if (row.isNotEmpty() && rowWidth + space + wordWidth > maxWidth) {
+                rows += row
+                row = mutableListOf()
+                rowWidth = 0f
+            }
+            if (row.isNotEmpty()) rowWidth += space
+            row += word
+            rowWidth += wordWidth
+        }
+        if (row.isNotEmpty()) rows += row
+        val dimPaint = Paint(paint).apply { alpha = 110 }
+        val brightPaint = Paint(paint).apply { alpha = 255 }
+        var cursorY = y
+        val lineHeight = paint.textSize * 1.28f
+        rows.take(3).forEach { rowWords ->
+            val totalWidth = rowWords.sumOf { paint.measureText(it.text).toDouble() }.toFloat() +
+                space * (rowWords.size - 1).coerceAtLeast(0)
+            var cursorX = if (config.alignCenter) x + (maxWidth - totalWidth) / 2f else x
+            rowWords.forEach { word ->
+                val wordWidth = paint.measureText(word.text)
+                canvas.drawText(word.text, cursorX, cursorY, dimPaint)
+                val fraction = word.fillFractionAt(positionMs)
+                if (fraction > 0f) {
+                    canvas.withClip(
+                        RectF(
+                            cursorX, cursorY - paint.textSize,
+                            cursorX + wordWidth * fraction, cursorY + paint.textSize * 0.4f,
+                        ),
+                    ) {
+                        drawText(word.text, cursorX, cursorY, brightPaint)
+                    }
+                }
+                cursorX += wordWidth + space
+            }
+            cursorY += lineHeight
+        }
+        return cursorY
+    }
+
+    private fun wrapRows(text: String, paint: Paint, maxWidth: Float, maxRows: Int): List<String> {
+        val rows = mutableListOf<String>()
+        var line = ""
+        for (word in text.split(Regex("\\s+")).filter { it.isNotBlank() }) {
+            val candidate = if (line.isEmpty()) word else "$line $word"
+            if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
+                rows += line
+                if (rows.size >= maxRows) return rows
+                line = word
+            } else {
+                line = candidate
+            }
+        }
+        if (line.isNotEmpty() && rows.size < maxRows) rows += line
+        return rows.ifEmpty { listOf(text) }
+    }
+
+    private fun drawAligned(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        paint: Paint,
+        center: Boolean,
+        maxLines: Int,
+    ): Float {
+        if (!center) return drawWrapped(canvas, text, x, y, maxWidth, paint, maxLines)
+        var cursorY = y
+        val lineHeight = paint.textSize * 1.28f
+        wrapRows(text, paint, maxWidth, maxLines).forEach { row ->
+            canvas.drawText(row, x + (maxWidth - paint.measureText(row)) / 2f, cursorY, paint)
+            cursorY += lineHeight
+        }
+        return cursorY
+    }
+
     suspend fun saveBitmap(context: Context, bitmap: Bitmap, name: String): File =
         withContext(Dispatchers.IO) {
             val file = File(shareDir(context), name)
             file.outputStream().buffered().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    "image render failed"
+                }
             }
+            check(file.length() > 0) { "image render failed" }
             file
         }
 
     /**
-     * Short lyric video: artwork + highlighted lines over [durationMs],
-     * H.264 in MP4 via MediaCodec/MediaMuxer. 720x1280 @ 24fps keeps the
-     * render fast and the file small; no audio track (share targets add it).
+     * Lyric video export. With [LyricShareConfig.volume] on, the song clip
+     * starting at [LyricShareConfig.clipStartMs] is muxed in (AAC copied,
+     * other codecs transcoded to AAC); if no local audio exists for the song
+     * the export fails with [ShareExportError.AUDIO_UNAVAILABLE] instead of
+     * silently producing a mute video. [audioUri] lets callers pass a
+     * resolved stream/download file explicitly. Success is only returned
+     * after the file validates: exact resolution, expected duration, and an
+     * audio track when volume was on.
      */
+    suspend fun renderLyricVideo(
+        context: Context,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        audioUri: Uri? = null,
+        onProgress: (Float) -> Unit = {},
+    ): Result<File> = withContext(Dispatchers.Default) {
+        val normalized = config.normalized(lines.size)
+        val spec = videoSpec(normalized)
+        val stamp = System.currentTimeMillis()
+        val tempVideo = File(shareDir(context), "euristic_lyrics_${stamp}_video.mp4")
+        val outFile = File(shareDir(context), "euristic_lyrics_$stamp.mp4")
+        try {
+            if (lines.isEmpty() || lines.all { it.text.isBlank() }) {
+                throw ShareExportException(ShareExportError.NO_LINES)
+            }
+            val audioSource = if (normalized.volume) {
+                resolveAudioSource(context, song, audioUri)
+                    ?: throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE)
+            } else {
+                null
+            }
+            encodeVideoOnly(
+                tempVideo, song, artwork, lines, normalized, spec,
+            ) { fraction ->
+                onProgress(if (audioSource == null) fraction else fraction * 0.8f)
+            }
+            if (audioSource != null) {
+                remuxWithAudio(
+                    context, tempVideo, outFile, audioSource,
+                    normalized.clipStartMs, normalized.durationMs,
+                )
+                tempVideo.delete()
+                onProgress(1f)
+            } else if (!tempVideo.renameTo(outFile)) {
+                tempVideo.copyTo(outFile, overwrite = true)
+                tempVideo.delete()
+            }
+            validateExport(outFile, spec, expectAudio = normalized.volume)
+            Result.success(outFile)
+        } catch (cancelled: CancellationException) {
+            tempVideo.delete()
+            outFile.delete()
+            throw cancelled
+        } catch (failure: ShareExportException) {
+            tempVideo.delete()
+            outFile.delete()
+            Result.failure(failure)
+        } catch (failure: Exception) {
+            tempVideo.delete()
+            outFile.delete()
+            Result.failure(ShareExportException(ShareExportError.ENCODER_FAILED, failure))
+        }
+    }
+
+    /** Compatibility entry: plain text lines, no audio, Status ratio. */
     suspend fun renderLyricVideo(
         context: Context,
         song: Song,
@@ -144,130 +845,774 @@ object ShareRender {
         lines: List<String>,
         durationMs: Long = 12_000L,
         onProgress: (Float) -> Unit = {},
-    ): Result<File> = withContext(Dispatchers.Default) {
-        runCatching {
-            val width = 720
-            val height = 1280
-            val fps = 24
-            val frames = (durationMs / 1000f * fps).toInt().coerceIn(fps, fps * 30)
-            val outFile = File(shareDir(context), "euristic_${song.id.hashCode()}.mp4")
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            }
-            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = codec.createInputSurface()
-            codec.start()
-            val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            var trackIndex = -1
-            var muxerStarted = false
-            val bufferInfo = MediaCodec.BufferInfo()
-            try {
-                for (frame in 0 until frames) {
-                    val progress = frame.toFloat() / frames
-                    val canvas = surface.lockCanvas(null)
-                    try {
-                        drawVideoFrame(canvas, song, artwork, lines, progress, width, height)
-                    } finally {
-                        surface.unlockCanvasAndPost(canvas)
-                    }
-                    drainEncoder(codec, muxer, bufferInfo, endOfStream = false) { index ->
-                        if (trackIndex < 0) {
-                            trackIndex = index
-                            muxerStarted = true
-                        }
-                    }
-                    onProgress(progress)
-                }
-                codec.signalEndOfInputStream()
-                drainEncoder(codec, muxer, bufferInfo, endOfStream = true) { index ->
-                    if (trackIndex < 0) {
-                        trackIndex = index
-                        muxerStarted = true
-                    }
-                }
-            } finally {
-                val _ = runCatching { codec.stop() }
-                codec.release()
-                surface.release()
-                if (muxerStarted) { val _ = runCatching { muxer.stop() } }
-                muxer.release()
-            }
-            check(outFile.exists() && outFile.length() > 0) { "video render failed" }
-            outFile
+    ): Result<File> {
+        val timed = synthesizeTimings(lines, 0L, durationMs)
+        return renderLyricVideo(
+            context, song, artwork, timed,
+            LyricShareConfig(volume = false, durationMs = durationMs),
+            audioUri = null, onProgress = onProgress,
+        )
+    }
+
+    /** Spread untimed lines evenly over a clip so highlight/sweep still move. */
+    fun synthesizeTimings(lines: List<String>, clipStartMs: Long, durationMs: Long): List<LyricLine> {
+        val clean = lines.filter { it.isNotBlank() }
+        if (clean.isEmpty()) return emptyList()
+        val step = (durationMs / clean.size).coerceAtLeast(1L)
+        return clean.mapIndexed { index, text ->
+            val start = clipStartMs + step * index
+            LyricLine(start, start + step, text)
         }
     }
 
+    /**
+     * Where the song audio can be read from locally: an explicit URI, the
+     * local/downloaded file, or the offline download cache. Streaming songs
+     * without a download return null (caller surfaces AUDIO_UNAVAILABLE).
+     */
+    fun resolveAudioSource(context: Context, song: Song, explicit: Uri? = null): Uri? {
+        if (explicit != null) return explicit
+        if (song.localUri.isNotBlank()) return song.localUri.toUri()
+        val downloaded = File(File(context.filesDir, "downloads"), downloadFileName(song.id))
+        return if (downloaded.isFile && downloaded.length() > 0) Uri.fromFile(downloaded) else null
+    }
+
+    /** Publish an exported image/video to the gallery (Movies/Pictures/Euristic). */
+    suspend fun saveToGallery(context: Context, file: File, video: Boolean): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!file.isFile || file.length() == 0L) {
+                    throw ShareExportException(ShareExportError.GALLERY_FAILED)
+                }
+                val mime = if (video) "video/mp4" else "image/png"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val collection = if (video) {
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(
+                            MediaStore.MediaColumns.RELATIVE_PATH,
+                            (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) +
+                                "/Euristic",
+                        )
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(collection, values)
+                        ?: throw ShareExportException(ShareExportError.GALLERY_FAILED)
+                    try {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: throw ShareExportException(ShareExportError.GALLERY_FAILED)
+                        out.use { sink -> file.inputStream().use { it.copyTo(sink) } }
+                        values.clear()
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        context.contentResolver.update(uri, values, null, null)
+                    } catch (failure: Exception) {
+                        context.contentResolver.delete(uri, null, null)
+                        throw failure
+                    }
+                    Result.success(uri)
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(
+                            if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,
+                        ),
+                        "Euristic",
+                    )
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        throw ShareExportException(ShareExportError.GALLERY_FAILED)
+                    }
+                    val target = File(dir, file.name)
+                    file.copyTo(target, overwrite = true)
+                    MediaScannerConnection.scanFile(
+                        context, arrayOf(target.absolutePath), arrayOf(mime), null,
+                    )
+                    Result.success(Uri.fromFile(target))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ShareExportException) {
+                Result.failure(failure)
+            } catch (failure: Exception) {
+                Result.failure(ShareExportException(ShareExportError.GALLERY_FAILED, failure))
+            }
+        }
+
+    // ------------------------------------------------------------ video encode
+
+    /** Muxer state that must survive across drain calls. */
+    private class MuxerState {
+        var trackIndex: Int = -1
+        var started: Boolean = false
+        var samplesWritten: Int = 0
+    }
+
+    private suspend fun encodeVideoOnly(
+        outFile: File,
+        song: Song,
+        artwork: Bitmap?,
+        lines: List<LyricLine>,
+        config: LyricShareConfig,
+        spec: LyricVideoSpec,
+        onProgress: (Float) -> Unit,
+    ) {
+        val format = MediaFormat.createVideoFormat(
+            MediaFormat.MIMETYPE_VIDEO_AVC, spec.width, spec.height,
+        ).apply {
+            setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+            )
+            setInteger(MediaFormat.KEY_BIT_RATE, spec.bitRate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+        }
+        val codec = try {
+            MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                start()
+            }
+        } catch (failure: Exception) {
+            throw ShareExportException(ShareExportError.ENCODER_FAILED, failure)
+        }
+        val muxer = try {
+            MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        } catch (failure: Exception) {
+            codec.release()
+            throw ShareExportException(ShareExportError.MUXER_FAILED, failure)
+        }
+        val state = MuxerState()
+        val bitmap = createBitmap(spec.width, spec.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(spec.width * spec.height)
+        val info = MediaCodec.BufferInfo()
+        try {
+            var frame = 0
+            var eosSent = false
+            var eosReceived = false
+            val deadline = System.currentTimeMillis() + 180_000L
+            while (!eosReceived) {
+                currentCoroutineContext().ensureActive()
+                if (System.currentTimeMillis() > deadline) {
+                    throw ShareExportException(ShareExportError.ENCODER_FAILED)
+                }
+                if (frame < spec.frames) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        drawLyricCard(
+                            canvas, spec.width, spec.height, song, artwork, lines, config,
+                            positionMs = config.clipStartMs + spec.framePositionMs(frame),
+                            opaque = true,
+                        )
+                        bitmap.getPixels(pixels, 0, spec.width, 0, 0, spec.width, spec.height)
+                        val image = codec.getInputImage(inputIndex)
+                            ?: throw ShareExportException(ShareExportError.ENCODER_FAILED)
+                        fillYuv420(image, pixels, spec.width, spec.height)
+                        codec.queueInputBuffer(
+                            inputIndex, 0, spec.width * spec.height * 3 / 2,
+                            spec.framePtsUs(frame), 0,
+                        )
+                        frame++
+                        onProgress(frame.toFloat() / spec.frames)
+                    }
+                } else if (!eosSent) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        codec.queueInputBuffer(
+                            inputIndex, 0, 0, spec.framePtsUs(spec.frames),
+                            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                        )
+                        eosSent = true
+                    }
+                }
+                eosReceived = drainEncoder(codec, muxer, state, info)
+            }
+            if (!state.started || state.samplesWritten == 0) {
+                throw ShareExportException(ShareExportError.MUXER_FAILED)
+            }
+        } finally {
+            val _ = runCatching { codec.stop() }
+            codec.release()
+            if (state.started) {
+                val _ = runCatching { muxer.stop() }
+            }
+            muxer.release()
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * Drain available encoder output into the muxer. Returns true once the
+     * end-of-stream sample has been consumed. Track index/start live in
+     * [state] across calls — resetting them per call was the original bug
+     * that dropped nearly every sample.
+     */
     private fun drainEncoder(
         codec: MediaCodec,
         muxer: MediaMuxer,
+        state: MuxerState,
         info: MediaCodec.BufferInfo,
-        endOfStream: Boolean,
-        onTrack: (Int) -> Unit,
-    ) {
-        var track = -1
+    ): Boolean {
         while (true) {
-            val index = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
-            when {
-                index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (endOfStream) continue else return
-                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    track = muxer.addTrack(codec.outputFormat)
+            when (val index = codec.dequeueOutputBuffer(info, 10_000L)) {
+                MediaCodec.INFO_TRY_AGAIN_LATER -> return false
+                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    if (state.started) {
+                        throw ShareExportException(ShareExportError.MUXER_FAILED)
+                    }
+                    state.trackIndex = muxer.addTrack(codec.outputFormat)
                     muxer.start()
-                    onTrack(track)
+                    state.started = true
                 }
-                index >= 0 -> {
+                MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+                else -> {
+                    if (index < 0) return false
                     val buffer = codec.getOutputBuffer(index)
-                    if (buffer != null && info.size > 0 && track >= 0) {
+                    val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (buffer != null && info.size > 0 && !isConfig && state.started) {
                         buffer.position(info.offset)
                         buffer.limit(info.offset + info.size)
-                        muxer.writeSampleData(track, buffer, info)
+                        muxer.writeSampleData(state.trackIndex, buffer, info)
+                        state.samplesWritten++
                     }
                     val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     codec.releaseOutputBuffer(index, false)
-                    if (eos) return
+                    if (eos) return true
                 }
-                else -> return
             }
         }
     }
 
-    private fun drawVideoFrame(
-        canvas: Canvas,
-        song: Song,
-        artwork: Bitmap?,
-        lines: List<String>,
-        progress: Float,
-        width: Int,
-        height: Int,
+    /** BT.601 limited-range conversion, pure for unit tests. Returns [y, u, v]. */
+    internal fun rgbToYuv(red: Int, green: Int, blue: Int): IntArray {
+        val y = ((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16
+        val u = ((-38 * red - 74 * green + 112 * blue + 128) shr 8) + 128
+        val v = ((112 * red - 94 * green - 18 * blue + 128) shr 8) + 128
+        return intArrayOf(y.coerceIn(16, 235), u.coerceIn(16, 240), v.coerceIn(16, 240))
+    }
+
+    private fun fillYuv420(image: android.media.Image, pixels: IntArray, width: Int, height: Int) {
+        val planes = image.planes
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuffer = yPlane.buffer
+        val uBuffer = uPlane.buffer
+        val vBuffer = vPlane.buffer
+        for (row in 0 until height) {
+            val yRowOffset = row * yPlane.rowStride
+            val uRowOffset = (row / 2) * uPlane.rowStride
+            val vRowOffset = (row / 2) * vPlane.rowStride
+            val pixelRow = row * width
+            for (col in 0 until width) {
+                val pixel = pixels[pixelRow + col]
+                val red = (pixel shr 16) and 0xFF
+                val green = (pixel shr 8) and 0xFF
+                val blue = pixel and 0xFF
+                val y = (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16)
+                    .coerceIn(16, 235)
+                val yIndex = yRowOffset + col * yPlane.pixelStride
+                if (yIndex < yBuffer.capacity()) yBuffer.put(yIndex, y.toByte())
+                if (row % 2 == 0 && col % 2 == 0) {
+                    val u = (((-38 * red - 74 * green + 112 * blue + 128) shr 8) + 128)
+                        .coerceIn(16, 240)
+                    val v = (((112 * red - 94 * green - 18 * blue + 128) shr 8) + 128)
+                        .coerceIn(16, 240)
+                    val uIndex = uRowOffset + (col / 2) * uPlane.pixelStride
+                    val vIndex = vRowOffset + (col / 2) * vPlane.pixelStride
+                    if (uIndex < uBuffer.capacity()) uBuffer.put(uIndex, u.toByte())
+                    if (vIndex < vBuffer.capacity()) vBuffer.put(vIndex, v.toByte())
+                }
+            }
+        }
+    }
+
+    /** Fail loudly unless the file really is the video we promised. */
+    internal fun validateExport(file: File, spec: LyricVideoSpec, expectAudio: Boolean) {
+        if (!file.isFile || file.length() == 0L) {
+            throw ShareExportException(ShareExportError.INVALID_OUTPUT)
+        }
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            var hasVideo = false
+            var hasAudio = false
+            var durationUs = 0L
+            for (track in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(track)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    durationUs = maxOf(durationUs, format.getLong(MediaFormat.KEY_DURATION))
+                }
+                when {
+                    mime.startsWith("video/") -> {
+                        hasVideo = true
+                        val width = format.getInteger(MediaFormat.KEY_WIDTH)
+                        val height = format.getInteger(MediaFormat.KEY_HEIGHT)
+                        if (width != spec.width || height != spec.height) {
+                            throw ShareExportException(ShareExportError.INVALID_OUTPUT)
+                        }
+                    }
+                    mime.startsWith("audio/") -> hasAudio = true
+                }
+            }
+            if (durationUs == 0L) {
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.absolutePath)
+                    durationUs = (retriever.extractMetadata(
+                        android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
+                    )?.toLongOrNull() ?: 0L) * 1000L
+                } finally {
+                    retriever.release()
+                }
+            }
+            val expectedUs = spec.durationMs * 1000L
+            if (!hasVideo || (expectAudio && !hasAudio) ||
+                durationUs < expectedUs - 750_000L || durationUs > expectedUs + 1_500_000L
+            ) {
+                throw ShareExportException(ShareExportError.INVALID_OUTPUT)
+            }
+        } catch (failure: ShareExportException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw ShareExportException(ShareExportError.INVALID_OUTPUT, failure)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    // ------------------------------------------------------------- audio clip
+
+    private fun openExtractor(context: Context, uri: Uri): MediaExtractor =
+        MediaExtractor().apply {
+            try {
+                setDataSource(context, uri, null)
+            } catch (failure: Exception) {
+                release()
+                throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE, failure)
+            }
+        }
+
+    private fun findTrack(extractor: MediaExtractor, prefix: String): Int {
+        for (track in 0 until extractor.trackCount) {
+            val mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME).orEmpty()
+            if (mime.startsWith(prefix)) return track
+        }
+        return -1
+    }
+
+    /**
+     * Mux the encoded video together with the song clip. AAC sources are
+     * copied sample-for-sample; anything else (MP3/Opus/FLAC downloads,
+     * local files) is transcoded to AAC first. Samples from both tracks are
+     * written interleaved by presentation time, rebased to the clip start.
+     */
+    private suspend fun remuxWithAudio(
+        context: Context,
+        videoFile: File,
+        outFile: File,
+        audioUri: Uri,
+        clipStartMs: Long,
+        durationMs: Long,
     ) {
-        drawBackdrop(canvas, width, height, android.graphics.Color.rgb(255, 45, 0))
-        val margin = width * 0.09f
-        val artSize = width - margin * 2
-        val zoom = 1f + progress * 0.04f
-        canvas.withScale(zoom, zoom, width / 2f, height * 0.32f) {
-            drawArtwork(canvas, artwork, RectF(margin, height * 0.08f, margin + artSize, height * 0.08f + artSize), 36f)
+        val probe = openExtractor(context, audioUri)
+        val audioMime = try {
+            val track = findTrack(probe, "audio/")
+            if (track < 0) throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+            probe.getTrackFormat(track).getString(MediaFormat.KEY_MIME).orEmpty()
+        } finally {
+            probe.release()
         }
-        var y = height * 0.08f + artSize + height * 0.06f
-        y = drawWrapped(canvas, song.title, margin, y, width - margin * 2, textPaint(40f, bold = true), 2)
-        y = drawWrapped(canvas, song.artist, margin, y + 10f, width - margin * 2, textPaint(30f, alpha = 210), 1)
-        val active = if (lines.isEmpty()) -1 else min(lines.lastIndex, (progress * lines.size).toInt())
-        var lyricY = y + height * 0.05f
-        lines.forEachIndexed { index, line ->
-            if (lyricY > height * 0.92f) return@forEachIndexed
-            val paint = textPaint(36f, bold = index == active, alpha = if (index == active) 255 else 120)
-            lyricY = drawWrapped(canvas, line, margin, lyricY, width - margin * 2, paint, 2) + 14f
+        var transcoded: File? = null
+        try {
+            val audioFileUri = if (audioMime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                audioUri
+            } else {
+                val temp = File(
+                    shareDir(context),
+                    "euristic_lyrics_${System.currentTimeMillis()}_audio.m4a",
+                )
+                transcodeAudioClip(context, audioUri, temp, clipStartMs, durationMs)
+                transcoded = temp
+                Uri.fromFile(temp)
+            }
+            // Transcoded audio is already rebased to 0; copied AAC is not.
+            val audioOffsetMs = if (transcoded != null) 0L else clipStartMs
+            copyMux(
+                context, videoFile, outFile, audioFileUri, audioOffsetMs, durationMs,
+            )
+        } finally {
+            transcoded?.delete()
         }
-        drawWatermark(canvas, width, height)
+    }
+
+    /** One extractor track being copied, with one sample peeked ahead. */
+    private class TrackReader(
+        private val extractor: MediaExtractor,
+        val format: MediaFormat,
+        private val offsetUs: Long,
+        private val endUs: Long,
+    ) {
+        private val buffer = java.nio.ByteBuffer.allocate(
+            if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(64 * 1024, 4 * 1024 * 1024)
+            } else {
+                1024 * 1024
+            },
+        )
+        val info = MediaCodec.BufferInfo()
+        var hasSample: Boolean = false
+            private set
+        var samplesWritten: Int = 0
+
+        init {
+            advance()
+        }
+
+        fun advance() {
+            hasSample = false
+            while (true) {
+                val sampleTime = extractor.sampleTime
+                if (sampleTime < 0 || sampleTime >= endUs) return
+                buffer.clear()
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) return
+                val ptsUs = sampleTime - offsetUs
+                val sync = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                extractor.advance()
+                if (ptsUs < 0) continue // sync sample landed before the clip
+                info.set(
+                    0, size, ptsUs,
+                    if (sync) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0,
+                )
+                hasSample = true
+                return
+            }
+        }
+
+        fun writeTo(muxer: MediaMuxer, trackIndex: Int) {
+            buffer.position(0)
+            buffer.limit(info.size)
+            muxer.writeSampleData(trackIndex, buffer, info)
+            samplesWritten++
+        }
+    }
+
+    private fun copyMux(
+        context: Context,
+        videoFile: File,
+        outFile: File,
+        audioUri: Uri,
+        audioOffsetMs: Long,
+        durationMs: Long,
+    ) {
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = openExtractor(context, audioUri)
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            val videoTrack = findTrack(videoExtractor, "video/")
+            val audioTrack = findTrack(audioExtractor, "audio/")
+            if (videoTrack < 0) throw ShareExportException(ShareExportError.MUXER_FAILED)
+            if (audioTrack < 0) throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+            videoExtractor.selectTrack(videoTrack)
+            audioExtractor.selectTrack(audioTrack)
+            audioExtractor.seekTo(audioOffsetMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val videoReader = TrackReader(
+                videoExtractor, videoExtractor.getTrackFormat(videoTrack),
+                offsetUs = 0L, endUs = Long.MAX_VALUE,
+            )
+            val audioReader = TrackReader(
+                audioExtractor, audioExtractor.getTrackFormat(audioTrack),
+                offsetUs = audioOffsetMs * 1000L,
+                endUs = (audioOffsetMs + durationMs) * 1000L,
+            )
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outVideo = muxer.addTrack(videoReader.format)
+            val outAudio = muxer.addTrack(audioReader.format)
+            muxer.start()
+            muxerStarted = true
+            while (videoReader.hasSample || audioReader.hasSample) {
+                val takeVideo = when {
+                    !audioReader.hasSample -> true
+                    !videoReader.hasSample -> false
+                    else -> videoReader.info.presentationTimeUs <=
+                        audioReader.info.presentationTimeUs
+                }
+                if (takeVideo) {
+                    videoReader.writeTo(muxer, outVideo)
+                    videoReader.advance()
+                } else {
+                    audioReader.writeTo(muxer, outAudio)
+                    audioReader.advance()
+                }
+            }
+            if (videoReader.samplesWritten == 0) {
+                throw ShareExportException(ShareExportError.MUXER_FAILED)
+            }
+            if (audioReader.samplesWritten == 0) {
+                throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE)
+            }
+        } catch (failure: ShareExportException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw ShareExportException(ShareExportError.MUXER_FAILED, failure)
+        } finally {
+            if (muxerStarted) {
+                val _ = runCatching { muxer?.stop() }
+            }
+            muxer?.release()
+            videoExtractor.release()
+            audioExtractor.release()
+        }
+    }
+
+    /**
+     * Decode [clipStartMs, clipStartMs + durationMs] of the source and
+     * re-encode as AAC-LC in an .m4a, timestamps rebased to zero.
+     */
+    private suspend fun transcodeAudioClip(
+        context: Context,
+        audioUri: Uri,
+        outFile: File,
+        clipStartMs: Long,
+        durationMs: Long,
+    ) {
+        val extractor = openExtractor(context, audioUri)
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        try {
+            val track = findTrack(extractor, "audio/")
+            if (track < 0) throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+            val sourceFormat = extractor.getTrackFormat(track)
+            val mime = sourceFormat.getString(MediaFormat.KEY_MIME)
+                ?: throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+            extractor.selectTrack(track)
+            extractor.seekTo(clipStartMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            decoder = try {
+                MediaCodec.createDecoderByType(mime).apply {
+                    configure(sourceFormat, null, null, 0)
+                    start()
+                }
+            } catch (failure: Exception) {
+                throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED, failure)
+            }
+            val clipStartUs = clipStartMs * 1000L
+            val clipEndUs = clipStartUs + durationMs * 1000L
+            val info = MediaCodec.BufferInfo()
+            var extractorDone = false
+            var decoderDone = false
+            var encoderDone = false
+            var encoderEosQueued = false
+            var encoderTrack = -1
+            var samplesWritten = 0
+            // Encoded samples produced before the muxer can start.
+            val pending = ArrayDeque<Pair<java.nio.ByteBuffer, MediaCodec.BufferInfo>>()
+            val deadline = System.currentTimeMillis() + 120_000L
+            while (!encoderDone) {
+                currentCoroutineContext().ensureActive()
+                if (System.currentTimeMillis() > deadline) {
+                    throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+                }
+                // Feed the decoder from the extractor.
+                if (!extractorDone) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val sampleTime = extractor.sampleTime
+                        val input = decoder.getInputBuffer(inputIndex)
+                        if (sampleTime < 0 || sampleTime >= clipEndUs || input == null) {
+                            decoder.queueInputBuffer(
+                                inputIndex, 0, 0, 0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                            )
+                            extractorDone = true
+                        } else {
+                            input.clear()
+                            val size = extractor.readSampleData(input, 0).coerceAtLeast(0)
+                            decoder.queueInputBuffer(inputIndex, 0, size, sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                // Move decoded PCM into the AAC encoder (created once the
+                // decoder reports its real output rate/channels).
+                if (!decoderDone) {
+                    when (val outputIndex = decoder.dequeueOutputBuffer(info, 10_000L)) {
+                        MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                        MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            if (encoder == null) {
+                                val outFormat = decoder.outputFormat
+                                val pcmEncoding = if (
+                                    outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                                ) {
+                                    outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                                } else {
+                                    android.media.AudioFormat.ENCODING_PCM_16BIT
+                                }
+                                if (pcmEncoding != android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                                    throw ShareExportException(
+                                        ShareExportError.AUDIO_UNSUPPORTED,
+                                    )
+                                }
+                                val sampleRate = outFormat
+                                    .getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                    .coerceIn(8_000, 48_000)
+                                val channels = outFormat
+                                    .getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                                    .coerceIn(1, 2)
+                                val encodeFormat = MediaFormat.createAudioFormat(
+                                    MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels,
+                                ).apply {
+                                    setInteger(
+                                        MediaFormat.KEY_AAC_PROFILE,
+                                        MediaCodecInfo.CodecProfileLevel.AACObjectLC,
+                                    )
+                                    setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+                                }
+                                encoder = MediaCodec.createEncoderByType(
+                                    MediaFormat.MIMETYPE_AUDIO_AAC,
+                                ).apply {
+                                    configure(
+                                        encodeFormat, null, null,
+                                        MediaCodec.CONFIGURE_FLAG_ENCODE,
+                                    )
+                                    start()
+                                }
+                                muxer = MediaMuxer(
+                                    outFile.absolutePath,
+                                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4,
+                                )
+                            }
+                        }
+                        MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+                        else -> if (outputIndex >= 0) {
+                            val pcm = decoder.getOutputBuffer(outputIndex)
+                            val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            val activeEncoder = encoder
+                            if (activeEncoder != null && pcm != null && info.size > 0) {
+                                val ptsUs = info.presentationTimeUs - clipStartUs
+                                if (ptsUs + 50_000L >= 0) {
+                                    val encoderInput = activeEncoder.dequeueInputBuffer(100_000L)
+                                    if (encoderInput >= 0) {
+                                        val target = activeEncoder.getInputBuffer(encoderInput)
+                                        if (target != null) {
+                                            target.clear()
+                                            pcm.position(info.offset)
+                                            pcm.limit(info.offset + info.size)
+                                            val chunk = min(info.size, target.capacity())
+                                            pcm.limit(info.offset + chunk)
+                                            target.put(pcm)
+                                            activeEncoder.queueInputBuffer(
+                                                encoderInput, 0, chunk,
+                                                ptsUs.coerceAtLeast(0L), 0,
+                                            )
+                                        } else {
+                                            activeEncoder.queueInputBuffer(
+                                                encoderInput, 0, 0, 0L, 0,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            decoder.releaseOutputBuffer(outputIndex, false)
+                            if (eos) decoderDone = true
+                        }
+                    }
+                }
+                if (decoderDone && !encoderEosQueued) {
+                    val active = encoder
+                        ?: throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED)
+                    val encoderInput = active.dequeueInputBuffer(10_000L)
+                    if (encoderInput >= 0) {
+                        active.queueInputBuffer(
+                            encoderInput, 0, 0, durationMs * 1000L,
+                            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                        )
+                        encoderEosQueued = true
+                    }
+                }
+                // Drain the encoder into the muxer (buffering until it starts).
+                val activeEncoder = encoder
+                if (activeEncoder != null) {
+                    when (val outputIndex = activeEncoder.dequeueOutputBuffer(info, 10_000L)) {
+                        MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                        MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val activeMuxer = muxer
+                                ?: throw ShareExportException(ShareExportError.MUXER_FAILED)
+                            encoderTrack = activeMuxer.addTrack(activeEncoder.outputFormat)
+                            activeMuxer.start()
+                            muxerStarted = true
+                            while (pending.isNotEmpty()) {
+                                val (buffer, pendingInfo) = pending.removeFirst()
+                                activeMuxer.writeSampleData(encoderTrack, buffer, pendingInfo)
+                                samplesWritten++
+                            }
+                        }
+                        MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+                        else -> if (outputIndex >= 0) {
+                            val encoded = activeEncoder.getOutputBuffer(outputIndex)
+                            val isConfig =
+                                info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                            if (encoded != null && info.size > 0 && !isConfig) {
+                                val copy = java.nio.ByteBuffer.allocate(info.size)
+                                encoded.position(info.offset)
+                                encoded.limit(info.offset + info.size)
+                                copy.put(encoded)
+                                copy.flip()
+                                val copyInfo = MediaCodec.BufferInfo().apply {
+                                    set(0, info.size, info.presentationTimeUs, info.flags)
+                                }
+                                val activeMuxer = muxer
+                                if (muxerStarted && activeMuxer != null) {
+                                    activeMuxer.writeSampleData(encoderTrack, copy, copyInfo)
+                                    samplesWritten++
+                                } else {
+                                    pending.addLast(copy to copyInfo)
+                                }
+                            }
+                            val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            activeEncoder.releaseOutputBuffer(outputIndex, false)
+                            if (eos) encoderDone = true
+                        }
+                    }
+                }
+            }
+            if (!muxerStarted || samplesWritten == 0) {
+                throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE)
+            }
+        } catch (failure: ShareExportException) {
+            throw failure
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw ShareExportException(ShareExportError.AUDIO_UNSUPPORTED, failure)
+        } finally {
+            val _ = runCatching { decoder?.stop() }
+            decoder?.release()
+            val _ = runCatching { encoder?.stop() }
+            encoder?.release()
+            if (muxerStarted) {
+                val _ = runCatching { muxer?.stop() }
+            }
+            muxer?.release()
+            extractor.release()
+        }
     }
 
     internal fun drawBackdrop(canvas: Canvas, width: Int, height: Int, seedColor: Int) {
         val paint = Paint().apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(darken(seedColor, 0.25f), android.graphics.Color.rgb(11, 7, 5)),
+                intArrayOf(darken(seedColor, 0.25f), Color.rgb(11, 7, 5)),
                 null, Shader.TileMode.CLAMP,
             )
         }
@@ -275,8 +1620,8 @@ object ShareRender {
     }
 
     internal fun drawArtwork(canvas: Canvas, artwork: Bitmap?, rect: RectF, radius: Float) {
-        val clip = android.graphics.Path().apply {
-            addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        val clip = Path().apply {
+            addRoundRect(rect, radius, radius, Path.Direction.CW)
         }
         canvas.withClip(clip) {
             if (artwork != null) {
@@ -286,10 +1631,7 @@ object ShareRender {
                 val paint = Paint().apply {
                     shader = LinearGradient(
                         rect.left, rect.top, rect.right, rect.bottom,
-                        intArrayOf(
-                            android.graphics.Color.rgb(255, 45, 0),
-                            android.graphics.Color.rgb(255, 196, 0),
-                        ),
+                        intArrayOf(Color.rgb(255, 45, 0), Color.rgb(255, 196, 0)),
                         null, Shader.TileMode.CLAMP,
                     )
                 }
@@ -298,26 +1640,26 @@ object ShareRender {
         }
     }
 
-    private fun centerCrop(srcW: Int, srcH: Int, targetRatio: Float): android.graphics.Rect {
+    private fun centerCrop(srcW: Int, srcH: Int, targetRatio: Float): Rect {
         val srcRatio = srcW.toFloat() / srcH.coerceAtLeast(1)
         return if (srcRatio > targetRatio) {
-            val w = (srcH * targetRatio).toInt()
-            android.graphics.Rect((srcW - w) / 2, 0, (srcW + w) / 2, srcH)
+            val w = (srcH * targetRatio).toInt().coerceAtLeast(1)
+            Rect((srcW - w) / 2, 0, (srcW + w) / 2, srcH)
         } else {
-            val h = (srcW / targetRatio).toInt()
-            android.graphics.Rect(0, (srcH - h) / 2, srcW, (srcH + h) / 2)
+            val h = (srcW / targetRatio).toInt().coerceAtLeast(1)
+            Rect(0, (srcH - h) / 2, srcW, (srcH + h) / 2)
         }
     }
 
     internal fun textPaint(size: Float, bold: Boolean = false, alpha: Int = 255): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
+            color = Color.WHITE
             textSize = size
             this.alpha = alpha
             typeface = if (bold) {
-                android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             } else {
-                android.graphics.Typeface.DEFAULT
+                Typeface.DEFAULT
             }
         }
 
@@ -366,7 +1708,7 @@ object ShareRender {
         val r = ((color shr 16) and 0xFF) * factor
         val g = ((color shr 8) and 0xFF) * factor
         val b = (color and 0xFF) * factor
-        return android.graphics.Color.rgb(r.toInt(), g.toInt(), b.toInt())
+        return Color.rgb(r.toInt(), g.toInt(), b.toInt())
     }
 }
 

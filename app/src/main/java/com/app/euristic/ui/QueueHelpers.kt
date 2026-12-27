@@ -19,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -54,14 +56,18 @@ fun QueueSwipeLike(
     val favorites by vm.library.favorites.collectAsState()
     val liked = favorites.any { it.id == song.id }
     val state = rememberSwipeToDismissBoxState()
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(state.settledValue) {
         if (state.settledValue != SwipeToDismissBoxValue.Settled) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             vm.library.toggleFavorite(song)
             state.snapTo(SwipeToDismissBoxValue.Settled) // swipe only toggles like
         }
     }
     SwipeToDismissBox(
         state = state,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
         modifier = modifier.testTag("queue_swipe_like_" + song.id.hashCode()),
         backgroundContent = {
             Box(

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- ShareRender writes exports to cacheDir/share; without this entry
+         FileProvider.getUriForFile throws for every share export. -->
+    <cache-path name="share" path="share/" />
     <files-path name="shared" path="shared/" />
     <cache-path name="cache" path="shared/" />
 </paths>

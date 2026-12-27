@@ -1,13 +1,19 @@
 package com.app.euristic.lyrics
 
 import android.content.Context
+import com.app.euristic.BuildConfig
 import com.app.euristic.data.Song
 import com.app.euristic.japanese.JapaneseLyrics
 import com.app.euristic.util.DataSaverPolicy
 import com.app.euristic.util.Http
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,28 +29,118 @@ import java.net.URLEncoder
 class LyricsRepository(context: Context) {
     private val cacheDir = File(context.cacheDir, "lyrics").apply { mkdirs() }
 
+    // Disk reads/writes never run on the caller's thread: cached() serves
+    // memory only and warms it from disk in the background, fetch() does its
+    // disk work on IO. Negative results are remembered for a TTL so a song
+    // with no lyrics does not re-hit every provider on every play.
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val memory = ConcurrentHashMap<String, LyricsResult>()
+    private val negativeUntil = ConcurrentHashMap<String, Long>()
+    private val warming = ConcurrentHashMap.newKeySet<String>()
+
     /** Set from settings by the UI layer; shortens provider timeouts. */
     @Volatile var dataSaverActive: Boolean = false
 
     /** Set from settings; enables the Japanese furigana/romaji hook. */
     @Volatile var japaneseEnabled: Boolean = false
 
-    private fun cacheFile(song: Song): File =
-        File(cacheDir, song.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
+    private fun cacheFile(song: Song): File = File(cacheDir, cacheKey(song) + ".json")
 
-    fun cached(song: Song): LyricsResult? = runCatching {
+    companion object {
+        /** How long a "no lyrics anywhere" answer is trusted. */
+        const val NEGATIVE_TTL_MS = 60L * 60 * 1000
+
+        fun negativeFresh(storedAtMs: Long, nowMs: Long, ttlMs: Long = NEGATIVE_TTL_MS): Boolean =
+            storedAtMs > 0 && nowMs - storedAtMs in 0 until ttlMs
+
+        /**
+         * Cache identity includes title/artist/duration, not just the id:
+         * the same video id re-uploaded or a local file reusing an id must
+         * not inherit another recording's lyrics.
+         */
+        val providerNames = listOf("Unison", "lrc.red", "Better Lyrics", "LyricsPlus", "SimpMusic", "LRCLib")
+
+        /** Attribution shown in Licenses / Now Playing for each provider. */
+        val providerAttribution: Map<String, String> = mapOf(
+            "Unison" to "https://unison.betterlyrics.org",
+            "lrc.red" to "https://lrc.red",
+            "Better Lyrics" to "https://betterlyrics.org",
+            "LyricsPlus" to "https://github.com/ibratabian17/LyricsPlus",
+            "SimpMusic" to "https://simpmusic.org",
+            "LRCLib" to "https://lrclib.net",
+        )
+
+        fun cacheKey(song: Song): String {
+            val identity = listOf(
+                song.id.trim().lowercase(),
+                song.title.trim().lowercase(),
+                song.artist.trim().lowercase(),
+                (song.durationMs / 1000).toString(),
+            ).joinToString("|")
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(identity.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    /**
+     * Instant, IO-free lookup for UI/lockscreen callers: memory hit or null.
+     * A miss warms memory from disk in the background so the next call hits.
+     */
+    fun cached(song: Song): LyricsResult? {
+        val key = cacheKey(song)
+        memory[key]?.let { return it }
+        if (warming.add(key)) {
+            ioScope.launch {
+                try {
+                    readDisk(song)?.let { memory[key] = it }
+                } finally {
+                    warming.remove(key)
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun cachedFromDisk(song: Song): LyricsResult? {
+        val key = cacheKey(song)
+        memory[key]?.let { return it }
+        val result = withContext(Dispatchers.IO) { readDisk(song) }
+        if (result != null) memory[key] = result
+        return result
+    }
+
+    private fun readDisk(song: Song): LyricsResult? = runCatching {
         val file = cacheFile(song)
         if (!file.exists()) return null
         val root = JSONObject(file.readText())
+        if (root.optBoolean("negative")) {
+            val at = root.optLong("at")
+            if (negativeFresh(at, System.currentTimeMillis())) {
+                negativeUntil[cacheKey(song)] = at + NEGATIVE_TTL_MS
+            } else {
+                file.delete() // stale negative marker: providers get a retry
+            }
+            return null
+        }
         val linesArray = root.optJSONArray("lines") ?: return null
         val lines = (0 until linesArray.length()).mapNotNull { i ->
             val o = linesArray.optJSONObject(i) ?: return@mapNotNull null
             val wordsArray = o.optJSONArray("words") ?: JSONArray()
             val words = (0 until wordsArray.length()).mapNotNull { j ->
                 val w = wordsArray.optJSONObject(j) ?: return@mapNotNull null
-                LyricWord(w.optString("t"), w.optLong("s"), w.optLong("e"))
+                LyricWord(
+                    w.optString("t"), w.optLong("s"), w.optLong("e"),
+                    isBackground = w.optBoolean("bg"),
+                )
             }
-            LyricLine(o.optLong("s"), o.optLong("e"), o.optString("t"), words)
+            LyricLine(
+                o.optLong("s"), o.optLong("e"), o.optString("t"), words,
+                translation = o.optString("tr"),
+                romanization = o.optString("ro"),
+                backgroundText = o.optString("bg"),
+                agent = o.optString("ag"),
+            )
         }
         if (lines.isEmpty()) return null
         LyricsResult(
@@ -56,8 +152,11 @@ class LyricsRepository(context: Context) {
         )
     }.getOrNull()
 
-    private fun store(song: Song, result: LyricsResult) {
-        val _ = runCatching {
+    private suspend fun store(song: Song, result: LyricsResult) {
+        memory[cacheKey(song)] = result
+        negativeUntil.remove(cacheKey(song))
+        withContext(Dispatchers.IO) {
+            val _ = runCatching {
             val root = JSONObject()
                 .put("sync", result.sync.name)
                 .put("provider", result.provider)
@@ -67,26 +166,79 @@ class LyricsRepository(context: Context) {
                     result.lines.forEach { line ->
                         arr.put(
                             JSONObject().put("s", line.startMs).put("e", line.endMs).put("t", line.text)
+                                .put("tr", line.translation).put("ro", line.romanization)
+                                .put("bg", line.backgroundText).put("ag", line.agent)
                                 .put("words", JSONArray().also { w ->
                                     line.words.forEach { word ->
-                                        w.put(JSONObject().put("t", word.text).put("s", word.startMs).put("e", word.endMs))
+                                        w.put(
+                                            JSONObject().put("t", word.text)
+                                                .put("s", word.startMs).put("e", word.endMs)
+                                                .put("bg", word.isBackground),
+                                        )
                                     }
                                 }),
                         )
                     }
                 })
-            cacheFile(song).writeText(root.toString())
+                writeAtomically(cacheFile(song), root.toString())
+            }
+        }
+    }
+
+    private suspend fun storeNegative(song: Song) {
+        val now = System.currentTimeMillis()
+        negativeUntil[cacheKey(song)] = now + NEGATIVE_TTL_MS
+        withContext(Dispatchers.IO) {
+            val _ = runCatching {
+                writeAtomically(
+                    cacheFile(song),
+                    JSONObject().put("negative", true).put("at", now).toString(),
+                )
+            }
+        }
+    }
+
+    /** tmp file in the same directory + rename: readers never see a torn file. */
+    private fun writeAtomically(target: File, content: String) {
+        val tmp = File(target.parentFile, target.name + ".tmp-" + Thread.currentThread().id)
+        try {
+            tmp.writeText(content)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
 
     fun cacheSizeBytes(): Long = cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun clearCache() {
-        cacheDir.listFiles()?.forEach { it.delete() }
+        memory.clear()
+        negativeUntil.clear()
+        ioScope.launch {
+            cacheDir.listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    /** Warm the cache for the next queue song; failures are silent by design. */
+    suspend fun prefetch(song: Song) {
+        val _ = runCatching { fetch(song) }
     }
 
     suspend fun fetch(song: Song, forceProvider: String? = null): LyricsResult? {
-        if (forceProvider == null) cached(song)?.let { return it }
+        // KVM fixture (debug builds only, same gate as MainActivity fixture
+        // routing): deterministic word/line/plain lyrics, never cached and
+        // never reachable in release, where fixture ids are just songs.
+        if (BuildConfig.DEBUG) {
+            LyricsFixture.resultForSongId(song.id)?.let { return it }
+        }
+        if (forceProvider == null) {
+            cachedFromDisk(song)?.let { return it }
+            val negativeExpiry = negativeUntil[cacheKey(song)] ?: 0L
+            if (System.currentTimeMillis() < negativeExpiry) return null
+        }
         val providers: List<suspend () -> LyricsResult?> = listOf(
             { unison(song) },
             { lrcRed(song) },
@@ -106,7 +258,7 @@ class LyricsRepository(context: Context) {
             when (result.sync) {
                 LyricsSync.WORD -> {
                     store(song, result)
-                    return result
+                    return withJapaneseHook(result)
                 }
                 LyricsSync.LINE -> if (bestLine == null) bestLine = result
                 LyricsSync.PLAIN -> if (bestPlain == null) bestPlain = result
@@ -115,6 +267,7 @@ class LyricsRepository(context: Context) {
         }
         val chosen = bestLine ?: bestPlain
         if (chosen != null && forceProvider == null) store(song, chosen)
+        if (chosen == null && forceProvider == null) storeNegative(song)
         return chosen?.let(::withJapaneseHook)
     }
 
@@ -318,19 +471,6 @@ class LyricsRepository(context: Context) {
         return result.copy(attribution = attribution)
     }
 
-    companion object {
-        val providerNames = listOf("Unison", "lrc.red", "Better Lyrics", "LyricsPlus", "SimpMusic", "LRCLib")
-
-        /** Attribution shown in Licenses / Now Playing for each provider. */
-        val providerAttribution: Map<String, String> = mapOf(
-            "Unison" to "https://unison.betterlyrics.org",
-            "lrc.red" to "https://lrc.red",
-            "Better Lyrics" to "https://betterlyrics.org",
-            "LyricsPlus" to "https://github.com/ibratabian17/LyricsPlus",
-            "SimpMusic" to "https://simpmusic.org",
-            "LRCLib" to "https://lrclib.net",
-        )
-    }
 }
 
 data class ImportTrackLike(val title: String, val artist: String, val durationMs: Long = 0L)

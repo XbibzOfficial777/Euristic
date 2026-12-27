@@ -1126,6 +1126,36 @@ class PlayerController(
      * adaptive-only video stays available-but-disabled rather than breaking
      * audio (no DASH module is bundled).
      */
+    /**
+     * Sleep timer lives in the playback service (fade-out + pause survive
+     * the UI process); the UI only sends the custom command. State is set
+     * optimistically and confirmed by the service session extras.
+     */
+    fun setSleepTimer(minutes: Int) {
+        _state.value = _state.value.copy(
+            sleepTimerEndMs = if (minutes > 0) {
+                System.currentTimeMillis() + minutes.coerceIn(1, 24 * 60) * 60_000L
+            } else {
+                null
+            },
+        )
+        withPlayer { player ->
+            player.sendCustomCommand(
+                SessionCommand("com.app.euristic.SLEEP_TIMER", Bundle.EMPTY),
+                Bundle().apply { putInt("minutes", minutes) },
+            )
+        }
+    }
+
+    /** Attach the Now Playing video surface to the session player. */
+    fun attachVideoSurface(view: android.view.SurfaceView) {
+        withPlayer { it.setVideoSurfaceView(view) }
+    }
+
+    fun detachVideoSurface(view: android.view.SurfaceView) {
+        withPlayer { it.clearVideoSurfaceView(view) }
+    }
+
     fun setVideoEnabled(enabled: Boolean, userInitiated: Boolean = true) {
         if (!enabled) {
             _state.value = _state.value.copy(isVideoEnabled = false)

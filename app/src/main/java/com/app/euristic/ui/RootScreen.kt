@@ -26,6 +26,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -240,6 +242,27 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
     )
 
+    // Debug-fixture queue (KVM screenshot): one played song, the fixture song
+    // playing, and several upcoming with real durations so start-time
+    // estimates render. Only seeds when the real queue is nearly empty.
+    fun fixtureQueueSongs(): List<Song> = listOf(
+        Song(id = "euristic-fixture-played", title = "Lagu Tadi", artist = fixtureArtist,
+            durationMs = 187_000, source = SongSource.LOCAL),
+        fixtureSong(),
+        Song(id = "euristic-fixture-next-1", title = "Senja di Jakarta", artist = fixtureArtist,
+            durationMs = 310_000, source = SongSource.LOCAL),
+        Song(id = "euristic-fixture-next-2", title = "Hujan Bulan Juni", artist = fixtureArtist,
+            durationMs = 213_000, source = SongSource.LOCAL),
+        Song(id = "euristic-fixture-next-3", title = "Pulang", artist = fixtureArtist,
+            durationMs = 193_000, source = SongSource.LOCAL),
+        Song(id = "euristic-fixture-next-4", title = "Matimuda", artist = fixtureArtist,
+            durationMs = 303_000, source = SongSource.LOCAL),
+        Song(id = "euristic-fixture-next-5", title = "Tentang Rasa", artist = fixtureArtist,
+            durationMs = 207_000, source = SongSource.LOCAL),
+        Song(id = "euristic-fixture-next-6", title = "Akhir Cerita", artist = fixtureArtist,
+            durationMs = 327_000, source = SongSource.LOCAL),
+    )
+
     // Intent / deep-link / fixture routing.
     LaunchedEffect(intent?.id) {
         val request = intent ?: return@LaunchedEffect
@@ -268,13 +291,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 when (request.fixture.lowercase()) {
                     "home" -> goTab(0)
                     "library", "local" -> goTab(1)
+                    "playlist-badges", "imported-playlists" -> { vm.library.seedImportedPlaylistFixtures(); goTab(1) }
                     "you", "profile" -> goTab(2)
                     "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
                     "recap", "kilas-balik", "stats" -> route = Route.Recap
                     "ask", "tanya" -> route = Route.Ask
                     "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
                     "guess-daily", "tantangan-harian" -> route = Route.Guess(daily = true)
-                    "navbar", "navbar-drag" -> { goTab(0); fixtureNavbar = 0.5f }
+                    "navbar", "navbar-drag", "navbar-mid-drag" -> { goTab(0); fixtureNavbar = 0.5f }
                     "streak" -> { goTab(0); fixtureStreak = true }
                     "search" -> route = Route.Search()
                     "settings", "language" -> route = Route.Settings
@@ -353,9 +377,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "listen-together" -> route = Route.ListenTogether
                     "ambient", "oled", "lockscreen" -> route = Route.Ambient
                     "about", "info-app" -> route = Route.About
-                    "nowplaying", "now-playing", "now-playing-video", "lyrics" -> {
-                        if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
-                        fixtureLyrics = request.fixture.equals("lyrics", ignoreCase = true)
+                    "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
+                        if (playerState.queue.size < 4) {
+                            vm.play(fixtureQueueSongs(), 1)
+                            if (playerState.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
+                                vm.player.cycleRepeat()
+                            }
+                        }
+                        fixtureLyrics = request.fixture.lowercase().startsWith("lyrics")
                         fixtureVideo =
                             request.fixture.equals("now-playing-video", ignoreCase = true)
                         showNowPlaying = true
@@ -674,7 +703,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             lyricLine.isNotBlank() -> lyricLine
             else -> current?.title.orEmpty()
         }
-        if (fixtureIsland && !showNowPlaying &&
+        if ((fixtureIsland || settings.dynamicIsland) && !showNowPlaying &&
             (current != null || fixtureIsland) && islandText.isNotBlank()
         ) {
             DynamicIslandPill(
@@ -1002,7 +1031,7 @@ fun SongContextMenu(
                         "context_remove_download", destructive = true) {
                         vm.removeDownload(song); onDismiss()
                     }
-                } else if (!song.isLocal) {
+                } else {
                     ContextRow(
                         LucideIcons.Download, stringResource(R.string.download),
                         "context_download", subtitle = stringResource(R.string.menu_download_sub),
@@ -1017,9 +1046,13 @@ fun SongContextMenu(
                 )
                 ContextCheckRow(
                     stringResource(R.string.menu_in_liked), liked, "context_in_liked",
+                    trailingIcon = if (liked) Icons.Rounded.Favorite
+                        else Icons.Rounded.FavoriteBorder,
+                    trailingTint = if (liked) EmberRed else Color.White,
                 ) { vm.library.toggleFavorite(song) }
                 ContextCheckRow(
                     stringResource(R.string.menu_in_library), inLibrary, "context_in_library",
+                    trailingIcon = Icons.Rounded.LibraryMusic,
                 ) { }
                 ContextDivider()
                 ContextRow(LucideIcons.Info, stringResource(R.string.menu_song_info),
@@ -1073,6 +1106,8 @@ private fun ContextCheckRow(
     label: String,
     checked: Boolean,
     testTag: String,
+    trailingIcon: ImageVector,
+    trailingTint: Color = Color.White,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1082,12 +1117,19 @@ private fun ContextCheckRow(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Leading check slot (reference: "✓ Pustaka"); empty when unchecked
+        // so labels stay aligned under the "Ada di" eyebrow.
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (checked) {
+                Icon(Icons.Rounded.Check, contentDescription = label,
+                    tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         Text(label, Modifier.weight(1f), color = Color.White,
             style = MaterialTheme.typography.bodyLarge)
-        if (checked) {
-            Icon(Icons.Rounded.Check, contentDescription = label,
-                tint = Color.White, modifier = Modifier.size(20.dp))
-        }
+        Icon(trailingIcon, contentDescription = null,
+            tint = trailingTint, modifier = Modifier.size(21.dp))
     }
 }
 

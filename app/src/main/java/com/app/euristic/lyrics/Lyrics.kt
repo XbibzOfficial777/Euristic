@@ -11,6 +11,13 @@ data class LyricWord(
 ) {
     /** Tap-to-seek target for this word. */
     val seekMs: Long get() = startMs
+
+    /** Karaoke sweep fraction of this word at [positionMs], 0..1. */
+    fun fillFractionAt(positionMs: Long): Float = when {
+        positionMs <= startMs -> 0f
+        positionMs >= endMs -> 1f
+        else -> (positionMs - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1)
+    }
 }
 
 data class LyricLine(
@@ -36,6 +43,38 @@ data class LyricLine(
         val word = wordAt(positionMs) ?: return -1
         return words.indexOf(word)
     }
+
+    /**
+     * Words to sweep: the provider's word timings when present, otherwise
+     * synthetic timings split across the line span proportionally to word
+     * length so line-synced lyrics still fill smoothly instead of flipping
+     * colour in one jump. Background words keep their own timings.
+     */
+    fun effectiveWords(): List<LyricWord> {
+        val main = words.filter { !it.isBackground }
+        if (main.size > 1) return words.sortedBy { it.startMs }
+        val parts = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (parts.isEmpty()) return words
+        val span = (endMs - startMs).coerceAtLeast(parts.size.toLong())
+        val totalChars = parts.sumOf { it.length }.coerceAtLeast(1)
+        var cursor = startMs
+        val synthetic = parts.mapIndexed { index, part ->
+            val dur = if (index == parts.lastIndex) {
+                (startMs + span - cursor).coerceAtLeast(1)
+            } else {
+                (span * part.length / totalChars).coerceAtLeast(1)
+            }
+            LyricWord(part, cursor, cursor + dur).also { cursor += dur }
+        }
+        return (synthetic + words.filter { it.isBackground }).sortedBy { it.startMs }
+    }
+
+    /** Sung fraction of the whole line at [positionMs], 0..1. */
+    fun progressAt(positionMs: Long): Float = when {
+        positionMs <= startMs -> 0f
+        positionMs >= endMs -> 1f
+        else -> (positionMs - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1)
+    }
 }
 
 data class LyricsResult(
@@ -55,6 +94,58 @@ data class LyricsResult(
         val line = lineAt(positionMs) ?: return -1
         return lines.indexOf(line)
     }
+
+    /**
+     * Index of the line being sung at [positionMs]: -1 for plain lyrics and
+     * before the first line, otherwise the last line that has started (it
+     * stays active through an instrumental gap so scroll/dots anchor to it).
+     */
+    fun activeIndexAt(positionMs: Long): Int {
+        if (sync == LyricsSync.PLAIN) return -1
+        return lines.indexOfLast { it.startMs <= positionMs }
+    }
+
+    /**
+     * Instrumental-gap dots at [positionMs]: null when no long gap is being
+     * played through, otherwise 1..3 dots filling across the gap between the
+     * active line's end and the next line's start.
+     */
+    fun pauseDotsAt(positionMs: Long): Int? {
+        val active = activeIndexAt(positionMs)
+        if (active < 0 || active >= lines.lastIndex) return null
+        val gapStart = lines[active].endMs
+        val gapEnd = lines[active + 1].startMs
+        if (gapEnd - gapStart < MIN_PAUSE_GAP_MS) return null
+        if (positionMs < gapStart || positionMs >= gapEnd) return null
+        val fraction = (positionMs - gapStart).toFloat() / (gapEnd - gapStart)
+        return (1 + (fraction * 3).toInt()).coerceIn(1, 3)
+    }
+
+    companion object {
+        const val MIN_PAUSE_GAP_MS = 3_000L
+    }
+}
+
+/**
+ * Distance styling for the lyrics list (reference: active line white and
+ * sharp, neighbours grey and increasingly dim/blurred with distance).
+ * Pure so Now Playing and tests share one curve.
+ */
+object LyricsMotion {
+    fun alphaFor(distance: Int, dimOthers: Boolean = true): Float = when {
+        distance <= 0 -> 1f
+        !dimOthers -> 0.72f
+        distance == 1 -> 0.55f
+        distance == 2 -> 0.34f
+        distance == 3 -> 0.20f
+        else -> 0.12f
+    }
+
+    /** Blur radius in dp; the active line and its neighbour stay sharp. */
+    fun blurDpFor(distance: Int): Float =
+        if (distance < 2) 0f else (distance.coerceAtMost(4) * 1.2f)
+
+    fun scaleFor(distance: Int): Float = if (distance <= 0) 1f else 0.96f
 }
 
 /** Parsers for LRC, TTML (word/line timed) and plain lyrics. Pure and unit-tested. */
@@ -92,10 +183,22 @@ object LyricsParser {
                 content.replace(enhancedWord, "").trim()
             }
             if (cleanText.isBlank()) continue
+            val firstStart = (timeToMs(
+                times.first().groupValues[1], times.first().groupValues[2],
+                times.first().groupValues[3],
+            ) - offsetMs).coerceAtLeast(0)
             for (time in times) {
                 val start = (timeToMs(time.groupValues[1], time.groupValues[2], time.groupValues[3]) - offsetMs)
                     .coerceAtLeast(0)
-                lines += LyricLine(start, start + 4000, cleanText, words)
+                // Enhanced word timings are absolute for the first repeat;
+                // shift them with each later repeat of the same line.
+                val shift = start - firstStart
+                val shifted = if (shift == 0L) {
+                    words
+                } else {
+                    words.map { it.copy(startMs = it.startMs + shift, endMs = it.endMs + shift) }
+                }
+                lines += LyricLine(start, start + 4000, cleanText, shifted)
             }
         }
         if (lines.isEmpty()) return null
@@ -104,8 +207,10 @@ object LyricsParser {
         val withEnds = sorted.mapIndexed { index, line ->
             val next = sorted.getOrNull(index + 1)?.startMs
             val end = when {
-                line.words.isNotEmpty() -> maxOf(line.words.maxOf { it.endMs }, next ?: line.endMs)
+                // Never bleed into the next line: an end past the next start
+                // kills the instrumental-gap detection and the scroll anchor.
                 next != null && next > line.startMs -> next
+                line.words.isNotEmpty() -> maxOf(line.words.maxOf { it.endMs }, line.endMs)
                 else -> line.startMs + 4000
             }
             line.copy(endMs = maxOf(end, line.startMs + 1))
@@ -449,5 +554,93 @@ object ChorusFallback {
             .maxByOrNull { it.value }?.key ?: return null
         val index = normalized.indexOf(bestLine)
         return timed.getOrNull(index)?.startMs
+    }
+}
+
+/**
+ * Debug/KVM lyrics fixture: deterministic word-timed, line-synced and plain
+ * results so the lyrics screen (karaoke sweep, spring scroll, dim/blur by
+ * distance, source label, tap-to-seek, instrumental dots) can be screenshot
+ * and asserted without network or a real song. Only ever served by
+ * [LyricsRepository] in debug builds for fixture song ids; release builds
+ * never see it. Lines are original placeholder text, clearly labelled.
+ */
+object LyricsFixture {
+    enum class Kind { WORD, LINE, PLAIN }
+
+    const val PROVIDER = "Euristic fixture"
+
+    /** Fixture song ids routed by RootScreen: euristic-fixture[-word|-line|-plain]. */
+    fun kindForSongId(songId: String): Kind? = when (songId.lowercase()) {
+        "euristic-fixture", "euristic-fixture-word" -> Kind.WORD
+        "euristic-fixture-line" -> Kind.LINE
+        "euristic-fixture-plain" -> Kind.PLAIN
+        else -> null
+    }
+
+    fun result(kind: Kind): LyricsResult = when (kind) {
+        Kind.WORD -> LyricsResult(timedLines(withWords = true), LyricsSync.WORD, PROVIDER, PROVIDER)
+        Kind.LINE -> LyricsResult(timedLines(withWords = false), LyricsSync.LINE, PROVIDER, PROVIDER)
+        Kind.PLAIN -> LyricsResult(
+            TEXTS.map { LyricLine(0L, 0L, it) },
+            LyricsSync.PLAIN, PROVIDER, PROVIDER,
+        )
+    }
+
+    fun resultForSongId(songId: String): LyricsResult? =
+        kindForSongId(songId)?.let(::result)
+
+    /** Total fixture span; a fixture position clock should loop inside it. */
+    val durationMs: Long get() = timedLines(withWords = false).last().endMs
+
+    private val TEXTS = listOf(
+        "Pagi datang membawa cahaya",
+        "Kita berjalan tanpa ragu",
+        "Suara kota mulai terdengar",
+        "Langkah kecil jadi cerita",
+        "Malam turun perlahan sekali",
+        "Bintang muncul satu per satu",
+        "Kita pulang membawa rindu",
+        "Esok pagi mulai lagi",
+    )
+
+    /**
+     * Lines every 3.2s from 0, with a 6.4s instrumental gap after line 4
+     * (index 3) so the pause dots show, and one background-vocal word.
+     */
+    private fun timedLines(withWords: Boolean): List<LyricLine> {
+        var start = 0L
+        return TEXTS.mapIndexed { index, text ->
+            val lineStart = start
+            val lineEnd = lineStart + 2_800L
+            start = lineEnd + if (index == 3) 6_400L else 400L
+            val words = if (!withWords) {
+                emptyList()
+            } else {
+                val parts = text.split(" ")
+                val step = (lineEnd - lineStart) / parts.size
+                parts.mapIndexed { wordIndex, part ->
+                    LyricWord(
+                        text = part,
+                        startMs = lineStart + step * wordIndex,
+                        endMs = lineStart + step * (wordIndex + 1),
+                    )
+                } + if (index == 1) {
+                    listOf(
+                        LyricWord("oh", lineStart + 400, lineStart + 900, isBackground = true),
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+            LyricLine(
+                startMs = lineStart,
+                endMs = lineEnd,
+                text = text,
+                words = words.sortedBy { it.startMs },
+                backgroundText = if (index == 1) "oh" else "",
+                agent = if (index % 2 == 0) "v1" else "v2",
+            )
+        }
     }
 }

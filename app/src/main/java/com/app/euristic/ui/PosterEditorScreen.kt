@@ -15,6 +15,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +72,7 @@ import com.app.euristic.share.PosterPreset
 import com.app.euristic.share.PosterRatio
 import com.app.euristic.share.PosterState
 import com.app.euristic.share.ShareRender
+import com.app.euristic.util.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,14 +95,16 @@ fun PosterEditorScreen(
     val lyrics by vm.lyrics.collectAsState()
     val scope = rememberCoroutineScope()
     var state by remember(initialSongs) {
-        mutableStateOf(
-            PosterState.fromSongs(
-                initialSongs.ifEmpty {
-                    listOfNotNull(playerState.current) +
-                        history.map { it.song }.take(5)
-                },
-            ),
-        )
+        // Reference poster is a floating multi-card collage, never one card
+        // on an empty canvas: pad with queue/history/favorites (real songs,
+        // replaceable in the Songs tool, exported exactly as previewed).
+        val seedSongs = (
+            initialSongs.ifEmpty { listOfNotNull(playerState.current) } +
+                playerState.queue +
+                history.map { it.song } +
+                favorites
+            ).distinctBy { it.id }.take(6)
+        mutableStateOf(PosterState.fromSongs(seedSongs))
     }
     val historyStack = remember { PosterHistory() }
     var tool by remember { mutableStateOf(PosterTool.ARRANGE) }
@@ -174,6 +178,13 @@ fun PosterEditorScreen(
                         .background(
                             Color.White.copy(alpha = 0.10f + state.glassIntensity * 0.22f),
                         )
+                        .border(
+                            width = if (index == state.selectedIndex) 2.dp else 1.dp,
+                            color = Color.White.copy(
+                                alpha = if (index == state.selectedIndex) 0.9f else 0.35f,
+                            ),
+                            shape = RoundedCornerShape(22.dp),
+                        )
                         .clickable { state = state.copy(selectedIndex = index) }
                         .padding(8.dp)
                         .testTag("poster_card_$index"),
@@ -233,6 +244,18 @@ fun PosterEditorScreen(
                         .offset(x = (18 + index * 42).dp, y = 52.dp)
                         .rotate(index * 14f)
                         .testTag("poster_sticker_$index"),
+                )
+            }
+            if (state.lightIntensity > 0.02f) {
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.radialGradient(
+                            listOf(
+                                Color.White.copy(alpha = state.lightIntensity * 0.20f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
                 )
             }
             if (state.filmGrain > 0.02f) {
@@ -333,14 +356,15 @@ fun PosterEditorScreen(
                                 edit(state.updateCard(index) { c -> c.copy(y = posY) })
                             })
                         LabeledSlider(
-                            stringResource(R.string.poster_layout), "%.2f".format(scale),
+                            stringResource(R.string.poster_scale), "%.2f".format(scale),
                             scale, 0.3f..1.8f, "poster_card_scale",
                             onValueChange = { scale = it },
                             onValueChangeFinished = {
                                 edit(state.updateCard(index) { c -> c.copy(scale = scale) })
                             })
                         LabeledSlider(
-                            "°", rotation.toInt().toString(), rotation, -45f..45f,
+                            stringResource(R.string.poster_rotation),
+                            rotation.toInt().toString() + "°", rotation, -45f..45f,
                             "poster_card_rotation",
                             onValueChange = { rotation = it },
                             onValueChangeFinished = {
@@ -353,7 +377,7 @@ fun PosterEditorScreen(
                         mutableFloatStateOf(state.glassIntensity)
                     }
                     LabeledSlider(
-                        "Glass", "%.0f%%".format(glass * 100), glass, 0f..1f, "poster_glass",
+                        stringResource(R.string.poster_glass), "%.0f%%".format(glass * 100), glass, 0f..1f, "poster_glass",
                         onValueChange = { glass = it },
                         onValueChangeFinished = { edit(state.copy(glassIntensity = glass)) },
                     )
@@ -372,7 +396,7 @@ fun PosterEditorScreen(
                 PosterTool.FILM -> {
                     var grain by remember(state.filmGrain) { mutableFloatStateOf(state.filmGrain) }
                     LabeledSlider(
-                        "Film", "%.0f%%".format(grain * 100), grain, 0f..1f, "poster_film",
+                        stringResource(R.string.poster_film), "%.0f%%".format(grain * 100), grain, 0f..1f, "poster_film",
                         onValueChange = { grain = it },
                         onValueChangeFinished = { edit(state.copy(filmGrain = grain)) },
                     )
@@ -381,7 +405,7 @@ fun PosterEditorScreen(
                     OutlinedTextField(
                         value = state.headline,
                         onValueChange = { state = state.copy(headline = it) },
-                        label = { Text(stringResource(R.string.poster_text_color)) },
+                        label = { Text(stringResource(R.string.poster_headline)) },
                         modifier = Modifier.fillMaxWidth().testTag("poster_text_input"),
                     )
                     SecondaryAction(
@@ -473,7 +497,7 @@ fun PosterEditorScreen(
             ) {
                 busy = true
                 scope.launch {
-                    val bitmap = renderPosterBitmap(vm, state)
+                    val bitmap = renderPosterBitmap(context, vm, state)
                     val saved = saveToGallery(context, bitmap)
                     busy = false
                     vm.showMessageRes(
@@ -488,12 +512,12 @@ fun PosterEditorScreen(
             ) {
                 busy = true
                 scope.launch {
-                    val bitmap = renderPosterBitmap(vm, state)
-                    val file = ShareRender.saveBitmap(
-                        context, bitmap, "euristic_poster_${System.currentTimeMillis()}.png",
-                    )
-                    busy = false
-                    val _ = runCatching {
+                    val shared = runCatching {
+                        val bitmap = renderPosterBitmap(context, vm, state)
+                        val file = ShareRender.saveBitmap(
+                            context, bitmap,
+                            "euristic_poster_${System.currentTimeMillis()}.png",
+                        )
                         context.startActivity(
                             Intent.createChooser(
                                 ShareRender.shareFileIntent(context, file, "image/png", "Euristic"),
@@ -501,6 +525,8 @@ fun PosterEditorScreen(
                             ),
                         )
                     }
+                    busy = false
+                    if (shared.isFailure) vm.showMessageRes(R.string.error_generic)
                 }
             }
         }
@@ -512,7 +538,7 @@ fun PosterEditorScreen(
             ) {
                 busy = true
                 scope.launch {
-                    val bitmap = renderPosterBitmap(vm, state)
+                    val bitmap = renderPosterBitmap(context, vm, state)
                     val outcome = ArtworkEnhancer.enhance(
                         context, bitmap, EnhanceMode.UPSCALE_X4,
                     )
@@ -531,42 +557,71 @@ fun PosterEditorScreen(
     }
 }
 
-private fun presetLabel(preset: PosterPreset): String = when (preset) {
-    PosterPreset.RANDOM -> "Acak"
-    PosterPreset.CONCERT -> "Konser"
-    PosterPreset.ROOM -> "Kamar"
-    PosterPreset.RAIN -> "Hujan"
-    PosterPreset.CITY -> "Kota"
-    PosterPreset.SUNSET -> "Senja"
-    PosterPreset.GALLERY -> "Galeri"
-    PosterPreset.EURISTIC -> "Euristic"
-}
+@Composable
+private fun presetLabel(preset: PosterPreset): String = stringResource(
+    when (preset) {
+        PosterPreset.RANDOM -> R.string.poster_preset_random
+        PosterPreset.CONCERT -> R.string.poster_preset_concert
+        PosterPreset.ROOM -> R.string.poster_preset_room
+        PosterPreset.RAIN -> R.string.poster_preset_rain
+        PosterPreset.CITY -> R.string.poster_preset_city
+        PosterPreset.SUNSET -> R.string.poster_preset_sunset
+        PosterPreset.GALLERY -> R.string.poster_preset_gallery
+        PosterPreset.EURISTIC -> R.string.poster_preset_euristic
+    },
+)
 
-private fun layoutLabel(layout: PosterLayout): String = when (layout) {
-    PosterLayout.GRID -> "Kisi"
-    PosterLayout.SHELF -> "Rak"
-    PosterLayout.TOWER -> "Menara"
-    PosterLayout.HERO -> "Utama"
-    PosterLayout.CIRCLE -> "Lingkar"
-    PosterLayout.CAROUSEL -> "Korsel"
-    PosterLayout.STACK -> "Tumpuk"
-    PosterLayout.STAIRS -> "Tangga"
-    PosterLayout.RIBBON -> "Pita"
-}
+@Composable
+private fun layoutLabel(layout: PosterLayout): String = stringResource(
+    when (layout) {
+        PosterLayout.GRID -> R.string.poster_layout_grid
+        PosterLayout.SHELF -> R.string.poster_layout_shelf
+        PosterLayout.TOWER -> R.string.poster_layout_tower
+        PosterLayout.HERO -> R.string.poster_layout_hero
+        PosterLayout.CIRCLE -> R.string.poster_layout_circle
+        PosterLayout.CAROUSEL -> R.string.poster_layout_carousel
+        PosterLayout.STACK -> R.string.poster_layout_stack
+        PosterLayout.STAIRS -> R.string.poster_layout_stairs
+        PosterLayout.RIBBON -> R.string.poster_layout_ribbon
+    },
+)
 
-private fun toolLabel(tool: PosterTool): String = when (tool) {
-    PosterTool.BACKGROUND -> "Latar"
-    PosterTool.ARRANGE -> "Susun"
-    PosterTool.GLASS -> "Kaca"
-    PosterTool.LIGHT -> "Cahaya"
-    PosterTool.FILM -> "Film"
-    PosterTool.TEXT -> "Teks"
-    PosterTool.STICKER -> "Stiker"
-    PosterTool.SONGS -> "Lagu"
-}
+@Composable
+private fun toolLabel(tool: PosterTool): String = stringResource(
+    when (tool) {
+        PosterTool.BACKGROUND -> R.string.poster_tool_background
+        PosterTool.ARRANGE -> R.string.poster_tool_arrange
+        PosterTool.GLASS -> R.string.poster_tool_glass
+        PosterTool.LIGHT -> R.string.poster_tool_light
+        PosterTool.FILM -> R.string.poster_tool_film
+        PosterTool.TEXT -> R.string.poster_tool_text
+        PosterTool.STICKER -> R.string.poster_tool_sticker
+        PosterTool.SONGS -> R.string.poster_tool_songs
+    },
+)
 
-private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bitmap =
-    withContext(Dispatchers.Default) {
+private suspend fun renderPosterBitmap(
+    context: android.content.Context,
+    vm: AppViewModel,
+    state: PosterState,
+): Bitmap {
+    // Load the same artwork the preview shows (cached HTTP), so the export
+    // is the multi-card collage on screen, not blank gradient tiles.
+    val artworkByUrl: Map<String, Bitmap> = withContext(Dispatchers.IO) {
+        state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
+            .mapNotNull { url ->
+                runCatching {
+                    val request = okhttp3.Request.Builder().url(url).build()
+                    Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
+                        .newCall(request).execute().use { response ->
+                            val bytes = response.body?.bytes() ?: return@use null
+                            android.graphics.BitmapFactory
+                                .decodeByteArray(bytes, 0, bytes.size)
+                        }
+                }.getOrNull()?.let { url to it }
+            }.toMap()
+    }
+    return withContext(Dispatchers.Default) {
         val width = state.ratio.width
         val height = state.ratio.height
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -580,7 +635,7 @@ private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bi
         canvas.drawCircle(width * 0.5f, height * 0.3f, width * 0.7f, lightPaint)
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            alpha = (90 + state.glassIntensity * 110).toInt().coerceIn(0, 255)
+            alpha = (36 + state.glassIntensity * 76).toInt().coerceIn(0, 255)
         }
         state.cards.sortedBy { it.depth }.forEach { card ->
             val size = width * 0.42f * card.scale
@@ -592,12 +647,12 @@ private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bi
                     36f, 36f, cardPaint,
                 )
                 ShareRender.drawArtwork(
-                    canvas, null,
+                    canvas, artworkByUrl[card.artworkUrl],
                     RectF(left + 14, top + 14, left + size - 14, top + size - 14),
                     28f,
                 )
                 val titlePaint = ShareRender.textPaint(size * 0.075f, bold = true).apply {
-                    color = android.graphics.Color.rgb(24, 16, 10)
+                    color = android.graphics.Color.WHITE
                 }
                 ShareRender.drawWrapped(
                     canvas, card.title, left + 18, top + size + size * 0.09f,
@@ -633,12 +688,14 @@ private suspend fun renderPosterBitmap(vm: AppViewModel, state: PosterState): Bi
         ShareRender.drawWatermark(canvas, width, height)
         bitmap
     }
+}
 
 private suspend fun saveToGallery(
     context: android.content.Context,
     bitmap: Bitmap,
 ): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
+    var uri: android.net.Uri? = null
+    try {
         val name = "euristic_poster_${System.currentTimeMillis()}.png"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -648,17 +705,27 @@ private suspend fun saveToGallery(
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
-        val uri = context.contentResolver.insert(
+        uri = context.contentResolver.insert(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
-        ) ?: return@runCatching false
-        context.contentResolver.openOutputStream(uri)?.use { out ->
+        ) ?: return@withContext false
+        val written = context.contentResolver.openOutputStream(uri)?.use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        } ?: return@runCatching false
+        } ?: false
+        if (!written) {
+            // Never leave a pending/empty MediaStore row behind.
+            val _ = runCatching { context.contentResolver.delete(uri, null, null) }
+            return@withContext false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
         }
         true
-    }.getOrDefault(false)
+    } catch (e: Exception) {
+        uri?.let { pending ->
+            val _ = runCatching { context.contentResolver.delete(pending, null, null) }
+        }
+        false
+    }
 }

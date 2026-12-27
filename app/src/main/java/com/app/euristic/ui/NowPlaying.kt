@@ -1,13 +1,28 @@
 package com.app.euristic.ui
 
+import android.app.Activity
+import android.os.Build
+import android.view.SurfaceView
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +32,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,20 +48,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -54,8 +70,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -64,7 +80,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,6 +93,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,6 +101,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -99,6 +116,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,8 +124,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,16 +139,19 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.formatDuration
 import com.app.euristic.fonts.FontCatalog
+import com.app.euristic.lyrics.LyricsFixture
+import com.app.euristic.lyrics.LyricsMotion
 import com.app.euristic.lyrics.LyricsRepository
 import com.app.euristic.lyrics.LyricsSync
-import com.app.euristic.util.isMeteredNetwork
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -138,9 +159,9 @@ import com.woowla.compose.icon.collections.ionicons.ionicons.Outline
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
 import com.woowla.compose.icon.collections.ionicons.Ionicons
 import java.text.DateFormat
-import java.text.NumberFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -158,41 +179,87 @@ fun NowPlayingScreen(
 ) {
     val state by vm.playerState.collectAsStateWithLifecycle()
     val song = state.current ?: return
-    val settings by vm.settings.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
-    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
-    val downloadProgress by vm.downloads.progress.collectAsStateWithLifecycle()
-    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     // Fixture flags are rememberSaveable keys so a fixture arriving while
     // Now Playing is already composed still switches lyrics/video mode.
     var showLyrics by rememberSaveable(song.id, fixtureLyrics) {
         mutableStateOf(fixtureLyrics)
     }
     var showQueue by rememberSaveable { mutableStateOf(false) }
-    var videoMode by rememberSaveable(song.id, fixtureVideo) {
-        mutableStateOf(fixtureVideo)
-    }
-    var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
-    val duration = state.durationMs.takeIf { it > 0 }
-        ?: state.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
-    val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
-    val progress = when {
-        sliderPosition >= 0f -> sliderPosition
-        duration > 0 -> position.toFloat() / duration
-        else -> 0f
-    }
-    val currentLyric = remember(lyrics, position) {
-        lyrics?.lines?.lastOrNull { it.startMs <= position }?.text.orEmpty()
+    // Video mode is real player state (muxed stream + attached surface),
+    // never a local lookalike toggle. fixtureVideo only previews layout.
+    val videoMode = state.isVideoEnabled || fixtureVideo
+    var videoPending by remember(song.id) { mutableStateOf(false) }
+    LaunchedEffect(state.isVideoEnabled, state.error) {
+        if (state.isVideoEnabled || state.error?.contains("video") == true) {
+            videoPending = false
+        }
     }
     val upNext = state.queue.getOrNull(state.queueIndex + 1)
-    val metered = remember(song.id) { context.isMeteredNetwork() }
-    val videoAvailable = settings.videoEnabled && !metered
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
+    val bgTint by animateColorAsState(
+        targetValue = artworkSeed ?: Color.Black,
+        animationSpec = tween(if (reduceMotion) 0 else 650),
+        label = "npBgTint",
+    )
+    var seekHint by remember { mutableStateOf<Int?>(null) }
+    var seekHintKey by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(seekHintKey) {
+        if (seekHintKey != 0L) {
+            delay(700)
+            seekHint = null
+        }
+    }
+    val doubleTapSeek: (Boolean) -> Unit = { forward ->
+        val delta = if (forward) 5_000L else -5_000L
+        val now = vm.playerState.value
+        val duration = now.durationMs.takeIf { it > 0 }
+            ?: now.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
+        vm.player.seekTo((now.positionMs + delta).coerceIn(0L, duration.coerceAtLeast(0L)))
+        seekHint = if (forward) 5 else -5
+        seekHintKey = System.currentTimeMillis()
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    }
+    val currentDoubleTapSeek by rememberUpdatedState(doubleTapSeek)
+    var likeBurstKey by remember { mutableLongStateOf(0L) }
 
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
-    Box(Modifier.fillMaxSize().testTag("now_playing")) {
-        Artwork(song, Modifier.fillMaxSize(), corner = 0)
+    Box(Modifier.fillMaxSize().background(Color.Black).testTag("now_playing")) {
+        Box(Modifier.fillMaxSize().background(bgTint.copy(alpha = 0.55f)))
+        AnimatedContent(
+            targetState = song,
+            transitionSpec = {
+                fadeIn(tween(if (reduceMotion) 0 else 480)) togetherWith
+                    fadeOut(tween(if (reduceMotion) 0 else 480))
+            },
+            label = "npArtworkCrossfade",
+            modifier = Modifier.fillMaxSize(),
+        ) { current ->
+            var entered by remember(current.id) { mutableStateOf(reduceMotion) }
+            LaunchedEffect(current.id) { entered = true }
+            val zoom by animateFloatAsState(
+                targetValue = if (entered) 1f else 1.07f,
+                animationSpec = if (reduceMotion) tween(0) else spring(0.9f, 220f),
+                label = "npArtworkZoom",
+            )
+            Artwork(
+                current,
+                Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
+                corner = 0,
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to bgTint.copy(alpha = 0.10f),
+                    0.55f to bgTint.copy(alpha = 0.30f),
+                    1f to Color.Black.copy(alpha = 0.72f),
+                ),
+            ),
+        )
         val lyricsScrim by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (showLyrics) 1f else 0f,
             animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
@@ -224,7 +291,8 @@ fun NowPlayingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("np_close")) {
@@ -233,12 +301,14 @@ fun NowPlayingScreen(
             }
             Column(Modifier.padding(start = 2.dp)) {
                 Text(
-                    stringResource(R.string.now_playing),
+                    stringResource(R.string.np_header_now),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.75f),
                 )
                 Text(
-                    song.album.ifBlank { song.artist },
+                    state.queueSource.ifBlank {
+                        song.album.ifBlank { stringResource(R.string.queue_source_yours) }
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -251,18 +321,6 @@ fun NowPlayingScreen(
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = {
-                        if (!videoMode && !videoAvailable) vm.showMessageRes(R.string.np_video_unavailable)
-                        else videoMode = !videoMode
-                    },
-                    modifier = Modifier.testTag("np_video_toggle"),
-                ) {
-                    Icon(
-                        Icons.Rounded.Cast, contentDescription = stringResource(R.string.np_video),
-                        tint = if (videoMode) Color.White else Color.White.copy(alpha = 0.55f),
-                    )
-                }
                 IconButton(onClick = onOpenOutput, modifier = Modifier.testTag("np_cast")) {
                     Icon(Icons.Rounded.Cast, contentDescription = stringResource(R.string.np_cast))
                 }
@@ -286,31 +344,101 @@ fun NowPlayingScreen(
             modifier = Modifier.weight(1f),
         ) { mode ->
             when (mode) {
-                "lyrics" -> LyricsView(vm, position)
+                "lyrics" -> LyricsView(vm)
                 "video" -> Box(
                     Modifier.fillMaxSize().clip(RoundedRectangle(26.dp))
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Artwork(song, Modifier.fillMaxSize(), corner = 26)
+                    if (state.isVideoEnabled) {
+                        AndroidView(
+                            factory = { ctx ->
+                                SurfaceView(ctx).also { vm.player.attachVideoSurface(it) }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            onRelease = { vm.player.detachVideoSurface(it) },
+                        )
+                    } else {
+                        // Debug fixture layout preview only; real playback
+                        // never fakes video with artwork.
+                        Artwork(song, Modifier.fillMaxSize(), corner = 26)
+                    }
                     Badge(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
                     )
-                    if (state.resolving) CircularProgressIndicator(color = Color.White)
+                    if (state.resolving || videoPending) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
                 }
-                else -> Column(
-                    Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.fillMaxSize()) {
+                else -> Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f).fillMaxSize()
+                                .testTag("np_seek_back_zone")
+                                .pointerInput(song.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = { currentDoubleTapSeek(false) },
+                                    )
+                                },
+                        )
+                        Box(
+                            Modifier.weight(1f).fillMaxSize()
+                                .testTag("np_seek_forward_zone")
+                                .pointerInput(song.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = { currentDoubleTapSeek(true) },
+                                    )
+                                },
+                        )
+                    }
+                    seekHint?.let { hint ->
+                        SeekHint(
+                            seconds = hint,
+                            hintKey = seekHintKey,
+                            modifier = Modifier.align(
+                                if (hint > 0) Alignment.CenterEnd else Alignment.CenterStart,
+                            ).padding(horizontal = 28.dp),
+                        )
                     }
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
+        if (!song.isLocal || fixtureVideo || videoMode) {
+            Row(
+                Modifier.clip(Capsule())
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(4.dp)
+                    .testTag("np_audio_video_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AudioVideoSegment(
+                    icon = Icons.Rounded.MusicNote,
+                    label = stringResource(R.string.np_audio),
+                    active = !videoMode && !videoPending,
+                    testTag = "np_audio_toggle",
+                ) {
+                    videoPending = false
+                    vm.player.setVideoEnabled(false)
+                }
+                AudioVideoSegment(
+                    icon = Icons.Rounded.Videocam,
+                    label = stringResource(R.string.np_video),
+                    active = videoMode || videoPending,
+                    testTag = "np_video_toggle",
+                ) {
+                    if (song.isLocal && !fixtureVideo) {
+                        vm.showMessageRes(R.string.np_video_unavailable)
+                    } else if (!state.isVideoEnabled) {
+                        videoPending = true
+                        vm.player.setVideoEnabled(true)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.headlineMedium,
@@ -318,47 +446,44 @@ fun NowPlayingScreen(
                 Text(
                     song.artist + if (song.album.isNotBlank()) " • ${song.album}" else "",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (currentLyric.isNotBlank() && !showLyrics) {
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = currentLyric,
-                        transitionSpec = {
-                            (androidx.compose.animation.slideInVertically(
-                                animationSpec = androidx.compose.animation.core.spring(0.85f, 300f),
-                            ) { it / 2 } + androidx.compose.animation.fadeIn())
-                                .togetherWith(
-                                    androidx.compose.animation.slideOutVertically(
-                                        animationSpec = androidx.compose.animation.core.spring(0.9f, 360f),
-                                    ) { -it / 2 } + androidx.compose.animation.fadeOut(),
-                                )
-                        },
-                        label = "npLyricLine",
-                    ) { line ->
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("np_lyric_line")
-                                .semantics { contentDescription = line },
-                        )
+                if (!showLyrics) NpLyricUnderTitle(vm)
+            }
+            Box(contentAlignment = Alignment.Center) {
+                val liked = favorites.any { it.id == song.id }
+                val heartScale = remember { Animatable(1f) }
+                LaunchedEffect(liked) {
+                    if (liked && !reduceMotion) {
+                        heartScale.snapTo(0.7f)
+                        heartScale.animateTo(1.25f, spring(0.45f, 520f))
+                        heartScale.animateTo(1f, spring(0.6f, 420f))
+                    } else {
+                        heartScale.snapTo(1f)
                     }
                 }
-            }
-            IconButton(
-                onClick = { vm.library.toggleFavorite(song) },
-                modifier = Modifier.size(48.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f)).testTag("np_like"),
-            ) {
-                val liked = favorites.any { it.id == song.id }
-                Icon(
-                    if (liked) Icons.Rounded.Favorite else Ionicons.Outline.Heart,
-                    contentDescription = stringResource(if (liked) R.string.unfavorite else R.string.favorite),
-                    tint = if (liked) EmberRed else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(30.dp),
-                )
+                IconButton(
+                    onClick = {
+                        if (!liked) {
+                            likeBurstKey = System.currentTimeMillis()
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        }
+                        vm.library.toggleFavorite(song)
+                    },
+                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f)).testTag("np_like"),
+                ) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Ionicons.Outline.Heart,
+                        contentDescription = stringResource(if (liked) R.string.unfavorite else R.string.favorite),
+                        tint = if (liked) EmberRed else Color.White,
+                        modifier = Modifier.size(30.dp).scale(heartScale.value),
+                    )
+                }
+                if (likeBurstKey != 0L && !reduceMotion) {
+                    LikeBurst(likeBurstKey, Modifier.size(84.dp))
+                }
             }
         }
 
@@ -374,6 +499,7 @@ fun NowPlayingScreen(
                 Text(
                     stringResource(
                         when {
+                            errorCode.contains("video") -> R.string.np_video_unavailable
                             errorCode.contains("age") -> R.string.error_stream_age
                             errorCode.contains("no_direct_format") -> R.string.error_stream_no_format
                             errorCode.contains("login") -> R.string.error_stream_login
@@ -396,32 +522,7 @@ fun NowPlayingScreen(
             }
         }
 
-        EuristicSlider(
-            value = progress.coerceIn(0f, 1f),
-            onValueChange = { sliderPosition = it },
-            onValueChangeFinished = {
-                if (duration > 0 && sliderPosition >= 0f) {
-                    vm.player.seekTo((sliderPosition * duration).toLong())
-                }
-                sliderPosition = -1f
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.onSurface,
-                activeTrackColor = MaterialTheme.colorScheme.onSurface,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-            modifier = Modifier.testTag("np_seek"),
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(formatDuration(position), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.weight(1f))
-            QualityBadge(vm, song)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "-" + formatDuration((duration - position).coerceAtLeast(0)),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        NpSeekBar(vm, song)
 
         Row(
             Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -430,17 +531,19 @@ fun NowPlayingScreen(
         ) {
             IconButton(
                 onClick = { showLyrics = !showLyrics },
-                modifier = Modifier.testTag("np_lyrics_toggle"),
+                modifier = Modifier.size(48.dp).clip(CircleShape)
+                    .background(if (showLyrics) Color.White else Color.Transparent)
+                    .testTag("np_lyrics_toggle"),
             ) {
                 Icon(
                     Icons.Rounded.Lyrics, contentDescription = stringResource(R.string.lyrics),
-                    tint = if (showLyrics) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(28.dp),
+                    tint = if (showLyrics) Color.Black else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(26.dp),
                 )
             }
             IconButton(onClick = { vm.player.previous() }, modifier = Modifier.testTag("np_previous")) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.previous),
-                    modifier = Modifier.size(40.dp))
+                    tint = Color.White, modifier = Modifier.size(40.dp))
             }
             Surface(
                 shape = CircleShape, color = Color.Transparent,
@@ -448,26 +551,54 @@ fun NowPlayingScreen(
                     .clickable { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (state.resolving) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                    } else {
-                        Icon(
-                            if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(if (state.isPlaying) R.string.pause else R.string.play),
-                            tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(54.dp),
-                        )
+                    AnimatedContent(
+                        targetState = when {
+                            state.resolving -> "loading"
+                            state.isPlaying -> "pause"
+                            else -> "play"
+                        },
+                        transitionSpec = {
+                            (fadeIn(tween(if (reduceMotion) 0 else 160)) +
+                                scaleIn(
+                                    animationSpec = if (reduceMotion) tween(0)
+                                        else spring(0.55f, 460f),
+                                    initialScale = if (reduceMotion) 1f else 0.55f,
+                                )) togetherWith
+                                (fadeOut(tween(if (reduceMotion) 0 else 120)) +
+                                    scaleOut(
+                                        animationSpec = tween(if (reduceMotion) 0 else 140),
+                                        targetScale = if (reduceMotion) 1f else 0.55f,
+                                    ))
+                        },
+                        label = "npPlayPauseMorph",
+                    ) { mode ->
+                        when (mode) {
+                            "loading" -> CircularProgressIndicator(
+                                color = Color.White, modifier = Modifier.size(32.dp),
+                            )
+                            "pause" -> Icon(
+                                Icons.Rounded.Pause,
+                                contentDescription = stringResource(R.string.pause),
+                                tint = Color.White, modifier = Modifier.size(54.dp),
+                            )
+                            else -> Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.play),
+                                tint = Color.White, modifier = Modifier.size(54.dp),
+                            )
+                        }
                     }
                 }
             }
             IconButton(onClick = { vm.player.next() }, modifier = Modifier.testTag("np_next")) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
-                    modifier = Modifier.size(40.dp))
+                    tint = Color.White, modifier = Modifier.size(40.dp))
             }
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("np_equalizer")) {
                 Icon(
-                    Icons.Rounded.Equalizer,
+                    Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.equalizer),
-                    tint = Color.White, modifier = Modifier.size(28.dp),
+                    tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -487,20 +618,34 @@ fun NowPlayingScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.np_up_next), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = Color.White.copy(alpha = 0.65f))
                     Text(upNext.title, style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { vm.player.toggleShuffle() }, modifier = Modifier.testTag("np_shuffle")) {
+                IconButton(
+                    onClick = { vm.player.toggleShuffle() },
+                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                        .background(if (state.shuffle) Color.White else Color.Transparent)
+                        .testTag("np_shuffle"),
+                ) {
                     Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle),
-                        tint = if (state.shuffle) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant)
+                        tint = if (state.shuffle) Color.Black else Color.White.copy(alpha = 0.75f))
                 }
-                IconButton(onClick = { vm.player.cycleRepeat() }, modifier = Modifier.testTag("np_repeat")) {
+                IconButton(
+                    onClick = { vm.player.cycleRepeat() },
+                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                        .background(
+                            if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.White
+                            else Color.Transparent,
+                        )
+                        .testTag("np_repeat"),
+                ) {
                     Icon(
                         if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = stringResource(R.string.repeat),
-                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) EmberOrange
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.Black
+                            else Color.White.copy(alpha = 0.75f),
                     )
                 }
             }
@@ -517,6 +662,231 @@ fun NowPlayingScreen(
             onOpenAmbient = { showQueue = false; onOpenAmbient() },
             onSongMenu = onSongMenu,
         )
+    }
+}
+
+
+/** "+5 detik" / "-5 detik" pill shown after a double-tap seek. */
+@Composable
+private fun SeekHint(seconds: Int, hintKey: Long, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    var shown by remember(hintKey) { mutableStateOf(reduceMotion) }
+    LaunchedEffect(hintKey) { shown = true }
+    val scale by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.7f,
+        animationSpec = if (reduceMotion) tween(0) else spring(0.55f, 460f),
+        label = "npSeekHintScale",
+    )
+    Row(
+        modifier.scale(scale)
+            .clip(Capsule())
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("np_seek_hint"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (seconds > 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            stringResource(
+                if (seconds > 0) R.string.np_seek_forward else R.string.np_seek_back,
+                kotlin.math.abs(seconds),
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
+    }
+}
+
+/** One segment of the Audio/Video pill (icon + label, white when active). */
+@Composable
+private fun AudioVideoSegment(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val bg by animateColorAsState(
+        targetValue = if (active) Color.White else Color.Transparent,
+        animationSpec = tween(if (reduceMotion) 0 else 220),
+        label = "npAudioVideoBg",
+    )
+    val fg = if (active) Color.Black else Color.White.copy(alpha = 0.75f)
+    Row(
+        Modifier.clip(Capsule()).background(bg)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
+    }
+}
+
+/**
+ * Lyric line under the title: alive, not static. Word-timed lines fill word
+ * by word (sung = white, upcoming = dim); line-synced lines stay soft white.
+ * The line change itself is animated by the caller's AnimatedContent, and
+ * this never duplicates the Dynamic Island pill.
+ */
+@Composable
+private fun NpLyricLine(
+    line: com.app.euristic.lyrics.LyricLine,
+    positionMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val text = remember(line, positionMs) {
+        if (line.words.size > 1) {
+            buildAnnotatedString {
+                line.words.forEachIndexed { index, word ->
+                    if (index > 0) append(" ")
+                    val fill = word.fillFractionAt(positionMs)
+                    withStyle(
+                        SpanStyle(color = Color.White.copy(alpha = 0.42f + 0.58f * fill)),
+                    ) { append(word.text) }
+                }
+            }
+        } else {
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = Color.White.copy(alpha = 0.85f))) {
+                    append(line.text)
+                }
+            }
+        }
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** Particle burst around the heart when a song is liked. */
+@Composable
+private fun LikeBurst(burstKey: Long, modifier: Modifier = Modifier) {
+    val progress = remember(burstKey) { Animatable(0f) }
+    LaunchedEffect(burstKey) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(560))
+    }
+    val colors = listOf(EmberRed, EmberOrange, Color.White, EmberYellow)
+    Canvas(modifier.testTag("np_like_burst")) {
+        val p = progress.value
+        if (p <= 0f || p >= 1f) return@Canvas
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val distance = size.minDimension * 0.46f * p
+        repeat(12) { i ->
+            val angle = (i / 12f) * Math.PI.toFloat() * 2f + 0.35f
+            val radius = (1f - p) * 4.5f + 1.5f
+            drawCircle(
+                color = colors[i % colors.size].copy(alpha = 1f - p),
+                radius = radius,
+                center = Offset(
+                    center.x + kotlin.math.cos(angle) * distance,
+                    center.y + kotlin.math.sin(angle) * distance,
+                ),
+            )
+        }
+    }
+}
+
+
+/**
+ * Seek slider + times leaf: the only Now Playing subtree that reads the
+ * per-frame interpolated position, so the rest of the screen does not
+ * recompose every frame while playing.
+ */
+@Composable
+private fun NpSeekBar(vm: AppViewModel, song: Song) {
+    val state by vm.playerState.collectAsStateWithLifecycle()
+    val duration = state.durationMs.takeIf { it > 0 }
+        ?: state.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
+    val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
+    val progress = when {
+        sliderPosition >= 0f -> sliderPosition
+        duration > 0 -> position.toFloat() / duration
+        else -> 0f
+    }
+    Column {
+        EuristicSlider(
+            value = progress.coerceIn(0f, 1f),
+            onValueChange = { sliderPosition = it },
+            onValueChangeFinished = {
+                if (duration > 0 && sliderPosition >= 0f) {
+                    vm.player.seekTo((sliderPosition * duration).toLong())
+                }
+                sliderPosition = -1f
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+            ),
+            modifier = Modifier.testTag("np_seek"),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatDuration(position), style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.weight(1f))
+            QualityBadge(vm, song)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "-" + formatDuration((duration - position).coerceAtLeast(0)),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.75f),
+            )
+        }
+    }
+}
+
+/** Lyric line under the title as a leaf (per-frame word fill stays local). */
+@Composable
+private fun NpLyricUnderTitle(vm: AppViewModel) {
+    // lyricsOnCover toggle: off means no lyric line under the title.
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    if (!settings.lyricsOnCover) return
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    val state by vm.playerState.collectAsStateWithLifecycle()
+    val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    val currentLine = remember(lyrics, position) {
+        lyrics?.lines?.lastOrNull { it.startMs <= position }
+    }
+    if (currentLine == null || currentLine.text.isBlank()) return
+    AnimatedContent(
+        targetState = currentLine,
+        transitionSpec = {
+            (androidx.compose.animation.slideInVertically(
+                animationSpec = spring(0.85f, 300f),
+            ) { it / 2 } + fadeIn()) togetherWith
+                (androidx.compose.animation.slideOutVertically(
+                    animationSpec = spring(0.9f, 360f),
+                ) { -it / 2 } + fadeOut())
+        },
+        label = "npLyricLine",
+    ) { line ->
+        if (line != null) {
+            NpLyricLine(
+                line = line,
+                positionMs = position,
+                modifier = Modifier.testTag("np_lyric_line")
+                    .semantics { contentDescription = line.text },
+            )
+        }
     }
 }
 
@@ -559,63 +929,6 @@ fun rememberInterpolatedPosition(basePositionMs: Long, isPlaying: Boolean, speed
     return position
 }
 
-@Composable
-private fun SleepTimerButton(vm: AppViewModel) {
-    var expanded by remember { mutableStateOf(false) }
-    val end by vm.sleepTimerEnd.collectAsStateWithLifecycle()
-    Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("np_sleep_timer")) {
-            Icon(
-                Icons.Rounded.Timer, contentDescription = stringResource(R.string.sleep_timer),
-                tint = if (end != null) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.sleep_off)) },
-                onClick = { vm.setSleepTimer(0); expanded = false },
-            )
-            listOf(5, 15, 30, 45, 60, 90).forEach { minutes ->
-                DropdownMenuItem(
-                    text = {
-                        Text(pluralStringResource(R.plurals.sleep_minutes_plurals, minutes, minutes))
-                    },
-                    onClick = { vm.setSleepTimer(minutes); expanded = false },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpeedButton(vm: AppViewModel) {
-    var expanded by remember { mutableStateOf(false) }
-    val state by vm.playerState.collectAsStateWithLifecycle()
-    val locale = LocalConfiguration.current.locales[0]
-    val format = remember(locale) {
-        NumberFormat.getNumberInstance(locale).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = 2
-        }
-    }
-    Box {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("np_speed")) {
-            Text(
-                stringResource(R.string.speed_value, format.format(state.speed)),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.speed_value, format.format(speed))) },
-                    onClick = { vm.player.setSpeed(speed); expanded = false },
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
@@ -627,7 +940,21 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     var providerMenu by remember { mutableStateOf(false) }
-    val position = positionMs ?: rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    val playerPosition = positionMs
+        ?: rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    // Debug fixture clock: fixture songs have no audio file, so KVM drives
+    // karaoke fill / spring scroll / pause dots from a looping clock.
+    // Release builds never take this branch.
+    val fixtureClock = BuildConfig.DEBUG &&
+        LyricsFixture.kindForSongId(song?.id.orEmpty()) != null
+    var fixtureElapsedMs by remember(song?.id) { mutableLongStateOf(0L) }
+    LaunchedEffect(fixtureClock, song?.id) {
+        while (fixtureClock) {
+            delay(100L)
+            fixtureElapsedMs = (fixtureElapsedMs + 100L) % LyricsFixture.durationMs
+        }
+    }
+    val position = if (fixtureClock) fixtureElapsedMs else playerPosition
     val lyricsFont: FontFamily = remember(settings.lyricsFontId) {
         runCatching { FontCatalog.fontFamily(context, settings.lyricsFontId) }.getOrNull()
             ?: EuristicFontFamily
@@ -644,6 +971,26 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
         else -> settings.lyricsSpacing.toFloatOrNull()?.coerceIn(2f, 40f) ?: 16f
     }
     val reduceMotion = LocalReduceMotion.current
+    // lyricsFullscreen toggle: hide system bars while lyrics are open,
+    // restore them when this view leaves composition or the setting is off.
+    val lyricsView = LocalView.current
+    DisposableEffect(settings.lyricsFullscreen) {
+        val window = (lyricsView.context as? Activity)?.window
+        if (settings.lyricsFullscreen && window != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        ) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+        onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window?.insetsController?.show(WindowInsets.Type.systemBars())
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().testTag("lyrics_view")) {
         // Source is automatic; the Aa button is the only (advanced) override.
@@ -702,8 +1049,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             lyrics == null -> EmptyState(stringResource(R.string.lyrics), stringResource(R.string.lyrics_none))
             else -> {
                 val result = lyrics ?: return@Column
-                val activeIndex = if (result.sync == LyricsSync.PLAIN) -1
-                    else result.lines.indexOfLast { it.startMs <= position }
+                val activeIndex = result.activeIndexAt(position)
                 val listState = rememberLazyListState()
                 var manualUntilMs by remember { mutableLongStateOf(0L) }
                 LaunchedEffect(listState) {
@@ -722,9 +1068,11 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         else listState.animateScrollToItem(activeIndex, offset)
                     }
                 }
-                val inPause = settings.lyricsPauseDots && activeIndex >= 0 &&
-                    activeIndex < result.lines.lastIndex &&
-                    result.lines[activeIndex + 1].startMs - position > 6_000
+                val pauseDots = if (settings.lyricsPauseDots) {
+                    result.pauseDotsAt(position)
+                } else {
+                    null
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
@@ -734,14 +1082,10 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     itemsIndexed(result.lines, key = { index, line -> "$index-${line.startMs}" }) { index, line ->
                         val isActive = index == activeIndex
                         val distance = if (activeIndex < 0) 0 else kotlin.math.abs(index - activeIndex)
-                        val targetAlpha = when {
-                            result.sync == LyricsSync.PLAIN -> 0.92f
-                            isActive -> 1f
-                            !settings.lyricsDimOthers -> 0.72f
-                            distance == 1 -> 0.55f
-                            distance == 2 -> 0.34f
-                            distance == 3 -> 0.20f
-                            else -> 0.12f
+                        val targetAlpha = if (result.sync == LyricsSync.PLAIN) {
+                            0.92f
+                        } else {
+                            LyricsMotion.alphaFor(distance, settings.lyricsDimOthers)
                         }
                         val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetAlpha,
@@ -749,7 +1093,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             label = "lyricAlpha",
                         )
                         val lineScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (isActive || reduceMotion) 1f else 0.96f,
+                            targetValue = if (reduceMotion) 1f else LyricsMotion.scaleFor(distance),
                             animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
                             label = "lyricScale",
                         )
@@ -771,8 +1115,8 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                     )
                                 }
                                 .then(
-                                    if (!isActive && distance >= 2 && !reduceMotion) {
-                                        Modifier.blur((distance.coerceAtMost(4) * 1.2f).dp)
+                                    if (!reduceMotion && LyricsMotion.blurDpFor(distance) > 0f) {
+                                        Modifier.blur(LyricsMotion.blurDpFor(distance).dp)
                                     } else {
                                         Modifier
                                     },
@@ -789,29 +1133,53 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                                 .testTag("lyric_line_$index"),
                         ) {
-                            if (isActive && result.sync != LyricsSync.PLAIN) {
-                                KaraokeLine(
-                                    line = line,
-                                    positionMs = position,
-                                    fontFamily = lyricsFont,
-                                    fontSize = fontSize,
-                                    textAlign = textAlign,
-                                )
-                            } else {
-                                Text(
-                                    line.text,
-                                    fontFamily = lyricsFont,
-                                    fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    textAlign = textAlign,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                            Column(Modifier.fillMaxWidth()) {
+                                if (isActive && result.sync != LyricsSync.PLAIN) {
+                                    KaraokeLine(
+                                        line = line,
+                                        positionMs = position,
+                                        fontFamily = lyricsFont,
+                                        fontSize = fontSize,
+                                        textAlign = textAlign,
+                                    )
+                                } else {
+                                    Text(
+                                        line.text,
+                                        fontFamily = lyricsFont,
+                                        fontSize = fontSize.sp,
+                                        lineHeight = (fontSize * 1.32f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                // lyricsOtherLanguage toggle: translation /
+                                // romanization (else background vocals) under
+                                // the sung line, only when enabled.
+                                if (settings.lyricsOtherLanguage) {
+                                    val extra = listOf(
+                                        line.translation, line.romanization,
+                                        line.backgroundText,
+                                    ).firstOrNull { it.isNotBlank() }
+                                    if (extra != null) {
+                                        Text(
+                                            extra,
+                                            fontFamily = lyricsFont,
+                                            fontSize = (fontSize * 0.62f).sp,
+                                            lineHeight = (fontSize * 0.82f).sp,
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            textAlign = textAlign,
+                                            modifier = Modifier.fillMaxWidth()
+                                                .testTag("lyric_line_extra_$index"),
+                                        )
+                                    }
+                                }
                             }
                         }
-                        if (inPause && index == activeIndex) {
+                        if (pauseDots != null && index == activeIndex) {
                             Text(
-                                stringResource(R.string.lyrics_pause),
+                                "♪ ".repeat(pauseDots).trim(),
                                 color = Color.White.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = 10.dp).testTag("lyrics_pause_dots"),
                             )
@@ -852,22 +1220,9 @@ private fun KaraokeLine(
     fontSize: Float,
     textAlign: TextAlign,
 ) {
-    val words = remember(line) {
-        if (line.words.size > 1) {
-            line.words
-        } else {
-            val parts = line.text.split(" ").filter { it.isNotBlank() }
-            val totalChars = parts.sumOf { it.length }.coerceAtLeast(1)
-            val span = (line.endMs - line.startMs).coerceAtLeast(1)
-            var cursor = line.startMs
-            parts.map { part ->
-                val dur = span * part.length / totalChars
-                val word = com.app.euristic.lyrics.LyricWord(part, cursor, cursor + dur)
-                cursor += dur
-                word
-            }
-        }
-    }
+    // Provider word timings, or synthetic ones for line-synced lines;
+    // background-vocal words keep their timings and render dimmer.
+    val words = remember(line) { line.effectiveWords() }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = when (textAlign) {
@@ -877,19 +1232,14 @@ private fun KaraokeLine(
         },
     ) {
         words.forEach { word ->
-            val fraction = when {
-                positionMs <= word.startMs -> 0f
-                positionMs >= word.endMs -> 1f
-                else -> (positionMs - word.startMs).toFloat() /
-                    (word.endMs - word.startMs).coerceAtLeast(1)
-            }
+            val fraction = word.fillFractionAt(positionMs)
             Box {
                 Text(
                     word.text,
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.38f),
+                    color = Color.White.copy(alpha = if (word.isBackground) 0.22f else 0.38f),
                 )
                 if (fraction > 0f) {
                     Text(
@@ -897,7 +1247,9 @@ private fun KaraokeLine(
                         fontFamily = fontFamily,
                         fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = Color.White.copy(
+                            alpha = if (word.isBackground) 0.55f else 1f,
+                        ),
                         modifier = Modifier.drawWithContent {
                             val w = size.width * fraction
                             clipRect(
@@ -966,71 +1318,89 @@ fun QueueSheet(
         state.repeatMode == Player.REPEAT_MODE_ONE -> stringResource(R.string.queue_mode_repeat_one)
         state.repeatMode == Player.REPEAT_MODE_ALL -> stringResource(R.string.queue_mode_repeat)
         state.shuffle -> stringResource(R.string.queue_mode_shuffle)
-        else -> stringResource(R.string.queue_source_yours)
+        else -> null
     }
+    val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
+    val sheetTint by animateColorAsState(
+        targetValue = androidx.compose.ui.graphics.lerp(
+            Color(0xFF161210), artworkSeed ?: Color(0xFF161210), 0.42f,
+        ),
+        animationSpec = tween(500),
+        label = "queueSheetTint",
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        containerColor = sheetTint,
+        contentColor = Color.White,
+        dragHandle = null,
         modifier = Modifier.testTag("queue_sheet"),
     ) {
-        Box {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Box(Modifier.fillMaxHeight(0.97f)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 18.dp),
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.queue_title), style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            stringResource(
-                                R.string.queue_source_repeat,
-                                stringResource(R.string.queue_source_yours), modeLabel,
-                            ),
+                            stringResource(R.string.queue_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        Text(
+                            when {
+                                editMode -> stringResource(R.string.queue_pick_songs)
+                                modeLabel == null -> stringResource(R.string.queue_source_yours)
+                                else -> stringResource(
+                                    R.string.queue_source_repeat,
+                                    stringResource(R.string.queue_source_yours), modeLabel,
+                                )
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.62f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("queue_subtitle"),
                         )
                     }
                     if (editMode) {
-                        Box {
-                            TextButton(onClick = { otherMenu = true }, modifier = Modifier.testTag("queue_edit_menu")) {
-                                Text(stringResource(R.string.more_options))
-                            }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.queue_select_all)) },
-                                    onClick = { selected = queue.indices.toSet(); otherMenu = false },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.queue_select_played)) },
-                                    onClick = { selected = played.indices.toSet(); otherMenu = false },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.queue_add_playlist)) },
-                                    onClick = { otherMenu = false },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) },
-                                    onClick = { otherMenu = false; showClearConfirm = true },
-                                )
-                            }
-                        }
-                        Button(
+                        TextButton(
                             onClick = { editMode = false; selected = emptySet() },
                             modifier = Modifier.testTag("queue_done"),
-                        ) { Text(stringResource(R.string.queue_done)) }
+                        ) {
+                            Text(
+                                stringResource(R.string.queue_done),
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
                     } else {
                         TextButton(
                             onClick = { showClearConfirm = true },
                             modifier = Modifier.testTag("queue_clear"),
-                        ) { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) }
+                        ) {
+                            Text(
+                                stringResource(R.string.queue_clear),
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
                         TextButton(
                             onClick = { editMode = true },
                             modifier = Modifier.testTag("queue_edit"),
-                        ) { Text(stringResource(R.string.queue_edit)) }
-                        IconButton(onClick = onOpenAmbient, modifier = Modifier.testTag("queue_ambient")) {
-                            Icon(Icons.Rounded.Equalizer, contentDescription = stringResource(R.string.queue_ambient))
-                        }
-                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("queue_close")) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close))
+                        ) {
+                            Text(
+                                stringResource(R.string.queue_edit),
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                         }
                     }
                 }
@@ -1039,6 +1409,7 @@ fun QueueSheet(
                     Text(
                         stringResource(R.string.queue_selected_count, selected.size),
                         style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.75f),
                         modifier = Modifier.testTag("queue_selected_count"),
                     )
                 }
@@ -1062,11 +1433,52 @@ fun QueueSheet(
                     ) { vm.player.cycleRepeat() }
                 }
 
+                if (editMode) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Box {
+                            TextButton(
+                                onClick = { otherMenu = true },
+                                modifier = Modifier.testTag("queue_edit_menu"),
+                            ) {
+                                Text(
+                                    stringResource(R.string.queue_pick_songs),
+                                    color = Color.White.copy(alpha = 0.85f),
+                                )
+                            }
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.queue_select_all)) },
+                                    onClick = { selected = queue.indices.toSet(); otherMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.queue_select_played)) },
+                                    onClick = { selected = played.indices.toSet(); otherMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.queue_add_playlist)) },
+                                    onClick = { otherMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.queue_ambient)) },
+                                    onClick = { otherMenu = false; onOpenAmbient() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) },
+                                    onClick = { otherMenu = false; showClearConfirm = true },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (queue.isEmpty()) {
                     EmptyState(stringResource(R.string.queue_title), stringResource(R.string.queue_empty))
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().height(430.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                         contentPadding = PaddingValues(bottom = if (editMode) 92.dp else 20.dp),
                     ) {
                         if (played.isNotEmpty()) {
@@ -1079,17 +1491,17 @@ fun QueueSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        pluralStringResource(
-                                            R.plurals.songs_count_plurals, played.size, played.size,
-                                        ) + " · " + stringResource(R.string.queue_played, played.size),
+                                        stringResource(R.string.queue_played, played.size),
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
+                                        color = Color.White.copy(alpha = 0.75f),
                                     )
                                     Icon(
                                         if (playedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                         contentDescription = stringResource(R.string.queue_played, played.size),
+                                        tint = Color.White.copy(alpha = 0.75f),
+                                        modifier = Modifier.size(20.dp),
                                     )
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                             if (playedExpanded) {
@@ -1104,11 +1516,11 @@ fun QueueSheet(
                                             selected = if (i in selected) selected - i else selected + i
                                         },
                                         onClick = { vm.player.seekToQueueIndex(i) },
-                                        onRemoved = { removed ->
+                                        onRemoved = {
                                             scope.launch {
                                                 val result = snackbar.showSnackbar(removedLabel, undoLabel)
                                                 if (result == SnackbarResult.ActionPerformed) {
-                                                    vm.player.addToQueue(removed)
+                                                    vm.player.undoRemove()
                                                 }
                                             }
                                         },
@@ -1119,28 +1531,19 @@ fun QueueSheet(
                         }
                         state.current?.let { current ->
                             item {
-                                Column(
+                                Box(
                                     Modifier.fillMaxWidth()
-                                        .clip(RoundedRectangle(20.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .clip(RoundedRectangle(18.dp))
+                                        .background(Color.White.copy(alpha = 0.13f))
                                         .testTag("queue_now"),
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        EqBars(state.isPlaying)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            stringResource(R.string.queue_now),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
                                     QueueRow(
                                         vm = vm, song = current, index = currentIndex,
                                         isCurrent = true, isPlaying = state.isPlaying,
                                         editMode = editMode, selected = currentIndex in selected,
                                         isFavorite = favorites.any { it.id == current.id },
                                         subtitle = formatDuration(current.durationMs),
+                                        trailing = stringResource(R.string.queue_now),
                                         onToggleSelect = {
                                             selected = if (currentIndex in selected)
                                                 selected - currentIndex else selected + currentIndex
@@ -1161,17 +1564,17 @@ fun QueueSheet(
                                 isCurrent = false, isPlaying = false,
                                 editMode = editMode, selected = index in selected,
                                 isFavorite = favorites.any { it.id == song.id },
-                                subtitle = stringResource(R.string.queue_starts_at, startAt) +
-                                    " · " + formatDuration(song.durationMs),
+                                subtitle = formatDuration(song.durationMs),
+                                trailing = startAt,
                                 onToggleSelect = {
                                     selected = if (index in selected) selected - index else selected + index
                                 },
                                 onClick = { vm.player.seekToQueueIndex(index) },
-                                onRemoved = { removed ->
+                                onRemoved = {
                                     scope.launch {
                                         val result = snackbar.showSnackbar(removedLabel, undoLabel)
                                         if (result == SnackbarResult.ActionPerformed) {
-                                            vm.player.addToQueue(removed)
+                                            vm.player.undoRemove()
                                         }
                                     }
                                 },
@@ -1244,6 +1647,8 @@ fun QueueSheet(
     if (showClearConfirm) {
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
+            containerColor = sheetTint,
+            contentColor = Color.White,
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
@@ -1305,28 +1710,29 @@ private fun QueueModeButton(
 ) {
     Surface(
         shape = Capsule(),
-        color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (active) Color.White else Color.White.copy(alpha = 0.12f),
         modifier = modifier.clip(Capsule()).clickable { onClick() },
     ) {
         Row(
-            Modifier.padding(vertical = 14.dp),
+            Modifier.padding(vertical = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 icon, contentDescription = label,
-                tint = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                tint = if (active) Color.Black else Color.White,
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 label, style = MaterialTheme.typography.titleMedium,
-                color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) Color.Black else Color.White,
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun QueueRow(
     vm: AppViewModel,
@@ -1343,6 +1749,7 @@ private fun QueueRow(
     onRemoved: (Song) -> Unit,
     onMore: () -> Unit,
     swipeEnabled: Boolean = true,
+    trailing: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     var dragOffsetY by remember(index, song.id) { mutableFloatStateOf(0f) }
@@ -1351,47 +1758,48 @@ private fun QueueRow(
             Modifier.fillMaxWidth()
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
-                .clip(RoundedRectangle(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable { if (editMode) onToggleSelect() else onClick() }
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clip(RoundedRectangle(18.dp))
+                .combinedClickable(
+                    onClick = { if (editMode) onToggleSelect() else onClick() },
+                    onLongClick = { if (!editMode) onMore() },
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("queue_row_$index"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (editMode) {
-                Icon(
-                    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = stringResource(R.string.queue_selected_count, if (selected) 1 else 0),
-                    tint = if (selected) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp).testTag("queue_select_$index"),
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            Artwork(song, Modifier.size(48.dp), corner = 12)
+            Artwork(song, Modifier.size(54.dp), corner = 10)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     song.title, style = MaterialTheme.typography.titleMedium,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     song.artist + " · " + subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.62f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (isCurrent) EqBars(isPlaying)
-            if (isFavorite) {
+            if (isFavorite && !editMode) {
                 Icon(Icons.Rounded.Favorite, contentDescription = stringResource(R.string.favorite),
-                    tint = EmberRed, modifier = Modifier.size(18.dp))
+                    tint = EmberRed, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
             }
             if (editMode) {
                 Icon(
+                    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = stringResource(R.string.queue_selected_count, if (selected) 1 else 0),
+                    tint = if (selected) Color.White else Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(26.dp).testTag("queue_select_$index"),
+                )
+                Spacer(Modifier.width(14.dp))
+                Icon(
                     Icons.Rounded.DragHandle,
                     contentDescription = stringResource(R.string.queue_edit),
+                    tint = Color.White.copy(alpha = 0.55f),
                     modifier = Modifier.size(28.dp).testTag("queue_drag_$index")
                         .pointerInput(index) {
                             var accumulated = 0f
@@ -1410,7 +1818,6 @@ private fun QueueRow(
                                     val steps = (accumulated / 64.dp.toPx()).roundToInt()
                                     dragOffsetY = 0f
                                     if (steps != 0) {
-                                        // Playback child API: moveQueueItem(from, to).
                                         vm.player.moveQueueItem(index, index + steps)
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     }
@@ -1419,10 +1826,18 @@ private fun QueueRow(
                             )
                         },
                 )
-            } else {
-                IconButton(onClick = onMore, modifier = Modifier.testTag("queue_more_$index")) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+            } else if (trailing != null) {
+                if (isCurrent) {
+                    EqBars(isPlaying, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
                 }
+                Text(
+                    trailing,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("queue_trailing_$index"),
+                )
             }
         }
     }

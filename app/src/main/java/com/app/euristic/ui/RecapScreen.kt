@@ -163,7 +163,7 @@ fun RecapScreen(
                 }
                 ShareRender.saveBitmap(context, bitmap, "euristic_recap.png")
             }.getOrNull()
-            val _ = runCatching {
+            val shared = runCatching {
                 if (file != null) {
                     context.startActivity(
                         Intent.createChooser(
@@ -177,6 +177,7 @@ fun RecapScreen(
                     )
                 }
             }
+            if (shared.isFailure) vm.showMessageRes(R.string.error_generic)
         }
     }
 

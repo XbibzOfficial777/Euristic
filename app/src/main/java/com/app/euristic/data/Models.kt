@@ -59,10 +59,15 @@ data class Playlist(
     val songs: List<Song> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val origin: String = "",
+    /** External playlist id on [origin] service; empty for local/legacy. */
+    val sourcePlaylistId: String = "",
+    /** Epoch ms of the last import/sync from [origin]; 0 = never/unknown. */
+    val lastSyncedAt: Long = 0L,
 ) {
     val artworkUrl: String get() = songs.firstOrNull { it.artworkUrl.isNotBlank() }?.artworkUrl.orEmpty()
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("createdAt", createdAt).put("origin", origin)
+        .put("sourcePlaylistId", sourcePlaylistId).put("lastSyncedAt", lastSyncedAt)
         .put("songs", JSONArray().also { arr -> songs.forEach { arr.put(it.toJson()) } })
 
     companion object {
@@ -73,6 +78,8 @@ data class Playlist(
                 name = o.optString("name"),
                 createdAt = o.optLong("createdAt"),
                 origin = o.optString("origin"),
+                sourcePlaylistId = o.optString("sourcePlaylistId"),
+                lastSyncedAt = o.optLong("lastSyncedAt"),
                 songs = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Song::fromJson) },
             )
         }

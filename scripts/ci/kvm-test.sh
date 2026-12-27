@@ -330,6 +330,15 @@ run_locale() {
   shot "${tag}_02_navbar_drag_right"
   swipe_rel 0.82 0.94 0.18 0.94 700
   shot "${tag}_03_navbar_drag_left"
+  # Frozen mid-drag lens pose (protruding chromatic lens evidence).
+  fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
+  # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
+  fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap
+  adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
+  for _ in 1 2 3; do swipe_rel 0.5 0.8 0.5 0.35 300; swipe_rel 0.5 0.35 0.5 0.8 300; done
+  adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-library.txt" 2>&1 || true
+  grep -E 'Total frames|Janky frames|90th percentile|99th percentile' "$OUT_DIR/logs/gfxinfo-${tag}-library.txt" >"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null || true
+  record "gfxinfo:$locale" PASS "$(tr '\n' ';' <"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null)"
 
   # Tabs by label in all three languages (3-tab Beranda/Pustaka/Kamu +
   # search button, or legacy 4-tab): try text, fall back to coordinates.
@@ -523,6 +532,10 @@ run_locale() {
 
   # Lyrics: fixture, settings+preview, selection, duet/chat/alignment.
   fixture_screen "${tag}_50_lyrics" "lyrics" 'lirik|lyrics|歌词'
+  sleep 2; shot "${tag}_50b_lyrics_word_t2"
+  sleep 3; shot "${tag}_50c_lyrics_word_t5"
+  fixture_screen "${tag}_50d_lyrics_line" "lyrics-line" 'lirik|lyrics|歌词'
+  fixture_screen "${tag}_50e_lyrics_plain" "lyrics-plain" 'lirik|lyrics|歌词'
   set_dark yes; shot "${tag}_51_lyrics_dark"; set_dark no; shot "${tag}_52_lyrics_light"
   fixture_screen "${tag}_53_lyrics_settings" "lyrics-settings" \
     'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|歌词设置|lyrics_preview'

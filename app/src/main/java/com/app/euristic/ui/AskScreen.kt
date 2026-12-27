@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +21,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -37,14 +39,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.ask.AskEngine
 import com.app.euristic.ask.AskIntent
+import com.app.euristic.ask.AskIntentModel
 import com.app.euristic.data.ListeningStats
+import com.app.euristic.data.OnDemandAssets
+import com.app.euristic.data.formatBytes
+import com.app.euristic.util.DataSaverPolicy
+import com.app.euristic.util.isMeteredNetwork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -52,8 +63,11 @@ private data class AskMessage(val fromUser: Boolean, val text: String)
 
 /**
  * Tanya Euristic: on-device intent assistant with real actions (play,
- * control, like, download, navigate, stats). No network model, no chat
- * filler — every recognized intent does something in the app.
+ * control, like, download, navigate, stats). Rule-based fallback always
+ * works; the tiny intent model is downloaded on demand (size + progress +
+ * cancel below, deletable here and in cache management), then inference
+ * runs offline on a background dispatcher. Replies are honest: a failed
+ * search/download/volume change says so instead of claiming success.
  */
 @Composable
 fun AskScreen(
@@ -65,9 +79,24 @@ fun AskScreen(
     onOpenLibrary: () -> Unit = {},
 ) {
     val resources = androidx.compose.ui.platform.LocalResources.current
+    val context = LocalContext.current
     val state by vm.playerState.collectAsState()
     val history by vm.library.history.collectAsState()
+    val favorites by vm.library.favorites.collectAsState()
+    val settings by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
+    var model by remember { mutableStateOf<AskIntentModel?>(null) }
+    var modelDownloaded by remember { mutableStateOf(false) }
+    var modelProgress by remember { mutableStateOf<Triple<Long, Long, Long>?>(null) }
+    var modelJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { OnDemandAssets.loadAskModel(context) }
+        model = loaded
+        modelDownloaded = loaded != null ||
+            withContext(Dispatchers.IO) {
+                OnDemandAssets.isDownloaded(context, OnDemandAssets.askIntentModel)
+            }
+    }
     val messages = remember { mutableStateListOf<AskMessage>() }
     var input by remember { mutableStateOf("") }
     val greeting = stringResource(R.string.ask_greeting)
@@ -81,48 +110,95 @@ fun AskScreen(
         messages.add(AskMessage(fromUser = false, text = text))
     }
 
+    fun adjustSystemVolume(raise: Boolean) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio == null) {
+            reply(unknown)
+            return
+        }
+        audio.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            if (raise) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            0,
+        )
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val percent = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+        reply(resources.getString(R.string.ask_volume, percent))
+    }
+
     fun handle(raw: String) {
         val text = raw.trim()
         if (text.isBlank()) return
         messages.add(AskMessage(fromUser = true, text = text))
         input = ""
-        val result = AskEngine.parse(text)
-        val current = state.current
-        when (result.intent) {
+        scope.launch {
+            // Inference (rule + model) never runs on the UI thread.
+            val result = withContext(Dispatchers.Default) {
+                AskEngine.parse(text, model)
+            }
+            val current = state.current
+            when (result.intent) {
             AskIntent.PLAY_QUERY -> {
                 reply(resources.getString(R.string.ask_done_search, result.query))
-                scope.launch {
-                    val songs = runCatching { vm.innerTube.search(result.query) }
-                        .getOrDefault(emptyList())
-                    if (songs.isNotEmpty()) vm.play(songs, 0)
+                val songs = runCatching { vm.innerTube.search(result.query) }
+                    .getOrDefault(emptyList())
+                if (songs.isEmpty()) {
+                    reply(resources.getString(R.string.ask_not_found, result.query))
+                } else {
+                    vm.play(songs, 0)
                 }
             }
             AskIntent.PAUSE -> {
-                if (state.isPlaying) vm.player.togglePlayPause()
-                reply(resources.getString(R.string.ask_done_pause))
+                if (current == null) reply(noSong) else {
+                    if (state.isPlaying) vm.player.togglePlayPause()
+                    reply(resources.getString(R.string.ask_done_pause))
+                }
             }
             AskIntent.RESUME -> {
-                if (!state.isPlaying) vm.player.togglePlayPause()
-                reply(resources.getString(R.string.ask_done_resume))
+                if (current == null) reply(noSong) else {
+                    if (!state.isPlaying) vm.player.togglePlayPause()
+                    reply(resources.getString(R.string.ask_done_resume))
+                }
             }
             AskIntent.NEXT -> {
-                vm.player.next()
-                reply(resources.getString(R.string.ask_done_next))
+                if (current == null) reply(noSong) else {
+                    vm.player.next()
+                    reply(resources.getString(R.string.ask_done_next))
+                }
             }
             AskIntent.PREVIOUS -> {
-                vm.player.previous()
-                reply(resources.getString(R.string.ask_done_previous))
+                if (current == null) reply(noSong) else {
+                    vm.player.previous()
+                    reply(resources.getString(R.string.ask_done_previous))
+                }
             }
             AskIntent.LIKE_CURRENT -> {
                 if (current == null) reply(noSong) else {
+                    val wasFavorite = favorites.any { it.id == current.id }
                     vm.library.toggleFavorite(current)
-                    reply(resources.getString(R.string.ask_done_like))
+                    reply(
+                        resources.getString(
+                            if (wasFavorite) {
+                                R.string.ask_done_unlike
+                            } else {
+                                R.string.ask_done_like
+                            },
+                        ),
+                    )
                 }
             }
             AskIntent.DOWNLOAD_CURRENT -> {
                 if (current == null) reply(noSong) else {
-                    vm.download(current)
                     reply(resources.getString(R.string.ask_done_download))
+                    val bitrate = DataSaverPolicy.maxBitrateBps(
+                        settings.dataSaver,
+                        context.isMeteredNetwork(),
+                        settings.audioQuality,
+                    )
+                    val result2 = vm.downloads.download(current, bitrate)
+                    if (result2.isFailure) {
+                        reply(resources.getString(R.string.ask_download_failed))
+                    }
                 }
             }
             AskIntent.OPEN_LYRICS -> onOpenLyrics()
@@ -146,14 +222,52 @@ fun AskScreen(
                     )
                 }
             }
-            AskIntent.VOLUME_UP -> vm.player.setVolumeLevel((state.volume + 0.15f).coerceAtMost(1f))
-            AskIntent.VOLUME_DOWN -> vm.player.setVolumeLevel((state.volume - 0.15f).coerceAtLeast(0f))
-            AskIntent.SHUFFLE -> vm.player.toggleShuffle()
-            AskIntent.REPEAT -> vm.player.cycleRepeat()
+            AskIntent.VOLUME_UP -> adjustSystemVolume(raise = true)
+            AskIntent.VOLUME_DOWN -> adjustSystemVolume(raise = false)
+            AskIntent.SHUFFLE -> {
+                vm.player.toggleShuffle()
+                reply(resources.getString(R.string.ask_done_shuffle))
+            }
+            AskIntent.REPEAT -> {
+                vm.player.cycleRepeat()
+                reply(resources.getString(R.string.ask_done_repeat))
+            }
             AskIntent.GREETING -> reply(greetingReply)
             AskIntent.HELP -> reply(help)
             AskIntent.ABOUT -> reply(about)
             AskIntent.UNKNOWN -> reply(unknown)
+            }
+        }
+    }
+
+    fun downloadModel() {
+        if (modelJob?.isActive == true) return
+        modelProgress = Triple(0L, OnDemandAssets.askIntentModel.sizeBytes, 0L)
+        modelJob = scope.launch {
+            val result = try {
+                OnDemandAssets.download(
+                    context = context,
+                    asset = OnDemandAssets.askIntentModel,
+                    wifiOnly = settings.cacheWifiOnly,
+                    dataSaver = settings.dataSaver,
+                    onBytes = { downloaded, total, speed ->
+                        modelProgress = Triple(downloaded, total, speed)
+                    },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                modelProgress = null // cancelled: .part already removed
+                throw e
+            }
+            modelProgress = null
+            if (result.isSuccess) {
+                model = withContext(Dispatchers.IO) {
+                    OnDemandAssets.loadAskModel(context)
+                }
+                modelDownloaded = model != null
+                if (model == null) reply(resources.getString(R.string.ask_model_failed))
+            } else {
+                reply(resources.getString(R.string.ask_model_failed))
+            }
         }
     }
 
@@ -196,6 +310,100 @@ fun AskScreen(
                         .testTag("ask_chip_$labelRes"),
                 ) {
                     Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // On-demand intent model: size, progress, cancel, delete.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("ask_model_card"),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                stringResource(R.string.ask_model_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            val progress = modelProgress
+            when {
+                progress != null -> {
+                    val (downloaded, total, speed) = progress
+                    val percent = if (total > 0) (downloaded * 100 / total).toInt() else 0
+                    Text(
+                        stringResource(
+                            R.string.ask_model_downloading,
+                            percent,
+                            formatBytes(downloaded),
+                            formatBytes(total),
+                            formatBytes(speed),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("ask_model_progress"),
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            if (total > 0) downloaded.toFloat() / total else 0f
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        stringResource(R.string.ask_model_cancel),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clickable { modelJob?.cancel() }
+                            .padding(vertical = 4.dp)
+                            .testTag("ask_model_cancel"),
+                    )
+                }
+                modelDownloaded -> {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.ask_model_ready,
+                                formatBytes(OnDemandAssets.askIntentModel.sizeBytes),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("ask_model_ready"),
+                        )
+                        Text(
+                            stringResource(R.string.ask_model_delete),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.clickable {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        OnDemandAssets.delete(
+                                            context,
+                                            OnDemandAssets.askIntentModel,
+                                        )
+                                    }
+                                    model = null
+                                    modelDownloaded = false
+                                }
+                            }.padding(vertical = 4.dp).testTag("ask_model_delete"),
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        stringResource(
+                            R.string.ask_model_body,
+                            formatBytes(OnDemandAssets.askIntentModel.sizeBytes),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ask_model_download),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clickable { downloadModel() }
+                            .padding(vertical = 4.dp)
+                            .testTag("ask_model_download"),
+                    )
                 }
             }
         }

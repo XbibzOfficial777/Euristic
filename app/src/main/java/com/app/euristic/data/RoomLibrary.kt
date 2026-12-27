@@ -1,6 +1,7 @@
 package com.app.euristic.data
 
 import android.content.Context
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
@@ -11,6 +12,9 @@ import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.sqlite.driver.AndroidSQLiteDriver
 
 /**
@@ -72,6 +76,11 @@ data class PlaylistEntity(
     val createdAt: Long,
     val origin: String,
     val position: Int,
+    // Added in schema v2 (MIGRATION_1_2 appends them in this order).
+    // defaultValue must match the ALTER TABLE defaults or Room's schema
+    // validation rejects a migrated database.
+    @ColumnInfo(defaultValue = "''") val sourcePlaylistId: String = "",
+    @ColumnInfo(defaultValue = "0") val lastSyncedAt: Long = 0L,
 )
 
 @Entity(
@@ -227,16 +236,35 @@ interface LibraryDao {
         SongStatsEntity::class,
         StreakEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class EuristicDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
+        /**
+         * v1 -> v2: imported playlists gain their external id + last sync
+         * time. Plain ALTER TABLE ... ADD COLUMN keeps every existing row
+         * (legacy imports get ''/0 and simply cannot dedupe until their
+         * next re-import fills the id in). No destructive fallback anywhere:
+         * a missing migration must fail loudly, never wipe the library.
+         */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE playlists ADD COLUMN sourcePlaylistId TEXT NOT NULL DEFAULT ''",
+                )
+                connection.execSQL(
+                    "ALTER TABLE playlists ADD COLUMN lastSyncedAt INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         fun create(context: Context): EuristicDatabase =
             Room.databaseBuilder<EuristicDatabase>(context.applicationContext, "euristic.db")
                 .setDriver(AndroidSQLiteDriver())
+                .addMigrations(MIGRATION_1_2)
                 .build()
     }
 }

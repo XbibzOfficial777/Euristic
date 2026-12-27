@@ -19,8 +19,131 @@ data class ImportPreview(
     val tracks: List<ImportTrack>,
     val matched: List<Pair<ImportTrack, Song?>>,
     val duplicates: Int,
+    /** External playlist id from the link/parser; empty when unknown. */
+    val sourcePlaylistId: String = "",
 ) {
     val matchedCount: Int get() = matched.count { it.second != null }
+}
+
+/** Result of fetching a remote playlist: name + tracks + external id. */
+data class FetchedImport(
+    val name: String,
+    val tracks: List<ImportTrack>,
+    val sourcePlaylistId: String = "",
+)
+
+/** Canonical [Playlist.origin] value stored for an import source. */
+fun ImportSource.toOrigin(): String = if (this == ImportSource.UNKNOWN) "" else name
+
+/**
+ * Map a stored [Playlist.origin] (including legacy aliases such as
+ * "YOUTUBE_MUSIC"/"APPLE_MUSIC"/lowercase) back to its import source, or
+ * null for local/queue/unknown origins (those never show a provider badge
+ * and never dedupe against an import).
+ */
+fun playlistOriginSource(origin: String): ImportSource? = when (origin.trim().uppercase()) {
+    "SPOTIFY" -> ImportSource.SPOTIFY
+    "APPLE", "APPLE_MUSIC" -> ImportSource.APPLE
+    "YOUTUBE", "YOUTUBE_MUSIC", "YTMUSIC" -> ImportSource.YOUTUBE
+    else -> null
+}
+
+/** Outcome of [upsertImportedPlaylist]: new list + row + created/updated. */
+data class ImportUpsertResult(
+    val playlists: List<Playlist>,
+    val playlist: Playlist,
+    val updated: Boolean,
+)
+
+/**
+ * Pure dedupe/upsert for a (re-)imported playlist. Identity is
+ * (canonical source, [sourcePlaylistId]); a blank id can never match, so
+ * legacy imports without an id and local playlists are never merged by
+ * name. On update the local id, createdAt and list position survive, the
+ * song list is replaced by the freshly matched one (sync semantics), and
+ * origin/sourcePlaylistId/lastSyncedAt are refreshed so the source badge
+ * stays. Callers must run this under their mutation lock.
+ */
+fun upsertImportedPlaylist(
+    existing: List<Playlist>,
+    name: String,
+    songs: List<Song>,
+    origin: String,
+    sourcePlaylistId: String,
+    now: Long,
+    createId: () -> String,
+): ImportUpsertResult {
+    val source = playlistOriginSource(origin)
+    val externalId = sourcePlaylistId.trim()
+    val distinctSongs = songs.distinctBy { it.id }
+    val index = if (source == null || externalId.isEmpty()) {
+        -1
+    } else {
+        existing.indexOfFirst {
+            playlistOriginSource(it.origin) == source &&
+                it.sourcePlaylistId.trim() == externalId
+        }
+    }
+    if (index < 0) {
+        val playlist = Playlist(
+            id = createId(),
+            name = name.ifBlank { "Playlist" },
+            songs = distinctSongs,
+            createdAt = now,
+            origin = source?.toOrigin() ?: origin,
+            sourcePlaylistId = externalId,
+            lastSyncedAt = if (source == null) 0L else now,
+        )
+        return ImportUpsertResult(listOf(playlist) + existing, playlist, updated = false)
+    }
+    val previous = existing[index]
+    val updated = previous.copy(
+        name = name.ifBlank { previous.name },
+        songs = distinctSongs,
+        // index >= 0 implies source != null (see match condition above).
+        origin = checkNotNull(source).toOrigin(),
+        sourcePlaylistId = externalId,
+        lastSyncedAt = now,
+    )
+    val playlists = existing.toMutableList().also { it[index] = updated }
+    return ImportUpsertResult(playlists, updated, updated = true)
+}
+
+/**
+ * Debug-fixture rows for KVM badge screenshots: one imported playlist per
+ * provider plus one local playlist (no badge). Pure data; the only caller
+ * is LibraryStore.seedImportedPlaylistFixtures(), which is gated on
+ * BuildConfig.DEBUG. Names/ids say "fixture" on purpose.
+ */
+fun importedPlaylistFixtures(): List<Playlist> {
+    fun fixtureSong(id: String, title: String) = Song(
+        id = id, title = title, artist = "Euristic fixture",
+        durationMs = 214_000, source = SongSource.LOCAL,
+    )
+    return listOf(
+        Playlist(
+            id = "fixture-yt", name = "Euristic fixture YouTube Music",
+            songs = listOf(fixtureSong("euristic-fixture-yt-1", "Euristic fixture YT")),
+            origin = ImportSource.YOUTUBE.toOrigin(),
+            sourcePlaylistId = "PLfixture-euristic",
+        ),
+        Playlist(
+            id = "fixture-spotify", name = "Euristic fixture Spotify",
+            songs = listOf(fixtureSong("euristic-fixture-sp-1", "Euristic fixture Spotify")),
+            origin = ImportSource.SPOTIFY.toOrigin(),
+            sourcePlaylistId = "fixture-spotify-playlist",
+        ),
+        Playlist(
+            id = "fixture-apple", name = "Euristic fixture Apple Music",
+            songs = listOf(fixtureSong("euristic-fixture-ap-1", "Euristic fixture Apple")),
+            origin = ImportSource.APPLE.toOrigin(),
+            sourcePlaylistId = "pl.fixture-euristic",
+        ),
+        Playlist(
+            id = "fixture-local", name = "Euristic fixture lokal",
+            songs = listOf(fixtureSong("euristic-fixture-local-1", "Euristic fixture lokal")),
+        ),
+    )
 }
 
 /**
@@ -51,7 +174,26 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         "music.youtube.com", "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be",
     )
 
-    suspend fun fetchTracks(link: String): Pair<String, List<ImportTrack>> = when (detectSource(link)) {
+    /**
+     * External playlist id readable directly from [link], or "" when the
+     * link does not carry one (e.g. a spotify.link short link, whose id is
+     * only known after resolving — [fetchImport] returns it then).
+     */
+    fun extractSourcePlaylistId(link: String): String {
+        val trimmed = link.trim()
+        return when (detectSource(trimmed)) {
+            ImportSource.SPOTIFY -> spotifyPlaylistId(trimmed).orEmpty()
+            ImportSource.APPLE -> applePlaylistId(trimmed).orEmpty()
+            ImportSource.YOUTUBE -> youtubePlaylistId(trimmed).orEmpty()
+            ImportSource.UNKNOWN -> ""
+        }
+    }
+
+    suspend fun fetchTracks(link: String): Pair<String, List<ImportTrack>> =
+        fetchImport(link).let { it.name to it.tracks }
+
+    /** Fetch + keep the external id so re-imports can dedupe/upsert. */
+    suspend fun fetchImport(link: String): FetchedImport = when (detectSource(link)) {
         ImportSource.SPOTIFY -> fetchSpotify(link)
         ImportSource.APPLE -> fetchApple(link)
         ImportSource.YOUTUBE -> fetchYouTube(link)
@@ -98,7 +240,7 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         return patterns.firstNotNullOfOrNull { it.find(link)?.groupValues?.get(1) }
     }
 
-    private suspend fun fetchSpotify(link: String): Pair<String, List<ImportTrack>> {
+    private suspend fun fetchSpotify(link: String): FetchedImport {
         // spotify.link short URLs redirect to the canonical playlist URL;
         // getHtml validates every hop, then the id is read from the embed page.
         val resolved = if (link.contains("spotify.link")) {
@@ -131,10 +273,10 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         }
         if (tracks.isEmpty()) throw IllegalStateException("Daftar lagu Spotify kosong atau privat")
         // The public embed exposes at most 100 tracks; say so via the cap.
-        return name to tracks.take(MAX_SPOTIFY_EMBED_TRACKS)
+        return FetchedImport(name, tracks.take(MAX_SPOTIFY_EMBED_TRACKS), id)
     }
 
-    private suspend fun fetchApple(link: String): Pair<String, List<ImportTrack>> {
+    private suspend fun fetchApple(link: String): FetchedImport {
         val html = getHtml(link)
         val name = Regex("""<meta property="og:title" content="([^"]+)"""").find(html)
             ?.groupValues?.get(1)?.let(::decodeHtml)?.substringBefore(" by ") ?: "Playlist Apple Music"
@@ -163,7 +305,7 @@ class PlaylistImporter(private val innerTube: InnerTube) {
             "Playlist Apple Music tidak bisa dibaca (mungkin privat). " +
                 "amp-api pagination needs a user token, so only the public page is read.",
         )
-        return name to tracks
+        return FetchedImport(name, tracks, applePlaylistId(link).orEmpty())
     }
 
     private fun collectAppleTracks(node: Any?, out: MutableList<ImportTrack>) {
@@ -186,16 +328,26 @@ class PlaylistImporter(private val innerTube: InnerTube) {
         }
     }
 
-    private suspend fun fetchYouTube(link: String): Pair<String, List<ImportTrack>> {
-        val playlistId = Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(link)?.groupValues?.get(1)
-            ?: Regex("""playlist\?list=([A-Za-z0-9_-]+)""").find(link)?.groupValues?.get(1)
+    private suspend fun fetchYouTube(link: String): FetchedImport {
+        val playlistId = youtubePlaylistId(link)
             ?: throw IllegalArgumentException("ID playlist YouTube tidak ditemukan di link")
         val songs = innerTube.playlistSongs(playlistId)
         if (songs.isEmpty()) throw IllegalStateException("Playlist YouTube Music kosong atau privat")
-        return "Playlist YouTube Music" to songs.map {
-            ImportTrack(it.title, it.artist, it.album, it.durationMs, it.isrc)
-        }
+        return FetchedImport(
+            name = "Playlist YouTube Music",
+            tracks = songs.map { ImportTrack(it.title, it.artist, it.album, it.durationMs, it.isrc) },
+            sourcePlaylistId = playlistId,
+        )
     }
+
+    private fun youtubePlaylistId(link: String): String? =
+        Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(link)?.groupValues?.get(1)
+            ?: Regex("""playlist\?list=([A-Za-z0-9_-]+)""").find(link)?.groupValues?.get(1)
+
+    /** Apple ids look like pl.u-xxxx (user) or pl.xxxx (catalog). */
+    private fun applePlaylistId(link: String): String? =
+        Regex("""(?:^|/)(pl(?:\.u)?-[A-Za-z0-9_-]+|pl\.[A-Za-z0-9_-]+)(?:[/?#]|$)""")
+            .find(link)?.groupValues?.get(1)
 
     /**
      * Match imported tracks against YouTube Music search (Redomi-style scoring).

@@ -11,8 +11,10 @@ import com.app.euristic.data.InnerTube
 import com.app.euristic.data.LibraryStore
 import com.app.euristic.data.LocalLibrary
 import com.app.euristic.data.PlaylistImporter
+import com.app.euristic.data.toOrigin
 import com.app.euristic.data.SettingsStore
 import com.app.euristic.data.Song
+import com.app.euristic.eq.EqState
 import com.app.euristic.eq.EqualizerManager
 import com.app.euristic.lyrics.LyricsRepository
 import com.app.euristic.lyrics.LyricsResult
@@ -106,15 +108,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _artworkSeed = MutableStateFlow<Color?>(null)
     val artworkSeed: StateFlow<Color?> = _artworkSeed.asStateFlow()
 
-    private val _sleepTimerEnd = MutableStateFlow<Long?>(null)
-    val sleepTimerEnd: StateFlow<Long?> = _sleepTimerEnd.asStateFlow()
-
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
-    private var sleepJob: Job? = null
     private var lastLyricsSongId: String = ""
 
     init {
+        // EQ must attach whenever the audio session changes (process
+        // death / new session), not only when the EQ screen is open.
+        viewModelScope.launch {
+            var attachedSession = 0
+            playerState.collect { state ->
+                val id = state.audioSessionId
+                if (id > 0 && id != attachedSession) {
+                    attachedSession = id
+                    equalizer.attach(id)
+                    val current = settings.value
+                    equalizer.applyState(
+                        EqState(
+                            enabled = current.eqEnabled,
+                            preset = current.eqPreset,
+                            bandsMb = EqState.parseBands(current.eqBandsCsv),
+                            bassBoost = current.bassBoost,
+                            virtualizer = current.virtualizer,
+                            loudnessMb = current.loudnessMb,
+                        ),
+                    )
+                }
+            }
+        }
         // Defer service connect + network/MediaStore loads past first frame:
         // doing them in init blocks the main thread on cold start (ANR
         // FocusEvent on slow devices/emulators).
@@ -229,7 +250,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _importPreview.value = null
             _importProgress.value = 0 to 0
             try {
-                val (name, tracks) = importer.fetchTracks(link)
+                val fetched = importer.fetchImport(link)
+                val name = fetched.name
+                val tracks = fetched.tracks
                 val matched = importer.matchTracks(tracks) { done, total ->
                     _importProgress.value = done to total
                 }
@@ -239,6 +262,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     tracks = tracks,
                     matched = matched,
                     duplicates = importer.countDuplicates(tracks),
+                    sourcePlaylistId = fetched.sourcePlaylistId,
                 )
             } catch (e: Exception) {
                 _message.value = UiMessage(R.string.msg_import_failed)
@@ -251,7 +275,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveImport() {
         val preview = _importPreview.value ?: return
         val songs = preview.matched.mapNotNull { it.second }.distinctBy { it.id }
-        library.createPlaylist(preview.name, songs, origin = preview.source.name)
+        library.upsertImportedPlaylist(preview.name, songs, preview.source.toOrigin(), preview.sourcePlaylistId)
         _importPreview.value = null
         _message.value = UiMessage(R.string.msg_import_saved, listOf(preview.name))
     }
@@ -278,32 +302,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setSleepTimer(minutes: Int) {
-        sleepJob?.cancel()
-        if (minutes <= 0) {
-            _sleepTimerEnd.value = null
-            player.setVolume(1f)
-            return
-        }
-        val end = System.currentTimeMillis() + minutes * 60_000L
-        _sleepTimerEnd.value = end
-        sleepJob = viewModelScope.launch {
-            val fadeStart = end - 10_000L
-            while (System.currentTimeMillis() < fadeStart) {
-                delay(1000)
-            }
-            // Fade out over the last 10 seconds.
-            var step = 0
-            while (step < 20 && System.currentTimeMillis() < end) {
-                step++
-                player.setVolume(1f - step / 20f)
-                delay(500)
-            }
-            if (playerState.value.isPlaying) player.togglePlayPause()
-            player.setVolume(1f)
-            _sleepTimerEnd.value = null
-        }
-    }
+    /** Sleep timer is owned by the playback service; see PlayerController. */
+    fun setSleepTimer(minutes: Int) = player.setSleepTimer(minutes)
 
     fun updateSettings(transform: (EuristicSettings) -> EuristicSettings) {
         viewModelScope.launch {

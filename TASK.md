@@ -63,7 +63,7 @@ Proses wajib tiap layar: gambar berdampingan frame referensi | screenshot KVM sk
 - [ ] Pengaturan (grup rapi, Akun Euristic, Asal musik) + semua sub-layar (Pemutaran, Lirik, Tampilan, Island/widget, Performa, Umum, Data/cache, Diagnostik, Info/lisensi)
 - [ ] Playlist (header kolase, Putar/Acak, segmented, statistik Hangat/dingin/lama, daftar lagu)
 - [ ] Now Playing (full-bleed, Audio/Video, badge, Setelah ini) + output panel + ambient + antrean + info lagu + poster editor. Verdict poster 17:11: judul "Poster editor" TERLALU TINGGI menimpa status bar/jam (inset atas salah di semua layar editor/fullscreen — audit safe-area), bahasa Inggris (Poster editor/Pause/Aspect ratio), kanvas oranye kosong satu kartu (referensi: multi-kartu kaca 3D melayang, gaya/layout/toolbar Latar/Susun/Kaca/Cahaya/Film/Teks/Stiker/Lagu terlihat, rasio, Acak/undo/bagikan/Simpan).
-- [ ] Antrean (Acak/Ulangi, lagu tadi, estimasi jam mulai, edit mode, swipe, dialog kosongkan kaca)
+- [ ] Antrean (Acak/Ulangi, lagu tadi, estimasi jam mulai, edit mode, swipe, dialog kosongkan kaca). Verdict preview 2026-12-27 18:00 "nah ini jelek": subtitle melilit dobel "Lagu kamu · / Lagu kamu", Kosongkan merah sejajar judul, ikon EQ ekstra, kartu Sekarang border dobel + titik oranye, ruang kosong besar, sheet datar tanpa tint artwork. Samakan frame t079: sheet tint artwork, subtitle sumber·mode satu baris, Kosongkan/Ubah, Acak/Ulangi aktif putih, lagu tadi, Sekarang + estimasi jam mulai; fixture antrean terisi beberapa lagu.
 - [ ] Panel output sesuai referensi screenshot user 2026-12-27 17:14 (Auvalys): sheet kaca gelap, tile volume BESAR di kiri (isi putih dari bawah mengikuti level, ikon speaker), kartu "Speaker ponsel / Ganti perangkat", kartu "Dengar Bersama / Ajak teman", kartu lebar "Timer tidur / Mati" di bawah; header Now Playing "Lagu sekarang / <sumber>" + pill kaca output/bagikan/.... Catatan user: indikator biru melayang di screenshot itu UI volume sistem karena user menekan tombol volume sebelum screenshot — TIDAK usah dibuat/dihitung. Semua berfungsi nyata (volume sistem, ganti perangkat output, timer tidur fade-out).
 - [ ] Asal musik: logo provider asli, connect = foto profil asli + nama + chevron, belum = pill putih Sambungkan, tap langsung login Google/Spotify/Apple.
 - [ ] Komponen kaca konsisten: toggle, chip, sheet, dialog, menu, island (tidak menutupi judul), mini-player, navbar.
@@ -118,6 +118,14 @@ Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, pla
 - [ ] Prefetch lagu berikutnya; batas cache dari Settings benar-benar bekerja.
 - [ ] TalkBack switch + aksesibilitas (contentDescription, target sentuh, font besar).
 - [ ] Startup dingin, memori, baterai, jaringan: angka sebelum/sesudah tiap perubahan.
+
+## K3. Audit mendalam + pematangan (perintah user 2026-12-27 18:00: "lanjut audit lagi, dan matangkan app nya!!")
+- [ ] Fungsional satu-satu: playback lokal/stream/background, antrean, lirik otomatis, impor 3 layanan, login+profil, unduhan cancel, cache/storage, EQ+sistem, poster, share gambar/video, Tanya model kecil, streak/Kamu/Kilas Balik/Tebak Lagu, Android Auto, widget/island, backup/restore — rusak/setengah jadi diperbaiki atau dicatat jujur.
+- [ ] Edge case: offline, jaringan putus tengah stream/impor, login kedaluwarsa, storage penuh, izin ditolak, file korup, playlist kosong/raksasa, rotasi, font besar, process death, upgrade install.
+- [ ] Kode: dead code, duplikasi, error senyap, race, bocor memori/listener, recompose berat, APK/startup/baterai/data.
+- [ ] Keamanan: exported component, WebView login, backup rules, secret log/repo, izin minimal.
+- [ ] i18n id/en/zh tuntas + aksesibilitas dasar.
+- [ ] Tiap temuan: perbaiki + regression test + bukti KVM; dokumen audit diperbarui dengan angka.
 
 ## K. Testing mendalam + rilis
 - [ ] KVM matriks penuh: 3 bahasa, light/dark, rotasi, font besar, process death, offline→online, cache penuh, izin ditolak, back gesture, deep link/share, monkey stress, logcat FATAL/ANR = FAIL.

@@ -105,16 +105,19 @@ class LibraryStore private constructor(context: Context) {
                     name = entity.name,
                     createdAt = entity.createdAt,
                     origin = entity.origin,
+                    sourcePlaylistId = entity.sourcePlaylistId,
+                    lastSyncedAt = entity.lastSyncedAt,
+                    // DAO orders by playlistId, position; groupBy keeps it.
                     songs = playlistSongs[entity.id].orEmpty()
-                        .sortedBy { it.position }
                         .mapNotNull { songs[it.songId] },
                 )
             }
+            // DAO orders by position already; no re-sort allocation here.
             fun collectionSongs(rows: List<SongCollectionEntity>): List<Song> =
-                rows.sortedBy { it.position }.mapNotNull { songs[it.songId] }
+                rows.mapNotNull { songs[it.songId] }
             val loadedFavorites = collectionSongs(dao.collection("favorites"))
             val loadedDownloads = collectionSongs(dao.collection("downloads"))
-            val loadedHistory = dao.allHistory().sortedBy { it.position }.mapNotNull { entity ->
+            val loadedHistory = dao.allHistory().mapNotNull { entity ->
                 songs[entity.songId]?.let { HistoryEntry(it, entity.playedAt, entity.playCount) }
             }
             val loadedStats = dao.allStats().map { it.toStats() }
@@ -179,25 +182,40 @@ class LibraryStore private constructor(context: Context) {
 
     private suspend fun persistSnapshot(snap: Snapshot) = withContext(Dispatchers.IO) {
         val dao = database.libraryDao()
-        val allSongs = (
-            snap.playlists.flatMap { it.songs } + snap.favorites +
-                snap.downloads + snap.history.map { it.song }
-            ).distinctBy { it.id }
-        dao.upsertSongs(allSongs.map { SongEntity.from(it) })
+        // One pass, no flatMap/concat/distinctBy intermediate lists: this
+        // runs on every mutation (recordPlay included).
+        val songsById = LinkedHashMap<String, Song>()
+        snap.playlists.forEach { playlist ->
+            playlist.songs.forEach { songsById.putIfAbsent(it.id, it) }
+        }
+        snap.favorites.forEach { songsById.putIfAbsent(it.id, it) }
+        snap.downloads.forEach { songsById.putIfAbsent(it.id, it) }
+        snap.history.forEach { songsById.putIfAbsent(it.song.id, it.song) }
+        dao.upsertSongs(songsById.values.map { SongEntity.from(it) })
         dao.clearPlaylists()
         dao.clearPlaylistSongs()
         dao.upsertPlaylists(
             snap.playlists.mapIndexed { index, playlist ->
-                PlaylistEntity(playlist.id, playlist.name, playlist.createdAt, playlist.origin, index)
+                PlaylistEntity(
+                    id = playlist.id,
+                    name = playlist.name,
+                    createdAt = playlist.createdAt,
+                    origin = playlist.origin,
+                    position = index,
+                    sourcePlaylistId = playlist.sourcePlaylistId,
+                    lastSyncedAt = playlist.lastSyncedAt,
+                )
             },
         )
-        dao.upsertPlaylistSongs(
-            snap.playlists.flatMap { playlist ->
-                playlist.songs.mapIndexed { index, song ->
-                    PlaylistSongEntity(playlist.id, song.id, index)
-                }
-            },
+        val playlistSongRows = ArrayList<PlaylistSongEntity>(
+            snap.playlists.sumOf { it.songs.size },
         )
+        snap.playlists.forEach { playlist ->
+            playlist.songs.forEachIndexed { index, song ->
+                playlistSongRows += PlaylistSongEntity(playlist.id, song.id, index)
+            }
+        }
+        dao.upsertPlaylistSongs(playlistSongRows)
         dao.clearCollection("favorites")
         dao.upsertCollection(
             snap.favorites.mapIndexed { index, song ->
@@ -301,12 +319,25 @@ class LibraryStore private constructor(context: Context) {
 
     // ---- playlists / favorites / history / downloads ----
 
-    fun createPlaylist(name: String, songs: List<Song> = emptyList(), origin: String = ""): Playlist {
+    fun createPlaylist(
+        name: String,
+        songs: List<Song> = emptyList(),
+        origin: String = "",
+        sourcePlaylistId: String = "",
+        lastSyncedAt: Long = 0L,
+    ): Playlist {
+        // An identified import always upserts, even via this entry point,
+        // so no caller can accidentally duplicate a re-import.
+        if (sourcePlaylistId.isNotBlank() && playlistOriginSource(origin) != null) {
+            return upsertImportedPlaylist(name, songs, origin, sourcePlaylistId).playlist
+        }
         val playlist = Playlist(
-            id = "pl_${System.currentTimeMillis()}_${(1000..9999).random()}",
+            id = newPlaylistId(),
             name = name.ifBlank { "Playlist" },
             songs = songs.distinctBy { it.id },
             origin = origin,
+            sourcePlaylistId = sourcePlaylistId.trim(),
+            lastSyncedAt = lastSyncedAt,
         )
         synchronized(lock) {
             _playlists.value = listOf(playlist) + _playlists.value
@@ -317,41 +348,129 @@ class LibraryStore private constructor(context: Context) {
         return playlist
     }
 
-    fun deletePlaylist(id: String) {
-        synchronized(lock) {
-            _playlists.value = _playlists.value.filterNot { it.id == id }
+    private fun newPlaylistId(): String =
+        "pl_${System.currentTimeMillis()}_${(1000..9999).random()}"
+
+    /**
+     * Save an imported playlist, updating the existing row in place when
+     * the same (source, sourcePlaylistId) was imported before instead of
+     * creating a duplicate. The whole read-modify-write runs under [lock]
+     * so concurrent imports of the same playlist cannot both insert.
+     */
+    fun upsertImportedPlaylist(
+        name: String,
+        songs: List<Song>,
+        origin: String,
+        sourcePlaylistId: String,
+        now: Long = System.currentTimeMillis(),
+    ): ImportUpsertResult {
+        val result = synchronized(lock) {
+            upsertImportedPlaylist(
+                existing = _playlists.value,
+                name = name,
+                songs = songs,
+                origin = origin,
+                sourcePlaylistId = sourcePlaylistId,
+                now = now,
+                createId = ::newPlaylistId,
+            ).also { upsert ->
+                _playlists.value = upsert.playlists
+                upsert.playlist.songs.forEach { markAddedLocked(it.id, now) }
+            }
         }
         save()
+        return result
+    }
+
+    /**
+     * Debug-only KVM fixture: one imported playlist per provider (badge +
+     * sourcePlaylistId + lastSyncedAt set) plus one local playlist without
+     * a badge, so the Pustaka/detail badge states are screenshot-able.
+     * Idempotent (imports upsert by fixture id; the local row is matched
+     * by name) and a no-op in release builds. Names say "fixture" so the
+     * rows can never be mistaken for real imports.
+     */
+    fun seedImportedPlaylistFixtures() {
+        if (!com.app.euristic.BuildConfig.DEBUG) return
+        importedPlaylistFixtures().forEach { fixture ->
+            if (playlistOriginSource(fixture.origin) != null) {
+                upsertImportedPlaylist(
+                    name = fixture.name,
+                    songs = fixture.songs,
+                    origin = fixture.origin,
+                    sourcePlaylistId = fixture.sourcePlaylistId,
+                )
+            } else {
+                val exists = synchronized(lock) {
+                    _playlists.value.any { it.name == fixture.name && it.origin.isBlank() }
+                }
+                if (!exists) createPlaylist(name = fixture.name, songs = fixture.songs)
+            }
+        }
+    }
+
+    fun deletePlaylist(id: String) {
+        val changed = synchronized(lock) {
+            val current = _playlists.value
+            if (current.none { it.id == id }) {
+                false
+            } else {
+                _playlists.value = current.filterNot { it.id == id }
+                true
+            }
+        }
+        if (changed) save()
     }
 
     fun renamePlaylist(id: String, name: String) {
-        synchronized(lock) {
-            _playlists.value = _playlists.value.map { if (it.id == id) it.copy(name = name) else it }
+        val changed = synchronized(lock) {
+            val current = _playlists.value
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0 || current[index].name == name) {
+                false
+            } else {
+                // Rename keeps origin/sourcePlaylistId: badge survives.
+                _playlists.value = current.toMutableList()
+                    .also { it[index] = current[index].copy(name = name) }
+                true
+            }
         }
-        save()
+        if (changed) save()
     }
 
     fun addToPlaylist(playlistId: String, song: Song) {
-        synchronized(lock) {
-            _playlists.value = _playlists.value.map { pl ->
-                if (pl.id == playlistId && pl.songs.none { it.id == song.id }) {
-                    pl.copy(songs = pl.songs + song)
-                } else {
-                    pl
+        val changed = synchronized(lock) {
+            val current = _playlists.value
+            val index = current.indexOfFirst { it.id == playlistId }
+            if (index < 0 || current[index].songs.any { it.id == song.id }) {
+                false
+            } else {
+                _playlists.value = current.toMutableList().also {
+                    it[index] = current[index].copy(songs = current[index].songs + song)
                 }
+                markAddedLocked(song.id, System.currentTimeMillis())
+                true
             }
-            markAddedLocked(song.id, System.currentTimeMillis())
         }
-        save()
+        if (changed) save()
     }
 
     fun removeFromPlaylist(playlistId: String, songId: String) {
-        synchronized(lock) {
-            _playlists.value = _playlists.value.map { pl ->
-                if (pl.id == playlistId) pl.copy(songs = pl.songs.filterNot { it.id == songId }) else pl
+        val changed = synchronized(lock) {
+            val current = _playlists.value
+            val index = current.indexOfFirst { it.id == playlistId }
+            if (index < 0 || current[index].songs.none { it.id == songId }) {
+                false
+            } else {
+                _playlists.value = current.toMutableList().also {
+                    it[index] = current[index].copy(
+                        songs = current[index].songs.filterNot { song -> song.id == songId },
+                    )
+                }
+                true
             }
         }
-        save()
+        if (changed) save()
     }
 
     fun isFavorite(songId: String): Boolean = _favorites.value.any { it.id == songId }
@@ -407,17 +526,27 @@ class LibraryStore private constructor(context: Context) {
     }
 
     fun removeDownload(songId: String) {
-        synchronized(lock) {
-            _downloads.value = _downloads.value.filterNot { it.id == songId }
+        val changed = synchronized(lock) {
+            if (_downloads.value.none { it.id == songId }) {
+                false
+            } else {
+                _downloads.value = _downloads.value.filterNot { it.id == songId }
+                true
+            }
         }
-        save()
+        if (changed) save()
     }
 
     fun clearHistory() {
-        synchronized(lock) {
-            _history.value = emptyList()
+        val changed = synchronized(lock) {
+            if (_history.value.isEmpty()) {
+                false
+            } else {
+                _history.value = emptyList()
+                true
+            }
         }
-        save()
+        if (changed) save()
     }
 
     // ---- backup / restore ----
@@ -531,7 +660,46 @@ class LibraryStore private constructor(context: Context) {
         streak: StreakState?,
     ) {
         synchronized(lock) {
-            _playlists.value = (playlists + _playlists.value).distinctBy { it.id }
+            // Identified imports merge by (source, sourcePlaylistId) so a
+            // restore cannot duplicate a playlist already imported here;
+            // everything else keeps the id-based merge.
+            var merged = _playlists.value
+            playlists.forEach { incoming ->
+                merged = if (
+                    incoming.sourcePlaylistId.isNotBlank() &&
+                    playlistOriginSource(incoming.origin) != null &&
+                    merged.none { it.id == incoming.id }
+                ) {
+                    upsertImportedPlaylist(
+                        existing = merged,
+                        name = incoming.name,
+                        songs = incoming.songs,
+                        origin = incoming.origin,
+                        sourcePlaylistId = incoming.sourcePlaylistId,
+                        now = incoming.lastSyncedAt.takeIf { it > 0 }
+                            ?: System.currentTimeMillis(),
+                        createId = { incoming.id },
+                    ).let { result ->
+                        if (result.updated) {
+                            result.playlists
+                        } else {
+                            // Keep the backup's original creation time.
+                            result.playlists.map {
+                                if (it.id == incoming.id) {
+                                    it.copy(createdAt = incoming.createdAt)
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                    }
+                } else if (merged.any { it.id == incoming.id }) {
+                    merged
+                } else {
+                    listOf(incoming) + merged
+                }
+            }
+            _playlists.value = merged
             _favorites.value = (favorites + _favorites.value).distinctBy { it.id }
             _downloads.value = (downloads + _downloads.value).distinctBy { it.id }
             _history.value = (history + _history.value).distinctBy { it.song.id }.take(500)

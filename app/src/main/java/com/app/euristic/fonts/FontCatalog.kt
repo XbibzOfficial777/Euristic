@@ -69,7 +69,7 @@ object FontCatalog {
         // fonts, listed here so the UI glyph fallback can find it.
         FontItem(
             "material_symbols_rounded", "Material Symbols Rounded", false, "Apache-2.0",
-            "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/" +
+            "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/" +
                 "MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf",
             15_235_612L,
         ),

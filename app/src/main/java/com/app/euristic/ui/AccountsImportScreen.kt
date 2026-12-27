@@ -64,10 +64,13 @@ import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
 import com.app.euristic.data.ImportTrack
+import com.app.euristic.data.Playlist
 import com.app.euristic.data.PlaylistImporter
 import com.app.euristic.data.ShareLinks
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
+import com.app.euristic.data.playlistOriginSource
+import com.app.euristic.data.toOrigin
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
@@ -111,7 +114,56 @@ private fun fixtureImportPreview(): ImportPreview {
             missingTrack to null,
         ),
         duplicates = 1,
+        sourcePlaylistId = "fixture-spotify-playlist",
     )
+}
+
+/**
+ * Provider badge for an imported playlist (logo + source label, plus the
+ * last sync date when known). Renders nothing for local playlists.
+ * Hook for the playlist-detail header (Screens.kt SongListScreen, owned
+ * by another worker): inside the header Column, right after the
+ * songs-count Text, add `ImportedPlaylistSourceBadge(playlist)`.
+ */
+@Composable
+fun ImportedPlaylistSourceBadge(playlist: Playlist?, modifier: Modifier = Modifier) {
+    val origin = playlist?.origin.orEmpty()
+    val source = playlistOriginSource(origin) ?: return
+    val (icon, labelRes, tint) = when (source) {
+        ImportSource.YOUTUBE -> Triple(SimpleIcons.Youtubemusic, R.string.source_youtube, Color(0xFFFF0000))
+        ImportSource.SPOTIFY -> Triple(SimpleIcons.Spotify, R.string.source_spotify, Color(0xFF1DB954))
+        ImportSource.APPLE -> Triple(SimpleIcons.Applemusic, R.string.source_apple, Color(0xFFFA243C))
+        ImportSource.UNKNOWN -> return
+    }
+    val label = stringResource(labelRes)
+    val lastSyncedAt = playlist?.lastSyncedAt ?: 0L
+    val syncedLabel = remember(lastSyncedAt) {
+        if (lastSyncedAt <= 0L) {
+            ""
+        } else {
+            java.text.DateFormat
+                .getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.getDefault())
+                .format(java.util.Date(lastSyncedAt))
+        }
+    }
+    Row(
+        modifier.clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag("playlist_source_" + source.toOrigin().lowercase()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
+        Text(
+            if (syncedLabel.isBlank()) {
+                label
+            } else {
+                stringResource(R.string.playlist_source_synced, label, syncedLabel)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -219,16 +271,18 @@ fun AccountsImportScreen(
         progress = 0 to 0
         importJob = scope.launch {
             try {
-                val (name, tracks) = importer.fetchTracks(target)
-                val matched = importer.matchTracks(tracks) { done, total ->
+                val fetched = importer.fetchImport(target)
+                val matched = importer.matchTracks(fetched.tracks) { done, total ->
                     progress = done to total
                 }
                 preview = ImportPreview(
-                    name = name,
+                    name = fetched.name,
                     source = importer.detectSource(target),
-                    tracks = tracks,
+                    tracks = fetched.tracks,
                     matched = matched,
-                    duplicates = importer.countDuplicates(tracks),
+                    duplicates = importer.countDuplicates(fetched.tracks),
+                    sourcePlaylistId = fetched.sourcePlaylistId
+                        .ifBlank { importer.extractSourcePlaylistId(target) },
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 importError = null
@@ -263,7 +317,11 @@ fun AccountsImportScreen(
                 AccountSessions.status(vm.secureStore, service, verified[service])
             }
             val name = accountNames[service].orEmpty()
-            val avatarUrl = vm.secureStore.get(service.secureKey + "_avatar").orEmpty()
+            // SecureStore reads hit disk; cache per status change instead
+            // of re-reading on every recompose of this row.
+            val avatarUrl = remember(statusVersion, service) {
+                vm.secureStore.get(service.secureKey + "_avatar").orEmpty()
+            }
             SectionCard {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -413,6 +471,10 @@ fun AccountsImportScreen(
         }
 
         preview?.let { result ->
+            // Derived once per preview, not on every recompose (progress
+            // ticks and link typing recompose this whole screen).
+            val previewRows = remember(result) { result.matched.take(30) }
+            val previewMatchedCount = remember(result) { result.matchedCount }
             SectionCard {
                 Text(
                     stringResource(R.string.import_preview),
@@ -421,8 +483,16 @@ fun AccountsImportScreen(
                     modifier = Modifier.testTag("import_preview"),
                 )
                 Text(result.name, style = MaterialTheme.typography.titleLarge)
+                ImportedPlaylistSourceBadge(
+                    Playlist(
+                        id = "import-preview",
+                        name = result.name,
+                        origin = result.source.toOrigin(),
+                        sourcePlaylistId = result.sourcePlaylistId,
+                    ),
+                )
                 Text(
-                    stringResource(R.string.import_matched, result.matchedCount, result.tracks.size),
+                    stringResource(R.string.import_matched, previewMatchedCount, result.tracks.size),
                     modifier = Modifier.testTag("import_matched"),
                 )
                 if (result.duplicates > 0) {
@@ -431,7 +501,7 @@ fun AccountsImportScreen(
                         modifier = Modifier.testTag("import_duplicates"),
                     )
                 }
-                result.matched.take(30).forEach { (track, matched) ->
+                previewRows.forEach { (track, matched) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.bodyLarge)
@@ -454,12 +524,22 @@ fun AccountsImportScreen(
                 PrimaryAction(
                     text = stringResource(R.string.import_save),
                     testTag = "import_save",
-                    enabled = result.matchedCount > 0,
+                    enabled = previewMatchedCount > 0,
                 ) {
                     val songs = result.matched.mapNotNull { it.second }.distinctBy { it.id }
-                    vm.library.createPlaylist(result.name, songs, origin = result.source.name)
+                    // Re-importing the same playlist updates it in place
+                    // (badge + lastSyncedAt refreshed), never duplicates.
+                    val upsert = vm.library.upsertImportedPlaylist(
+                        name = result.name,
+                        songs = songs,
+                        origin = result.source.toOrigin(),
+                        sourcePlaylistId = result.sourcePlaylistId,
+                    )
                     preview = null
-                    vm.showMessageRes(R.string.msg_import_saved)
+                    vm.showMessageRes(
+                        if (upsert.updated) R.string.msg_import_updated else R.string.msg_import_saved,
+                        result.name,
+                    )
                 }
             }
         }
@@ -485,8 +565,10 @@ fun AccountsImportScreen(
 /** Animated Spotify-style canvas strip from matched artwork (local only). */
 @Composable
 private fun SpotifyCanvas(preview: ImportPreview?) {
-    val artworks = preview?.matched?.mapNotNull { it.second?.artworkUrl }
-        ?.filter { it.isNotBlank() }?.take(4).orEmpty()
+    val artworks = remember(preview) {
+        preview?.matched?.mapNotNull { it.second?.artworkUrl }
+            ?.filter { it.isNotBlank() }?.take(4).orEmpty()
+    }
     if (artworks.isEmpty()) return
     val transition = rememberInfiniteTransition(label = "spotify_canvas")
     val scale by transition.animateFloat(

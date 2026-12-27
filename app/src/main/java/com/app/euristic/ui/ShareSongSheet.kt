@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
+import com.app.euristic.share.LyricShareConfig
 import com.app.euristic.share.ShareRender
 import kotlinx.coroutines.launch
 
@@ -67,9 +68,11 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     fun shareIntent(intent: Intent) {
-        val _ = runCatching {
+        // FileProvider/share failures must surface, never crash or vanish.
+        val started = runCatching {
             context.startActivity(Intent.createChooser(intent, song.title))
         }
+        if (started.isFailure) vm.showMessageRes(R.string.error_generic)
     }
 
     ModalBottomSheet(
@@ -103,38 +106,64 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
             ) {
                 busy = true
                 scope.launch {
-                    val line = lyrics?.lines?.firstOrNull { it.text.isNotBlank() }?.text.orEmpty()
-                    val bitmap = ShareRender.renderSongCard(
-                        song = song,
-                        artwork = artwork,
-                        lyricsLine = line,
-                        volumePercent = volumePercent(),
-                        seedColor = seed.toArgb(),
-                    )
-                    val file = ShareRender.saveBitmap(
-                        context, bitmap, "euristic_card_${song.id.hashCode()}.png",
-                    )
+                    val rendered = runCatching {
+                        val line = lyrics?.lines?.firstOrNull { it.text.isNotBlank() }
+                            ?.text.orEmpty()
+                        val bitmap = ShareRender.renderSongCard(
+                            song = song,
+                            artwork = artwork,
+                            lyricsLine = line,
+                            volumePercent = volumePercent(),
+                            seedColor = seed.toArgb(),
+                        )
+                        ShareRender.saveBitmap(
+                            context, bitmap, "euristic_card_${song.id.hashCode()}.png",
+                        )
+                    }
                     busy = false
-                    shareIntent(
-                        ShareRender.shareFileIntent(
-                            context, file, "image/png", songLink(song),
-                        ),
-                    )
+                    rendered.onSuccess { file ->
+                        shareIntent(
+                            ShareRender.shareFileIntent(
+                                context, file, "image/png", songLink(song),
+                            ),
+                        )
+                    }.onFailure { vm.showMessageRes(R.string.error_generic) }
                 }
             }
             SecondaryAction(
-                text = stringResource(R.string.np_video),
+                text = stringResource(R.string.lyrics_make_video),
                 testTag = "share_video",
                 enabled = !busy,
             ) {
                 busy = true
                 progress = 0f
                 scope.launch {
-                    val lines = lyrics?.lines?.map { it.text }
-                        ?.filter { it.isNotBlank() }?.take(6)
-                        ?: listOf(song.title, song.artist)
+                    val positionMs = vm.playerState.value.positionMs
+                    val allLines = lyrics?.lines?.filter { it.text.isNotBlank() }.orEmpty()
+                    val timed = allLines.any { it.endMs > it.startMs }
+                    val clipStart = if (timed) {
+                        allLines.lastOrNull { it.startMs <= positionMs }?.startMs
+                            ?: allLines.firstOrNull()?.startMs ?: 0L
+                    } else {
+                        0L
+                    }
+                    val lines = when {
+                        timed -> allLines.filter { it.endMs > clipStart }.take(8)
+                        allLines.isNotEmpty() -> ShareRender.synthesizeTimings(
+                            allLines.take(6).map { it.text }, 0L, 12_000L,
+                        )
+                        else -> ShareRender.synthesizeTimings(
+                            listOf(song.title, song.artist), 0L, 12_000L,
+                        )
+                    }
                     val result = ShareRender.renderLyricVideo(
                         context, song, artwork, lines,
+                        LyricShareConfig(
+                            volume = settings.shareVolume,
+                            clipStartMs = clipStart,
+                            durationMs = 12_000L,
+                            seedColor = seed.toArgb(),
+                        ),
                     ) { value -> progress = value }
                     busy = false
                     result.onSuccess { file ->
@@ -143,14 +172,14 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                                 context, file, "video/mp4", songLink(song),
                             ),
                         )
-                    }.onFailure {
-                        vm.showMessageRes(R.string.error_generic)
+                    }.onFailure { failure ->
+                        vm.showMessageRes(shareExportErrorRes(failure))
                     }
                 }
             }
             ToggleRow(
-                title = stringResource(R.string.share) + " · %",
-                body = stringResource(R.string.now_playing),
+                title = stringResource(R.string.share_include_audio),
+                body = stringResource(R.string.share_volume),
                 checked = settings.shareVolume,
                 testTag = "share_volume",
             ) { checked -> vm.updateSettings { it.copy(shareVolume = checked) } }

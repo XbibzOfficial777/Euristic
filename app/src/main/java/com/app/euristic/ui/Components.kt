@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -125,6 +127,68 @@ import kotlin.math.sin
  *  every glass surface falls back to a translucent tint + chromatic edge. */
 val glassEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 val lensEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/**
+ * Thick chromatic rim + specular highlight for the navbar lens. [press] is
+ * read inside the draw phase so press/drag frames never recompose the bar.
+ * The rim is inset by half its stroke so the full band stays inside the
+ * backdrop layer bounds while still reading as a raised glass edge.
+ */
+private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
+    drawContent()
+    val p = press().coerceIn(0f, 1f)
+    val rimWidth = (2.4f + 1.8f * p).dp.toPx()
+    val inset = rimWidth / 2f
+    val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
+    val radius = rimSize.minDimension / 2f
+    val alpha = 0.62f + 0.38f * p
+    drawRoundRect(
+        brush = Brush.sweepGradient(
+            listOf(
+                Color(0xFFFF3B30).copy(alpha = alpha),
+                Color(0xFFFFCC00).copy(alpha = alpha),
+                Color(0xFF34C759).copy(alpha = alpha),
+                Color(0xFF0A84FF).copy(alpha = alpha),
+                Color(0xFFBF5AF2).copy(alpha = alpha),
+                Color(0xFFFF3B30).copy(alpha = alpha),
+            ),
+            center = Offset(size.width / 2f, size.height / 2f),
+        ),
+        topLeft = Offset(inset, inset),
+        size = rimSize,
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = rimWidth),
+    )
+    val hairInset = rimWidth + 0.8.dp.toPx()
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.38f + 0.34f * p),
+        topLeft = Offset(hairInset, hairInset),
+        size = Size(size.width - hairInset * 2f, size.height - hairInset * 2f),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.1.dp.toPx()),
+    )
+    // Specular highlight sweeping the top edge, faint refraction at bottom.
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.85f), Color.Transparent),
+            startY = 0f, endY = size.height * 0.5f,
+        ),
+        topLeft = Offset(inset, inset),
+        size = rimSize,
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.6.dp.toPx()),
+    )
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.30f)),
+            startY = size.height * 0.55f, endY = size.height,
+        ),
+        topLeft = Offset(inset, inset),
+        size = rimSize,
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.4.dp.toPx()),
+    )
+}
 
 /** Thin rainbow chromatic-aberration edge, as in the reference lens. */
 fun Modifier.chromaticEdge(shape: Shape, alpha: Float = 0.55f): Modifier = this.drawWithContent {
@@ -362,8 +426,14 @@ fun LiquidGlassNavbar(
     val lens = remember { Animatable(fixturePosition ?: 0f) }
     val press = remember { Animatable(if (fixturePosition != null) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
-    var dragNearest by remember { mutableIntStateOf(selectedIndex) }
-    var squash by remember { mutableFloatStateOf(0f) }
+    var dragNearest by remember {
+        mutableIntStateOf(if (fixturePosition != null) 1 else selectedIndex)
+    }
+    // Squash is an Animatable so release springs back with overshoot instead
+    // of snapping to zero; the fixture pose freezes a mid-drag stretch.
+    val squash = remember { Animatable(if (fixturePosition != null) 0.10f else 0f) }
+    var grabOffset by remember { mutableFloatStateOf(0f) }
+    val searchLabel = stringResource(R.string.tab_search)
     val fontScale = density.fontScale
     val barHeight = if (fontScale > 1.3f) 72.dp else 64.dp
     val glass = backdrop != null && glassEffectsSupported
@@ -384,6 +454,7 @@ fun LiquidGlassNavbar(
         if (fixturePosition != null) {
             lens.snapTo(fixturePosition)
             press.snapTo(1f)
+            squash.snapTo(0.10f)
         }
     }
 
@@ -406,10 +477,12 @@ fun LiquidGlassNavbar(
                         // Read in the layer phase: no recomposition per frame.
                         val distance = abs(lens.value - index)
                         val near = (1f - distance).coerceIn(0f, 1f)
-                        val scale = 1f + 0.16f * near * press.value
+                        // Magnified under the raised lens at rest too,
+                        // growing further while pressed/dragged.
+                        val scale = 1f + near * (0.10f + 0.14f * press.value)
                         scaleX = scale
                         scaleY = scale
-                        translationY = -3.dp.toPx() * near * press.value
+                        translationY = -3.dp.toPx() * near * (0.4f + 0.6f * press.value)
                     }
                 if (interactive) {
                     column = column
@@ -452,8 +525,11 @@ fun LiquidGlassNavbar(
         BoxWithConstraints(Modifier.weight(1f)) {
             val barWidth = maxWidth
             val itemWidth = barWidth / tabs.size
-            val lensWidth = itemWidth * 0.94f
-            val lensHeight = barHeight - 8.dp
+            val lensWidth = itemWidth * 0.98f
+            // Raised oval: protrudes 6dp above and below the bar at rest,
+            // more while dragged (scaleY below). Overflow draws because no
+            // ancestor clips; the column padding/gap absorb the overhang.
+            val lensHeight = barHeight + 12.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -463,9 +539,12 @@ fun LiquidGlassNavbar(
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
                                 dragging = true
+                                // Keep the grab point: the lens follows the
+                                // finger 1:1 from where it was, no jump.
                                 val pos = tabPositionForX(offset.x, size.width.toFloat(), tabs.size, rtl)
-                                dragNearest = nearestTab(pos, tabs.size)
-                                scope.launch { lens.snapTo(pos) }
+                                grabOffset = lens.value - pos
+                                dragNearest = nearestTab(lens.value, tabs.size)
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 scope.launch {
                                     if (reduceMotion) press.snapTo(1f)
                                     else press.animateTo(1f, spring(0.55f, 320f))
@@ -473,8 +552,11 @@ fun LiquidGlassNavbar(
                             },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
-                                val pos = tabPositionForX(change.position.x, size.width.toFloat(), tabs.size, rtl)
-                                squash = (dragAmount / 140f).coerceIn(-0.14f, 0.14f)
+                                val pos = (tabPositionForX(
+                                    change.position.x, size.width.toFloat(), tabs.size, rtl,
+                                ) + grabOffset).coerceIn(0f, tabs.lastIndex.toFloat())
+                                val stretch = (dragAmount / 120f).coerceIn(-0.16f, 0.16f)
+                                scope.launch { squash.snapTo(stretch) }
                                 val nearest = nearestTab(pos, tabs.size)
                                 if (nearest != dragNearest) {
                                     dragNearest = nearest
@@ -484,7 +566,10 @@ fun LiquidGlassNavbar(
                             },
                             onDragEnd = {
                                 dragging = false
-                                squash = 0f
+                                scope.launch {
+                                    if (reduceMotion) squash.snapTo(0f)
+                                    else squash.animateTo(0f, spring(0.45f, 300f))
+                                }
                                 val target = dragNearest.coerceIn(0, tabs.lastIndex)
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 currentOnSelect(target)
@@ -502,7 +587,10 @@ fun LiquidGlassNavbar(
                             },
                             onDragCancel = {
                                 dragging = false
-                                squash = 0f
+                                scope.launch {
+                                    if (reduceMotion) squash.snapTo(0f)
+                                    else squash.animateTo(0f, spring(0.45f, 300f))
+                                }
                                 scope.launch { lens.animateTo(currentPager()) }
                                 scope.launch { press.animateTo(0f, spring(0.6f, 260f)) }
                             },
@@ -538,21 +626,27 @@ fun LiquidGlassNavbar(
                                 backdrop = combinedBackdrop,
                                 shape = { LensShape },
                                 effects = {
-                                    val p = press.value
-                                    if (p > 0.01f && lensEffectsSupported) {
+                                    // Refraction never fully off: the idle
+                                    // lens still bends the tab beneath it.
+                                    val eff = 0.5f + 0.5f * press.value
+                                    if (lensEffectsSupported) {
                                         lens(
-                                            12.dp.toPx() * p,
-                                            18.dp.toPx() * p,
+                                            14.dp.toPx() * eff,
+                                            22.dp.toPx() * eff,
                                             depthEffect = false,
                                             chromaticAberration = true,
                                         )
                                     }
                                 },
-                                highlight = { Highlight.Default.copy(alpha = press.value) },
+                                highlight = {
+                                    Highlight.Default.copy(alpha = 0.4f + 0.6f * press.value)
+                                },
                                 shadow = {
                                     Shadow(
                                         radius = 16.dp,
-                                        color = Color.Black.copy(alpha = 0.35f * press.value),
+                                        color = Color.Black.copy(
+                                            alpha = 0.22f + 0.20f * press.value,
+                                        ),
                                     )
                                 },
                                 innerShadow = { InnerShadow(radius = 8.dp) },
@@ -561,14 +655,15 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.42f * p) * (1f + squash)
-                                    scaleY = (1f + 0.56f * p) * (1f - squash * 0.55f)
+                                    scaleX = (1f + 0.30f * p) * (1f + squash.value)
+                                    scaleY = (1f + 0.16f * p) * (1f - squash.value * 0.55f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
-                                    drawRect(Color.White.copy(alpha = 0.10f * (1f - p) + 0.03f * p))
+                                    drawRect(Color.White.copy(alpha = 0.09f - 0.05f * p))
                                 },
                             )
+                            .lensRim { press.value }
                             .testTag("navbar_lens"),
                     )
                 } else {
@@ -583,13 +678,14 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                val grow = 1f + 0.30f * press.value
-                                scaleX = grow * (1f + squash)
-                                scaleY = grow * (1f - squash * 0.55f)
+                                scaleX = (1f + 0.30f * press.value) * (1f + squash.value)
+                                scaleY = (1f + 0.16f * press.value) *
+                                    (1f - squash.value * 0.55f)
                             }
+                            .shadow(12.dp, LensShape)
                             .clip(LensShape)
                             .background(Color.White.copy(alpha = 0.13f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), LensShape)
+                            .lensRim { press.value }
                             .testTag("navbar_lens"),
                     )
                 }
@@ -602,7 +698,7 @@ fun LiquidGlassNavbar(
                 .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) { onSearch() }
-                .semantics { contentDescription = "" }
+                .semantics { contentDescription = searchLabel }
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
@@ -623,24 +719,31 @@ private fun NavIcon(tab: Tab, tint: Color) {
         val stroke = DrawStroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
         when (tab) {
             Tab.HOME -> {
-                val path = Path().apply {
-                    moveTo(w * 0.50f, h * 0.10f)
-                    lineTo(w * 0.88f, h * 0.42f)
-                    lineTo(w * 0.82f, h * 0.42f)
-                    lineTo(w * 0.82f, h * 0.86f)
-                    quadraticTo(w * 0.82f, h * 0.90f, w * 0.78f, h * 0.90f)
-                    lineTo(w * 0.62f, h * 0.90f)
-                    lineTo(w * 0.62f, h * 0.66f)
-                    quadraticTo(w * 0.62f, h * 0.60f, w * 0.50f, h * 0.60f)
-                    quadraticTo(w * 0.38f, h * 0.60f, w * 0.38f, h * 0.66f)
-                    lineTo(w * 0.38f, h * 0.90f)
-                    lineTo(w * 0.22f, h * 0.90f)
-                    quadraticTo(w * 0.18f, h * 0.90f, w * 0.18f, h * 0.86f)
-                    lineTo(w * 0.18f, h * 0.42f)
-                    lineTo(w * 0.12f, h * 0.42f)
-                    close()
+                // Outline house: roof, walls and door as round strokes.
+                val outline = DrawStroke(
+                    width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
+                )
+                val roof = Path().apply {
+                    moveTo(w * 0.12f, h * 0.46f)
+                    lineTo(w * 0.50f, h * 0.12f)
+                    lineTo(w * 0.88f, h * 0.46f)
                 }
-                drawPath(path, tint)
+                drawPath(roof, tint, style = outline)
+                val walls = Path().apply {
+                    moveTo(w * 0.24f, h * 0.36f)
+                    lineTo(w * 0.24f, h * 0.88f)
+                    lineTo(w * 0.76f, h * 0.88f)
+                    lineTo(w * 0.76f, h * 0.36f)
+                }
+                drawPath(walls, tint, style = outline)
+                val door = Path().apply {
+                    moveTo(w * 0.41f, h * 0.88f)
+                    lineTo(w * 0.41f, h * 0.66f)
+                    quadraticTo(w * 0.41f, h * 0.57f, w * 0.50f, h * 0.57f)
+                    quadraticTo(w * 0.59f, h * 0.57f, w * 0.59f, h * 0.66f)
+                    lineTo(w * 0.59f, h * 0.88f)
+                }
+                drawPath(door, tint, style = outline)
             }
             Tab.LIBRARY -> {
                 // Eighth note: stem, flag curve, elliptical head outline.
@@ -842,36 +945,42 @@ fun MiniPlayer(
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("mini_player_favorite")) {
                 Icon(
-                    Icons.Rounded.Favorite,
+                    if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = stringResource(
                         if (isFavorite) R.string.unfavorite else R.string.favorite,
                     ),
-                    tint = if (isFavorite) Color(0xFFFF453A) else Color(0xFF98989F),
+                    tint = if (isFavorite) Color(0xFFFF453A) else Color.White,
                     modifier = Modifier.size(24.dp),
                 )
             }
             if (resolving) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
                 IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                        tint = Color.White,
                         modifier = Modifier.size(32.dp),
                     )
                 }
             }
             IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next), modifier = Modifier.size(28.dp))
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.next),
+                    tint = Color.White, modifier = Modifier.size(28.dp),
+                )
             }
         }
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 26.dp).height(2.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(2.dp)
                 .clip(Capsule())
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                .background(Color.White.copy(alpha = 0.18f)),
         ) {
             Box(
-                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.5.dp).background(EmberBrush),
+                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp)
+                    .background(Color.White.copy(alpha = 0.92f)),
             )
         }
     }
@@ -939,7 +1048,13 @@ fun DynamicIslandPill(
     }
 }
 
-/** Original streak flame drawn with Canvas; gentle flicker when allowed. */
+/**
+ * Original streak flame drawn with Canvas: three-tongued fire (tall centre
+ * tongue leaning right, shorter side tongues with concave valleys) in
+ * layered red/orange/yellow/pale-core paths over a warm glow, matching the
+ * reference streak card. Flicker is one cheap infinite transition pivoting
+ * at the flame base; nothing animates when unlit, disabled or reduce-motion.
+ */
 @Composable
 fun StreakFlame(
     lit: Boolean,
@@ -950,55 +1065,109 @@ fun StreakFlame(
     val flicker = if (animate && lit && !reduceMotion) {
         val transition = rememberInfiniteTransition(label = "flame")
         val value by transition.animateFloat(
-            initialValue = 0.96f, targetValue = 1.05f,
-            animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+            initialValue = 0.97f, targetValue = 1.04f,
+            animationSpec = infiniteRepeatable(tween(1150), RepeatMode.Reverse),
             label = "flameScale",
         )
         value
     } else 1f
     Canvas(
         modifier.size(72.dp)
-            .graphicsLayer { scaleX = flicker; scaleY = 2f - flicker }
+            .graphicsLayer {
+                scaleX = 2f - flicker
+                scaleY = flicker
+                rotationZ = (flicker - 1f) * 36f
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.96f)
+            }
             .testTag("streak_flame"),
     ) {
         val w = size.width
         val h = size.height
-        fun flamePath(scale: Float, yShift: Float): Path = Path().apply {
-            val cx = w / 2f
-            moveTo(cx, h * (0.02f + yShift))
-            cubicTo(
-                cx + w * 0.10f * scale, h * 0.28f,
-                cx + w * 0.42f * scale, h * 0.42f,
-                cx + w * 0.40f * scale, h * 0.68f,
-            )
-            cubicTo(
-                cx + w * 0.38f * scale, h * 0.92f,
-                cx + w * 0.18f * scale, h * 0.99f,
-                cx, h * 0.99f,
-            )
-            cubicTo(
-                cx - w * 0.18f * scale, h * 0.99f,
-                cx - w * 0.38f * scale, h * 0.92f,
-                cx - w * 0.40f * scale, h * 0.68f,
-            )
-            cubicTo(
-                cx - w * 0.42f * scale, h * 0.42f,
-                cx - w * 0.12f * scale, h * 0.30f,
-                cx - w * 0.06f * scale, h * 0.16f,
-            )
-            cubicTo(cx - w * 0.02f, h * 0.24f, cx + w * 0.02f, h * 0.14f, cx, h * (0.02f + yShift))
-            close()
+        // Unit-space flame, shrunk toward the base centre per layer; lean
+        // shifts upper points right so inner tongues nest inside the outer.
+        fun flamePath(scaleX: Float, scaleY: Float, lean: Float): Path {
+            fun x(v: Float) = w * (0.5f + (v - 0.5f) * scaleX + lean * (1f - v))
+            fun y(v: Float) = h * (1f - (1f - v) * scaleY)
+            return Path().apply {
+                // Centre tongue tip, down its right flank to the valley.
+                moveTo(x(0.54f), y(0.02f))
+                cubicTo(x(0.60f), y(0.16f), x(0.68f), y(0.28f), x(0.70f), y(0.40f))
+                // Right tongue: up to its tip, down the outer right side.
+                cubicTo(x(0.75f), y(0.35f), x(0.81f), y(0.33f), x(0.86f), y(0.27f))
+                cubicTo(x(0.90f), y(0.44f), x(0.92f), y(0.55f), x(0.88f), y(0.68f))
+                // Rounded base.
+                cubicTo(x(0.85f), y(0.89f), x(0.70f), y(0.99f), x(0.50f), y(0.99f))
+                cubicTo(x(0.30f), y(0.99f), x(0.15f), y(0.89f), x(0.13f), y(0.68f))
+                // Left tongue tip, down into the left valley.
+                cubicTo(x(0.11f), y(0.53f), x(0.13f), y(0.41f), x(0.18f), y(0.31f))
+                cubicTo(x(0.23f), y(0.40f), x(0.28f), y(0.44f), x(0.34f), y(0.46f))
+                // Up the centre tongue's left flank back to the tip.
+                cubicTo(x(0.38f), y(0.30f), x(0.45f), y(0.13f), x(0.54f), y(0.02f))
+                close()
+            }
         }
+        val dim = if (lit) 1f else 0.5f
+        // Warm glow halo + floor glow under the flame.
         drawCircle(
-            Brush.radialGradient(listOf(EmberOrange.copy(alpha = if (lit) 0.35f else 0.18f), Color.Transparent)),
-            radius = w * 0.52f, center = Offset(w / 2f, h * 0.58f),
+            Brush.radialGradient(
+                listOf(EmberOrange.copy(alpha = 0.42f * dim), Color.Transparent),
+            ),
+            radius = w * 0.54f, center = Offset(w / 2f, h * 0.56f),
         )
-        val outer = Brush.verticalGradient(
-            listOf(EmberYellow, EmberOrange, EmberRed).map { if (lit) it else it.copy(alpha = 0.55f) },
+        drawOval(
+            Brush.radialGradient(
+                listOf(EmberRed.copy(alpha = 0.35f * dim), Color.Transparent),
+            ),
+            topLeft = Offset(w * 0.14f, h * 0.86f),
+            size = Size(w * 0.72f, h * 0.16f),
         )
-        drawPath(flamePath(1f, 0f), outer)
-        val inner = Brush.verticalGradient(listOf(Color(0xFFFFF3C4), EmberAmber))
-        drawPath(flamePath(0.55f, 0.30f), inner)
+        // Outer fire: red tips/base, orange body.
+        drawPath(
+            flamePath(1f, 1f, 0f),
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFFFF3D00).copy(alpha = dim),
+                    EmberOrange.copy(alpha = dim),
+                    Color(0xFFE64A00).copy(alpha = dim),
+                ),
+            ),
+        )
+        drawPath(
+            flamePath(1f, 1f, 0f),
+            Color(0xFFD84315).copy(alpha = 0.55f * dim),
+            style = DrawStroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round),
+        )
+        // Mid fire: orange into amber/yellow.
+        drawPath(
+            flamePath(0.72f, 0.80f, 0.012f),
+            Brush.verticalGradient(
+                listOf(
+                    EmberOrange.copy(alpha = dim),
+                    EmberAmber.copy(alpha = dim),
+                    EmberYellow.copy(alpha = dim),
+                ),
+            ),
+        )
+        // Inner fire + pale core, counter-scaled against the flicker.
+        val coreScale = 0.46f + (flicker - 1f) * 0.6f
+        drawPath(
+            flamePath(coreScale, 0.56f, 0.02f),
+            Brush.verticalGradient(
+                listOf(
+                    EmberYellow.copy(alpha = dim),
+                    Color(0xFFFFECB3).copy(alpha = dim),
+                ),
+            ),
+        )
+        drawPath(
+            flamePath(0.26f, 0.34f, 0.02f),
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFFFFF8E1).copy(alpha = 0.95f * dim),
+                    Color.White.copy(alpha = 0.92f * dim),
+                ),
+            ),
+        )
     }
 }
 
