@@ -34,7 +34,7 @@ enum class MusicService(
 ) {
     YOUTUBE_MUSIC(
         displayName = "YouTube Music",
-        loginUrl = "https://music.youtube.com/",
+        loginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F",
         cookieUrls = listOf("https://music.youtube.com", "https://www.youtube.com"),
         allowedHosts = setOf(
             "music.youtube.com", "www.youtube.com", "youtube.com", "accounts.google.com",
@@ -46,7 +46,7 @@ enum class MusicService(
     ),
     SPOTIFY(
         displayName = "Spotify",
-        loginUrl = "https://accounts.spotify.com/login",
+        loginUrl = "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
         cookieUrls = listOf("https://open.spotify.com", "https://accounts.spotify.com"),
         allowedHosts = setOf(
             "open.spotify.com", "accounts.spotify.com", "www.spotify.com",
@@ -57,7 +57,7 @@ enum class MusicService(
     ),
     APPLE_MUSIC(
         displayName = "Apple Music",
-        loginUrl = "https://music.apple.com/",
+        loginUrl = "https://music.apple.com/login",
         cookieUrls = listOf("https://music.apple.com", "https://idmsa.apple.com"),
         allowedHosts = setOf(
             "music.apple.com", "idmsa.apple.com", "appleid.apple.com",

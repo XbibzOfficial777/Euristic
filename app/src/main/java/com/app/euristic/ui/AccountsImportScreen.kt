@@ -120,11 +120,16 @@ fun AccountsImportScreen(
     initialLink: String = "",
     fixturePreview: Boolean = false,
     fixtureProgress: Boolean = false,
+    initialLogin: String = "",
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
-    var loginService by remember { mutableStateOf<MusicService?>(null) }
+    var loginService by remember(initialLogin) {
+        mutableStateOf(
+            MusicService.entries.firstOrNull { it.name == initialLogin },
+        )
+    }
     var statusVersion by remember { mutableIntStateOf(0) }
     var verified by remember { mutableStateOf<Map<MusicService, Boolean?>>(emptyMap()) }
     var accountNames by remember { mutableStateOf<Map<MusicService, String>>(emptyMap()) }
@@ -271,7 +276,8 @@ fun AccountsImportScreen(
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(
+                        Column {
+                    Text(
                             service.displayName,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag(
@@ -491,6 +497,7 @@ private fun LoginDialog(
     capture: () -> Boolean,
 ) {
     var loading by remember { mutableStateOf(true) }
+    var currentHost by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     Dialog(
         onDismissRequest = onDismiss,
@@ -506,6 +513,7 @@ private fun LoginDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    Column {
                     Text(
                             service.displayName,
                             style = MaterialTheme.typography.titleMedium,
@@ -517,6 +525,15 @@ private fun LoginDialog(
                                 },
                             ),
                         )
+                    if (currentHost.isNotBlank()) {
+                        Text(
+                            currentHost,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("login_host"),
+                        )
+                    }
+                    }
                     if (loading) CircularProgressIndicator(Modifier.size(22.dp))
                     OutlinedButton(onClick = onDismiss) {
                         Text(stringResource(R.string.close))
@@ -527,8 +544,15 @@ private fun LoginDialog(
                         createLoginWebView(
                             context = ctx,
                             service = service,
-                            onPageFinished = {
+                            onPageFinished = { url ->
                                 loading = false
+                                currentHost = runCatching {
+                                    android.net.Uri.parse(url).host.orEmpty()
+                                }.getOrDefault("")
+                                android.util.Log.i(
+                                    "EuristicLogin",
+                                    "service=${service.name} host=$currentHost",
+                                )
                                 if (capture()) onSessionCaptured()
                             },
                             // Render process died: close instead of leaving

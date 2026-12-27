@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -266,6 +267,8 @@ fun SettingsScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
     onNavigate: (SettingsEntry) -> Unit,
+    onConnectService: (com.app.euristic.auth.MusicService) -> Unit =
+        { onNavigate(SettingsEntry.ACCOUNTS) },
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -652,7 +655,15 @@ fun SettingsScreen(
                     brandIcon = SimpleIcons.Youtubemusic, brandColor = Color(0xFFFF0000),
                     avatarUrl = ytmAvatar,
                     accountName = ytmName,
-                ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                    showConnect = true,
+                ) {
+                    // Direct to the Google sign-in page, no intermediate screen.
+                    if (ytmName.isBlank()) {
+                        onConnectService(com.app.euristic.auth.MusicService.YOUTUBE_MUSIC)
+                    } else {
+                        onNavigate(SettingsEntry.ACCOUNTS)
+                    }
+                }
                 SettingsDivider()
                 SourceRow(
                     title = stringResource(R.string.source_spotify),
@@ -661,7 +672,13 @@ fun SettingsScreen(
                     brandIcon = SimpleIcons.Spotify, brandColor = Color(0xFF1DB954),
                     accountName = spotifyName,
                     showConnect = true,
-                ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                ) {
+                    if (spotifyName.isBlank()) {
+                        onConnectService(com.app.euristic.auth.MusicService.SPOTIFY)
+                    } else {
+                        onNavigate(SettingsEntry.ACCOUNTS)
+                    }
+                }
                 SettingsDivider()
                 SourceRow(
                     title = stringResource(R.string.source_apple),
@@ -669,7 +686,7 @@ fun SettingsScreen(
                     testTag = "source_apple",
                     brandIcon = SimpleIcons.Applemusic, brandColor = Color(0xFFFA243C),
                     showConnect = true,
-                ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                ) { onConnectService(com.app.euristic.auth.MusicService.APPLE_MUSIC) }
             }
         }
 
@@ -776,6 +793,11 @@ private fun <T> ChoiceRow(
                         )
                     },
                     shape = Capsule(),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
                     modifier = Modifier.testTag("${testTag}_$value"),
                 )
             }

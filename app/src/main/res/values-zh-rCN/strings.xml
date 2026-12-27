@@ -12,7 +12,6 @@
     <string name="auto_favorites">收藏</string>
     <string name="auto_downloads">已下载</string>
     <string name="auto_playlists">播放列表</string>
-    <string name="home_greeting">今天想听什么？</string>
     <string name="home_recent">最近播放</string>
     <string name="home_favorites">收藏</string>
     <string name="home_local">此设备上</string>

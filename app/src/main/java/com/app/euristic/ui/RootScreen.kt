@@ -102,6 +102,8 @@ private sealed interface Route {
         val fixturePreview: Boolean = false,
         // KVM fixture only: seeds the matching-progress + cancel UI.
         val fixtureProgress: Boolean = false,
+        // MusicService name to open its login page immediately (direct login).
+        val initialLogin: String = "",
     ) : Route
     data class SongList(val kind: String) : Route
     data class PlaylistDetail(val playlistId: String) : Route
@@ -277,6 +279,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "cache" -> route = Route.Feature(SettingsEntry.CACHE)
                     "eq", "equalizer" -> route = Route.Feature(SettingsEntry.EQUALIZER)
                     "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)
+                    "login-ytm", "login-youtube" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS, initialLogin = "YOUTUBE_MUSIC",
+                    )
+                    "login-spotify" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS, initialLogin = "SPOTIFY",
+                    )
+                    "login-apple" -> route = Route.Feature(
+                        SettingsEntry.ACCOUNTS, initialLogin = "APPLE_MUSIC",
+                    )
                     // Per-service import fixtures: the real import screen
                     // with an example link prefilled (never auto-fetched,
                     // so no network/account is involved in KVM).
@@ -506,6 +517,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 else -> Route.Feature(entry)
                             }
                         },
+                        onConnectService = { service ->
+                            route = Route.Feature(
+                                SettingsEntry.ACCOUNTS, initialLogin = service.name,
+                            )
+                        },
                         bottomPadding = bottomPadding,
                     )
                 }
@@ -515,6 +531,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         initialLink = currentRoute.initialLink,
                         fixturePreview = currentRoute.fixturePreview,
                         fixtureProgress = currentRoute.fixtureProgress,
+                        initialLogin = currentRoute.initialLogin,
                         onBack = { route = Route.Main },
                         onQrResult = { link ->
                             route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = link)
@@ -704,6 +721,7 @@ private fun FeatureRoute(
     initialLink: String,
     fixturePreview: Boolean = false,
     fixtureProgress: Boolean = false,
+    initialLogin: String = "",
     onBack: () -> Unit,
     onQrResult: (String) -> Unit,
 ) {
@@ -713,6 +731,7 @@ private fun FeatureRoute(
             vm = vm, onBack = onBack, initialLink = initialLink,
             fixturePreview = fixturePreview,
             fixtureProgress = fixtureProgress,
+            initialLogin = initialLogin,
         )
         SettingsEntry.EQUALIZER -> EqualizerScreen(vm = vm, onBack = onBack)
         SettingsEntry.FONT -> FontPickerScreen(vm = vm, onBack = onBack)

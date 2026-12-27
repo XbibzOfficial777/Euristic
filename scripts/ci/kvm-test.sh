@@ -444,6 +444,29 @@ run_locale() {
     'import_preview|Pratinjau|Preview|预览|import_matched|import_duplicates' 6 notap
   fixture_screen "${tag}_35i_import_confirm" "import-confirm" \
     'import_save|Simpan sebagai playlist|Save as playlist|保存为播放列表' 6 notap
+  # Direct login: Sambungkan must open the provider sign-in page itself
+  # (Google / Spotify / Apple), no intermediate screen. Host proof comes
+  # from the login_host label + EuristicLogin logcat (no credentials).
+  if [ "$locale" = "id-ID" ]; then
+    for svc in "login-ytm:accounts.google.com" "login-spotify:accounts.spotify.com" "login-apple:apple.com"; do
+      fixture="${svc%%:*}"; want_host="${svc##*:}"
+      adb shell am start -a android.intent.action.VIEW \
+        -d "euristic://fixture/$fixture" -n "$ACTIVITY" >/dev/null 2>&1 || true
+      sleep 8
+      shot "${tag}_35j_${fixture}"
+      LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
+      if grep -q "login_webview" "$LOGIN_DUMP" && grep -qi "$want_host" "$LOGIN_DUMP"; then
+        record "direct-login:$fixture" PASS "login page host $want_host shown"
+      elif grep -q "login_webview" "$LOGIN_DUMP"; then
+        record "direct-login:$fixture" WARN "login WebView open, host not yet $want_host in dump"
+      else
+        record "direct-login:$fixture" FAIL "login WebView did not open"
+      fi
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    done
+    adb logcat -d -s EuristicLogin >"$OUT_DIR/logs/direct-login-logcat.txt" 2>&1 || true
+  fi
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'
@@ -600,6 +623,14 @@ fi
 fixture_screen "81_local_playback" "local-playback" 'now_playing|EuristicFixture'
 shot "82_local_playing"
 adb shell dumpsys media_session >"$OUT_DIR/logs/dumpsys-media-session.txt" 2>&1 || true
+LOCAL_DUMP="$(dump_ui 82_local_playing)"
+if grep -qE '[0-9]+:[0-9]{2}' "$LOCAL_DUMP" && ! grep -q -- '--:--' "$LOCAL_DUMP"; then
+  record "local-playback-duration" PASS "duration filled in Now Playing"
+else
+  record "local-playback-duration" WARN "duration not confirmed in dump"
+fi
+sleep 3
+adb shell dumpsys media_session >"$OUT_DIR/logs/dumpsys-media-session-2.txt" 2>&1 || true
 if grep -qiE 'state=PlaybackState.*PLAYING|state=3' "$OUT_DIR/logs/dumpsys-media-session.txt"; then
   record "local-playback-state" PASS "media session PLAYING"
 else

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
@@ -226,6 +228,12 @@ fun RecapScreen(
                                 },
                                 label = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
                                 shape = Capsule(),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.surfaceBright,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                                 modifier = Modifier
                                     .testTag("recap_period_${value.name.lowercase()}"),
                             )
@@ -565,23 +573,25 @@ private fun RecapHero(
         label = "recapMinutes",
     )
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
-            .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
-            .padding(22.dp)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+            .background(Color(0xFFFD3B2F))
+            .padding(20.dp)
             .testTag("recap_hero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 animatedMinutes.toLong().toString(),
-                style = MaterialTheme.typography.displayLarge,
-                color = Color.White, fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 56.sp, lineHeight = 60.sp,
+                ),
+                color = Color.Black, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.testTag("recap_minutes"),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.recap_minutes_label),
-                style = MaterialTheme.typography.titleMedium, color = Color.White,
+                style = MaterialTheme.typography.titleMedium, color = Color.Black,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
         }
@@ -597,7 +607,7 @@ private fun RecapHero(
                 "recap_stat_days")
         }
         Surface(
-            shape = Capsule(), color = Color.White.copy(alpha = 0.22f),
+            shape = Capsule(), color = Color.Black.copy(alpha = 0.18f),
             modifier = Modifier.testTag("recap_streak_chip"),
         ) {
             Row(
@@ -607,11 +617,11 @@ private fun RecapHero(
             ) {
                 Icon(
                     Icons.Rounded.LocalFireDepartment, contentDescription = null,
-                    tint = Color.White, modifier = Modifier.size(18.dp),
+                    tint = Color.Black, modifier = Modifier.size(18.dp),
                 )
                 Text(
                     stringResource(R.string.streak_days, streakCurrent),
-                    style = MaterialTheme.typography.labelLarge, color = Color.White,
+                    style = MaterialTheme.typography.labelLarge, color = Color.Black,
                 )
             }
         }
@@ -620,7 +630,7 @@ private fun RecapHero(
                 onClick = onPlayStory,
                 enabled = !summary.isEmpty,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White, contentColor = EmberRed,
+                    containerColor = Color.Black, contentColor = Color.White,
                 ),
                 modifier = Modifier.weight(1f).testTag("recap_play_story"),
             ) {
@@ -630,7 +640,7 @@ private fun RecapHero(
             }
             OutlinedButton(
                 onClick = onShare,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black),
                 modifier = Modifier.weight(1f).testTag("recap_share_button"),
             ) {
                 Icon(Icons.Rounded.Share, contentDescription = null)
@@ -646,9 +656,9 @@ private fun HeroStat(value: String, label: String, testTag: String) {
     Column(Modifier.testTag(testTag)) {
         Text(
             value, style = MaterialTheme.typography.headlineMedium,
-            color = Color.White, fontWeight = FontWeight.ExtraBold,
+            color = Color.Black, fontWeight = FontWeight.ExtraBold,
         )
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
     }
 }
 

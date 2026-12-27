@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -37,6 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -163,12 +166,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(R.string.tab_home),
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-                Text(
-                    stringResource(R.string.home_greeting),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.displayMedium,
                 )
             }
         }
@@ -271,10 +269,10 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedRectangle(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(RoundedRectangle(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable { onClick() }
-            .padding(18.dp)
+            .padding(20.dp)
             .testTag("streak_card"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -283,7 +281,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
         Column(Modifier.weight(1f)) {
             Text(
                 streak.current.toString(),
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.displayLarge,
             )
             Text(
                 pluralStringResource(R.plurals.streak_days_plurals, streak.current, streak.current),
@@ -296,6 +294,12 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
@@ -568,7 +572,7 @@ fun LibraryScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.tab_library),
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.displayMedium,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { showCreate = true }, modifier = Modifier.testTag("library_create")) {
@@ -580,11 +584,28 @@ fun LibraryScreen(
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
-                modifier = Modifier.fillMaxWidth().testTag("library_filter"),
-                placeholder = { Text(stringResource(R.string.filter_hint)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("library_filter"),
+                placeholder = {
+                    Text(
+                        stringResource(R.string.filter_hint),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Search, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(percent = 50),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
             )
         }
         item {

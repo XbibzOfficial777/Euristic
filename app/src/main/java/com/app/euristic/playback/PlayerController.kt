@@ -2,6 +2,7 @@ package com.app.euristic.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import android.content.Intent
 import android.media.MediaRouter
 import android.os.Bundle
@@ -418,6 +419,8 @@ class PlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.w("EuristicPlayback", "controller error code=${error.errorCode} " +
+                "song=${_state.value.current?.id}")
             _state.value = _state.value.copy(
                 error = "playback_error_${error.errorCode}",
                 resolving = false,
@@ -492,7 +495,8 @@ class PlayerController(
                 val connected = future.get()
                 controller = connected.also { it.addListener(listener) }
                 onConnected(connected)
-            }.onFailure {
+            }.onFailure { e ->
+                Log.w("EuristicPlayback", "controller connect failed: ${e.javaClass.simpleName}")
                 _state.value = _state.value.copy(error = "playback_connect_failed")
             }
         }, MoreExecutors.directExecutor())
@@ -701,6 +705,8 @@ class PlayerController(
     fun play(songs: List<Song>, startIndex: Int = 0, source: String = "") {
         if (songs.isEmpty()) return
         val generation = ++playGeneration
+        Log.i("EuristicPlayback", "play requested count=${songs.size} index=$startIndex " +
+            "first=${songs.getOrNull(startIndex)?.id} local=${songs.getOrNull(startIndex)?.isLocal}")
         queueSource = source
         undoSnapshot = null
         _state.value = _state.value.copy(resolving = true, error = null, queueSource = source)
