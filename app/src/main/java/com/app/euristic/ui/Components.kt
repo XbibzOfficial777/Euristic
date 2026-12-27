@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -62,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -71,6 +71,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,13 +80,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -101,8 +103,10 @@ import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatDuration
-import com.app.euristic.fonts.FontCatalog
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -172,10 +176,10 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
-        else Color(0xFF23262B).copy(alpha = 0.72f)
+        else Color(0xFF101214).copy(alpha = 0.72f)
     val density = LocalDensity.current
-    val blurPx = with(density) { 14.dp.toPx() }
-    val lensHeightPx = with(density) { (lensAmountDp * 1.4f).dp.toPx() }
+    val blurPx = with(density) { 8.dp.toPx() }
+    val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
     var result = this
     result = if (backdrop != null && glassEffectsSupported) {
@@ -186,11 +190,11 @@ fun Modifier.liquidGlass(
                 vibrancy()
                 blur(blurPx)
                 if (lensEffectsSupported) {
-                    lens(lensHeightPx, lensAmountPx, depthEffect = true, chromaticAberration = chromatic)
+                    lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default },
-            shadow = { Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.28f)) },
+            highlight = { Highlight.Default.copy(alpha = 0.55f) },
+            shadow = { Shadow(radius = 14.dp, color = Color.Black.copy(alpha = 0.35f)) },
             innerShadow = { InnerShadow(radius = 5.dp) },
             onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
         )
@@ -205,7 +209,7 @@ fun Modifier.liquidGlass(
                 ),
             )
     }
-    if (chromatic) result = result.chromaticEdge(shape, alpha = 0.38f)
+    if (chromatic && !(backdrop != null && lensEffectsSupported)) result = result.chromaticEdge(shape, alpha = 0.22f)
     return result
 }
 
@@ -347,25 +351,88 @@ fun LiquidGlassNavbar(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentPager by rememberUpdatedState(pagerPosition)
     val lens = remember { Animatable(fixturePosition ?: 0f) }
+    val press = remember { Animatable(if (fixturePosition != null) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
     var dragNearest by remember { mutableIntStateOf(selectedIndex) }
     var squash by remember { mutableFloatStateOf(0f) }
     val fontScale = density.fontScale
-    val barHeight = if (fontScale > 1.3f) 72.dp else 62.dp
-    val lensHeight = barHeight + 14.dp
+    val barHeight = if (fontScale > 1.3f) 72.dp else 64.dp
+    val glass = backdrop != null && glassEffectsSupported
+    val tabsBackdrop = rememberLayerBackdrop { drawContent() }
+    val combinedBackdrop = if (backdrop != null) {
+        rememberCombinedBackdrop(backdrop, tabsBackdrop)
+    } else {
+        null
+    }
 
-    // Follow the pager (swipe/tap animation) unless the finger owns the lens.
-    // snapshotFlow reads the frequently-changing offset outside composition;
-    // it also emits the current position immediately on (re)subscription.
     LaunchedEffect(dragging, reduceMotion, fixturePosition) {
         if (dragging || fixturePosition != null) return@LaunchedEffect
         snapshotFlow { currentPager() }.collect { position ->
-            if (reduceMotion) lens.snapTo(position)
-            else if (abs(lens.value - position) > 0.001f) lens.snapTo(position)
+            lens.snapTo(position)
         }
     }
     LaunchedEffect(fixturePosition) {
-        if (fixturePosition != null) lens.snapTo(fixturePosition)
+        if (fixturePosition != null) {
+            lens.snapTo(fixturePosition)
+            press.snapTo(1f)
+        }
+    }
+
+    @Composable
+    fun TabRow(accent: Boolean, interactive: Boolean, itemWidth: androidx.compose.ui.unit.Dp) {
+        Row(Modifier.fillMaxSize()) {
+            tabs.forEachIndexed { index, tab ->
+                val label = stringResource(tab.labelRes)
+                val active = index == selectedIndex || (dragging && index == dragNearest)
+                val tint = when {
+                    accent -> Color.White
+                    glass -> Color(0xFF9A9AA2)
+                    active -> Color.White
+                    else -> Color(0xFF9A9AA2)
+                }
+                var column = Modifier
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        // Read in the layer phase: no recomposition per frame.
+                        val distance = abs(lens.value - index)
+                        val near = (1f - distance).coerceIn(0f, 1f)
+                        val scale = 1f + 0.16f * near * press.value
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = -3.dp.toPx() * near * press.value
+                    }
+                if (interactive) {
+                    column = column
+                        .clip(Capsule())
+                        .clickable(role = Role.Tab) { currentOnSelect(index) }
+                        .semantics {
+                            role = Role.Tab
+                            selected = index == selectedIndex
+                            contentDescription = label
+                        }
+                        .testTag(tab.testTag)
+                }
+                Column(
+                    modifier = column,
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    NavIcon(tab, tint)
+                    Text(
+                        label,
+                        color = tint,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (active || accent) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
     }
 
     Row(
@@ -376,11 +443,12 @@ fun LiquidGlassNavbar(
         BoxWithConstraints(Modifier.weight(1f)) {
             val barWidth = maxWidth
             val itemWidth = barWidth / tabs.size
+            val lensWidth = itemWidth * 0.94f
+            val lensHeight = barHeight - 8.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(barHeight)
-                    .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 10f)
                     .testTag("navbar")
                     .pointerInput(tabs.size, rtl) {
                         detectHorizontalDragGestures(
@@ -389,11 +457,15 @@ fun LiquidGlassNavbar(
                                 val pos = tabPositionForX(offset.x, size.width.toFloat(), tabs.size, rtl)
                                 dragNearest = nearestTab(pos, tabs.size)
                                 scope.launch { lens.snapTo(pos) }
+                                scope.launch {
+                                    if (reduceMotion) press.snapTo(1f)
+                                    else press.animateTo(1f, spring(0.55f, 320f))
+                                }
                             },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
                                 val pos = tabPositionForX(change.position.x, size.width.toFloat(), tabs.size, rtl)
-                                squash = (dragAmount / 90f).coerceIn(-0.16f, 0.16f)
+                                squash = (dragAmount / 140f).coerceIn(-0.14f, 0.14f)
                                 val nearest = nearestTab(pos, tabs.size)
                                 if (nearest != dragNearest) {
                                     dragNearest = nearest
@@ -414,127 +486,199 @@ fun LiquidGlassNavbar(
                                         spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
                                     )
                                 }
+                                scope.launch {
+                                    if (reduceMotion) press.snapTo(0f)
+                                    else press.animateTo(0f, spring(0.6f, 260f))
+                                }
                             },
                             onDragCancel = {
                                 dragging = false
                                 squash = 0f
                                 scope.launch { lens.animateTo(currentPager()) }
+                                scope.launch { press.animateTo(0f, spring(0.6f, 260f)) }
                             },
                         )
                     },
             ) {
-                // Oversized oval lens, protruding above and below the bar.
-                // Drawn BEFORE (under) the tabs: drawBackdrop samples only the
-                // page behind the bar, so an on-top lens is an opaque blob that
-                // swallows the selected tab. Under the tabs, the magnified
-                // icon + label stay fully visible inside the lens.
-                val lensWidth = itemWidth * 1.04f
-                val visualIndex = if (rtl) (tabs.size - 1) - lens.value else lens.value
-                val centerX = itemWidth * (visualIndex + 0.5f)
+                // 1) Glass bar with the neutral tab row.
                 Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = with(density) { (centerX - lensWidth / 2).roundToPx() },
-                                y = with(density) { (-(lensHeight - barHeight) / 2).roundToPx() },
-                            )
-                        }
-                        .width(lensWidth)
-                        .height(lensHeight)
-                        .graphicsLayer {
-                            scaleX = 1f + squash
-                            scaleY = 1f - squash * 0.55f
-                        }
-                        .liquidGlass(
-                            backdrop, shape = LensShape, lensAmountDp = 26f,
-                            tint = Color.White.copy(alpha = 0.10f),
-                        )
-                        .testTag("navbar_lens"),
-                )
-                // Tabs (magnified under the lens).
-                Row(Modifier.fillMaxSize()) {
-                    tabs.forEachIndexed { index, tab ->
-                        val label = stringResource(tab.labelRes)
-                        val active = index == selectedIndex || (dragging && index == dragNearest)
-                        val scale = lensMagnification(lens.value, index)
-                        val lift = lensLiftDp(lens.value, index)
-                        Column(
-                            modifier = Modifier
-                                .width(itemWidth)
-                                .fillMaxHeight()
-                                .clip(Capsule())
-                                .clickable(role = Role.Tab) { currentOnSelect(index) }
-                                .semantics {
-                                    role = Role.Tab
-                                    selected = index == selectedIndex
-                                    contentDescription = label
-                                }
-                                .testTag(tab.testTag)
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationY = lift.dp.toPx()
-                                },
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            NavIcon(tab, active)
-                            Text(
-                                label,
-                                color = if (active) Color.White else Color(0xFF98989F),
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        }
+                    Modifier.fillMaxSize()
+                        .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 24f, chromatic = false),
+                ) {
+                    TabRow(accent = false, interactive = true, itemWidth = itemWidth)
+                }
+                if (glass && combinedBackdrop != null && backdrop != null) {
+                    // 2) Hidden accent copy recorded into its own backdrop, so
+                    //    the lens above can refract the white icon + label.
+                    Box(
+                        Modifier.fillMaxSize()
+                            .alpha(0f)
+                            .clearAndSetSemantics { }
+                            .layerBackdrop(tabsBackdrop)
+                            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 24f, chromatic = false),
+                    ) {
+                        TabRow(accent = true, interactive = false, itemWidth = itemWidth)
                     }
+                    // 3) Lens indicator on top, refracting page + accent tabs.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(lensWidth)
+                            .height(lensHeight)
+                            .drawBackdrop(
+                                backdrop = combinedBackdrop,
+                                shape = { LensShape },
+                                effects = {
+                                    val p = press.value
+                                    if (p > 0.01f && lensEffectsSupported) {
+                                        lens(
+                                            12.dp.toPx() * p,
+                                            18.dp.toPx() * p,
+                                            depthEffect = false,
+                                            chromaticAberration = true,
+                                        )
+                                    }
+                                },
+                                highlight = { Highlight.Default.copy(alpha = press.value) },
+                                shadow = {
+                                    Shadow(
+                                        radius = 16.dp,
+                                        color = Color.Black.copy(alpha = 0.35f * press.value),
+                                    )
+                                },
+                                innerShadow = { InnerShadow(radius = 8.dp) },
+                                layerBlock = {
+                                    val p = press.value
+                                    val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                                    val centerX = itemWidth.toPx() * (visual + 0.5f)
+                                    translationX = centerX - size.width / 2f
+                                    val grow = 1f + 0.42f * p
+                                    scaleX = grow * (1f + squash)
+                                    scaleY = grow * (1f - squash * 0.55f)
+                                },
+                                onDrawSurface = {
+                                    val p = press.value
+                                    drawRect(Color.White.copy(alpha = 0.10f * (1f - p) + 0.03f * p))
+                                },
+                            )
+                            .testTag("navbar_lens"),
+                    )
+                } else {
+                    // Fallback (no backdrop / API < 31): soft pill, still
+                    // protruding slightly, no fake rainbow outline.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(lensWidth)
+                            .height(lensHeight)
+                            .graphicsLayer {
+                                val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                                val centerX = itemWidth.toPx() * (visual + 0.5f)
+                                translationX = centerX - size.width / 2f
+                                val grow = 1f + 0.30f * press.value
+                                scaleX = grow * (1f + squash)
+                                scaleY = grow * (1f - squash * 0.55f)
+                            }
+                            .clip(LensShape)
+                            .background(Color.White.copy(alpha = 0.13f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), LensShape)
+                            .testTag("navbar_lens"),
+                    )
                 }
             }
         }
-        // Separate circular glass search button.
+        // Separate circular glass search button, diameter = bar height.
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 16f)
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) { onSearch() }
                 .semantics { contentDescription = "" }
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
-            NavGlyphOrIcon(Icons.Rounded.Search, "", stringResource(R.string.tab_search), active = false, sizeDp = 27)
+            NavSearchIcon(Color.White)
         }
     }
 }
 
-/** Material Symbols Rounded via on-demand FontCatalog font when available,
- *  otherwise the bundled Material Icons Rounded glyph. */
+/** Cupertino-style tab glyphs drawn as strokes (home filled, as reference). */
 @Composable
-private fun NavIcon(tab: Tab, active: Boolean) {
-    NavGlyphOrIcon(tab.icon, tab.symbolGlyph, stringResource(tab.labelRes), active, sizeDp = 24)
+private fun NavIcon(tab: Tab, tint: Color) {
+    Canvas(
+        Modifier.size(25.dp)
+            .semantics { contentDescription = "" },
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = DrawStroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
+        when (tab) {
+            Tab.HOME -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.10f)
+                    lineTo(w * 0.88f, h * 0.42f)
+                    lineTo(w * 0.82f, h * 0.42f)
+                    lineTo(w * 0.82f, h * 0.86f)
+                    quadraticTo(w * 0.82f, h * 0.90f, w * 0.78f, h * 0.90f)
+                    lineTo(w * 0.62f, h * 0.90f)
+                    lineTo(w * 0.62f, h * 0.66f)
+                    quadraticTo(w * 0.62f, h * 0.60f, w * 0.50f, h * 0.60f)
+                    quadraticTo(w * 0.38f, h * 0.60f, w * 0.38f, h * 0.66f)
+                    lineTo(w * 0.38f, h * 0.90f)
+                    lineTo(w * 0.22f, h * 0.90f)
+                    quadraticTo(w * 0.18f, h * 0.90f, w * 0.18f, h * 0.86f)
+                    lineTo(w * 0.18f, h * 0.42f)
+                    lineTo(w * 0.12f, h * 0.42f)
+                    close()
+                }
+                drawPath(path, tint)
+            }
+            Tab.LIBRARY -> {
+                // Eighth note: stem, flag curve, elliptical head outline.
+                drawLine(tint, Offset(w * 0.66f, h * 0.14f), Offset(w * 0.66f, h * 0.74f), stroke.width, StrokeCap.Round)
+                val flag = Path().apply {
+                    moveTo(w * 0.66f, h * 0.14f)
+                    quadraticTo(w * 0.92f, h * 0.24f, w * 0.88f, h * 0.46f)
+                }
+                drawPath(flag, tint, style = stroke)
+                drawOval(
+                    tint,
+                    topLeft = Offset(w * 0.24f, h * 0.66f),
+                    size = Size(w * 0.44f, h * 0.28f),
+                    style = stroke,
+                )
+            }
+            Tab.YOU -> {
+                drawCircle(tint, radius = w * 0.19f, center = Offset(w * 0.50f, h * 0.32f), style = stroke)
+                val shoulders = Path().apply {
+                    moveTo(w * 0.16f, h * 0.90f)
+                    quadraticTo(w * 0.18f, h * 0.62f, w * 0.50f, h * 0.62f)
+                    quadraticTo(w * 0.82f, h * 0.62f, w * 0.84f, h * 0.90f)
+                }
+                drawPath(shoulders, tint, style = stroke)
+            }
+        }
+    }
 }
 
 @Composable
-fun NavGlyphOrIcon(icon: ImageVector, glyph: String, description: String, active: Boolean, sizeDp: Int) {
-    val context = LocalContext.current
-    val symbolFont = remember(context) {
-        runCatching {
-            FontCatalog.all.firstOrNull { it.id.contains("symbol", ignoreCase = true) }
-                ?.let { FontCatalog.fontFamily(context, it.id) }
-        }.getOrNull()
-    }
-    val tint = if (active) Color.White else Color(0xFF98989F)
-    if (symbolFont != null) {
-        Text(
-            glyph, fontFamily = symbolFont, fontSize = sizeDp.sp, color = tint,
-            modifier = Modifier.semantics { contentDescription = description },
+private fun NavSearchIcon(tint: Color) {
+    Canvas(Modifier.size(27.dp)) {
+        val stroke = DrawStroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(
+            tint,
+            radius = size.width * 0.30f,
+            center = Offset(size.width * 0.44f, size.height * 0.44f),
+            style = stroke,
         )
-    } else {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(sizeDp.dp))
+        drawLine(
+            tint,
+            Offset(size.width * 0.66f, size.height * 0.66f),
+            Offset(size.width * 0.86f, size.height * 0.86f),
+            stroke.width,
+            StrokeCap.Round,
+        )
     }
 }
 
@@ -666,19 +810,19 @@ fun MiniPlayer(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 12f)
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false)
             .clip(Capsule())
             .clickable { onOpen() }
             .testTag("mini_player"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song, Modifier.size(44.dp), corner = 10)
-            Spacer(Modifier.width(12.dp))
+            Artwork(song, Modifier.size(48.dp), corner = 24)
+            Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     song.artist, style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF98989F),
@@ -711,7 +855,7 @@ fun MiniPlayer(
             }
         }
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(2.5.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 26.dp).height(2.dp)
                 .clip(Capsule())
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
         ) {
