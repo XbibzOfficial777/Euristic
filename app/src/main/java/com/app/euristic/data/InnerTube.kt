@@ -1092,6 +1092,8 @@ object StreamQuality {
             first.startsWith("avc") -> "h264"
             first.startsWith("vp9") || first.startsWith("vp09") -> "vp9"
             first.startsWith("av01") -> "av1"
+            mimeType.contains("aac") -> "aac"
+            mimeType.contains("opus") -> "opus"
             mimeType.contains("mpeg") -> "mp3"
             mimeType.contains("mp4") -> "aac"
             mimeType.contains("webm") -> "opus"
