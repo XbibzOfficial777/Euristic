@@ -53,9 +53,9 @@ val EuristicFontFamily = FontFamily(
 val LocalReduceMotion = compositionLocalOf { false }
 
 private val DarkScheme = darkColorScheme(
-    // v1.1.0 UI parity: near-black background, neutral dark-gray grouped
-    // cards (#1C1C1E family), white text, Euristic ember accents. The
-    // maroon top gradient is painted by RootScreen over this background.
+    // v1.1.0 UI parity (video pixel sampling): near-black blue-gray
+    // #0D1114 background, #171B1E-#1C2023 cards, white text. Brown/maroon
+    // appears only as dynamic artwork tint painted by RootScreen.
     primary = Color(0xFFFF453A), onPrimary = Color.White,
     primaryContainer = Color(0xFF3A3A3C), onPrimaryContainer = Color.White,
     secondary = EmberAmber, onSecondary = Color(0xFF3A2500),
@@ -64,15 +64,15 @@ private val DarkScheme = darkColorScheme(
     tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFF2F2F7),
     error = Color(0xFFFF453A), onError = Color.White,
     errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
-    background = Color(0xFF000000), onBackground = Color.White,
-    surface = Color(0xFF000000), onSurface = Color.White,
-    surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = Color(0xFF98989F),
-    surfaceContainerLowest = Color(0xFF000000), surfaceContainerLow = Color(0xFF141416),
-    surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF242426),
-    surfaceContainerHighest = Color(0xFF2C2C2E), surfaceBright = Color(0xFF3A3A3C),
-    surfaceDim = Color(0xFF000000), inverseSurface = Color(0xFFF2F2F7),
+    background = Color(0xFF0D1114), onBackground = Color(0xFFF5F5F5),
+    surface = Color(0xFF0D1114), onSurface = Color(0xFFF5F5F5),
+    surfaceVariant = Color(0xFF23282D), onSurfaceVariant = Color(0xFF9AA0A6),
+    surfaceContainerLowest = Color(0xFF090C0E), surfaceContainerLow = Color(0xFF12161A),
+    surfaceContainer = Color(0xFF171B1E), surfaceContainerHigh = Color(0xFF1C2023),
+    surfaceContainerHighest = Color(0xFF23282D), surfaceBright = Color(0xFF2E343A),
+    surfaceDim = Color(0xFF0D1114), inverseSurface = Color(0xFFF2F2F7),
     inverseOnSurface = Color(0xFF1C1C1E), inversePrimary = Color(0xFFFF453A),
-    outline = Color(0xFF48484A), outlineVariant = Color(0xFF2C2C2E), scrim = Color.Black,
+    outline = Color(0xFF3A4147), outlineVariant = Color(0xFF23282D), scrim = Color.Black,
 )
 
 private val LightScheme = lightColorScheme(

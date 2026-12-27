@@ -276,8 +276,7 @@ fun AccountsImportScreen(
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Column {
-                    Text(
+                        Text(
                             service.displayName,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag(

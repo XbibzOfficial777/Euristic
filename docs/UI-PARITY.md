@@ -38,3 +38,19 @@ pengguna. Tidak ada aset/kode referensi yang disalin.
 Screenshot KVM id-ID dark (default) + light tiap layar dibandingkan dengan
 referensi; tidak boleh ada overlap/clipping/wrap rusak. Bukti run ID dan
 screenshot sebelum/sesudah dicatat di docs/QA.md dan laporan rilis v1.1.0.
+
+## Video reference (2026-12-27, user recording 135s)
+
+Pixel-sampled tokens: background near-black blue-gray `#0D1114`, cards
+`#171B1E`–`#1C2023` radius 24–28, search pill `#232428`, white `#F5F5F5`
+titles, gray `#9AA0A6` secondary, green toggle, white active chips.
+Brown/maroon is only a dynamic artwork tint, never a fixed theme wash.
+Transition timings: tab crossfade 200–300ms after lens snap, Kamu
+count-up ~500ms, mini-player expand 200–300ms, playlist slide 200–300ms,
+context menu fade+scale 100–200ms, ambient ~500ms, toggle spring
+250–350ms. Screen structure per the frame analysis (Beranda sections,
+Pustaka groups, Cari Jelajahi 2x2 + Tanya Euristic, Kamu, Pengaturan
+account card + groups, Pemutaran quality card, playlist collage header,
+Now Playing full-bleed, queue, context menu, song info, ambient clock,
+lyrics + island pill). KVM screenshots are compared against the
+reference frames screen by screen.

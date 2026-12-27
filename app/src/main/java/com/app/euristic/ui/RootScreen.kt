@@ -438,20 +438,25 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
     }
 
-    // v1.1.0 UI parity: near-black background with a dark maroon wash
-    // across the top, matching the reference look in dark mode. Light
-    // mode keeps a flat grouped-gray background.
-    val maroonWash = if (background.luminanceIsDark()) {
+    // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
+    // top wash is a dynamic tint of the currently playing artwork (brown
+    // after a warm cover), never a fixed maroon. Light mode stays flat.
+    val artworkBitmap = rememberArtworkBitmap(current, settings.imageCacheLimitMb)
+    val artworkSeed = remember(artworkBitmap) {
+        ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
+    }
+    val topWash = if (background.luminanceIsDark() && artworkSeed != null) {
+        val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.28f)
         Brush.verticalGradient(
-            0f to Color(0xFF2B0D11),
-            0.32f to Color(0xFF160709),
+            0f to tint,
+            0.35f to androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f),
             0.62f to background,
             1f to background,
         )
     } else {
         Brush.verticalGradient(listOf(background, background))
     }
-    Box(Modifier.fillMaxSize().background(maroonWash)) {
+    Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             when (val currentRoute = route) {
