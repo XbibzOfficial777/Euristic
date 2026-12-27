@@ -527,7 +527,6 @@ fun NowPlayingScreen(
 
     }
     }
-    }
 
     if (showQueue) {
         QueueSheet(
