@@ -863,9 +863,9 @@
     <string name="sync_syncing">Syncing account playlists…</string>
     <string name="sync_never">Account playlists have not synced yet.</string>
     <string name="sync_last">Last synced %1$s</string>
-    <string name="sync_result">Synced · %1$d · %2$d</string>
+    <string name="sync_result">Synced %1$d playlists · %2$d songs</string>
     <string name="sync_empty_account">No playlists found on this account yet.</string>
-    <string name="sync_partial_failed">Could not sync · %1$d</string>
+    <string name="sync_partial_failed">%1$d playlists could not sync. Tap Sync to retry.</string>
     <string name="sync_error_login_expired">Session expired. Sign in again, then sync.</string>
     <string name="sync_error_offline">No connection. Check your network, then try again.</string>
     <string name="sync_error_rate_limited">Too many requests. Wait a moment, then try again.</string>
@@ -954,4 +954,5 @@
     <string name="search_history_clear">Clear all</string>
     <string name="search_history_remove">Remove from history</string>
     <string name="menu_unpin_library">Remove from Library</string>
+    <string name="login_load_failed">The login page could not load. Check your connection, then retry.</string>
 </resources>

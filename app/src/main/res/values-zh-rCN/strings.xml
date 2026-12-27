@@ -857,9 +857,9 @@
     <string name="sync_syncing">正在同步账号歌单…</string>
     <string name="sync_never">账号歌单尚未同步。</string>
     <string name="sync_last">上次同步 %1$s</string>
-    <string name="sync_result">已同步 %1$d 个歌单 · %2$d 首歌曲</string>
+    <string name="sync_result">已同步 %1$d 个歌单 · %2$d 首歌</string>
     <string name="sync_empty_account">此账号还没有歌单。</string>
-    <string name="sync_partial_failed">%1$d 个歌单同步失败。</string>
+    <string name="sync_partial_failed">%1$d 个歌单同步失败。点按同步重试。</string>
     <string name="sync_error_login_expired">登录已过期，请重新登录后再同步。</string>
     <string name="sync_error_offline">无网络连接，请检查网络后重试。</string>
     <string name="sync_error_rate_limited">请求过多，请稍等片刻后重试。</string>
@@ -948,4 +948,5 @@
     <string name="search_history_clear">全部清除</string>
     <string name="search_history_remove">从历史中删除</string>
     <string name="menu_unpin_library">从资料库移除</string>
+    <string name="login_load_failed">登录页面加载失败。请检查网络后重试。</string>
 </resources>

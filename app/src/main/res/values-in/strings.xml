@@ -857,9 +857,9 @@
     <string name="sync_syncing">Menyinkronkan playlist akun…</string>
     <string name="sync_never">Playlist akun belum pernah disinkronkan.</string>
     <string name="sync_last">Terakhir sinkron %1$s</string>
-    <string name="sync_result">%1$d playlist · %2$d lagu tersinkron</string>
+    <string name="sync_result">Tersinkron %1$d playlist · %2$d lagu</string>
     <string name="sync_empty_account">Belum ada playlist di akun ini.</string>
-    <string name="sync_partial_failed">%1$d playlist gagal disinkronkan.</string>
+    <string name="sync_partial_failed">%1$d playlist gagal disinkron. Ketuk Sinkronkan untuk coba lagi.</string>
     <string name="sync_error_login_expired">Sesi kedaluwarsa. Masuk lagi, lalu sinkronkan.</string>
     <string name="sync_error_offline">Tidak ada koneksi. Cek jaringanmu, lalu coba lagi.</string>
     <string name="sync_error_rate_limited">Terlalu banyak permintaan. Tunggu sebentar, lalu coba lagi.</string>
@@ -948,4 +948,5 @@
     <string name="search_history_clear">Hapus semua</string>
     <string name="search_history_remove">Hapus dari riwayat</string>
     <string name="menu_unpin_library">Lepas dari Pustaka</string>
+    <string name="login_load_failed">Halaman login gagal dimuat. Periksa koneksi, lalu coba lagi.</string>
 </resources>

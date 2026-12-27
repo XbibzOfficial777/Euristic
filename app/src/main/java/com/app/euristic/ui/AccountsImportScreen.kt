@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
@@ -959,8 +960,10 @@ private fun DisconnectDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth()
-                .liquidGlass(backdrop = null, shape = RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 400.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF1C2023))
+                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
                 .padding(22.dp)
                 .testTag("account_disconnect_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1067,8 +1070,10 @@ private fun ManualMatchDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth()
-                .liquidGlass(backdrop = null, shape = RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 400.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF1C2023))
+                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
                 .padding(22.dp)
                 .testTag("import_manual_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1267,6 +1272,7 @@ private fun LoginDialog(
     capture: () -> Boolean,
 ) {
     var loading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
     var currentHost by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     Dialog(
@@ -1309,6 +1315,19 @@ private fun LoginDialog(
                         Text(stringResource(R.string.close))
                     }
                 }
+                if (loadFailed) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(stringResource(R.string.login_load_failed))
+                        OutlinedButton(onClick = {
+                            loadFailed = false
+                            loading = true
+                            webView?.loadUrl(service.loginUrl)
+                        }) { Text(stringResource(R.string.retry)) }
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
                         createLoginWebView(
@@ -1328,6 +1347,7 @@ private fun LoginDialog(
                             // Render process died: close instead of leaving
                             // a dead WebView in the dialog.
                             onRenderProcessGone = onDismiss,
+                            onLoadError = { loading = false; loadFailed = true },
                         ).also { view ->
                             webView = view
                             view.loadUrl(service.loginUrl)

@@ -50,7 +50,8 @@ enum class MusicService(
         cookieUrls = listOf("https://open.spotify.com", "https://accounts.spotify.com"),
         allowedHosts = setOf(
             "open.spotify.com", "accounts.spotify.com", "www.spotify.com",
-            "spotify.com", "challenge.spotify.com",
+            "spotify.com", "challenge.spotify.com", "www.google.com",
+            "www.gstatic.com", "www.recaptcha.net",
         ),
         sessionCookies = listOf("sp_dc", "sp_key"),
         secureKey = "spotify_cookie",
@@ -169,6 +170,7 @@ fun createLoginWebView(
     onPageFinished: (String) -> Unit,
     onBlockedNavigation: (String) -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
+    onLoadError: () -> Unit = {},
 ): WebView {
     val webView = WebView(context)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -186,8 +188,14 @@ fun createLoginWebView(
         @Suppress("DEPRECATION")
         allowUniversalAccessFromFileURLs = false
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        setSupportMultipleWindows(false)
-        javaScriptCanOpenWindowsAutomatically = false
+        // Spotify's login (and its captcha challenge) opens windows and
+        // stays a blank black page without multiple-window support.
+        setSupportMultipleWindows(true)
+        javaScriptCanOpenWindowsAutomatically = true
+        databaseEnabled = true
+        loadWithOverviewMode = true
+        useWideViewPort = true
+        mediaPlaybackRequiresUserGesture = false
         cacheMode = WebSettings.LOAD_DEFAULT
         userAgentString = userAgentString?.replace("; wv", "") ?: userAgentString
     }
@@ -214,6 +222,14 @@ fun createLoginWebView(
             onPageFinished(url)
         }
 
+        override fun onReceivedError(
+            view: WebView,
+            request: WebResourceRequest,
+            error: android.webkit.WebResourceError,
+        ) {
+            if (request.isForMainFrame) onLoadError()
+        }
+
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // Renderer crashed / was killed (OOM): returning true keeps the app
             // alive. The WebView is unusable now, so detach it; destroy() stays
@@ -221,6 +237,20 @@ fun createLoginWebView(
             val _ = runCatching { view.stopLoading() }
             (view.parent as? ViewGroup)?.removeView(view)
             onRenderProcessGone()
+            return true
+        }
+    }
+    webView.webChromeClient = object : android.webkit.WebChromeClient() {
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: android.os.Message?,
+        ): Boolean {
+            val transport = resultMsg?.obj as? WebView.WebViewTransport
+                ?: return false
+            transport.webView = view
+            resultMsg.sendToTarget()
             return true
         }
     }
