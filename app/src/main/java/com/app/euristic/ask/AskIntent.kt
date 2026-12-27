@@ -216,7 +216,7 @@ object AskEngine {
             "selamat sore", "selamat malam", "apa kabar",
         ),
         AskIntent.HELP to listOf(
-            "bantuan", "help", "bisa apa", "帮助", "tolong bantu", "daftar perintah",
+            "bantuan", "bantu", "help", "bisa apa", "帮助", "tolong bantu", "daftar perintah",
         ),
         AskIntent.ABOUT to listOf(
             "kamu siapa", "siapa kamu", "siapa namamu", "namamu siapa",

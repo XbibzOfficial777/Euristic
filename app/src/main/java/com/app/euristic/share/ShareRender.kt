@@ -76,8 +76,8 @@ data class LyricShareConfig(
     val durationMs: Long = 12_000L,
     val textScale: Float = 1f,
     val alignCenter: Boolean = false,
-    val seedColor: Int = Color.rgb(255, 45, 0),
-    val textColor: Int = Color.WHITE,
+    val seedColor: Int = 0xFFFF2D00.toInt(),
+    val textColor: Int = 0xFFFFFFFF.toInt(),
 ) {
     fun normalized(lineCount: Int): LyricShareConfig = copy(
         highlightIndex = if (lineCount <= 0) 0 else highlightIndex.coerceIn(0, lineCount - 1),
