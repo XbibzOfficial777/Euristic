@@ -158,7 +158,7 @@ fun AskScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)
+        Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 150.dp)
             .testTag("ask_screen"),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

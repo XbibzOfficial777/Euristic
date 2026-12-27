@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -193,12 +194,39 @@ internal fun EuristicSlider(
     LaunchedEffect(value) {
         if (kotlin.math.abs(state.value - value) > 0.0001f) state.value = value
     }
+    val sliderColors = colors ?: SliderDefaults.colors()
     Slider(
         state = state,
         onValueChange = { state.value = it; onValueChange(it) },
         modifier = modifier,
         onValueChangeFinished = onValueChangeFinished,
-        colors = colors ?: SliderDefaults.colors(),
+        colors = sliderColors,
+        // Reference seek bar: thin line + small round thumb, not the
+        // thick M3 track with a vertical pill thumb.
+        thumb = {
+            Box(
+                Modifier.size(14.dp).clip(CircleShape)
+                    .background(sliderColors.thumbColor),
+            )
+        },
+        track = { sliderState ->
+            val fraction = if (sliderState.valueRange.endInclusive > sliderState.valueRange.start) {
+                (sliderState.value - sliderState.valueRange.start) /
+                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+            } else {
+                0f
+            }
+            Box(
+                Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                    .background(sliderColors.inactiveTrackColor),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(sliderColors.activeTrackColor),
+                )
+            }
+        },
     )
 }
 

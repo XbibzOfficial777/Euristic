@@ -412,10 +412,14 @@ fun NowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.player.toggleShuffle() }, modifier = Modifier.testTag("np_shuffle")) {
+            IconButton(
+                onClick = { showLyrics = !showLyrics },
+                modifier = Modifier.testTag("np_lyrics_toggle"),
+            ) {
                 Icon(
-                    Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle),
-                    tint = if (state.shuffle) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icons.Rounded.Lyrics, contentDescription = stringResource(R.string.lyrics),
+                    tint = if (showLyrics) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
                 )
             }
             IconButton(onClick = { vm.player.previous() }, modifier = Modifier.testTag("np_previous")) {
@@ -443,26 +447,16 @@ fun NowPlayingScreen(
                 Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
                     modifier = Modifier.size(40.dp))
             }
-            IconButton(onClick = { vm.player.cycleRepeat() }, modifier = Modifier.testTag("np_repeat")) {
+            IconButton(onClick = { showQueue = true }, modifier = Modifier.testTag("np_queue")) {
                 Icon(
-                    if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = stringResource(R.string.repeat),
-                    tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) EmberOrange
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = stringResource(R.string.queue),
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconButton(
-                onClick = { showLyrics = !showLyrics },
-                modifier = Modifier.testTag("np_lyrics_toggle"),
-            ) {
-                Icon(
-                    Icons.Rounded.Lyrics, contentDescription = stringResource(R.string.lyrics),
-                    tint = if (showLyrics) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             SleepTimerButton(vm)
             SpeedButton(vm)
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("np_equalizer")) {
@@ -485,9 +479,6 @@ fun NowPlayingScreen(
                     }
                 }
             }
-            IconButton(onClick = { showQueue = true }, modifier = Modifier.testTag("np_queue")) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = stringResource(R.string.queue))
-            }
         }
 
         if (upNext != null) {
@@ -509,11 +500,11 @@ fun NowPlayingScreen(
                     Text(upNext.title, style = MaterialTheme.typography.titleSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { vm.player.toggleShuffle() }) {
+                IconButton(onClick = { vm.player.toggleShuffle() }, modifier = Modifier.testTag("np_shuffle")) {
                     Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle),
                         tint = if (state.shuffle) EmberOrange else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { vm.player.cycleRepeat() }) {
+                IconButton(onClick = { vm.player.cycleRepeat() }, modifier = Modifier.testTag("np_repeat")) {
                     Icon(
                         if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = stringResource(R.string.repeat),
