@@ -1010,7 +1010,7 @@
     <string name="pb_sound_shape">Sound shape</string>
     <string name="pb_loudness">Song loudness</string>
     <string name="pb_loudness_original">Original per song</string>
-    <string name="pb_loudness_original_body">Each song's own level, untouched</string>
+    <string name="pb_loudness_original_body">Each song\'s own level, untouched</string>
     <string name="pb_loudness_standard">Standard -16 LUFS</string>
     <string name="pb_loudness_quiet">Calm -20 LUFS</string>
     <string name="pb_loudness_night">Night -23 LUFS</string>
@@ -1020,7 +1020,7 @@
     <string name="pb_precision_16_body">Standard, most power-efficient</string>
     <string name="pb_precision_float">32-bit float</string>
     <string name="pb_precision_float_body">For headsets and DACs</string>
-    <string name="pb_precision_note">32-bit float enables the player's float output from the next playback session; the final conversion is still your DAC/device's.</string>
+    <string name="pb_precision_note">32-bit float enables the player\'s float output from the next playback session; the final conversion is still your DAC/device\'s.</string>
     <string name="pb_usb_dac">Prefer USB DAC</string>
     <string name="pb_usb_dac_body">Used as soon as it connects</string>
     <string name="pb_section_start">Music starts</string>
