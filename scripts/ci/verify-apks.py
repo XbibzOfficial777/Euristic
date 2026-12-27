@@ -87,10 +87,10 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     label = field(r"application-label:'([^']+)'")
     min_sdk = field(r"(?:sdkVersion|minSdkVersion):'(\d+)'")
     target_sdk = field(r"targetSdkVersion:'(\d+)'")
-    abi = abi_of(path, badging)
+    abi = "universal" if mode == "debug" else abi_of(path, badging)
     base = base_version_code(version)
-    # No ABI splits in the fast debug build: plain base versionCode.
-    expected_code = base if mode == "debug" else base * 10 + ABI_OFFSETS[abi]
+    # Fast debug build is one universal APK: base*10 + universal offset.
+    expected_code = base * 10 + ABI_OFFSETS[abi]
 
     expected_package = PACKAGE + ".debug" if mode == "debug" else PACKAGE
     if package != expected_package:
