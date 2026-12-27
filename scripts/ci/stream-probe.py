@@ -190,6 +190,31 @@ def main():
             print(f"  probe[{label}] appUA:    {probe(url, APP_UA, start, end)}")
             print(f"  probe[{label}] clientUA: {probe(url, ua, start, end)}")
         any_playable = True
+    if not any_playable:
+        # Hypothesis matrix for the bot wall: fresh visitors (VISIONOS
+        # rejects ~1 in 4 visitor IDs), no visitor at all, US locale.
+        print("\n== bot-wall hypothesis matrix (VISIONOS) ==")
+        name, version, cid, ua, extra = CLIENTS[0]
+        for label, visitor in [("fresh-visitor-1", "new"), ("fresh-visitor-2", "new"),
+                               ("no-visitor", None)]:
+            if visitor == "new":
+                bootstrap_visitor()
+            else:
+                VISITOR["data"] = None
+            body = context(name, version, extra)
+            body.update({"videoId": video_id, "racyCheckOk": True,
+                         "contentCheckOk": True})
+            try:
+                data = post("www.youtube.com", "player", body, name, version, cid, ua)
+                st = (data.get("playabilityStatus") or {}).get("status", "?")
+                ad = (data.get("streamingData") or {}).get("adaptiveFormats") or []
+                direct = [f for f in ad if f.get("url")
+                          and str(f.get("mimeType", "")).startswith("audio/")]
+                print(f"{label}: playability={st} directAudio={len(direct)}")
+                if st == "OK" and direct:
+                    any_playable = True
+            except Exception as e:  # noqa: BLE001
+                print(f"{label}: failed {type(e).__name__}")
     print(f"\nRESULT: {'at least one client resolved direct audio' if any_playable else 'NO client resolved direct audio'}")
     return 0 if any_playable else 2
 
