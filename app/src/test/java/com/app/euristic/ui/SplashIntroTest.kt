@@ -183,9 +183,10 @@ class SplashIntroTest {
     @Test fun progressIsClampedAndIntroStaysBounded() {
         assertEquals(splashFrameAt(0f), splashFrameAt(-1f))
         assertEquals(splashFrameAt(1f), splashFrameAt(2f))
-        // Spec bound: long enough for the full scene, never holding up
-        // startup (Beranda composes underneath the whole time).
-        assertTrue(SPLASH_INTRO_MS in 1200..1600)
+        // Spec bound: long enough for the full scene (1900 ms since the
+        // 2026-12-28 verdict: sweep/pop was burned before first frame),
+        // never holding up startup (Beranda composes underneath).
+        assertTrue(SPLASH_INTRO_MS in 1200..2000)
         assertTrue(SPLASH_PARTICLE_COUNT in 1..40)
     }
 
