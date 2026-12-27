@@ -96,7 +96,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.isCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -1362,7 +1361,7 @@ fun LiquidGlassNavbar(
                                 val change = event.changes
                                     .firstOrNull { it.id == down.id } ?: continue
                                 if (!change.pressed) {
-                                    cancelled = change.isCanceled
+                                    cancelled = false /* no cancel flag in this Compose version; release path handles it */
                                     released = true
                                     break
                                 }

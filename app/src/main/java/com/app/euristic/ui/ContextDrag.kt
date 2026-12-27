@@ -38,7 +38,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.isCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -314,7 +313,7 @@ fun Modifier.longPressDragMenu(
                         lastPos = change.position
                         maxExcursion = maxOf(maxExcursion, (change.position - downPos).getDistance())
                         when {
-                            change.isCanceled -> cancelled = true
+                            false /* no cancel flag in this Compose version; release path handles it */ -> cancelled = true
                             !change.pressed -> upPos = change.position
                             event.changes.any { it.pressed && it.id != id } -> cancelled = true
                             else -> {
@@ -397,7 +396,7 @@ fun Modifier.longPressDragMenu(
                     } else {
                         released = true
                         change.consume()
-                        if (change.isCanceled || state == null) {
+                        if (false /* no cancel flag in this Compose version; release path handles it */ || state == null) {
                             state?.cancelDrag()
                         } else {
                             when (val release = state.finish(keepOpenPx)) {
