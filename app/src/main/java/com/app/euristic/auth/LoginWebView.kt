@@ -192,6 +192,7 @@ fun createLoginWebView(
         // stays a blank black page without multiple-window support.
         setSupportMultipleWindows(true)
         javaScriptCanOpenWindowsAutomatically = true
+        @Suppress("DEPRECATION") // WebSQL storage flag; harmless on new WebView, kept for login persistence
         databaseEnabled = true
         loadWithOverviewMode = true
         useWideViewPort = true

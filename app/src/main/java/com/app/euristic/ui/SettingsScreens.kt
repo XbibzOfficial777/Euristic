@@ -345,7 +345,7 @@ fun SettingsScreen(
             else -> null
         }
         if (target != null) {
-            runCatching { sectionListState.scrollToItem(target) }
+            val _ = runCatching { sectionListState.scrollToItem(target) }
         }
     }
 

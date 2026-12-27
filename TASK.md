@@ -343,3 +343,4 @@ API29: 116 PASS, 8 FAIL semua ekspor (poster-video/motion/image tap+ready, lyric
 - [x] NowPlaying label scrub: `RoundedRectangle(percent=50)` (kyant shapes tidak punya percent) → `Capsule()`.
 - [x] SettingsScreens: `outputDeviceLabel` @Composable dipanggil dari lambda `remember` → parameter `routeKey`, `remember(routeKey)` di dalam fungsi composable-nya.
 - [ ] Bukti: CI hijau pada commit fix ini (compile+unit test+lint zero warnings); verdict HP untuk acak pintar & presisi float tetap gate preview.
+- [x] Lapisan warning-as-error yang tertutup error compile (CI 52180243468): unused runCatching MainActivity/SettingsScreens, iterator.next() PlaybackService, `!!` tak perlu Lyrics.mergeSyllables, Elvis selalu-kiri AppViewModel, databaseEnabled deprecated LoginWebView (suppress pola blok yang sama), rememberModalBottomSheetState deprecated → rememberBottomSheetState(Hidden, {Hidden,Expanded}) PlaybackSettingsUi.

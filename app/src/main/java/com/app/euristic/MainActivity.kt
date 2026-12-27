@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
         // capped at 60; Compose animations already run on the device
         // frame clock. Same resolution only, to avoid mode-switch
         // resize glitches.
-        runCatching {
+        val _ = runCatching {
             val display = if (android.os.Build.VERSION.SDK_INT >= 30) {
                 display
             } else {

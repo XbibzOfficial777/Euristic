@@ -305,7 +305,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             return
         }
-        val target = next ?: return
+        val target = next // non-null: guarded above
         val key = com.app.euristic.lyrics.LyricsPrefetchPolicy.key(
             currentId.orEmpty(), target.id,
         )

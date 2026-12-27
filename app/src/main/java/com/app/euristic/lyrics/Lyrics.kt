@@ -349,7 +349,7 @@ object LyricsParser {
                 endMs = maxOf(cur.endMs, w.endMs),
                 spaceAfter = w.spaceAfter,
             )
-            if (w.spaceAfter) { out += acc!!; acc = null }
+            if (w.spaceAfter) { out += acc; acc = null }
         }
         acc?.let { out += it }
         return out

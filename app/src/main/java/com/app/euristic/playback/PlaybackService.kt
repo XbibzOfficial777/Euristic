@@ -162,7 +162,7 @@ object IdlePollPolicy {
         var dropped = 0
         val iterator = map.keys.iterator()
         while (map.size > maxEntries && iterator.hasNext()) {
-            iterator.next()
+            val _ = iterator.next()
             iterator.remove()
             dropped++
         }
