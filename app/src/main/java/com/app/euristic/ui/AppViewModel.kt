@@ -221,7 +221,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(600)
             player.connect()
-            loadHome()
+            // Beranda feed loads staged from RichHomeScreen
+            // (HomeFeedRepository cache-first); no duplicate home() here.
             loadLocal()
             // App start: pull account playlists for connected services
             // when never synced or stale (>6h). First connect syncs
@@ -317,6 +318,255 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun play(songs: List<Song>, index: Int = 0) = player.play(songs, index)
+    // ---- artist page ----
+
+    /** Artist page state; [detail] null while loading or after an error. */
+    data class ArtistUiState(
+        val browseId: String = "",
+        val detail: InnerTube.ArtistDetail? = null,
+        val loading: Boolean = false,
+        val error: String? = null,
+        /** Discography tab key currently expanding via its more endpoint. */
+        val expandingTab: String? = null,
+    )
+
+    private val _artistState = MutableStateFlow(ArtistUiState())
+    val artistState: StateFlow<ArtistUiState> = _artistState.asStateFlow()
+    private var artistJob: Job? = null
+    private val expandedArtistTabs = mutableSetOf<String>()
+
+    /**
+     * Load (or reload) an artist page. Same-artist reloads are skipped
+     * unless [force] (retry); a different artist replaces the state so a
+     * related-artist tap never shows the previous artist's sections.
+     */
+    fun loadArtist(browseId: String, force: Boolean = false) {
+        if (browseId.isBlank()) return
+        val current = _artistState.value
+        if (!force && current.browseId == browseId &&
+            (current.loading || current.detail != null)
+        ) return
+        artistJob?.cancel()
+        expandedArtistTabs.clear()
+        _artistState.value = ArtistUiState(browseId = browseId, loading = true)
+        artistJob = viewModelScope.launch {
+            try {
+                if (!appContext.isOnline()) {
+                    _artistState.value = ArtistUiState(browseId, error = "offline")
+                } else {
+                    val detail = innerTube.artist(browseId)
+                    if (_artistState.value.browseId == browseId) {
+                        _artistState.value =
+                            ArtistUiState(browseId, detail = detail)
+                    }
+                }
+            } catch (e: Exception) {
+                if (_artistState.value.browseId == browseId) {
+                    _artistState.value =
+                        ArtistUiState(browseId, error = e.message ?: "error")
+                }
+            }
+        }
+    }
+
+    /** KVM fixture only: clearly-labelled sample artist (never real data). */
+    fun seedArtistFixture() {
+        artistJob?.cancel()
+        expandedArtistTabs.clear()
+        val name = appContext.getString(R.string.artist_fixture_name)
+        fun fixtureSong(id: String, title: String, durationMs: Long) = Song(
+            id = id, title = title, artist = name, album = "Album Contoh",
+            durationMs = durationMs, source = com.app.euristic.data.SongSource.LOCAL,
+            artistId = "fixture-artist",
+        )
+        val top = listOf(
+            fixtureSong("fixture-artist-1", "Lagu Populer Satu", 238_000),
+            fixtureSong("fixture-artist-2", "Lagu Populer Dua", 302_000),
+            fixtureSong("fixture-artist-3", "Lagu Populer Tiga", 169_000),
+            fixtureSong("fixture-artist-4", "Lagu Populer Empat", 223_000),
+            fixtureSong("fixture-artist-5", "Lagu Populer Lima", 266_000),
+        )
+        _artistState.value = ArtistUiState(
+            browseId = "fixture-artist",
+            detail = InnerTube.ArtistDetail(
+                browseId = "fixture-artist",
+                name = name,
+                artworkUrl = "",
+                topSongs = top,
+                albums = listOf(
+                    com.app.euristic.data.BrowseEntry(
+                        "fixture-album-1", "Album Contoh", "Album • 2026",
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ALBUM, year = "2026",
+                    ),
+                    com.app.euristic.data.BrowseEntry(
+                        "fixture-album-2", "Album Lama", "Album • 2020",
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ALBUM, year = "2020",
+                    ),
+                ),
+                description = appContext.getString(R.string.artist_fixture_about),
+                singles = listOf(
+                    com.app.euristic.data.BrowseEntry(
+                        "fixture-single-1", "Single Contoh", "Single • 2025",
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ALBUM, year = "2025",
+                    ),
+                ),
+                videos = listOf(fixtureSong("fixture-video-1", "Video Contoh", 240_000)),
+                playlists = listOf(
+                    com.app.euristic.data.BrowseEntry(
+                        "fixture-playlist-1", "Playlist Contoh", name,
+                        kind = com.app.euristic.data.BrowseEntry.Kind.PLAYLIST,
+                    ),
+                ),
+                relatedArtists = listOf(
+                    com.app.euristic.data.BrowseEntry(
+                        "fixture-related-1",
+                        appContext.getString(R.string.artist_fixture_related),
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ARTIST,
+                    ),
+                ),
+                latestEntry = com.app.euristic.data.BrowseEntry(
+                    "fixture-album-1", "Album Contoh", "Album • 2026",
+                    kind = com.app.euristic.data.BrowseEntry.Kind.ALBUM, year = "2026",
+                ),
+            ),
+        )
+    }
+
+    /** Expand a discography tab through its shelf "more" endpoint, once. */
+    fun expandArtistTab(tab: String) {
+        val state = _artistState.value
+        val detail = state.detail ?: return
+        val ref = detail.moreEndpoints[tab] ?: return
+        if (!expandedArtistTabs.add("${detail.browseId}:$tab")) return
+        _artistState.value = state.copy(expandingTab = tab)
+        viewModelScope.launch {
+            val page = runCatching {
+                if (appContext.isOnline()) innerTube.artistSection(ref)
+                else InnerTube.ArtistSectionPage()
+            }.getOrDefault(InnerTube.ArtistSectionPage())
+            val latest = _artistState.value
+            val current = latest.detail
+            if (current == null || current.browseId != detail.browseId) return@launch
+            val merged = when (tab) {
+                "ALBUMS" -> current.copy(
+                    albums = (current.albums + page.entries)
+                        .distinctBy { it.id },
+                )
+                "SINGLES" -> current.copy(
+                    singles = (current.singles + page.entries)
+                        .distinctBy { it.id },
+                )
+                "VIDEOS" -> current.copy(
+                    videos = (current.videos + page.songs).distinctBy { it.id },
+                )
+                "LIVE" -> current.copy(
+                    livePerformances = (current.livePerformances + page.songs)
+                        .distinctBy { it.id },
+                )
+                else -> current
+            }
+            _artistState.value = latest.copy(detail = merged, expandingTab = null)
+        }
+    }
+
+    /** Putar/Acak on the artist page: the popular list is the queue. */
+    fun playArtist(detail: InnerTube.ArtistDetail, shuffle: Boolean) {
+        val songs = detail.topSongs.ifEmpty {
+            listOfNotNull(detail.latestSong) + detail.videos
+        }
+        if (songs.isEmpty()) {
+            showMessageRes(R.string.artist_no_songs)
+            return
+        }
+        if (shuffle) {
+            player.play(songs.shuffled(), 0)
+            if (!playerState.value.shuffle) player.toggleShuffle()
+        } else {
+            player.play(songs, 0)
+        }
+    }
+
+    /** Serupa: header artist radio when served, else radio of the top song. */
+    fun playArtistRadio(detail: InnerTube.ArtistDetail) {
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (!appContext.isOnline()) return@runCatching emptyList<Song>()
+                when {
+                    detail.radioPlaylistId.isNotBlank() ->
+                        innerTube.radioPlaylist(
+                            detail.radioPlaylistId, detail.radioVideoId,
+                        ).items
+                    detail.topSongs.isNotEmpty() ->
+                        innerTube.radio(detail.topSongs.first().id).items
+                    else -> emptyList()
+                }
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) {
+                showMessageRes(R.string.error_generic)
+            } else {
+                player.play(songs, 0)
+            }
+        }
+    }
+
+    /** Album/single/playlist card: fetch its songs and play them. */
+    fun playBrowseEntry(entry: com.app.euristic.data.BrowseEntry) {
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (!appContext.isOnline()) return@runCatching emptyList<Song>()
+                when (entry.kind) {
+                    com.app.euristic.data.BrowseEntry.Kind.ALBUM ->
+                        innerTube.album(entry.id).songs
+                    com.app.euristic.data.BrowseEntry.Kind.PLAYLIST ->
+                        innerTube.playlistSongs(entry.id)
+                    com.app.euristic.data.BrowseEntry.Kind.ARTIST -> emptyList()
+                }
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) {
+                showMessageRes(R.string.error_generic)
+            } else {
+                player.play(songs, 0)
+            }
+        }
+    }
+
+    /**
+     * Resolve a song's artist page target. Uses the served artistId when
+     * present; otherwise one artist search by exact name (local/imported
+     * songs). [onResolved] receives (browseId, name, artworkUrl); a
+     * failed resolve shows an honest message instead of opening a guess.
+     */
+    fun resolveArtist(song: Song, onResolved: (String, String, String) -> Unit) {
+        if (song.artistId.isNotBlank()) {
+            onResolved(song.artistId, song.artist, "")
+            return
+        }
+        val name = song.artist.trim()
+        if (name.isBlank()) {
+            showMessageRes(R.string.artist_not_found)
+            return
+        }
+        viewModelScope.launch {
+            val entries = runCatching {
+                if (appContext.isOnline()) {
+                    innerTube.searchEntries(
+                        name, InnerTube.SearchFilter.ARTISTS,
+                    )
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+            val match = entries.firstOrNull {
+                it.title.equals(name, ignoreCase = true)
+            } ?: entries.firstOrNull()
+            if (match == null) {
+                showMessageRes(R.string.artist_not_found)
+            } else {
+                onResolved(match.id, match.title, match.artworkUrl)
+            }
+        }
+    }
+
     fun playSong(song: Song) = player.play(listOf(song), 0)
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {

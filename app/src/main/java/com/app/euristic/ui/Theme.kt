@@ -170,7 +170,14 @@ fun EuristicTheme(
         else -> LightScheme
     }
     val typography = remember(fontFamily) { euristicTypography(fontFamily) }
-    CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
+    // One long-press-drag session for the whole app (one context menu at
+    // a time); provided here so source rows and the menu overlay, which
+    // live in different subtrees, share it. See ContextDrag.kt.
+    val contextDrag = remember { ContextMenuDragState() }
+    CompositionLocalProvider(
+        LocalReduceMotion provides reduceMotion,
+        LocalContextDrag provides contextDrag,
+    ) {
         MaterialTheme(colorScheme = colorScheme, typography = typography, shapes = EuristicShapes, content = content)
     }
 }

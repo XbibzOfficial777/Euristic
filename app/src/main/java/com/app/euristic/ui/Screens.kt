@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,14 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,9 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import com.app.euristic.data.ListeningStats
-import java.time.LocalDate
-import java.time.ZoneId
 import com.app.euristic.R
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
@@ -86,8 +81,6 @@ import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Flame
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.MusicalNotes
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Time
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun HomeScreen(
@@ -100,294 +93,80 @@ fun HomeScreen(
     // overrides the displayed streak so each flame level/state is
     // screenshot-able. Null in normal use; never writes real data.
     fixtureStreak: StreakStats? = null,
+    // Debug fixture only (home-rich): fully populated Beranda offline.
+    fixtureHomeRich: Boolean = false,
+    onOpenBrowseEntry: ((com.app.euristic.data.BrowseEntry) -> Unit)? = null,
+    onPlaylistMenu: ((Playlist) -> Unit)? = null,
 ) {
-    val sections by vm.homeSections.collectAsStateWithLifecycle()
-    val loading by vm.homeLoading.collectAsStateWithLifecycle()
-    val error by vm.homeError.collectAsStateWithLifecycle()
-    val history by vm.library.history.collectAsStateWithLifecycle()
-    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
-    val local by vm.localSongs.collectAsStateWithLifecycle()
-    val currentSongId by remember(vm) {
-        vm.playerState.map { it.current?.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    var showStreakSheet by rememberSaveable(fixtureStreakSheet, fixtureStreak) {
-        mutableStateOf(fixtureStreakSheet || fixtureStreak != null)
-    }
-    val streakState by vm.library.streak.collectAsStateWithLifecycle()
-    val realStreak = remember(history, streakState) {
-        val summary = ListeningStats.streakSummary(
-            history, streakState, ZoneId.systemDefault(), LocalDate.now(),
-        )
-        StreakStats(
-            current = summary.current,
-            longest = summary.longest,
-            musicDays = summary.musicDays,
-            recoveryLeft = summary.recoveryTokens,
-            listenedToday = summary.listenedToday,
-            daysSinceLastListen = summary.daysSinceLastListen,
-        )
-    }
-    val streak = fixtureStreak ?: realStreak
-    val locale = LocalConfiguration.current.locales[0]
-    val dateText = remember(locale) {
-        DateFormat.getDateInstance(DateFormat.FULL, locale).format(Date())
-    }
+    // Rich Beranda lives in HomeFeed.kt (staged real-data sections).
+    RichHomeScreen(
+        vm = vm,
+        onOpenPlaylist = onOpenPlaylist,
+        onSongMenu = onSongMenu,
+        bottomPadding = bottomPadding,
+        fixtureStreakSheet = fixtureStreakSheet,
+        fixtureStreak = fixtureStreak,
+        fixtureHomeRich = fixtureHomeRich,
+        onOpenBrowseEntry = onOpenBrowseEntry,
+        onPlaylistMenu = onPlaylistMenu,
+    )
+}
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("home_screen"),
-        contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = 16.dp,
-            bottom = bottomPadding.calculateBottomPadding() + 24.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+
+/** Beranda playlist card: tap opens detail, long-press opens its menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun HomePlaylistCard(
+    playlist: Playlist,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Column(
+        modifier.width(172.dp)
+            .clip(RoundedRectangle(16.dp))
+            // Long-press-drag into the playlist menu (ContextDrag.kt).
+            .longPressDragMenu(
+                longClickLabel = stringResource(R.string.playlist_options),
+                onClick = onClick,
+                onOpenMenu = onLongClick,
+            )
+            .testTag("home_playlist_${playlist.id}"),
     ) {
-        item {
-            Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        dateText,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).testTag("home_date"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Surface(
-                        shape = Capsule(),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.liquidStretch()
-                            .clip(Capsule())
-                            .glassTap {
-                                val pool = (favorites + history.map { it.song } + local)
-                                    .distinctBy { it.id }
-                                if (pool.isEmpty()) {
-                                    vm.showMessageRes(R.string.home_shuffle_empty)
-                                } else {
-                                    vm.play(pool.shuffled(), 0)
-                                }
-                            }
-                            .testTag("home_shuffle"),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text(stringResource(R.string.home_shuffle), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.tab_home),
-                    style = MaterialTheme.typography.displayMedium,
+        val first = playlist.songs.firstOrNull()
+        if (first != null) {
+            Artwork(first, Modifier.size(172.dp), corner = 16)
+        } else {
+            Box(
+                Modifier.size(172.dp).clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            playlist.name, style = MaterialTheme.typography.titleMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            subtitle.ifBlank {
+                pluralStringResource(
+                    R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size,
                 )
-            }
-        }
-        if (settings.showStreak) {
-            item {
-                StreakCard(
-                    streak = streak,
-                    animate = settings.streakAnimation,
-                    onClick = { showStreakSheet = true },
-                )
-            }
-        }
-        // Reference sections: hour card + taste tiles.
-        item {
-            val pool = (history.map { it.song } + favorites + local).distinctBy { it.id }
-            Column {
-                Text(
-                    stringResource(R.string.home_hour_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.liquidStretch(enabled = pool.isNotEmpty()).fillMaxWidth().clip(RoundedRectangle(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .glassTap(enabled = pool.isNotEmpty()) { vm.play(pool.shuffled(), 0) }
-                        .padding(14.dp).testTag("home_hour_card"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (pool.isNotEmpty()) {
-                        Row {
-                            pool.take(3).forEachIndexed { i, song ->
-                                Artwork(song, Modifier.size(56.dp).padding(start = if (i == 0) 0.dp else 2.dp), corner = 12)
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                pool.take(2).joinToString(", ") { it.artist.ifBlank { it.title } },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                pluralStringResource(R.plurals.songs_count_plurals, pool.size, pool.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Box(
-                            Modifier.size(52.dp).clip(CircleShape).background(Color.White),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play),
-                                tint = Color.Black, modifier = Modifier.size(30.dp))
-                        }
-                    } else {
-                        Text(
-                            stringResource(R.string.home_shuffle_empty),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    stringResource(R.string.home_taste_eyebrow),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    stringResource(R.string.home_taste_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    val tiles = listOf(
-                        Triple(R.string.home_taste_familiar, favorites, false),
-                        Triple(R.string.home_taste_mix, pool, true),
-                        Triple(R.string.home_taste_new, local, false),
-                    )
-                    tiles.forEach { (labelRes, songs, raised) ->
-                        Column(
-                            Modifier.liquidStretch(enabled = songs.isNotEmpty()).weight(1f)
-                                .height(if (raised) 118.dp else 92.dp)
-                                .clip(RoundedRectangle(20.dp))
-                                .background(
-                                    if (raised) Color.White
-                                    else MaterialTheme.colorScheme.surfaceContainer,
-                                )
-                                .glassTap(enabled = songs.isNotEmpty()) {
-                                    vm.play(songs.shuffled(), 0)
-                                }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.Bottom,
-                        ) {
-                            Text(
-                                stringResource(labelRes),
-                                color = if (raised) Color.Black else Color.White,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            )
-                            Text(
-                                pluralStringResource(R.plurals.songs_count_plurals, songs.size, songs.size),
-                                color = if (raised) Color.Black.copy(alpha = 0.6f)
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (history.isNotEmpty()) {
-            item {
-                SectionTitle(stringResource(R.string.home_recent))
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(history.take(12), key = { it.song.id }) { entry ->
-                        SongCard(entry.song, isCurrent = currentSongId == entry.song.id,
-                            modifier = detailAnimateItem(settings.reduceMotion)) {
-                            vm.play(history.map { it.song }, history.indexOf(entry))
-                        }
-                    }
-                }
-            }
-        }
-        if (favorites.isNotEmpty()) {
-            item {
-                SectionTitle(stringResource(R.string.home_favorites))
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(favorites.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = currentSongId == song.id,
-                            modifier = detailAnimateItem(settings.reduceMotion)) {
-                            vm.play(favorites, favorites.indexOf(song))
-                        }
-                    }
-                }
-            }
-        }
-        if (local.isNotEmpty()) {
-            item {
-                SectionTitle(stringResource(R.string.home_local))
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(local.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = currentSongId == song.id,
-                            modifier = detailAnimateItem(settings.reduceMotion)) {
-                            vm.play(local, local.indexOf(song))
-                        }
-                    }
-                }
-            }
-        }
-        when {
-            loading && sections.isEmpty() -> item {
-                Column(
-                    Modifier.fillMaxWidth().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.home_loading))
-                }
-            }
-            error != null && sections.isEmpty() -> item {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        if (error == "offline") stringResource(R.string.error_offline)
-                        else stringResource(R.string.home_error),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { vm.loadHome() }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.retry)) }
-                }
-            }
-        }
-        items(sections, key = { it.title }) { section ->
-            Column {
-                SectionTitle(section.title)
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(section.songs, key = { _, song -> song.id }) { index, song ->
-                        SongCard(song, isCurrent = currentSongId == song.id,
-                            modifier = detailAnimateItem(settings.reduceMotion)) {
-                            vm.play(section.songs, index)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showStreakSheet) {
-        StreakSheet(vm = vm, streak = streak, onDismiss = { showStreakSheet = false })
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Unit) {
+internal fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier.liquidStretch()
             .fillMaxWidth()
@@ -436,7 +215,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> Unit) {
+internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val level = com.app.euristic.shared.StreakLevel.forStreak(streak.current)
     val extinguished = streak.flameState == StreakFlameState.EXTINGUISHED
@@ -781,10 +560,12 @@ fun SearchScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     vm: AppViewModel,
     onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit = {},
     onOpenSongs: (String, List<Song>) -> Unit,
     onSongMenu: (Song) -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
@@ -1097,7 +878,12 @@ fun LibraryScreen(
                 modifier = detailAnimateItem(reduceMotion).liquidStretch()
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
-                    .glassTap { onOpenPlaylist(playlist) }
+                    // Long-press-drag into the playlist menu (ContextDrag.kt).
+                    .longPressDragMenu(
+                        longClickLabel = stringResource(R.string.playlist_options),
+                        onClick = { onOpenPlaylist(playlist) },
+                        onOpenMenu = { onPlaylistMenu(playlist) },
+                    )
                     .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag("playlist_${playlist.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1126,8 +912,18 @@ fun LibraryScreen(
                         PlaylistSourceBadge(playlist.origin)
                     }
                 }
-                Icon(CupertinoMoreIcon, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .glassTap { onPlaylistMenu(playlist) }
+                        .testTag("playlist_menu_${playlist.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoMoreIcon,
+                        contentDescription = stringResource(R.string.playlist_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -1211,8 +1007,10 @@ fun SongListScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
     onSongMenu: (Song) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit = {},
     playlist: Playlist? = null,
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    onArtistClick: (Song) -> Unit = {},
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
@@ -1249,6 +1047,15 @@ fun SongListScreen(
                 ImportedPlaylistSourceBadge(playlist)
             }
             if (playlist != null) {
+                IconButton(
+                    onClick = { onPlaylistMenu(playlist) },
+                    modifier = Modifier.liquidStretch().testTag("playlist_detail_menu"),
+                ) {
+                    Icon(
+                        CupertinoMoreIcon,
+                        contentDescription = stringResource(R.string.playlist_options),
+                    )
+                }
                 TextButton(onClick = { showRename = true }, modifier = Modifier.liquidStretch().testTag("playlist_rename")) {
                     Text(stringResource(R.string.rename))
                 }
@@ -1294,6 +1101,7 @@ fun SongListScreen(
                         isDownloaded = downloads.any { it.id == song.id },
                         onClick = { vm.play(sorted, index) },
                         onMore = { onSongMenu(song) },
+                        onArtistClick = { onArtistClick(song) },
                     )
                 }
             }

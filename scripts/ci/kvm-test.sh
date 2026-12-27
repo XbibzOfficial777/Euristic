@@ -122,6 +122,67 @@ swipe_rel() { # x1 y1 x2 y2 duration-ms
 
 long_press_rel() { swipe_rel "$1" "$2" "$1" "$2" 900; }
 
+# node_center <dump> <regex>: echo "x y" center of first on-screen node
+# whose text/content-desc/resource-id matches, or nothing.
+node_center() {
+  local size w h
+  size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
+  [[ "$w" =~ ^[0-9]+$ ]] || w=0
+  [[ "$h" =~ ^[0-9]+$ ]] || h=0
+  python3 - "$1" "$2" "$w" "$h" <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+pattern = re.compile(sys.argv[2], re.IGNORECASE)
+screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
+for node in root.iter("node"):
+    haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
+    if pattern.search(haystack):
+        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            if screen_w and not (0 <= cx < screen_w and 0 <= cy < screen_h):
+                continue
+            print(f"{cx} {cy}")
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# tab_selected <dump> <testTag>: navbar tab node carries selected=true.
+tab_selected() {
+  python3 - "$1" "$2" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(1)
+for node in root.iter("node"):
+    if sys.argv[2] in (node.get("resource-id") or ""):
+        sys.exit(0 if node.get("selected") == "true" else 1)
+sys.exit(1)
+PY
+}
+
+# drag_move_steps <x1> <y1> <x2> <y2>: MOVE events interpolating between
+# the points, for a held motionevent DOWN...UP stream (long-press-drag).
+# `input swipe` cannot hold still first, so it cannot prove this gesture.
+drag_move_steps() {
+  python3 -c "
+x1, y1, x2, y2 = $1, $2, $3, $4
+for i in range(1, 6):
+    print(int(x1 + (x2 - x1) * i / 5), int(y1 + (y2 - y1) * i / 5))
+" | while read -r mx my; do
+    adb shell input motionevent MOVE "$mx" "$my" >/dev/null 2>&1 || true
+    sleep 0.15
+  done
+}
+
 foreground_package() {
   adb shell dumpsys activity activities 2>/dev/null \
     | grep -E 'topResumedActivity|mResumedActivity' | head -n 1 || true
@@ -345,11 +406,26 @@ run_locale() {
 
   # Navbar lens at rest (rim must read near-white, no rainbow ring).
   shot "${tag}_01b_navbar_idle"
-  # Navbar: drag the liquid-glass lens across the bottom bar, both ways.
+  # Navbar: drag the liquid-glass lens across the bottom bar, both ways,
+  # and assert the selected tab actually followed the lens each time.
   swipe_rel 0.18 0.94 0.82 0.94 700
   shot "${tag}_02_navbar_drag_right"
+  sleep 1
+  navbar_dump="$(dump_ui "${tag}_02_navbar_drag_right")"
+  if tab_selected "$navbar_dump" "tab_you"; then
+    record "navbar-drag-select-right:$locale" PASS "lens drag selected tab_you"
+  else
+    record "navbar-drag-select-right:$locale" WARN "tab_you not selected after lens drag right"
+  fi
   swipe_rel 0.82 0.94 0.18 0.94 700
   shot "${tag}_03_navbar_drag_left"
+  sleep 1
+  navbar_dump="$(dump_ui "${tag}_03_navbar_drag_left")"
+  if tab_selected "$navbar_dump" "tab_home"; then
+    record "navbar-drag-select-left:$locale" PASS "lens drag selected tab_home"
+  else
+    record "navbar-drag-select-left:$locale" WARN "tab_home not selected after lens drag left"
+  fi
   # Frozen mid-drag lens pose (fringe may show faintly while dragging).
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
@@ -367,6 +443,18 @@ run_locale() {
     fixture_screen "${tag}_03d_flame_padam" "flame-padam" \
       'streak_sheet|Api padam|streak_level_name' 0 notap
     fixture_screen "${tag}_03d_flame_gallery" "flame" 'flame_fixture' 0 notap
+    # Rich Beranda (video referensi 4): fully populated fixture feed,
+    # screenshot per scroll band so every section is evidenced:
+    # tanggal/Acak/streak/Selera, Belum selesai/Milik kamu/Kenalan baru,
+    # Racikan/Rilis/Rekomendasi, Stasiun/Cover/Album/Mirip.
+    fixture_screen "${tag}_03e_home_rich_top" "home-rich" \
+      'home_taste|Selera kamu|home_shuffle' 0 notap
+    fixture_screen "${tag}_03e_home_rich_mid" "home-rich" \
+      'home_kenalan|Kenalan baru|home_mine' 4 notap
+    fixture_screen "${tag}_03e_home_rich_lower" "home-rich" \
+      'home_rilis|Rilis baru untuk kamu|home_racikan' 6 notap
+    fixture_screen "${tag}_03e_home_rich_bottom" "home-rich" \
+      'home_similar|Mirip dengan|home_albums|home_stations' 10 notap
     # Frame cost of the heaviest flame (Max, 24 embers) on the sheet.
     adb shell am start -a android.intent.action.VIEW \
       -d "euristic://fixture/flame-120" -n "$ACTIVITY" >/dev/null 2>&1 || true
@@ -623,6 +711,14 @@ run_locale() {
   else
     record "song-context-structure:$locale" WARN "missing/extra:$context_missing"
   fi
+  # Artist page (reference video 4): hero + Putar/Acak/Serupa, Milik
+  # kamu, Baru keluar, Populer bernomor; second shot scrolls to
+  # Diskografi tabs + Penggemar + Tentang. Fixture data is labelled
+  # sample data; real pages load InnerTube browse.
+  fixture_screen "${tag}_63b_artist" "artist" \
+    'artist_screen|artist_hero|Artis Contoh|Sample Artist|示例艺人|artist_play' 0 notap
+  fixture_screen "${tag}_63c_artist_discography" "artist" \
+    'artist_discography|Diskografi|Discography|唱片目录|artist_tab_albums' 4 notap
   fixture_screen "${tag}_64_share" "share" \
     'share_song_sheet|share_card|share_video|Kirim kartu lagu|Send song card|发送歌曲卡片'
   # Reference sheet: two preview cards + volume toggle + link copy/send.
@@ -639,6 +735,152 @@ run_locale() {
     record "share-sheet-structure:$locale" PASS "two cards + volume toggle + link row"
   else
     record "share-sheet-structure:$locale" WARN "missing/extra:$share_missing"
+  fi
+  # Playlist context menu (reference 2026-12-27): header pill + panel
+  # with play/shuffle, queue mini-actions, similar, add-to-playlist,
+  # download, Ada di (Pustaka + Disematkan), share, poster, export.
+  fixture_screen "${tag}_64b_playlist_context" "playlist-context" \
+    'playlist_context_menu|playlist_context_header|Disematkan|Pinned|已置顶'
+  playlist_context_dump="$(dump_ui "${tag}_64b_playlist_context")"
+  playlist_context_missing=""
+  for playlist_context_tag in playlist_context_header playlist_context_play \
+      playlist_context_shuffle playlist_context_play_after \
+      playlist_context_insert_queue playlist_context_add_end \
+      playlist_context_similar playlist_context_add_playlist \
+      playlist_context_in_library playlist_context_pinned \
+      playlist_context_share playlist_context_poster \
+      playlist_context_export; do
+    grep -q "$playlist_context_tag" "$playlist_context_dump" 2>/dev/null \
+      || playlist_context_missing="$playlist_context_missing $playlist_context_tag"
+  done
+  grep -qE 'playlist_context_download|playlist_context_remove_download' \
+    "$playlist_context_dump" 2>/dev/null \
+    || playlist_context_missing="$playlist_context_missing playlist_context_download/remove"
+  if [[ -z "$playlist_context_missing" ]]; then
+    record "playlist-context-structure:$locale" PASS "all reference rows present"
+  else
+    record "playlist-context-structure:$locale" WARN "missing:$playlist_context_missing"
+  fi
+  # Long-press-drag context menu (iOS gesture, ContextDrag.kt): hold a
+  # song row until the menu appears under the still-down finger, slide
+  # onto a row (highlight screenshot), release to run it. One held
+  # motionevent stream per case; needs API 31+ for `input motionevent`
+  # (older quick-mode emulators record WARN here, not FAIL).
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/context-drag" -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 2
+  drag_list_dump="$(dump_ui "${tag}_64c_context_drag_list")"
+  song_row_center="$(node_center "$drag_list_dump" 'song_row_')"
+  if [[ -n "$song_row_center" ]]; then
+    # shellcheck disable=SC2086
+    set -- $song_row_center; row_x="$1"; row_y="$2"
+    # 1) Hold, release without sliding: menu stays open for a tap.
+    adb shell input motionevent DOWN "$row_x" "$row_y" >/dev/null 2>&1 || true
+    sleep 1
+    adb shell input motionevent UP "$row_x" "$row_y" >/dev/null 2>&1 || true
+    sleep 1
+    shot "${tag}_64c_context_drag_keep_open"
+    drag_dump="$(dump_ui "${tag}_64c_context_drag_keep_open")"
+    if grep -q 'song_context_menu' "$drag_dump" 2>/dev/null; then
+      record "context-drag-keep-open:$locale" PASS \
+        "long-press release without slide left menu open"
+    else
+      record "context-drag-keep-open:$locale" WARN \
+        "menu not open after long-press release"
+    fi
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+    # 2) Hold, slide to Bagikan, release: share sheet opens.
+    adb shell input motionevent DOWN "$row_x" "$row_y" >/dev/null 2>&1 || true
+    sleep 1
+    drag_menu_dump="$(dump_ui "${tag}_64c_context_drag_menu")"
+    share_center="$(node_center "$drag_menu_dump" 'context_share')"
+    if [[ -n "$share_center" ]]; then
+      # shellcheck disable=SC2086
+      set -- $share_center; share_x="$1"; share_y="$2"
+      drag_move_steps "$row_x" "$row_y" "$share_x" "$share_y"
+      shot "${tag}_64c_context_drag_highlight"
+      adb shell input motionevent UP "$share_x" "$share_y" >/dev/null 2>&1 || true
+      sleep 1
+      shot "${tag}_64d_context_drag_share"
+      drag_dump="$(dump_ui "${tag}_64d_context_drag_share")"
+      if grep -q 'share_card' "$drag_dump" 2>/dev/null; then
+        record "context-drag-run:$locale" PASS \
+          "slide to Bagikan + release opened share sheet"
+      else
+        record "context-drag-run:$locale" WARN \
+          "share sheet not open after slide-release on Bagikan"
+      fi
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    else
+      adb shell input motionevent UP "$row_x" "$row_y" >/dev/null 2>&1 || true
+      record "context-drag-run:$locale" WARN \
+        "context_share bounds not found while finger held"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    # 3) Hold, slide outside the menu, release: cancel, nothing opens.
+    drag_size="$(screen_size)"; drag_w="${drag_size%x*}"; drag_h="${drag_size#*x}"
+    outside_x=$((drag_w / 16)); outside_y=$((drag_h / 12))
+    adb shell input motionevent DOWN "$row_x" "$row_y" >/dev/null 2>&1 || true
+    sleep 1
+    drag_move_steps "$row_x" "$row_y" "$outside_x" "$outside_y"
+    adb shell input motionevent UP "$outside_x" "$outside_y" >/dev/null 2>&1 || true
+    sleep 1
+    shot "${tag}_64e_context_drag_cancel"
+    drag_dump="$(dump_ui "${tag}_64e_context_drag_cancel")"
+    if grep -qE 'song_context_menu|share_card' "$drag_dump" 2>/dev/null; then
+      record "context-drag-cancel:$locale" WARN \
+        "menu/share still open after slide-outside release"
+    else
+      record "context-drag-cancel:$locale" PASS \
+        "slide outside + release cancelled the menu"
+    fi
+  else
+    record "context-drag:$locale" WARN "no song_row_ bounds in context-drag fixture"
+  fi
+  # Playlist variant: hold the seeded playlist row in Pustaka, slide to
+  # Disematkan (toggle keeps the menu open), release. Menu still open
+  # after a long slide proves the row ran instead of cancelling.
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/library" -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 2
+  drag_list_dump="$(dump_ui "${tag}_64f_playlist_drag_list")"
+  playlist_row_center="$(node_center "$drag_list_dump" 'playlist_(?!menu_)')"
+  if [[ -n "$playlist_row_center" ]]; then
+    # shellcheck disable=SC2086
+    set -- $playlist_row_center; prow_x="$1"; prow_y="$2"
+    adb shell input motionevent DOWN "$prow_x" "$prow_y" >/dev/null 2>&1 || true
+    sleep 1
+    drag_menu_dump="$(dump_ui "${tag}_64f_playlist_drag_menu")"
+    pinned_center="$(node_center "$drag_menu_dump" 'playlist_context_pinned')"
+    if [[ -n "$pinned_center" ]]; then
+      # shellcheck disable=SC2086
+      set -- $pinned_center; pinned_x="$1"; pinned_y="$2"
+      drag_move_steps "$prow_x" "$prow_y" "$pinned_x" "$pinned_y"
+      shot "${tag}_64f_playlist_drag_highlight"
+      adb shell input motionevent UP "$pinned_x" "$pinned_y" >/dev/null 2>&1 || true
+      sleep 1
+      drag_dump="$(dump_ui "${tag}_64f_playlist_drag_highlight")"
+      if grep -q 'playlist_context_menu' "$drag_dump" 2>/dev/null; then
+        record "playlist-drag-run:$locale" PASS \
+          "slide to Disematkan + release toggled pin, menu stayed open"
+      else
+        record "playlist-drag-run:$locale" WARN \
+          "playlist menu closed after slide-release on Disematkan"
+      fi
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    else
+      adb shell input motionevent UP "$prow_x" "$prow_y" >/dev/null 2>&1 || true
+      record "playlist-drag-run:$locale" WARN \
+        "playlist_context_pinned bounds not found while finger held"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    fi
+  else
+    record "playlist-drag:$locale" WARN "no playlist row bounds in library fixture"
   fi
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
@@ -827,34 +1069,66 @@ PYEOF
 }
 
 wait_poster_ready() { # max-seconds
-  local waited=0
+  local waited=0 dump
   while [[ "$waited" -lt "$1" ]]; do
-    if grep -q "poster_ready" "$(dump_ui poster_ready_wait)" 2>/dev/null; then
+    dump="$(dump_ui poster_ready_wait)"
+    if grep -q "poster_ready" "$dump" 2>/dev/null; then
       return 0
     fi
-    if grep -q "poster_share_error" "$(dump_ui poster_error_wait)" 2>/dev/null; then
+    if grep -q "poster_share_error" "$dump" 2>/dev/null; then
       return 1
     fi
+    app_alive || return 1
     sleep 5
     waited=$((waited + 5))
   done
   return 1
 }
 
-save_ready_to_gallery() {
-  local attempt
-  for attempt in 1 2 3 4 5 6; do
-    if tap_match 'poster_ready_save_gallery'; then
-      sleep 2
-      return 0
-    fi
-    swipe_rel 0.5 0.8 0.5 0.4 500
+# tap_match_scroll <regex> [max-swipes]: tap_match only taps on-screen
+# centers, and sheet options below the fold are composed off screen.
+# Scroll the sheet body up between attempts (swipe starts mid-sheet,
+# above the sticky footer, so it scrolls options instead of dragging
+# the sheet or pressing Buat). KVM 52119674078 failed exactly here:
+# poster_make_video/share_video were below the fold and never scrolled to.
+tap_match_scroll() {
+  local attempt max="${2:-6}"
+  for attempt in $(seq 1 "$max"); do
+    tap_match "$1" && return 0
+    swipe_rel 0.5 0.65 0.5 0.35 500
   done
+  tap_match "$1"
+}
+
+save_ready_to_gallery() {
+  # Ready actions live in the sticky footer now; scroll fallback kept
+  # for short/landscape sheets where the footer itself may be tight.
+  if tap_match_scroll 'poster_ready_save_gallery' 6; then
+    sleep 2
+    return 0
+  fi
   return 1
 }
 
 newest_gallery_file() { # Movies|Pictures
   adb shell "ls -t /sdcard/$1/Euristic/* 2>/dev/null | head -n 1" | tr -d '\r'
+}
+
+# wait_new_gallery_file <Movies|Pictures> <previous-path>: echo the
+# newest gallery file once it differs from the pre-export one (save to
+# gallery is async and an older export must not pass as this export).
+wait_new_gallery_file() {
+  local waited=0 current=""
+  while [[ "$waited" -lt 30 ]]; do
+    current="$(newest_gallery_file "$1")"
+    if [[ -n "$current" && "$current" != "$2" ]]; then
+      echo "$current"
+      return 0
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  return 1
 }
 
 # Sheet screenshots, one per tab.
@@ -870,82 +1144,99 @@ fixture_screen "80e_poster_share_image" "poster-share-image" \
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-video" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
-tap_match 'poster_sound_false' || true
-tap_match 'poster_duration_8' || true
-tap_match 'poster_quality_p720' || true
-tap_match 'poster_fps_24' || true
-if tap_match 'poster_make_video'; then
+# Top-to-bottom so each option is scrolled to once; Buat is sticky.
+tap_match_scroll 'poster_duration_8' || true
+tap_match_scroll 'poster_sound_false' || true
+tap_match_scroll 'poster_quality_p720' || true
+tap_match_scroll 'poster_fps_24' || true
+poster_video_before="$(newest_gallery_file Movies)"
+if tap_match_scroll 'poster_make_video'; then
   record "poster-video-tap" PASS "tapped poster_make_video"
-else
-  record "poster-video-tap" FAIL "poster_make_video not reachable"
-fi
-if wait_poster_ready 240; then
-  record "poster-video-ready" PASS "poster_ready shown after export"
-  shot "80f_poster_video_ready"
-  save_ready_to_gallery || record "poster-video-gallery-tap" FAIL "save-to-gallery not reachable"
-  sleep 2
-  poster_video_remote="$(newest_gallery_file Movies)"
-  if [[ -n "$poster_video_remote" ]]; then
-    adb pull "$poster_video_remote" "$OUT_DIR/exports/poster-video.mp4" >/dev/null 2>&1 || true
-    verify_mp4 "poster-video-file" "$OUT_DIR/exports/poster-video.mp4" 50000 7 9
+  if wait_poster_ready 240; then
+    record "poster-video-ready" PASS "poster_ready shown after export"
+    shot "80f_poster_video_ready"
+    save_ready_to_gallery || record "poster-video-gallery-tap" FAIL "save-to-gallery not reachable"
+    poster_video_remote="$(wait_new_gallery_file Movies "$poster_video_before" || true)"
+    if [[ -n "$poster_video_remote" ]]; then
+      adb pull "$poster_video_remote" "$OUT_DIR/exports/poster-video.mp4" >/dev/null 2>&1 || true
+      verify_mp4 "poster-video-file" "$OUT_DIR/exports/poster-video.mp4" 50000 7 9
+    else
+      record "poster-video-file" FAIL "no new MP4 in Movies/Euristic after save"
+    fi
   else
-    record "poster-video-file" FAIL "no MP4 in Movies/Euristic after save"
+    shot "80f_poster_video_failed"
+    record "poster-video-ready" FAIL "poster video export did not finish (see screenshot/logcat)"
   fi
 else
   shot "80f_poster_video_failed"
-  record "poster-video-ready" FAIL "poster video export did not finish (see screenshot/logcat)"
+  record "poster-video-tap" FAIL "poster_make_video not reachable after scrolling"
+  record "poster-video-ready" FAIL "not attempted: poster_make_video unreachable"
 fi
 
 # Motion photo export: seamless 3s MP4 loop.
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-motion" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
-if tap_match 'poster_make_motion' && wait_poster_ready 180; then
-  record "poster-motion-ready" PASS "motion photo export finished"
-  shot "80g_poster_motion_ready"
-  save_ready_to_gallery || record "poster-motion-gallery-tap" FAIL "save-to-gallery not reachable"
-  sleep 2
-  motion_remote="$(newest_gallery_file Movies)"
-  if [[ -n "$motion_remote" ]]; then
-    adb pull "$motion_remote" "$OUT_DIR/exports/poster-motion.mp4" >/dev/null 2>&1 || true
-    verify_mp4 "poster-motion-file" "$OUT_DIR/exports/poster-motion.mp4" 20000 2.4 3.6
+motion_before="$(newest_gallery_file Movies)"
+if tap_match_scroll 'poster_make_motion'; then
+  record "poster-motion-tap" PASS "tapped poster_make_motion"
+  if wait_poster_ready 180; then
+    record "poster-motion-ready" PASS "motion photo export finished"
+    shot "80g_poster_motion_ready"
+    save_ready_to_gallery || record "poster-motion-gallery-tap" FAIL "save-to-gallery not reachable"
+    motion_remote="$(wait_new_gallery_file Movies "$motion_before" || true)"
+    if [[ -n "$motion_remote" ]]; then
+      adb pull "$motion_remote" "$OUT_DIR/exports/poster-motion.mp4" >/dev/null 2>&1 || true
+      verify_mp4 "poster-motion-file" "$OUT_DIR/exports/poster-motion.mp4" 20000 2.4 3.6
+    else
+      record "poster-motion-file" FAIL "no new motion MP4 in Movies/Euristic after save"
+    fi
   else
-    record "poster-motion-file" FAIL "no motion MP4 in Movies/Euristic after save"
+    shot "80g_poster_motion_failed"
+    record "poster-motion-ready" FAIL "motion photo export did not finish"
   fi
 else
   shot "80g_poster_motion_failed"
-  record "poster-motion-ready" FAIL "motion photo export did not finish"
+  record "poster-motion-tap" FAIL "poster_make_motion not reachable after scrolling"
+  record "poster-motion-ready" FAIL "not attempted: poster_make_motion unreachable"
 fi
 
 # Image export as JPEG (format option must change the real file).
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-image" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
-tap_match 'poster_format_jpeg' || true
-if tap_match 'poster_make_image' && wait_poster_ready 60; then
-  record "poster-image-ready" PASS "JPEG export finished, ready actions shown"
-  shot "80h_poster_image_ready"
-  save_ready_to_gallery || record "poster-image-gallery-tap" FAIL "save-to-gallery not reachable"
-  sleep 2
-  image_remote="$(newest_gallery_file Pictures)"
-  if [[ -n "$image_remote" ]]; then
-    adb pull "$image_remote" "$OUT_DIR/exports/poster-image.bin" >/dev/null 2>&1 || true
-    image_magic="$(python3 -c "d=open('$OUT_DIR/exports/poster-image.bin','rb').read(); print('JPEG' if d[:2]==b'\\xff\\xd8' else 'PNG' if d[:4]==b'\\x89PNG' else 'unknown', len(d))")"
-    case "$image_magic" in
-      JPEG\ *)
-        if [[ "$(echo "$image_magic" | cut -d' ' -f2)" -gt 10000 ]]; then
-          record "poster-image-file" PASS "$image_remote -> $image_magic bytes"
-        else
-          record "poster-image-file" FAIL "JPEG too small: $image_magic"
-        fi ;;
-      *) record "poster-image-file" FAIL "expected JPEG after format choice, got $image_magic" ;;
-    esac
+tap_match_scroll 'poster_format_jpeg' || true
+image_before="$(newest_gallery_file Pictures)"
+if tap_match_scroll 'poster_make_image'; then
+  record "poster-image-tap" PASS "tapped poster_make_image"
+  if wait_poster_ready 60; then
+    record "poster-image-ready" PASS "JPEG export finished, ready actions shown"
+    shot "80h_poster_image_ready"
+    save_ready_to_gallery || record "poster-image-gallery-tap" FAIL "save-to-gallery not reachable"
+    image_remote="$(wait_new_gallery_file Pictures "$image_before" || true)"
+    if [[ -n "$image_remote" ]]; then
+      adb pull "$image_remote" "$OUT_DIR/exports/poster-image.bin" >/dev/null 2>&1 || true
+      image_magic="$(python3 -c "d=open('$OUT_DIR/exports/poster-image.bin','rb').read(); print('JPEG' if d[:2]==b'\\xff\\xd8' else 'PNG' if d[:4]==b'\\x89PNG' else 'unknown', len(d))")"
+      case "$image_magic" in
+        JPEG\ *)
+          if [[ "$(echo "$image_magic" | cut -d' ' -f2)" -gt 10000 ]]; then
+            record "poster-image-file" PASS "$image_remote -> $image_magic bytes"
+          else
+            record "poster-image-file" FAIL "JPEG too small: $image_magic"
+          fi ;;
+        *) record "poster-image-file" FAIL "expected JPEG after format choice, got $image_magic" ;;
+      esac
+    else
+      record "poster-image-file" FAIL "no new image in Pictures/Euristic after save"
+    fi
   else
-    record "poster-image-file" FAIL "no image in Pictures/Euristic after save"
+    shot "80h_poster_image_failed"
+    record "poster-image-ready" FAIL "image export did not finish"
   fi
 else
   shot "80h_poster_image_failed"
-  record "poster-image-ready" FAIL "image export did not finish"
+  record "poster-image-tap" FAIL "poster_make_image not reachable after scrolling"
+  record "poster-image-ready" FAIL "not attempted: poster_make_image unreachable"
 fi
 
 # Lyric video export via the share sheet (volume defaults off, lines fall
@@ -954,12 +1245,18 @@ fi
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/share" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
-if tap_match 'share_video'; then
+lyric_before="$(adb shell run-as "$PACKAGE" ls -t cache/share 2>/dev/null | tr -d '\r' | grep -E '^euristic_lyrics_[0-9]+\.mp4$' | head -n 1 || true)"
+if tap_match_scroll 'share_video'; then
+  record "lyric-video-tap" PASS "tapped share_video"
   lyric_waited=0
   lyric_file=""
   while [[ "$lyric_waited" -lt 240 ]]; do
     lyric_file="$(adb shell run-as "$PACKAGE" ls -t cache/share 2>/dev/null | tr -d '\r' | grep -E '^euristic_lyrics_[0-9]+\.mp4$' | head -n 1 || true)"
-    [[ -n "$lyric_file" ]] && break
+    if [[ -n "$lyric_file" && "$lyric_file" != "$lyric_before" ]]; then
+      break
+    fi
+    lyric_file=""
+    app_alive || break
     sleep 5
     lyric_waited=$((lyric_waited + 5))
   done
@@ -972,7 +1269,9 @@ if tap_match 'share_video'; then
     record "lyric-video-file" FAIL "no lyric MP4 in cache/share after export tap"
   fi
 else
-  record "lyric-video-file" FAIL "share_video not reachable in share sheet"
+  shot "80i_lyric_video_failed"
+  record "lyric-video-tap" FAIL "share_video not reachable after scrolling"
+  record "lyric-video-file" FAIL "not attempted: share_video unreachable"
 fi
 adb shell input keyevent 4 >/dev/null 2>&1 || true
 adb logcat -d -s EuristicExport >"$OUT_DIR/logs/export-logcat.txt" 2>&1 || true

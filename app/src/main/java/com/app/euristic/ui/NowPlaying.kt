@@ -173,6 +173,7 @@ fun NowPlayingScreen(
     onOpenOutput: () -> Unit = {},
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
+    onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
     fixtureVideo: Boolean = false,
 ) {
@@ -476,12 +477,27 @@ fun NowPlayingScreen(
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.headlineMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    song.artist + if (song.album.isNotBlank()) " • ${song.album}" else "",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.72f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        song.artist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.liquidStretch()
+                            .clip(RoundedRectangle(8.dp))
+                            .glassTap { onOpenArtist(song) }
+                            .padding(vertical = 2.dp)
+                            .testTag("np_artist"),
+                    )
+                    if (song.album.isNotBlank()) {
+                        Text(
+                            " • ${song.album}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (!showLyrics) NpLyricUnderTitle(vm) { showLyrics = true }
             }
             LikeHeartButton(
@@ -697,7 +713,11 @@ fun NowPlayingScreen(
             vm = vm, backdrop = backdrop,
             onDismiss = { showQueue = false },
             onOpenAmbient = { showQueue = false; onOpenAmbient() },
-            onSongMenu = onSongMenu,
+            // The context menu is an in-window overlay (long-press-drag,
+            // ContextDrag.kt); it would sit behind this sheet's dialog
+            // window, so the sheet closes first.
+            onSongMenu = { song -> showQueue = false; onSongMenu(song) },
+            onOpenArtist = { song -> showQueue = false; onOpenArtist(song) },
         )
     }
 }
@@ -1506,6 +1526,7 @@ fun QueueSheet(
     onDismiss: () -> Unit,
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
+    onOpenArtist: (Song) -> Unit = {},
     initialEditMode: Boolean = false,
     initialClearConfirm: Boolean = false,
 ) {
@@ -1755,6 +1776,7 @@ fun QueueSheet(
                                             }
                                         },
                                         onMore = { onSongMenu(song) },
+                                        onOpenArtist = { onOpenArtist(song) },
                                     )
                                 }
                             }
@@ -1781,6 +1803,7 @@ fun QueueSheet(
                                         onClick = {},
                                         onRemoved = {},
                                         onMore = { onSongMenu(current) },
+                                        onOpenArtist = { onOpenArtist(current) },
                                         swipeEnabled = false,
                                     )
                                 }
@@ -1810,6 +1833,7 @@ fun QueueSheet(
                                     }
                                 },
                                 onMore = { onSongMenu(song) },
+                                        onOpenArtist = { onOpenArtist(song) },
                             )
                         }
                     }
@@ -1979,6 +2003,7 @@ private fun QueueRow(
     onClick: () -> Unit,
     onRemoved: (Song) -> Unit,
     onMore: () -> Unit,
+    onOpenArtist: () -> Unit = {},
     modifier: Modifier = Modifier,
     swipeEnabled: Boolean = true,
     trailing: String? = null,
@@ -2009,12 +2034,29 @@ private fun QueueRow(
                     color = Color.White,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    song.artist + " · " + subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.62f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        song.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.62f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = if (editMode) {
+                            Modifier
+                        } else {
+                            Modifier.liquidStretch()
+                                .clip(RoundedRectangle(8.dp))
+                                .glassTap { onOpenArtist() }
+                                .padding(vertical = 2.dp)
+                                .testTag("queue_artist_$index")
+                        },
+                    )
+                    Text(
+                        " · " + subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.62f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (song.isRecommended) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

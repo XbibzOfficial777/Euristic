@@ -336,26 +336,74 @@ class InnerTube(
         )
     }
 
+    /** Discography sub-page endpoint (shelf "more" button), when served. */
+    data class ArtistSectionRef(val browseId: String, val params: String = "")
+
+    /**
+     * Everything the artist page shows, parsed from one artist browse
+     * response. Empty string/list means InnerTube did not serve that
+     * part for this artist -- the UI hides it or shows an honest empty
+     * state, never invented numbers. [subscribersText] and
+     * [monthlyAudienceText] are the server's own localized strings
+     * (request hl follows the app locale), shown verbatim.
+     */
     data class ArtistDetail(
         val browseId: String,
         val name: String,
         val artworkUrl: String,
-        val sections: List<BrowseSection>,
-        val topSongs: List<Song>,
-        val albums: List<BrowseEntry>,
+        val sections: List<BrowseSection> = emptyList(),
+        val topSongs: List<Song> = emptyList(),
+        val albums: List<BrowseEntry> = emptyList(),
+        val description: String = "",
+        val subscribersText: String = "",
+        val monthlyAudienceText: String = "",
+        val singles: List<BrowseEntry> = emptyList(),
+        val videos: List<Song> = emptyList(),
+        val livePerformances: List<Song> = emptyList(),
+        val playlists: List<BrowseEntry> = emptyList(),
+        val relatedArtists: List<BrowseEntry> = emptyList(),
+        val latestSong: Song? = null,
+        val latestEntry: BrowseEntry? = null,
+        /** Header radio playlist ("Serupa"), blank when not served. */
+        val radioPlaylistId: String = "",
+        val radioVideoId: String = "",
+        /** Discography tab name -> full-list endpoint, when served. */
+        val moreEndpoints: Map<String, ArtistSectionRef> = emptyMap(),
     )
 
     suspend fun artist(browseId: String): ArtistDetail {
         val body = webBody().put("browseId", browseId)
         val json = post("browse", body, clientVersion = webRemixVersion())
-        val header = RendererParser.findHeader(json)
-        return ArtistDetail(
-            browseId = browseId,
-            name = header.title,
-            artworkUrl = header.artworkUrl,
-            sections = RendererParser.collectSections(json),
-            topSongs = RendererParser.collectSongs(json).distinctBy { it.id },
-            albums = RendererParser.collectEntries(json, BrowseEntry.Kind.ALBUM).distinctBy { it.id },
+        return RendererParser.parseArtist(json, browseId)
+    }
+
+    data class ArtistSectionPage(
+        val songs: List<Song> = emptyList(),
+        val entries: List<BrowseEntry> = emptyList(),
+    )
+
+    /** Full discography list behind a shelf "more" endpoint. */
+    suspend fun artistSection(ref: ArtistSectionRef): ArtistSectionPage {
+        val body = webBody().put("browseId", ref.browseId)
+            .also { if (ref.params.isNotBlank()) it.put("params", ref.params) }
+        val json = post("browse", body, clientVersion = webRemixVersion())
+        val entries = BrowseEntry.Kind.entries.flatMap { kind ->
+            RendererParser.collectEntries(json, kind)
+        }.distinctBy { it.id }
+        return ArtistSectionPage(
+            songs = RendererParser.collectSongs(json).distinctBy { it.id },
+            entries = entries,
+        )
+    }
+
+    /** Watch-next queue for a playlist id (artist radio / shuffle lists). */
+    suspend fun radioPlaylist(playlistId: String, videoId: String = ""): Page<Song> {
+        val body = webBody().put("playlistId", playlistId).put("isAudioOnly", true)
+            .also { if (videoId.isNotBlank()) it.put("videoId", videoId) }
+        val json = post("next", body, clientVersion = webRemixVersion())
+        return Page(
+            RendererParser.collectSongs(json).distinctBy { it.id },
+            RendererParser.findContinuation(json),
         )
     }
 
@@ -1059,6 +1107,8 @@ data class BrowseEntry(
     val subtitle: String = "",
     val artworkUrl: String = "",
     val kind: Kind = Kind.ALBUM,
+    /** Release year parsed from the subtitle, blank when not served. */
+    val year: String = "",
 ) {
     enum class Kind { ALBUM, ARTIST, PLAYLIST }
 }
@@ -1327,6 +1377,288 @@ object RendererParser {
         return url
     }
 
+    private fun yearOf(text: String): String =
+        Regex("(19|20)\\d{2}").find(text)?.value.orEmpty()
+
+    // ---------------------------------------------------------------- artist
+
+    private enum class ArtistShelf {
+        SONGS, ALBUMS, SINGLES, VIDEOS, LIVE, PLAYLISTS, RELATED, LATEST, ABOUT, OTHER,
+    }
+
+    /**
+     * Classify an artist-page shelf by its (localized) title. Keyword sets
+     * cover the three app languages; unknown shelves stay OTHER and are
+     * only used as a fallback (first song shelf = popular), never guessed
+     * into a labelled section.
+     */
+    private fun artistShelfKind(title: String): ArtistShelf {
+        val t = title.lowercase(Locale.ROOT)
+        fun any(vararg keys: String) = keys.any { t.contains(it) }
+        return when {
+            any("penggemar", "fans might", "fans also", "mungkin juga suka",
+                "similar artist", "artis serupa", "粉丝", "相似艺人", "也喜欢") ->
+                ArtistShelf.RELATED
+            any("pertunjukan langsung", "live performance", "live show",
+                "konser", "concert", "现场", "演出") -> ArtistShelf.LIVE
+            any("single", "singel", "单曲") || t == "eps" || t.contains("& ep") ||
+                t.contains("dan ep") -> ArtistShelf.SINGLES
+            any("baru keluar", "rilis terbaru", "latest release", "new release",
+                "最新发行", "最新") -> ArtistShelf.LATEST
+            any("album", "专辑") -> ArtistShelf.ALBUMS
+            any("video", "视频") -> ArtistShelf.VIDEOS
+            any("playlist", "daftar putar", "featured on", "ditampilkan di",
+                "播放列表", "精选") -> ArtistShelf.PLAYLISTS
+            any("tentang", "about", "关于") -> ArtistShelf.ABOUT
+            any("lagu", "song", "populer", "popular", "top track", "歌曲", "热门") ->
+                ArtistShelf.SONGS
+            else -> ArtistShelf.OTHER
+        }
+    }
+
+    private fun shelfTitle(shelf: JSONObject): String {
+        val header = shelf.optJSONObject("header")
+        val basic = header?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+        val fromBasic = runsText(basic?.optJSONObject("title"))
+        if (fromBasic.isNotBlank()) return fromBasic
+        return runsText(shelf.optJSONObject("title"))
+            .ifBlank { header?.let { findFirstString(it, "text") }.orEmpty() }
+    }
+
+    private fun shelfMoreRef(shelf: JSONObject): InnerTube.ArtistSectionRef? {
+        var ref: InnerTube.ArtistSectionRef? = null
+        val header = shelf.optJSONObject("header") ?: return null
+        walk(header) { node ->
+            if (ref != null) return@walk
+            val endpoint = node.optJSONObject("moreContentButton")
+                ?.optJSONObject("buttonRenderer")
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+            val id = endpoint?.optString("browseId").orEmpty()
+            if (id.isNotBlank()) {
+                ref = InnerTube.ArtistSectionRef(id, endpoint?.optString("params").orEmpty())
+            }
+        }
+        return ref
+    }
+
+    private fun shelfItems(shelf: JSONObject): List<JSONObject> {
+        val contents = shelf.optJSONArray("contents") ?: return emptyList()
+        return (0 until contents.length()).mapNotNull { contents.optJSONObject(it) }
+    }
+
+    private fun entriesOf(items: List<JSONObject>, kind: BrowseEntry.Kind): List<BrowseEntry> =
+        items.flatMap { collectEntries(it, kind) }
+            .map { it.copy(kind = kind) }
+            .distinctBy { it.id }
+
+    private fun songsOf(items: List<JSONObject>): List<Song> =
+        items.flatMap { collectSongs(it) }.distinctBy { it.id }
+
+    /**
+     * Parse a full artist browse response. Only what the response serves
+     * is returned: subscriber/monthly-audience strings verbatim from the
+     * header, description from the header or the about shelf, sections
+     * classified by shelf title, latest release from the card shelf (or
+     * the newest dated album/single when no card is served).
+     */
+    fun parseArtist(root: JSONObject, browseId: String): InnerTube.ArtistDetail {
+        var header: JSONObject? = null
+        var descriptionShelf: JSONObject? = null
+        var cardShelf: JSONObject? = null
+        val shelves = mutableListOf<JSONObject>()
+        walk(root) { obj ->
+            if (header == null) {
+                header = obj.optJSONObject("musicImmersiveHeaderRenderer")
+                    ?: obj.optJSONObject("musicVisualHeaderRenderer")
+                    ?: obj.optJSONObject("musicDetailHeaderRenderer")
+                    ?: obj.optJSONObject("musicResponsiveHeaderRenderer")
+            }
+            obj.optJSONObject("musicDescriptionShelfRenderer")?.let {
+                if (descriptionShelf == null) descriptionShelf = it
+            }
+            obj.optJSONObject("musicCardShelfRenderer")?.let {
+                if (cardShelf == null) cardShelf = it
+            }
+            (obj.optJSONObject("musicCarouselShelfRenderer")
+                ?: obj.optJSONObject("musicShelfRenderer"))?.let { shelves += it }
+        }
+        val h = header
+        val name = runsText(h?.optJSONObject("title"))
+        var subscribers = ""
+        var monthly = ""
+        var radioPlaylistId = ""
+        var radioVideoId = ""
+        if (h != null) {
+            walk(h) { node ->
+                if (subscribers.isBlank()) {
+                    subscribers = runsText(node.optJSONObject("subscriberCountText"))
+                        .ifBlank {
+                            runsText(node.optJSONObject("subscriberCountWithSubscribeText"))
+                        }
+                }
+                if (monthly.isBlank()) {
+                    for (key in node.keys()) {
+                        if (key.contains("monthly", ignoreCase = true)) {
+                            monthly = runsText(node.optJSONObject(key))
+                            if (monthly.isNotBlank()) break
+                        }
+                    }
+                }
+                for (key in listOf("startRadioButton", "radioButton")) {
+                    val watch = node.optJSONObject(key)
+                        ?.optJSONObject("buttonRenderer")
+                        ?.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("watchEndpoint")
+                    if (watch != null && radioPlaylistId.isBlank()) {
+                        radioPlaylistId = watch.optString("playlistId")
+                        radioVideoId = watch.optString("videoId")
+                    }
+                }
+            }
+            if (monthly.isBlank()) {
+                val strapline = runsText(h.optJSONObject("straplineTextOne"))
+                val lower = strapline.lowercase(Locale.ROOT)
+                if (listOf("monthly", "bulanan", "每月").any { lower.contains(it) }) {
+                    monthly = strapline
+                }
+            }
+        }
+        val description = runsText(h?.optJSONObject("description"))
+            .ifBlank { runsText(descriptionShelf?.optJSONObject("description")) }
+
+        var topSongs: List<Song> = emptyList()
+        var albums: List<BrowseEntry> = emptyList()
+        var singles: List<BrowseEntry> = emptyList()
+        var videos: List<Song> = emptyList()
+        var live: List<Song> = emptyList()
+        var playlists: List<BrowseEntry> = emptyList()
+        var related: List<BrowseEntry> = emptyList()
+        var latestEntry: BrowseEntry? = null
+        var latestSong: Song? = null
+        val more = mutableMapOf<String, InnerTube.ArtistSectionRef>()
+        val seenShelfTitles = mutableSetOf<String>()
+
+        for (shelf in shelves) {
+            val title = shelfTitle(shelf)
+            if (title.isNotBlank() && !seenShelfTitles.add(title)) continue
+            val items = shelfItems(shelf)
+            if (items.isEmpty()) continue
+            val kind = artistShelfKind(title)
+            val ref = shelfMoreRef(shelf)
+            when (kind) {
+                ArtistShelf.SONGS ->
+                    if (topSongs.isEmpty()) topSongs = songsOf(items)
+                ArtistShelf.ALBUMS -> {
+                    if (albums.isEmpty()) albums = entriesOf(items, BrowseEntry.Kind.ALBUM)
+                    if (ref != null) more.putIfAbsent("ALBUMS", ref)
+                }
+                ArtistShelf.SINGLES -> {
+                    if (singles.isEmpty()) singles = entriesOf(items, BrowseEntry.Kind.ALBUM)
+                    if (ref != null) more.putIfAbsent("SINGLES", ref)
+                }
+                ArtistShelf.VIDEOS -> {
+                    if (videos.isEmpty()) videos = songsOf(items)
+                    if (ref != null) more.putIfAbsent("VIDEOS", ref)
+                }
+                ArtistShelf.LIVE -> {
+                    if (live.isEmpty()) live = songsOf(items)
+                    if (ref != null) more.putIfAbsent("LIVE", ref)
+                }
+                ArtistShelf.PLAYLISTS ->
+                    if (playlists.isEmpty()) {
+                        playlists = entriesOf(items, BrowseEntry.Kind.PLAYLIST)
+                    }
+                ArtistShelf.RELATED ->
+                    if (related.isEmpty()) {
+                        related = entriesOf(items, BrowseEntry.Kind.ARTIST)
+                            .filter { it.id != browseId }
+                    }
+                ArtistShelf.LATEST -> {
+                    latestSong = songsOf(items).firstOrNull()
+                    if (latestSong == null) {
+                        latestEntry = entriesOf(items, BrowseEntry.Kind.ALBUM).firstOrNull()
+                    }
+                }
+                ArtistShelf.ABOUT, ArtistShelf.OTHER -> Unit
+            }
+        }
+        // Fallbacks, still only from served data: first song shelf is the
+        // popular list; newest dated album/single is the latest release.
+        if (topSongs.isEmpty()) {
+            topSongs = shelves.firstNotNullOfOrNull { shelf ->
+                songsOf(shelfItems(shelf)).takeIf { it.isNotEmpty() }
+            }.orEmpty()
+        }
+        if (latestSong == null && latestEntry == null) {
+            latestEntry = (albums + singles)
+                .filter { it.year.isNotBlank() }
+                .maxByOrNull { it.year }
+        }
+        // Latest-release card shelf (title/subtitle/thumbnail + endpoint).
+        cardShelf?.let { card ->
+            val cardTitle = runsText(card.optJSONObject("title"))
+            if (artistShelfKind(cardTitle) == ArtistShelf.LATEST ||
+                runsText(card.optJSONObject("subtitle")).isNotBlank()
+            ) {
+                val subtitle = runsText(card.optJSONObject("subtitle"))
+                val cardBrowseId = browseIdOf(card)
+                val cardVideoId = videoIdOf(card)
+                val artwork = thumbnail(card)
+                // Card title is the release name on some variants, the
+                // section label on others; subtitle carries the rest.
+                val releaseTitle = subtitle.substringBefore("•").trim()
+                    .ifBlank { cardTitle }
+                when {
+                    cardVideoId.isNotBlank() && latestSong == null -> latestSong = Song(
+                        id = cardVideoId,
+                        title = releaseTitle,
+                        artist = name,
+                        artworkUrl = artwork,
+                        artistId = browseId,
+                    )
+                    cardBrowseId.isNotBlank() && latestEntry == null -> latestEntry =
+                        BrowseEntry(
+                            id = cardBrowseId,
+                            title = releaseTitle,
+                            subtitle = subtitle,
+                            artworkUrl = artwork,
+                            kind = BrowseEntry.Kind.ALBUM,
+                            year = yearOf(subtitle).ifBlank { yearOf(cardTitle) },
+                        )
+                }
+            }
+        }
+
+        fun own(songs: List<Song>): List<Song> = songs.map { song ->
+            song.copy(
+                artist = song.artist.ifBlank { name },
+                artistId = song.artistId.ifBlank { browseId },
+            )
+        }
+        return InnerTube.ArtistDetail(
+            browseId = browseId,
+            name = name,
+            artworkUrl = h?.let { thumbnail(it) }.orEmpty(),
+            sections = collectSections(root),
+            topSongs = own(topSongs),
+            albums = albums,
+            description = description,
+            subscribersText = subscribers,
+            monthlyAudienceText = monthly,
+            singles = singles,
+            videos = own(videos),
+            livePerformances = own(live),
+            playlists = playlists,
+            relatedArtists = related,
+            latestSong = latestSong?.let { own(listOf(it)).first() },
+            latestEntry = latestEntry,
+            radioPlaylistId = radioPlaylistId,
+            radioVideoId = radioVideoId,
+            moreEndpoints = more,
+        )
+    }
+
     private fun walk(node: Any?, visit: (JSONObject) -> Unit) {
         when (node) {
             is JSONObject -> {
@@ -1510,6 +1842,7 @@ object RendererParser {
             album = classified.album,
             durationMs = classified.durationMs,
             artworkUrl = thumbnail(renderer),
+            artistId = classified.artistBrowseId,
         )
     }
 
@@ -1522,7 +1855,7 @@ object RendererParser {
         val classified = classifyRuns(subtitleObj?.optJSONArray("runs"))
             .takeIf { it.artist.isNotBlank() || it.durationMs > 0 }
             ?: classifySubtitleText(runsText(subtitleObj))
-        return Song(videoId, title, classified.artist, classified.album, classified.durationMs, thumbnail(renderer))
+        return Song(videoId, title, classified.artist, classified.album, classified.durationMs, thumbnail(renderer), artistId = classified.artistBrowseId)
     }
 
     private fun parsePanelVideo(renderer: JSONObject): Song? {
@@ -1541,6 +1874,7 @@ object RendererParser {
             classified.album,
             if (duration > 0) duration else classified.durationMs,
             thumbnail(renderer),
+            artistId = classified.artistBrowseId,
         )
     }
 
@@ -1586,7 +1920,7 @@ object RendererParser {
         } else {
             ""
         }
-        return BrowseEntry(browseId, title, subtitle, thumbnail(renderer), kind)
+        return BrowseEntry(browseId, title, subtitle, thumbnail(renderer), kind, yearOf(subtitle))
     }
 
     private fun parseEntryTwoRow(renderer: JSONObject, kind: BrowseEntry.Kind): BrowseEntry? {
@@ -1595,12 +1929,14 @@ object RendererParser {
         if (videoIdOf(renderer).isNotBlank()) return null
         val browseId = browseIdOf(renderer)
         if (browseId.isBlank()) return null
+        val subtitle = runsText(renderer.optJSONObject("subtitle"))
         return BrowseEntry(
             browseId,
             title,
-            runsText(renderer.optJSONObject("subtitle")),
+            subtitle,
             thumbnail(renderer),
             kind,
+            yearOf(subtitle),
         )
     }
 }

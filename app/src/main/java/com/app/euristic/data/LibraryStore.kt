@@ -42,6 +42,43 @@ class LibraryStore private constructor(context: Context) {
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
+    // Pinned playlists ("Disematkan" in the playlist context menu) sort
+    // first in Pustaka. The id set lives in SharedPreferences rather than
+    // a Room column: pinning is a view preference, and the resulting
+    // order is already persisted through the playlist position column,
+    // so no schema migration is needed for it to survive restarts.
+    private val pinPrefs =
+        appContext.getSharedPreferences("euristic_library", Context.MODE_PRIVATE)
+    private val _pinnedPlaylistIds = MutableStateFlow<Set<String>>(
+        pinPrefs.getStringSet(KEY_PINNED_PLAYLISTS, emptySet())?.toSet().orEmpty(),
+    )
+    val pinnedPlaylistIds: StateFlow<Set<String>> = _pinnedPlaylistIds.asStateFlow()
+
+    fun isPlaylistPinned(id: String): Boolean = id in _pinnedPlaylistIds.value
+
+    /** Pin/unpin a playlist; pinned playlists move to the top of Pustaka. */
+    fun togglePlaylistPin(id: String): Boolean {
+        val pinned = synchronized(lock) {
+            if (_playlists.value.none { it.id == id }) return false
+            val next = if (id in _pinnedPlaylistIds.value) {
+                _pinnedPlaylistIds.value - id
+            } else {
+                _pinnedPlaylistIds.value + id
+            }
+            _pinnedPlaylistIds.value = next
+            _playlists.value = sortPinnedFirst(_playlists.value, next)
+            id in next
+        }
+        pinPrefs.edit()
+            .putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
+            .apply()
+        save()
+        return pinned
+    }
+
+    private fun pinnedOrder(playlists: List<Playlist>): List<Playlist> =
+        sortPinnedFirst(playlists, _pinnedPlaylistIds.value)
+
     private val _favorites = MutableStateFlow<List<Song>>(emptyList())
     val favorites: StateFlow<List<Song>> = _favorites.asStateFlow()
 
@@ -74,7 +111,7 @@ class LibraryStore private constructor(context: Context) {
             val text = FileSystem.SYSTEM.read(legacyFile.toOkioPath()) { readUtf8() }
             val root = JSONObject(text)
             synchronized(lock) {
-                _playlists.value = root.optJSONArray("playlists").toPlaylists()
+                _playlists.value = pinnedOrder(root.optJSONArray("playlists").toPlaylists())
                 _favorites.value = root.optJSONArray("favorites").toSongs()
                 _downloads.value = root.optJSONArray("downloads").toSongs()
                 val hist = root.optJSONArray("history") ?: JSONArray()
@@ -130,7 +167,7 @@ class LibraryStore private constructor(context: Context) {
             }
             synchronized(lock) {
                 if (generation.get() == startGeneration) {
-                    _playlists.value = loadedPlaylists
+                    _playlists.value = pinnedOrder(loadedPlaylists)
                     _favorites.value = loadedFavorites
                     _downloads.value = loadedDownloads
                     _history.value = loadedHistory
@@ -340,7 +377,8 @@ class LibraryStore private constructor(context: Context) {
             lastSyncedAt = lastSyncedAt,
         )
         synchronized(lock) {
-            _playlists.value = listOf(playlist) + _playlists.value
+            // New playlists land below the pinned block, not above it.
+            _playlists.value = pinnedOrder(listOf(playlist) + _playlists.value)
             val now = System.currentTimeMillis()
             playlist.songs.forEach { markAddedLocked(it.id, now) }
         }
@@ -374,7 +412,7 @@ class LibraryStore private constructor(context: Context) {
                 now = now,
                 createId = ::newPlaylistId,
             ).also { upsert ->
-                _playlists.value = upsert.playlists
+                _playlists.value = pinnedOrder(upsert.playlists)
                 upsert.playlist.songs.forEach { markAddedLocked(it.id, now) }
             }
         }
@@ -416,6 +454,12 @@ class LibraryStore private constructor(context: Context) {
                 false
             } else {
                 _playlists.value = current.filterNot { it.id == id }
+                if (id in _pinnedPlaylistIds.value) {
+                    _pinnedPlaylistIds.value = _pinnedPlaylistIds.value - id
+                    pinPrefs.edit()
+                        .putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
+                        .apply()
+                }
                 true
             }
         }
@@ -754,7 +798,7 @@ class LibraryStore private constructor(context: Context) {
                     listOf(incoming) + merged
                 }
             }
-            _playlists.value = merged
+            _playlists.value = pinnedOrder(merged)
             _favorites.value = (favorites + _favorites.value).distinctBy { it.id }
             _downloads.value = (downloads + _downloads.value).distinctBy { it.id }
             _history.value = (history + _history.value).distinctBy { it.song.id }.take(500)
@@ -822,6 +866,8 @@ class LibraryStore private constructor(context: Context) {
     }
 
     companion object {
+        private const val KEY_PINNED_PLAYLISTS = "pinned_playlist_ids"
+
         @Volatile
         private var instance: LibraryStore? = null
 
@@ -833,4 +879,18 @@ class LibraryStore private constructor(context: Context) {
 
         fun getInstance(context: Context): LibraryStore = invoke(context)
     }
+}
+
+/**
+ * Stable pinned-first ordering for Pustaka: pinned playlists keep their
+ * relative order at the top, everything else keeps its order below.
+ * Pure so the pin behaviour is unit-testable without Android.
+ */
+internal fun sortPinnedFirst(
+    playlists: List<Playlist>,
+    pinnedIds: Set<String>,
+): List<Playlist> {
+    if (pinnedIds.isEmpty()) return playlists
+    val (pinned, rest) = playlists.partition { it.id in pinnedIds }
+    return if (pinned.isEmpty()) playlists else pinned + rest
 }

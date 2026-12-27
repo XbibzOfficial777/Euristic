@@ -112,6 +112,13 @@ private sealed interface Route {
     ) : Route
     data class SongList(val kind: String) : Route
     data class PlaylistDetail(val playlistId: String) : Route
+    data class Artist(
+        val browseId: String,
+        val name: String = "",
+        val artworkUrl: String = "",
+        // KVM fixture only: ArtistScreen seeds labelled sample data.
+        val fixture: Boolean = false,
+    ) : Route
     data class Poster(val songs: List<Song>, val shareTab: PosterShareTab? = null) : Route
     data object LyricsSettings : Route
     data object LyricsSelection : Route
@@ -137,6 +144,8 @@ private fun routeToSaved(route: Route): String = when (route) {
         "feature\u001F${route.entry.name}\u001F${route.initialLink}\u001F${route.fixturePreview}\u001F${route.fixtureProgress}"
     is Route.SongList -> "songlist\u001F${route.kind}"
     is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
+    is Route.Artist ->
+        "artist\u001F${route.browseId}\u001F${route.name.replace("\u001F", " ")}\u001F${route.artworkUrl}\u001F${route.fixture}"
     is Route.Poster -> "main"
     Route.LyricsSettings -> "lyrics-settings"
     Route.LyricsSelection -> "lyrics-selection"
@@ -162,6 +171,12 @@ private fun routeFromSaved(saved: String): Route {
         )
         "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
         "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
+        "artist" -> Route.Artist(
+            parts.getOrElse(1) { "" },
+            parts.getOrElse(2) { "" },
+            parts.getOrElse(3) { "" },
+            parts.getOrElse(4) { "false" }.toBoolean(),
+        )
         "ask" -> Route.Ask
         "lyrics-settings" -> Route.LyricsSettings
         "lyrics-selection" -> Route.LyricsSelection
@@ -243,11 +258,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         backStack = emptyList()
         route = next
     }
+    // Artist page entry: resolve the song's artist (served artistId, or
+    // one exact-name artist search for local/imported songs), then push
+    // Route.Artist through the shared slide/spring nav + predictive back.
+    fun openArtist(song: Song) {
+        vm.resolveArtist(song) { browseId, name, artworkUrl ->
+            navigate(Route.Artist(browseId, name, artworkUrl))
+        }
+    }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var fixtureDiagnostics by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var shareSong by remember { mutableStateOf<Song?>(null) }
     var infoSong by remember { mutableStateOf<Song?>(null) }
     var showOutput by rememberSaveable { mutableStateOf(false) }
@@ -259,6 +283,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureFlameGallery by remember { mutableStateOf(false) }
     var fixtureIsland by rememberSaveable { mutableStateOf(false) }
     var fixtureBlend by rememberSaveable { mutableStateOf(false) }
+    // Debug fixture only (home-rich): fully populated Beranda offline.
+    var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
 
@@ -296,6 +322,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
 
     val fixtureTitle = stringResource(R.string.app_name)
     val fixtureArtist = stringResource(R.string.unknown_artist)
+    val fixtureArtistName = stringResource(R.string.artist_fixture_name)
     fun fixtureSong() = Song(
         id = "euristic-fixture", title = fixtureTitle, artist = fixtureArtist,
         album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
@@ -335,6 +362,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // Clear everything first; the branch below re-opens only
                 // what its own fixture needs.
                 menuSong = null
+                menuPlaylist = null
                 shareSong = null
                 infoSong = null
                 showOutput = false
@@ -345,6 +373,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureFlameStreak = null
                 fixtureFlameGallery = false
                 fixtureBlend = false
+                fixtureHomeRich = false
                 fixtureIsland = false
                 fixtureLyrics = false
                 fixtureDiagnostics = false
@@ -385,6 +414,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     else -> when (fixtureName) {
                     "home" -> goTab(0)
+                    "home-rich", "beranda-kaya" -> {
+                        goTab(0)
+                        fixtureHomeRich = true
+                    }
                     "library", "local" -> goTab(1)
                     "playlist-badges", "imported-playlists" -> {
                         // Provider playlists + connected/synced sync state,
@@ -402,6 +435,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "navbar", "navbar-drag", "navbar-mid-drag" -> { goTab(0); fixtureNavbar = 0.5f }
                     "streak" -> { goTab(0); fixtureStreak = true }
                     "search" -> route = Route.Search()
+                    "artist", "artis" -> route = Route.Artist(
+                        browseId = "fixture-artist",
+                        name = fixtureArtistName,
+                        fixture = true,
+                    )
                     "settings", "language" -> route = Route.Settings
                     "diagnostics", "diagnostik" -> {
                         fixtureDiagnostics = true
@@ -534,6 +572,34 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         route = Route.Main
                         menuSong = vm.playerState.value.current ?: fixtureSong()
                     }
+                    "playlist-context", "playlist-menu" -> {
+                        // Seeded + pinned fixture playlist so the menu
+                        // screenshot shows collage header and both
+                        // "Ada di" checks; idempotent by name.
+                        route = Route.Main
+                        val fixtureName = "Euristic fixture menu playlist"
+                        val existing = vm.library.playlists.value
+                            .firstOrNull { it.name == fixtureName }
+                        val fixturePlaylist = existing ?: vm.library.createPlaylist(
+                            fixtureName, fixtureQueueSongs().take(5),
+                        )
+                        if (!vm.library.isPlaylistPinned(fixturePlaylist.id)) {
+                            vm.library.togglePlaylistPin(fixturePlaylist.id)
+                        }
+                        menuPlaylist = fixturePlaylist
+                    }
+                    "context-drag", "menu-drag" -> {
+                        // Long-press-drag proof: seeded playlist opened as
+                        // a detail list so the KVM script can hold a song
+                        // row, slide into the menu and release on a row.
+                        val fixtureName = "Euristic fixture menu playlist"
+                        val existing = vm.library.playlists.value
+                            .firstOrNull { it.name == fixtureName }
+                        val fixturePlaylist = existing ?: vm.library.createPlaylist(
+                            fixtureName, fixtureQueueSongs().take(5),
+                        )
+                        route = Route.PlaylistDetail(fixturePlaylist.id)
+                    }
                     "share" -> {
                         route = Route.Main
                         shareSong = vm.playerState.value.current ?: fixtureSong()
@@ -600,7 +666,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // menu-open jank: 6-7 simultaneous blur+lens surfaces (navbar bar,
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
-    val overlayOpen = menuSong != null || shareSong != null || infoSong != null ||
+    val overlayOpen = menuSong != null || menuPlaylist != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     val chromeBackdrop = if (overlayOpen) null else backdrop
 
@@ -663,14 +729,22 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         0 -> HomeScreen(
                             vm = vm,
                             onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
+                            onPlaylistMenu = { menuPlaylist = it },
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
                             fixtureStreakSheet = fixtureStreak,
                             fixtureStreak = fixtureFlameStreak,
+                            fixtureHomeRich = fixtureHomeRich,
+                            onOpenBrowseEntry = { entry ->
+                                navigate(
+                                    Route.Artist(entry.id, entry.title, entry.artworkUrl),
+                                )
+                            },
                         )
                         1 -> LibraryScreen(
                             vm = vm,
                             onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
+                            onPlaylistMenu = { menuPlaylist = it },
                             onOpenSongs = { kind, _ -> navigate(Route.SongList(kind)) },
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
@@ -754,12 +828,31 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 }
                 is Route.SongList -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     SongListRoute(vm, currentRoute.kind, bottomPadding,
-                        onBack = { goBack() }, onSongMenu = { menuSong = it })
+                        onBack = { goBack() }, onSongMenu = { menuSong = it },
+                        onArtistClick = { openArtist(it) })
                 }
                 is Route.PlaylistDetail -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     PlaylistRoute(vm, currentRoute.playlistId, bottomPadding,
-                        onBack = { goBack() }, onSongMenu = { menuSong = it })
+                        onBack = { goBack() }, onSongMenu = { menuSong = it },
+                        onPlaylistMenu = { menuPlaylist = it },
+                        onArtistClick = { openArtist(it) })
                 }
+                // Artist hero is full-bleed under the status bar (reference
+                // frame), so no statusBarsPadding wrapper here; the screen
+                // pads its own top bar.
+                is Route.Artist -> ArtistScreen(
+                    vm = vm,
+                    browseId = currentRoute.browseId,
+                    initialName = currentRoute.name,
+                    initialArtworkUrl = currentRoute.artworkUrl,
+                    fixture = currentRoute.fixture,
+                    onBack = { goBack() },
+                    onSongMenu = { menuSong = it },
+                    onOpenArtist = { entry ->
+                        navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
+                    },
+                    bottomPadding = bottomPadding,
+                )
                 is Route.Poster -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     PosterEditorScreen(
                         vm = vm, initialSongs = currentRoute.songs,
@@ -867,6 +960,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             navigate(Route.Ambient)
                         },
                         onSongMenu = { menuSong = it },
+                        onOpenArtist = { song ->
+                            showNowPlaying = false
+                            openArtist(song)
+                        },
                         fixtureLyrics = fixtureLyrics,
                         fixtureVideo = fixtureVideo,
                     )
@@ -955,8 +1052,24 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 navigate(Route.Ambient)
             },
             onShare = { menuSong = null; shareSong = song },
+            onOpenArtist = { menuSong = null; openArtist(song) },
             onPoster = { menuSong = null; navigate(Route.Poster(listOf(song))) },
             onInfo = { menuSong = null; infoSong = song },
+        )
+    }
+    menuPlaylist?.let { playlist ->
+        PlaylistContextMenu(
+            vm = vm, playlist = playlist, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuPlaylist = null },
+            onOpenDetail = {
+                menuPlaylist = null
+                navigate(Route.PlaylistDetail(it.id))
+            },
+            onPoster = { songs ->
+                menuPlaylist = null
+                navigate(Route.Poster(songs))
+            },
         )
     }
     shareSong?.let { song ->
@@ -973,7 +1086,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             vm = vm, backdrop = backdrop,
             onDismiss = { fixtureQueue = null },
             onOpenAmbient = { fixtureQueue = null; navigate(Route.Ambient) },
-            onSongMenu = { menuSong = it },
+            // Overlay menu would sit behind the sheet dialog; close it.
+            onSongMenu = { fixtureQueue = null; menuSong = it },
+            onOpenArtist = { fixtureQueue = null; openArtist(it) },
             initialEditMode = mode == "edit",
             initialClearConfirm = mode == "confirm",
         )
@@ -1018,6 +1133,7 @@ private fun SongListRoute(
     bottomPadding: PaddingValues,
     onBack: () -> Unit,
     onSongMenu: (Song) -> Unit,
+    onArtistClick: (Song) -> Unit = {},
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
@@ -1037,6 +1153,7 @@ private fun SongListRoute(
     SongListScreen(
         title = stringResource(titleRes), songs = songs, vm = vm,
         onBack = onBack, onSongMenu = onSongMenu, bottomPadding = bottomPadding,
+        onArtistClick = onArtistClick,
     )
 }
 
@@ -1047,6 +1164,8 @@ private fun PlaylistRoute(
     bottomPadding: PaddingValues,
     onBack: () -> Unit,
     onSongMenu: (Song) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit = {},
+    onArtistClick: (Song) -> Unit = {},
 ) {
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val playlist: Playlist? = playlists.firstOrNull { it.id == playlistId }
@@ -1058,8 +1177,10 @@ private fun PlaylistRoute(
         title = playlist.name, songs = playlist.songs, vm = vm,
         onBack = onBack,
         onSongMenu = onSongMenu,
+        onPlaylistMenu = onPlaylistMenu,
         playlist = playlist,
         bottomPadding = bottomPadding,
+        onArtistClick = onArtistClick,
     )
 }
 
@@ -1130,7 +1251,7 @@ private fun IslandLeaf(
  * API 31 / without a backdrop, exactly like liquidGlass().
  */
 @Composable
-private fun Modifier.cheapPanelGlass(backdrop: com.kyant.backdrop.Backdrop?): Modifier {
+internal fun Modifier.cheapPanelGlass(backdrop: com.kyant.backdrop.Backdrop?): Modifier {
     if (backdrop == null || !glassEffectsSupported) {
         return liquidGlass(backdrop = null, shape = RoundedRectangle(28.dp), chromatic = false)
     }
@@ -1162,6 +1283,7 @@ fun SongContextMenu(
     onOpenEqualizer: () -> Unit,
     onOpenAmbient: () -> Unit,
     onShare: () -> Unit,
+    onOpenArtist: () -> Unit = {},
     onPoster: () -> Unit,
     onInfo: () -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
@@ -1213,27 +1335,33 @@ fun SongContextMenu(
         label = "contextMenuAlpha",
     )
 
-    androidx.compose.ui.window.Dialog(
+    // In-window overlay, not a Dialog: the long-press-drag touch stream
+    // must survive the menu opening (ContextDrag.kt). Tap-opened menus
+    // keep the right-centred placement; drag-opened ones appear next to
+    // the finger and grow from the touch side.
+    val dragAnchor = LocalContextDrag.current?.anchor
+    val screenHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
+    ContextMenuOverlay(
         onDismissRequest = { requestClose() },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier.fillMaxSize()
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                ) { requestClose() }
-                .padding(12.dp),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
+        scrimAlpha = { panelAlpha.value },
+    ) { placement ->
             Column(
-                Modifier
+                placement
                     .width(332.dp)
                     .graphicsLayer {
                         alpha = panelAlpha.value
                         scaleX = panelScale.value
                         scaleY = panelScale.value
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                        transformOrigin = when {
+                            dragAnchor == null ->
+                                androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                            dragAnchor.y < screenHeightPx / 2f ->
+                                androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                            else ->
+                                androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        }
                     }
                     .cheapPanelGlass(backdrop)
                     .clip(RoundedRectangle(28.dp))
@@ -1247,6 +1375,7 @@ fun SongContextMenu(
                 // Header: artwork + title/artist/album, chevron to info.
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
+                        .contextDragTarget("context_header") { onInfo() }
                         .glassTap { onInfo() }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("context_header"),
@@ -1295,6 +1424,8 @@ fun SongContextMenu(
                 ContextDivider()
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
                     "context_similar") { vm.playSimilar(song); onDismiss() }
+                ContextRow(Icons.Rounded.LibraryMusic, stringResource(R.string.artist_view),
+                    "context_artist") { onOpenArtist() }
                 ContextRow(
                     LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
                     "context_add_playlist",
@@ -1307,6 +1438,10 @@ fun SongContextMenu(
                         items(playlists, key = { it.id }) { playlist ->
                             Row(
                                 Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                    .contextDragTarget("context_playlist_${playlist.id}") {
+                                        vm.addSongsToPlaylist(playlist.id, listOf(song))
+                                        onDismiss()
+                                    }
                                     .glassTap {
                                         vm.addSongsToPlaylist(playlist.id, listOf(song))
                                         onDismiss()
@@ -1363,12 +1498,11 @@ fun SongContextMenu(
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
             }
-        }
     }
 }
 
 @Composable
-private fun ContextDivider() {
+internal fun ContextDivider() {
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
             .size(width = 1.dp, height = 0.7.dp)
@@ -1377,33 +1511,40 @@ private fun ContextDivider() {
 }
 
 @Composable
-private fun ContextMiniAction(
+internal fun ContextMiniAction(
     icon: ImageVector,
     label: String,
     testTag: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(
-        modifier.liquidStretch()
+        modifier.liquidStretch(enabled = enabled)
             .clip(RoundedRectangle(16.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .glassTap { onClick() }
+            .background(Color.White.copy(alpha = if (enabled) 0.07f else 0.03f))
+            .contextDragTarget(testTag, enabled = enabled) { onClick() }
+            .glassTap(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+        Icon(
+            icon, contentDescription = null,
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+            modifier = Modifier.size(21.dp),
+        )
         Spacer(Modifier.size(5.dp))
         Text(
-            label, color = Color.White, style = MaterialTheme.typography.labelSmall,
+            label, color = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+            style = MaterialTheme.typography.labelSmall,
             maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun ContextCheckRow(
+internal fun ContextCheckRow(
     label: String,
     checked: Boolean,
     testTag: String,
@@ -1416,7 +1557,9 @@ private fun ContextCheckRow(
         Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
             .then(
                 if (clickable) {
-                    Modifier.liquidStretch().glassTap { onClick() }
+                    Modifier.liquidStretch()
+                        .contextDragTarget(testTag) { onClick() }
+                        .glassTap { onClick() }
                 } else {
                     Modifier
                 },
@@ -1442,18 +1585,21 @@ private fun ContextCheckRow(
 }
 
 @Composable
-private fun ContextRow(
+internal fun ContextRow(
     icon: ImageVector,
     label: String,
     testTag: String,
     destructive: Boolean = false,
     subtitle: String = "",
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val color = if (destructive) Color(0xFFFF453A) else Color.White
+    val base = if (destructive) Color(0xFFFF453A) else Color.White
+    val color = base.copy(alpha = if (enabled) 1f else 0.35f)
     Row(
-        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
-            .glassTap { onClick() }
+        Modifier.liquidStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .contextDragTarget(testTag, enabled = enabled) { onClick() }
+            .glassTap(enabled = enabled) { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

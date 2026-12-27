@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -225,348 +227,374 @@ fun PosterShareSheet(
         containerColor = Color(0xF2141618),
         modifier = Modifier.testTag("poster_share_sheet"),
     ) {
+        // Cap the sheet height and keep the primary action in a sticky
+        // footer. Without the cap the tall Video tab measures taller
+        // than the screen: the scroll viewport becomes the full content
+        // height (nothing left to scroll) and "Buat video" lands below
+        // the fold, unreachable (KVM 52119674078, screenshot 80f).
+        // Options scroll above the
+        // footer, and Buat/progress/error/ready actions are always
+        // visible on short screens, landscape, and large fonts. Title
+        // and tabs scroll with the options so header+footer can never
+        // squeeze the scroll area to zero or clip the footer.
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                stringResource(R.string.poster_share_title),
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            PosterSegmented(
-                options = listOf(
-                    PosterShareTab.VIDEO to stringResource(R.string.poster_tab_video),
-                    PosterShareTab.MOTION to stringResource(R.string.poster_tab_motion),
-                    PosterShareTab.IMAGE to stringResource(R.string.poster_tab_image),
+                .heightIn(
+                    max = (LocalConfiguration.current.screenHeightDp * 0.92f).dp,
                 ),
-                selected = tab,
-                testTagPrefix = "poster_share_tab",
-                enabled = !busy,
-            ) { value ->
-                tab = value
-                ready = null
-                errorRes = null
-            }
-
-            when (tab) {
-                PosterShareTab.VIDEO -> {
-                    SheetLabel(stringResource(R.string.poster_duration))
-                    PosterSegmented(
-                        options = listOf(8, 10, 12, 15).map { seconds ->
-                            seconds to stringResource(R.string.share_seconds, seconds)
-                        },
-                        selected = durationSec,
-                        testTagPrefix = "poster_duration",
-                        enabled = !busy,
-                    ) { durationSec = it }
-                    SheetLabel(stringResource(R.string.poster_sound))
-                    PosterSegmented(
-                        options = listOf(
-                            true to stringResource(R.string.poster_sound_song),
-                            false to stringResource(R.string.poster_sound_none),
-                        ),
-                        selected = withSound,
-                        testTagPrefix = "poster_sound",
-                        enabled = !busy,
-                    ) { withSound = it }
-                    if (withSound) {
-                        // Song picker chip (artist) + start-from slider
-                        // with the big glass capsule thumb.
-                        Box(
-                            Modifier.liquidStretch(enabled = !busy)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .glassTap(enabled = !busy) {
-                                    songPickerOpen = !songPickerOpen
-                                }
-                                .padding(horizontal = 18.dp, vertical = 12.dp)
-                                .testTag("poster_song_picker"),
-                        ) {
-                            Text(
-                                (selectedSong?.artist?.takeIf { it.isNotBlank() }
-                                    ?: selectedSong?.title.orEmpty()) + "  ⇕",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                            )
-                        }
-                        if (songPickerOpen) {
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .padding(vertical = 6.dp),
+        ) {
+            Column(
+                Modifier.weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    stringResource(R.string.poster_share_title),
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                PosterSegmented(
+                    options = listOf(
+                        PosterShareTab.VIDEO to stringResource(R.string.poster_tab_video),
+                        PosterShareTab.MOTION to stringResource(R.string.poster_tab_motion),
+                        PosterShareTab.IMAGE to stringResource(R.string.poster_tab_image),
+                    ),
+                    selected = tab,
+                    testTagPrefix = "poster_share_tab",
+                    enabled = !busy,
+                ) { value ->
+                    tab = value
+                    ready = null
+                    errorRes = null
+                }
+                when (tab) {
+                    PosterShareTab.VIDEO -> {
+                        SheetLabel(stringResource(R.string.poster_duration))
+                        PosterSegmented(
+                            options = listOf(8, 10, 12, 15).map { seconds ->
+                                seconds to stringResource(R.string.share_seconds, seconds)
+                            },
+                            selected = durationSec,
+                            testTagPrefix = "poster_duration",
+                            enabled = !busy,
+                        ) { durationSec = it }
+                        SheetLabel(stringResource(R.string.poster_sound))
+                        PosterSegmented(
+                            options = listOf(
+                                true to stringResource(R.string.poster_sound_song),
+                                false to stringResource(R.string.poster_sound_none),
+                            ),
+                            selected = withSound,
+                            testTagPrefix = "poster_sound",
+                            enabled = !busy,
+                        ) { withSound = it }
+                        if (withSound) {
+                            // Song picker chip (artist) + start-from slider
+                            // with the big glass capsule thumb.
+                            Box(
+                                Modifier.liquidStretch(enabled = !busy)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .glassTap(enabled = !busy) {
+                                        songPickerOpen = !songPickerOpen
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                                    .testTag("poster_song_picker"),
                             ) {
-                                songs.forEach { song ->
-                                    Text(
-                                        song.title + " · " + song.artist,
-                                        color = if (song.id == selectedSong?.id) {
-                                            Color.White
-                                        } else {
-                                            Color.White.copy(alpha = 0.75f)
-                                        },
-                                        fontWeight = if (song.id == selectedSong?.id) {
-                                            FontWeight.Bold
-                                        } else {
-                                            FontWeight.Normal
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                            .clickable(enabled = !busy) {
-                                                selectedSong = song
-                                                songPickerOpen = false
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                                            .testTag("poster_song_" + song.id.hashCode()),
-                                    )
+                                Text(
+                                    (selectedSong?.artist?.takeIf { it.isNotBlank() }
+                                        ?: selectedSong?.title.orEmpty()) + "  ⇕",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                )
+                            }
+                            if (songPickerOpen) {
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState())
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    songs.forEach { song ->
+                                        Text(
+                                            song.title + " · " + song.artist,
+                                            color = if (song.id == selectedSong?.id) {
+                                                Color.White
+                                            } else {
+                                                Color.White.copy(alpha = 0.75f)
+                                            },
+                                            fontWeight = if (song.id == selectedSong?.id) {
+                                                FontWeight.Bold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clickable(enabled = !busy) {
+                                                    selectedSong = song
+                                                    songPickerOpen = false
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                .testTag("poster_song_" + song.id.hashCode()),
+                                        )
+                                    }
                                 }
                             }
+                            SheetLabel(stringResource(R.string.poster_start_from))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    formatClipTime(startSec.coerceIn(0f, maxStartSec)),
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.testTag("poster_start_value"),
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                val startRange = 0f..maxStartSec.coerceAtLeast(1f)
+                                val startState = rememberSliderState(
+                                    value = startSec.coerceIn(0f, maxStartSec),
+                                    trackRange = startRange,
+                                )
+                                Slider(
+                                    state = startState,
+                                    onValueChange = { startState.value = it; startSec = it },
+                                    enabled = !busy,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.White,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                    ),
+                                    thumb = {
+                                        Box(
+                                            Modifier.size(width = 54.dp, height = 34.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.92f))
+                                                .border(
+                                                    1.dp,
+                                                    Color.White.copy(alpha = 0.6f),
+                                                    RoundedCornerShape(50),
+                                                ),
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                        .testTag("poster_start_slider"),
+                                )
+                            }
                         }
-                        SheetLabel(stringResource(R.string.poster_start_from))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                formatClipTime(startSec.coerceIn(0f, maxStartSec)),
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.testTag("poster_start_value"),
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            val startRange = 0f..maxStartSec.coerceAtLeast(1f)
-                            val startState = rememberSliderState(
-                                value = startSec.coerceIn(0f, maxStartSec),
-                                trackRange = startRange,
-                            )
-                            Slider(
-                                state = startState,
-                                onValueChange = { startState.value = it; startSec = it },
-                                enabled = !busy,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color.White,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                                ),
-                                thumb = {
-                                    Box(
-                                        Modifier.size(width = 54.dp, height = 34.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color.White.copy(alpha = 0.92f))
-                                            .border(
-                                                1.dp,
-                                                Color.White.copy(alpha = 0.6f),
-                                                RoundedCornerShape(50),
-                                            ),
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                                    .testTag("poster_start_slider"),
-                            )
-                        }
+                        SheetLabel(stringResource(R.string.poster_quality))
+                        PosterSegmented(
+                            options = listOf(
+                                ExportPolicy.PosterQuality.P720 to "720p",
+                                ExportPolicy.PosterQuality.P1080 to "1080p",
+                            ),
+                            selected = quality,
+                            testTagPrefix = "poster_quality",
+                            enabled = !busy,
+                        ) { quality = it }
+                        SheetLabel("FPS")
+                        PosterSegmented(
+                            options = listOf(24, 30, 60).map { it to it.toString() },
+                            selected = fps,
+                            testTagPrefix = "poster_fps",
+                            enabled = !busy,
+                        ) { fps = it }
+                        Text(
+                            stringResource(
+                                R.string.poster_summary,
+                                videoSpec.width, videoSpec.height,
+                                videoSpec.fps, durationSec,
+                            ),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 17.sp,
+                            modifier = Modifier.testTag("poster_video_summary"),
+                        )
                     }
-                    SheetLabel(stringResource(R.string.poster_quality))
-                    PosterSegmented(
-                        options = listOf(
-                            ExportPolicy.PosterQuality.P720 to "720p",
-                            ExportPolicy.PosterQuality.P1080 to "1080p",
-                        ),
-                        selected = quality,
-                        testTagPrefix = "poster_quality",
-                        enabled = !busy,
-                    ) { quality = it }
-                    SheetLabel("FPS")
-                    PosterSegmented(
-                        options = listOf(24, 30, 60).map { it to it.toString() },
-                        selected = fps,
-                        testTagPrefix = "poster_fps",
-                        enabled = !busy,
-                    ) { fps = it }
-                    Text(
-                        stringResource(
-                            R.string.poster_summary,
-                            videoSpec.width, videoSpec.height,
-                            videoSpec.fps, durationSec,
-                        ),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 17.sp,
-                        modifier = Modifier.testTag("poster_video_summary"),
-                    )
-                    MakeButton(
-                        text = stringResource(R.string.poster_make_video),
-                        testTag = "poster_make_video",
-                        enabled = !busy,
-                    ) { exportVideo(motion = false) }
+                    PosterShareTab.MOTION -> {
+                        Text(
+                            stringResource(
+                                R.string.poster_summary,
+                                motionSpec.width, motionSpec.height,
+                                motionSpec.fps, (motionSpec.durationMs / 1000).toInt(),
+                            ),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 17.sp,
+                            modifier = Modifier.testTag("poster_motion_summary"),
+                        )
+                    }
+                    PosterShareTab.IMAGE -> {
+                        SheetLabel(stringResource(R.string.poster_format))
+                        PosterSegmented(
+                            options = listOf(
+                                ExportPolicy.PosterImageFormat.PNG to "PNG",
+                                ExportPolicy.PosterImageFormat.JPEG to "JPEG",
+                            ),
+                            selected = imageFormat,
+                            testTagPrefix = "poster_format",
+                            enabled = !busy,
+                        ) { imageFormat = it }
+                        Text(
+                            stringResource(
+                                R.string.poster_image_size,
+                                state.ratio.width, state.ratio.height,
+                                if (state.ratio == PosterRatio.STORY_9_16) {
+                                    "9:16 Story"
+                                } else {
+                                    state.ratio.label
+                                },
+                            ),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 17.sp,
+                            modifier = Modifier.testTag("poster_image_size"),
+                        )
+                    }
                 }
-                PosterShareTab.MOTION -> {
-                    Text(
-                        stringResource(
-                            R.string.poster_summary,
-                            motionSpec.width, motionSpec.height,
-                            motionSpec.fps, (motionSpec.durationMs / 1000).toInt(),
-                        ),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 17.sp,
-                        modifier = Modifier.testTag("poster_motion_summary"),
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (busy) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().testTag("poster_share_progress"),
                     )
-                    MakeButton(
-                        text = stringResource(R.string.poster_make_motion),
-                        testTag = "poster_make_motion",
-                        enabled = !busy,
-                    ) { exportVideo(motion = true) }
+                    Text(
+                        stringResource(R.string.share_exporting, (progress * 100).toInt()),
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                PosterShareTab.IMAGE -> {
-                    SheetLabel(stringResource(R.string.poster_format))
-                    PosterSegmented(
-                        options = listOf(
-                            ExportPolicy.PosterImageFormat.PNG to "PNG",
-                            ExportPolicy.PosterImageFormat.JPEG to "JPEG",
-                        ),
-                        selected = imageFormat,
-                        testTagPrefix = "poster_format",
-                        enabled = !busy,
-                    ) { imageFormat = it }
+                errorRes?.let { res ->
+                    Text(
+                        stringResource(res),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("poster_share_error"),
+                    )
+                }
+
+                val currentReady = ready
+                if (currentReady != null) {
+                    val current = currentReady
                     Text(
                         stringResource(
-                            R.string.poster_image_size,
-                            state.ratio.width, state.ratio.height,
-                            if (state.ratio == PosterRatio.STORY_9_16) {
-                                "9:16 Story"
-                            } else {
-                                state.ratio.label
+                            when (current.tab) {
+                                PosterShareTab.VIDEO -> R.string.poster_video_ready
+                                PosterShareTab.MOTION -> R.string.poster_motion_ready
+                                PosterShareTab.IMAGE -> R.string.poster_image_ready
                             },
                         ),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 17.sp,
-                        modifier = Modifier.testTag("poster_image_size"),
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.testTag("poster_ready"),
                     )
-                    MakeButton(
-                        text = stringResource(R.string.poster_make_image),
-                        testTag = "poster_make_image",
-                        enabled = !busy,
-                    ) { exportImage() }
-                }
-            }
-
-            if (busy) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().testTag("poster_share_progress"),
-                )
-                Text(
-                    stringResource(R.string.share_exporting, (progress * 100).toInt()),
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            errorRes?.let { res ->
-                Text(
-                    stringResource(res),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("poster_share_error"),
-                )
-            }
-
-            ready?.let { current ->
-                Text(
-                    stringResource(
-                        when (current.tab) {
-                            PosterShareTab.VIDEO -> R.string.poster_video_ready
-                            PosterShareTab.MOTION -> R.string.poster_motion_ready
-                            PosterShareTab.IMAGE -> R.string.poster_image_ready
-                        },
-                    ),
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.testTag("poster_ready"),
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Button(
-                        onClick = { shareReady("com.whatsapp") },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black,
-                        ),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.liquidStretch()
-                            .height(54.dp)
-                            .testTag("poster_whatsapp_status"),
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.poster_whatsapp_status),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Button(
-                        onClick = { shareReady("com.whatsapp.w4b") },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            contentColor = Color.White,
-                        ),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.liquidStretch()
-                            .height(54.dp)
-                            .testTag("poster_whatsapp_business"),
-                    ) {
-                        Text(
-                            stringResource(R.string.poster_whatsapp_business),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(Modifier.weight(1f)) {
-                    SecondaryAction(
-                        text = stringResource(R.string.share_save_gallery),
-                        testTag = "poster_ready_save_gallery",
-                        enabled = !busy,
-                    ) {
-                        withGalleryPermission {
-                            scope.launch {
-                                ShareRender.saveToGallery(
-                                    context, current.file, current.video,
-                                ).onSuccess {
-                                    vm.showMessageRes(R.string.share_saved_gallery)
-                                }.onFailure { failure -> fail(failure) }
-                            }
+                        Button(
+                            onClick = { shareReady("com.whatsapp") },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.liquidStretch()
+                                .height(54.dp)
+                                .testTag("poster_whatsapp_status"),
+                        ) {
+                            Text(
+                                stringResource(R.string.poster_whatsapp_status),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Button(
+                            onClick = { shareReady("com.whatsapp.w4b") },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White.copy(alpha = 0.18f),
+                                contentColor = Color.White,
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.liquidStretch()
+                                .height(54.dp)
+                                .testTag("poster_whatsapp_business"),
+                        ) {
+                            Text(
+                                stringResource(R.string.poster_whatsapp_business),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
                         }
                     }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                        SecondaryAction(
+                            text = stringResource(R.string.share_save_gallery),
+                            testTag = "poster_ready_save_gallery",
+                            enabled = !busy,
+                        ) {
+                            withGalleryPermission {
+                                scope.launch {
+                                    ShareRender.saveToGallery(
+                                        context, current.file, current.video,
+                                    ).onSuccess {
+                                        vm.showMessageRes(R.string.share_saved_gallery)
+                                    }.onFailure { failure -> fail(failure) }
+                                }
+                            }
+                        }
+                        }
+                        Box(Modifier.weight(1f)) {
+                        SecondaryAction(
+                            text = stringResource(R.string.poster_share),
+                            testTag = "poster_ready_share",
+                            enabled = !busy,
+                        ) { shareReady(null) }
+                        }
                     }
-                    Box(Modifier.weight(1f)) {
-                    SecondaryAction(
-                        text = stringResource(R.string.poster_share),
-                        testTag = "poster_ready_share",
-                        enabled = !busy,
-                    ) { shareReady(null) }
+                    Text(
+                        stringResource(R.string.poster_make_again),
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.liquidStretch()
+                            .glassTap { ready = null }
+                            .padding(vertical = 8.dp)
+                            .testTag("poster_make_again"),
+                    )
+                } else {
+                    when (tab) {
+                        PosterShareTab.VIDEO -> MakeButton(
+                            text = stringResource(R.string.poster_make_video),
+                            testTag = "poster_make_video",
+                            enabled = !busy,
+                        ) { exportVideo(motion = false) }
+                        PosterShareTab.MOTION -> MakeButton(
+                            text = stringResource(R.string.poster_make_motion),
+                            testTag = "poster_make_motion",
+                            enabled = !busy,
+                        ) { exportVideo(motion = true) }
+                        PosterShareTab.IMAGE -> MakeButton(
+                            text = stringResource(R.string.poster_make_image),
+                            testTag = "poster_make_image",
+                            enabled = !busy,
+                        ) { exportImage() }
                     }
                 }
-                Text(
-                    stringResource(R.string.poster_make_again),
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.liquidStretch()
-                        .glassTap { ready = null }
-                        .padding(vertical = 8.dp)
-                        .testTag("poster_make_again"),
-                )
             }
-            Spacer(Modifier.height(18.dp))
         }
     }
 }

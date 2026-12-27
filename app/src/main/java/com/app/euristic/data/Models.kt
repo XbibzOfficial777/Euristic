@@ -30,6 +30,10 @@ data class Song(
     val isRecommended: Boolean = false,
     /** Seed song title for the "because you played …" reason. */
     val recommendationSeed: String = "",
+    /** InnerTube artist channel browseId (UC…); blank when the source
+     *  did not provide one (local files, imports, legacy saves). The
+     *  artist page resolves it by search only then, never guesses. */
+    val artistId: String = "",
 ) {
     val isLocal: Boolean get() = source != SongSource.YOUTUBE
     fun toJson(): JSONObject = JSONObject()
@@ -38,6 +42,7 @@ data class Song(
         .put("source", source.name).put("localUri", localUri).put("isrc", isrc)
         .put("description", description).put("views", views)
         .put("isRecommended", isRecommended).put("recommendationSeed", recommendationSeed)
+        .put("artistId", artistId)
 
     companion object {
         fun fromJson(o: JSONObject): Song = Song(
@@ -55,6 +60,7 @@ data class Song(
             views = o.optLong("views"),
             isRecommended = o.optBoolean("isRecommended"),
             recommendationSeed = o.optString("recommendationSeed"),
+            artistId = o.optString("artistId"),
         )
     }
 }
