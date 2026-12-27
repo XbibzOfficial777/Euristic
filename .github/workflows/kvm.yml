@@ -1,7 +1,7 @@
 name: KVM emulator test
 
-# Hardware-accelerated emulator verification. API 35 (google_apis
-# x86_64, AGSL liquid glass) is split into three PARALLEL jobs --
+# Hardware-accelerated emulator verification. API 35 (AOSP default
+# x86_64 image, AGSL liquid glass) is split into three PARALLEL jobs --
 # id-ID full fixtures, en-US/zh-CN light locales, and the
 # export/playback/EQ/deep-check tail -- because one job carrying all
 # of it hit the 45 min timeout with a Pixel Launcher ANR and 0-byte
@@ -113,6 +113,7 @@ jobs:
           # id-ID full fixture pass (flame/home-rich/login/context
           # drag incl. View artist/artist page, all structure checks).
           - api-level: 35
+            target: default
             suite: full
             mode: full
             locales: "id-ID"
@@ -121,6 +122,7 @@ jobs:
             timeout: 35
           # en-US + zh-CN light passes (both light, no full repeat).
           - api-level: 35
+            target: default
             suite: light
             mode: full
             locales: "en-US zh-CN"
@@ -129,6 +131,7 @@ jobs:
             timeout: 30
           # Export/playback/EQ/deep-check tail, pinned to id-ID.
           - api-level: 35
+            target: default
             suite: tail
             mode: full
             locales: "id-ID"
@@ -136,6 +139,7 @@ jobs:
             budget: 24
             timeout: 35
           - api-level: 29
+            target: google_apis
             suite: quick
             mode: quick
             locales: "en-US"
@@ -175,7 +179,14 @@ jobs:
           STRICT_UI: ${{ inputs.strict_ui && '1' || '0' }}
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          # API 35 google_apis carries Pixel Launcher + GMS, which ANR
+          # from boot on swiftshader and killed the emulator mid-run
+          # (52186987279 full+tail dead, light screens hidden under the
+          # ANR dialog; ANR already present before install). The app
+          # needs no GMS, and AGSL/liquid-glass is an API-level feature,
+          # so API 35 uses the lean AOSP default image. API 29
+          # google_apis is proven (149 PASS) and stays as-is.
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true

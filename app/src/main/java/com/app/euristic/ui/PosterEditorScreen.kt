@@ -211,8 +211,12 @@ fun PosterEditorScreen(
         dragSnapshot = null
     }
 
+    // LocalReduceMotion (not just the in-app setting): it also covers
+    // system animations-off, which this infinite float would otherwise
+    // ignore and redraw every vsync forever.
+    val reduceMotion = LocalReduceMotion.current
     val floatPhase: androidx.compose.runtime.State<Float> =
-        if (paused || settings.reduceMotion) {
+        if (paused || reduceMotion) {
             remember { mutableFloatStateOf(0f) }
         } else {
             val transition = rememberInfiniteTransition(label = "poster_float")
@@ -451,7 +455,7 @@ fun PosterEditorScreen(
             AnimatedContent(
                 targetState = tool,
                 transitionSpec = {
-                    if (settings.reduceMotion) {
+                    if (reduceMotion) {
                         fadeIn(tween(120)) togetherWith fadeOut(tween(120))
                     } else {
                         (fadeIn(tween(220)) +

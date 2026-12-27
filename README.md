@@ -13,13 +13,13 @@
 Euristic is an **original music app written from scratch** (package
 `com.app.euristic`) with a liquid-glass interface, synced lyrics, playlist
 import, local/FLAC playback, background playback and Android Auto.
-Metrolist and the other projects credited in
-[docs/REFERENCES.md](docs/REFERENCES.md) were feature and design
+Metrolist and the other projects credited under
+[Credits & references](#credits--references) were feature and design
 **references only — not code**. Euristic is not a fork or rebrand.
 
 > **Status:** 1.0.0 is in preparation. Features below describe the intended
 > scope; nothing is claimed tested until green GitHub Actions CI + KVM run
-> IDs are recorded in [docs/QA.md](docs/QA.md) (currently **TBD**).
+> IDs are recorded here (currently **TBD**).
 > Builds, tests, lint and debugging run **only in GitHub Actions**.
 
 ## Screenshots
@@ -92,8 +92,7 @@ and verify with `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 
 Requires Android 8.0 (API 26) or newer. Split APKs carry versionCode
 1001–1004 (base 100 + ABI offset); universal is 1000, so updating between
-split and universal works in the documented direction — see
-[docs/RELEASE.md](docs/RELEASE.md).
+split and universal works in the documented direction.
 
 ## How it is built
 
@@ -110,10 +109,12 @@ compileSdk 37.1, targetSdk 37, minSdk 26.
 
 ## Libraries
 
-Every library/model/font/icon is mapped to a feature and code file in
-[docs/LIBRARIES.md](docs/LIBRARIES.md) — nothing may sit idle (CI audits
-this). Heavy models (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC) and most
-of the 30-font catalog are **on-demand downloads** to keep the APK light.
+Every library/model/font/icon is mapped to a feature and code file —
+nothing may sit idle (CI audits this; the non-import mapping rows the
+audit checks live in
+[scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)).
+Heavy models (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC) and most of
+the 30-font catalog are **on-demand downloads** to keep the APK light.
 Summary: Compose Material 3, Media3, Coil, OkHttp, DataStore, Room3,
 Dagger, protobuf, CameraX + ZXing + libyuv, ONNX Runtime, MaterialKolor,
 Lucide/Simple Icons/Material Symbols, AutoEq data.
@@ -122,13 +123,11 @@ Lucide/Simple Icons/Material Symbols, AutoEq data.
 
 Feature/UX references and data credits (Vivi-music, Metrolist,
 ArchiveTune, Monochrome, AutoEq, InnerTube-style clients, Kurl/Redomi-style
-link resolution, lyrics providers) are listed in
-[docs/REFERENCES.md](docs/REFERENCES.md). Reference does not mean copied
-code.
+link resolution, lyrics providers) are credited here. Reference does
+not mean copied code.
 
 ## License
 
 Euristic's original code is [MIT](LICENSE). Third-party libraries, models,
-fonts and data keep their own licenses — see
-[docs/LIBRARIES.md](docs/LIBRARIES.md) and Settings → Open-source licenses
-in the app.
+fonts and data keep their own licenses — see Settings → Open-source
+licenses in the app.

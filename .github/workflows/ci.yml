@@ -90,7 +90,7 @@ jobs:
 
       # Parser+matcher fixture coverage for YTM/Spotify/Apple import:
       # valid/invalid/private/large/duplicate/missing, progress/cancel,
-      # preview/confirm. Real login is manual-only (docs/QA.md).
+      # preview/confirm. Real login is manual-only.
       - name: Import fixture coverage gate
         run: python3 scripts/ci/import-fixture-gate.py
 
@@ -103,10 +103,14 @@ jobs:
             testDebugUnitTest lintDebug assembleDebug -PabiSplits=false \
             2>&1 | tee ci-out/gradle.log
 
+      # --allow-missing: if an earlier step (audit/import gate) failed
+      # before Gradle ran, there is no gradle.log and the job is already
+      # red; the gate must not add a false second failure. When the
+      # build did run, the log exists and the gate is fully strict.
       - name: Zero-warning gate
         if: always()
         run: |
-          python3 scripts/ci/warning-gate.py ci-out/gradle.log \
+          python3 scripts/ci/warning-gate.py --allow-missing ci-out/gradle.log \
             --lint-xml 'app/build/reports/lint-results-*.xml' \
                        '**/build/reports/lint-results-*.xml'
 

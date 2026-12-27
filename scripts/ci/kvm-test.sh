@@ -78,6 +78,12 @@ SCREEN_SIZE_CACHE=""
 SHOT_FAIL_STREAK=0
 BUDGET_SKIP_RECORDED=0
 EMULATOR_RECOVERY_TRIED=0
+# Set once the emulator is provably dead and recovery failed: every
+# helper below then returns instantly and remaining phases skip with
+# one FAIL record, instead of grinding each fixture through adb
+# timeouts for 20+ minutes (API35 full 52186987279: dead at flame_3,
+# locale phase still burned 1250s, 59 FAIL / 165 WARN of pure noise).
+EMULATOR_DEAD=0
 
 # Bounded adb: default 20 s per call, adb_t <secs> for install/push/
 # monkey/logcat. Without this a single hung screencap or uiautomator
@@ -133,6 +139,7 @@ budget_guard() {
 # consecutive exhausted shots a circuit breaker drops to 1 short
 # attempt so a wedged emulator cannot burn 30 s per screenshot.
 shot() { # name
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local name="$1" file="$OUT_DIR/screenshots/$1.png"
   local attempts=3 timeout_s=12 attempt bytes
   if [[ "$SHOT_FAIL_STREAK" -ge 2 ]] || past_deadline; then
@@ -182,6 +189,11 @@ shot() { # name
 # hierarchy so grep/python callers fail gracefully instead of hanging.
 dump_ui() { # name -> echoes dump path
   local path="$OUT_DIR/dumps/$1.xml" attempt attempts=2
+  if [[ "$EMULATOR_DEAD" == "1" ]]; then
+    printf '<hierarchy></hierarchy>' >"$path"
+    echo "$path"
+    return 0
+  fi
   past_deadline && attempts=1
   for attempt in $(seq 1 "$attempts"); do
     adb_t 10 exec-out uiautomator dump /dev/tty >"$path.raw" 2>/dev/null || true
@@ -220,6 +232,7 @@ PY
 # off-screen center silently misses, so they are skipped here and callers
 # scroll + retry. Returns 1 if no on-screen match.
 tap_match() {
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local dump size w h
   dump="$(dump_ui last)"
   size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
@@ -265,6 +278,7 @@ screen_size() {
 }
 
 tap_rel() { # x-fraction y-fraction
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local size w h
   size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
   adb shell input tap \
@@ -274,6 +288,7 @@ tap_rel() { # x-fraction y-fraction
 }
 
 swipe_rel() { # x1 y1 x2 y2 duration-ms
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local size w h
   size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
   adb shell input swipe \
@@ -353,6 +368,7 @@ foreground_package() {
 
 # Retry: one timed-out pidof under load must not read as process death.
 app_alive() {
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local i
   for i in 1 2 3; do
     adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && return 0
@@ -407,6 +423,7 @@ dismiss_dialogs() {
 }
 
 launch_app() {
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   adb shell am start -W -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 2
 }
@@ -432,9 +449,9 @@ recover_emulator_once() {
   record "emulator-recovery" WARN \
     "emulator unreachable at $1 (get-state/boot_completed); one reconnect attempt (infra)"
   adb_t 15 reconnect >/dev/null 2>&1 || true
-  adb_t 120 wait-for-device >/dev/null 2>&1 || true
+  adb_t 30 wait-for-device >/dev/null 2>&1 || true
   local waited=0
-  while [[ "$waited" -lt 120 ]] && ! emulator_alive; do
+  while [[ "$waited" -lt 30 ]] && ! emulator_alive; do
     sleep 5
     waited=$((waited + 5))
   done
@@ -446,8 +463,9 @@ recover_emulator_once() {
       "emulator back after reconnect at $1; app relaunched, earlier records stand"
     return 0
   fi
+  EMULATOR_DEAD=1
   record "emulator-dead" FAIL \
-    "emulator unreachable at $1 and did not recover (infra); remaining checks cannot pass"
+    "emulator unreachable at $1 and did not recover (infra); remaining phases skipped fast"
   return 1
 }
 
@@ -516,6 +534,9 @@ PY
 fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   local name="$1" path="$2" keywords="$3"
   local max_scrolls="${4:-0}" notap="${5:-}"
+  # Emulator provably dead: emulator-dead FAIL already recorded; do
+  # not burn adb timeouts per remaining fixture.
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 0
   # Budget exhausted: skip instantly (one FAIL record total) instead of
   # grinding through every remaining fixture past the job timeout.
   if past_deadline; then
@@ -743,6 +764,7 @@ record "dynamic-island-overlay" PASS "SYSTEM_ALERT_WINDOW appop: ${overlay_mode:
 phase_end
 
 run_locale() {
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 0
   local locale="$1" depth="${2:-full}"
   echo "locale $locale depth=$depth"
   local tag
@@ -1438,7 +1460,9 @@ else
     need_s=360
     [[ "$depth" == "full" ]] && need_s=720
     phase_begin "locale-$locale-$depth"
-    if budget_guard "locale-$locale" "$need_s"; then
+    if [[ "$EMULATOR_DEAD" == "1" ]]; then
+      record "locale-$locale" FAIL "skipped: emulator dead (infra, see emulator-dead)"
+    elif budget_guard "locale-$locale" "$need_s"; then
       run_locale "$locale" "$depth"
     fi
     phase_end
@@ -1450,6 +1474,7 @@ fi
 # the locales jobs, so the longest fixture job carries no extra load.
 # Measurement problems are WARN, never FAIL; process death still FAILs.
 measure_screen() { # label fixture-path scroll(yes|no)
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 0
   local label="$1" path="$2" scroll="$3"
   adb shell am start -a android.intent.action.VIEW \
     -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
@@ -1555,7 +1580,9 @@ PY
 
 if [[ "$SUITE" != "locales" ]]; then
 phase_begin metrics
-if budget_guard metrics 300; then
+if [[ "$EMULATOR_DEAD" == "1" ]]; then
+  record "metrics" FAIL "skipped: emulator dead (infra, see emulator-dead)"
+elif budget_guard metrics 300; then
   {
     echo "date_utc=$(date -u +%FT%TZ) api=$API_LEVEL suite=$SUITE mode=$MODE package=$PACKAGE"
     echo "model=$(adb_t 8 shell getprop ro.product.model 2>/dev/null | tr -d '\r') build=$(adb_t 8 shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r')"
@@ -1570,7 +1597,9 @@ else
 fi
 phase_end
 phase_begin exports
-if budget_guard exports 540; then
+if [[ "$EMULATOR_DEAD" == "1" ]]; then
+  record "exports" FAIL "skipped: emulator dead (infra, see emulator-dead)"
+elif budget_guard exports 540; then
 # --- poster export fixture: verify produced image file ---------------------
 fixture_screen "80_poster_export" "poster-export" \
   'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
@@ -1585,12 +1614,26 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     poster_saved=1
     break
   fi
-  swipe_rel 0.5 0.8 0.5 0.35 500
+  # Swipe must start ON the editor column, above the floating
+  # mini-player (~y 0.79-0.85) and navbar: the old 0.8 start landed
+  # on the mini-player, whose swipe-up expands Now Playing and leaves
+  # the editor entirely (API29 52186987279: 80b screenshot is Now
+  # Playing, poster_save never found, no EuristicExport log because
+  # the export was never triggered -- not an app/API29 bug).
+  swipe_rel 0.5 0.62 0.5 0.30 500
+  # If a swipe still left the editor, reopen the fixture and retry
+  # instead of scrolling Now Playing for the remaining attempts.
+  poster_dump="$(dump_ui 80_poster_scroll)"
+  if ! grep -q 'poster_screen' "$poster_dump" 2>/dev/null; then
+    adb shell am start -a android.intent.action.VIEW \
+      -d "euristic://fixture/poster-export" -n "$ACTIVITY" >/dev/null 2>&1 || true
+    sleep 2
+  fi
 done
 if [[ "$poster_saved" == "1" ]]; then
   record "poster-export-tap" PASS "tapped poster_save"
 else
-  record "poster-export-tap" WARN "poster_save not reached after scrolling"
+  record "poster-export-tap" FAIL "poster_save not reached after scrolling (export never triggered)"
 fi
 sleep 2
 shot "80b_poster_exported"
@@ -1949,6 +1992,9 @@ adb_t 30 logcat -d -s EuristicExport >"$OUT_DIR/logs/export-logcat.txt" 2>&1 || 
 fi
 phase_end
 phase_begin playback-eq
+if [[ "$EMULATOR_DEAD" == "1" ]]; then
+  record "playback-eq" FAIL "skipped: emulator dead (infra, see emulator-dead)"
+else
 # --- local playback + background + notification ----------------------------
 # The fixture itself starts playback (real EuristicFixture.wav when
 # indexed, fixture song otherwise) and opens Now Playing, so verify the
@@ -2119,10 +2165,12 @@ record "lockscreen-lyrics" WARN "emulator keyguard only; real lockscreen lyrics 
 launch_app
 shot "86_after_unlock"
 
-
+fi
 phase_end
 phase_begin deep
-if budget_guard deep 240; then
+if [[ "$EMULATOR_DEAD" == "1" ]]; then
+  record "deep" FAIL "skipped: emulator dead (infra, see emulator-dead)"
+elif budget_guard deep 240; then
 # --- deep checks v1.1.1: diagnostics, rotation, font scale, offline,
 # --- process death, monkey stress -------------------------------------------
 fixture_screen "88_diagnostics" "diagnostics" 'diagnostics_panel|Diagnostik|Diagnostics|诊断'

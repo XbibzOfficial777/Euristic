@@ -4,12 +4,12 @@
 Rules (user requirement: no library may sit idle):
   * Every [libraries] entry in gradle/libs.versions.toml must be referenced
     from a build file, OR be an on-demand font/model documented in
-    docs/LIBRARIES.md with the marker "on-demand".
+    scripts/ci/library-mapping.md with the marker "on-demand".
   * Every referenced library must have evidence of use: an import in
     Kotlin/Java sources, a resource/manifest reference, or an explicit
-    mapping row in docs/LIBRARIES.md. compileOnly / annotationProcessor /
-    ksp / kapt entries are exempt from the import check only when the docs
-    row states why (annotation, checker, processor, provided runtime).
+    mapping row in scripts/ci/library-mapping.md. compileOnly / annotationProcessor /
+    ksp / kapt entries are exempt from the import check only when the
+    mapping row states why (annotation, checker, processor, provided runtime).
   * Plugins are exempt from imports but must be applied in a build file.
   * Stale coordinates are reported, not silently dropped: the user
     explicitly mandated every Auvalys library be used, including
@@ -183,7 +183,7 @@ def main() -> int:
     source_text = "\n".join(
         p.read_text(encoding="utf-8", errors="replace") for p in sources
     )
-    docs_path = root / "docs/LIBRARIES.md"
+    docs_path = root / "scripts/ci/library-mapping.md"
     docs_text = docs_path.read_text(encoding="utf-8") if docs_path.exists() else ""
     docs_lower = docs_text.lower()
 
@@ -205,7 +205,7 @@ def main() -> int:
         on_demand = in_docs and "on-demand" in docs_lower
         if not configs:
             if on_demand and alias.lower() in docs_lower:
-                rows.append(f"| {alias} | on-demand (docs) | documented |")
+                rows.append(f"| {alias} | on-demand (mapping) | documented |")
             else:
                 errors.append(
                     f"UNUSED catalog entry {alias}: not referenced in any "
@@ -222,15 +222,15 @@ def main() -> int:
         if imported:
             rows.append(f"| {alias} | {','.join(sorted(configs))} | import |")
         elif in_docs and (processor_only or hints or True):
-            # Docs mapping is the contract: LIBRARIES.md must name the
-            # feature + code file for every non-imported dependency.
+            # Mapping row is the contract: library-mapping.md must state
+            # why every non-imported dependency is really used.
             rows.append(f"| {alias} | {','.join(sorted(configs))} | docs mapping |")
             if not hints and not processor_only:
-                print(f"::notice::{alias}: no import hint known; relying on docs mapping")
+                print(f"::notice::{alias}: no import hint known; relying on mapping row")
         else:
             errors.append(
                 f"IDLE {alias} ({','.join(sorted(configs))}): no import found "
-                "and no row in docs/LIBRARIES.md"
+                "and no row in scripts/ci/library-mapping.md"
             )
             rows.append(f"| {alias} | {','.join(sorted(configs))} | IDLE |")
 

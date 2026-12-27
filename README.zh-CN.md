@@ -12,12 +12,12 @@
 
 Euristic 是一款**从零编写的原创音乐应用**（包名 `com.app.euristic`），
 拥有液态玻璃界面、同步歌词、歌单导入、本地/FLAC 播放、后台播放与
-Android Auto。[docs/REFERENCES.md](docs/REFERENCES.md) 中致谢的
+Android Auto。[致谢与参考](#致谢与参考) 中致谢的
 Metrolist 等项目仅为功能与设计**参考——不是代码来源**。Euristic 不是
 任何项目的分支或换皮。
 
 > **状态：** 1.0.0 正在准备中。以下功能为目标范围；在绿色 GitHub
-> Actions CI + KVM 运行 ID 记录到 [docs/QA.md](docs/QA.md) 之前
+> Actions CI + KVM 运行 ID 记录到此处之前
 > （目前为 **TBD**），不声称已测试。构建、测试、lint 与调试**仅在
 > GitHub Actions 中运行**。
 
@@ -85,8 +85,7 @@ Metrolist 等项目仅为功能与设计**参考——不是代码来源**。Eur
 | `Euristic-1.0.0-universal.apk` | 任意设备（下载体积更大） |
 
 需要 Android 8.0（API 26）或更高。分 ABI APK 的 versionCode 为
-1001–1004（基数 100 + ABI 偏移）；通用版为 1000，见
-[docs/RELEASE.md](docs/RELEASE.md)。
+1001–1004（基数 100 + ABI 偏移）；通用版为 1000。
 
 ## 构建方式
 
@@ -103,8 +102,9 @@ compileSdk 37.1、targetSdk 37、minSdk 26。
 
 ## 库
 
-每个库/模型/字体/图标都在 [docs/LIBRARIES.md](docs/LIBRARIES.md) 中
-映射到功能与代码文件——不允许闲置（CI 会审计）。重型模型
+每个库/模型/字体/图标都映射到功能与代码文件——不允许闲置
+（CI 会审计；审计检查的非导入映射行见
+[scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)）。重型模型
 （ONNX MODNet/Real-ESRGAN、Kuromoji IPADIC）与 30 字体目录的大部分
 为**按需下载**，以保持 APK 轻量。
 
@@ -112,11 +112,9 @@ compileSdk 37.1、targetSdk 37、minSdk 26。
 
 功能/UX 参考与数据致谢（Vivi-music、Metrolist、ArchiveTune、
 Monochrome、AutoEq、InnerTube 风格客户端、Kurl/Redomi 风格链接解析、
-歌词提供方）见 [docs/REFERENCES.md](docs/REFERENCES.md)。
-参考不等于复制代码。
+歌词提供方）在此致谢。参考不等于复制代码。
 
 ## 许可证
 
 Euristic 的原创代码采用 [MIT](LICENSE)。第三方库、模型、字体与数据
-保留其各自许可证——见 [docs/LIBRARIES.md](docs/LIBRARIES.md) 与应用内
-设置 → 开源许可证。
+保留其各自许可证——见应用内设置 → 开源许可证。

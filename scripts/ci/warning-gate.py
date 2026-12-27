@@ -54,9 +54,18 @@ def load_allowlist(path: Path) -> list[re.Pattern[str]]:
     return allowed
 
 
-def scan_log(path: Path, allowed: list[re.Pattern[str]]) -> list[str]:
+def scan_log(
+    path: Path, allowed: list[re.Pattern[str]], allow_missing: bool = False
+) -> list[str]:
     hits: list[str] = []
     if not path.exists():
+        if allow_missing:
+            # The build step never ran (an earlier step already failed
+            # the job); a missing log is not a warning. Callers opt in
+            # explicitly -- KVM/release keep the strict missing=fail.
+            print(f"::notice::Log file not found, gate skipped: {path} "
+                  "(build did not run; earlier step already failed)")
+            return []
         print(f"::error::Log file not found: {path}")
         return [f"{path}: <missing log>"]
     for number, line in enumerate(
@@ -101,6 +110,12 @@ def main() -> int:
     parser.add_argument("logs", nargs="*", type=Path)
     parser.add_argument("--lint-xml", nargs="*", default=[])
     parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="skip (notice, not fail) logs that do not exist because "
+             "the build step never ran after an earlier failure",
+    )
+    parser.add_argument(
         "--allowlist",
         type=Path,
         default=Path("scripts/ci/warning-allowlist.txt"),
@@ -110,7 +125,7 @@ def main() -> int:
     allowed = load_allowlist(args.allowlist)
     hits: list[str] = []
     for log in args.logs:
-        hits.extend(scan_log(log, allowed))
+        hits.extend(scan_log(log, allowed, args.allow_missing))
     hits.extend(scan_lint_xml(args.lint_xml))
 
     if hits:

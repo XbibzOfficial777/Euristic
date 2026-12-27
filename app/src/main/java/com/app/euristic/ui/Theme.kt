@@ -159,6 +159,15 @@ fun EuristicTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    // System-wide animations off (animator duration scale 0) is a
+    // reduce-motion signal too: frame-clock loops (streak flame, EQ
+    // bars, poster float) ignore the animator scale, so without this
+    // they redraw every vsync forever on a device/emulator whose user
+    // explicitly disabled animation -- pure CPU/battery burn, and on
+    // swiftshader it saturates the emulator (KVM API35 52186987279:
+    // Pixel Launcher ANR from boot, emulator died at flame/metrics).
+    val systemAnimationsOff = remember(context) { systemAnimatorDisabled(context) }
+    val effectiveReduceMotion = reduceMotion || systemAnimationsOff
     val normalizedSeed = remember(seedColor) { seedColor?.let(::normalizeSeed) }
     val colorScheme: ColorScheme = when {
         normalizedSeed != null -> rememberDynamicColorScheme(
@@ -175,7 +184,7 @@ fun EuristicTheme(
     // live in different subtrees, share it. See ContextDrag.kt.
     val contextDrag = remember { ContextMenuDragState() }
     CompositionLocalProvider(
-        LocalReduceMotion provides reduceMotion,
+        LocalReduceMotion provides effectiveReduceMotion,
         LocalContextDrag provides contextDrag,
     ) {
         MaterialTheme(colorScheme = colorScheme, typography = typography, shapes = EuristicShapes, content = content)

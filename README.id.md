@@ -13,13 +13,13 @@
 Euristic adalah **aplikasi musik original yang ditulis dari nol** (paket
 `com.app.euristic`) dengan antarmuka kaca cair, lirik sinkron, impor
 playlist, pemutaran lokal/FLAC, pemutaran latar, dan Android Auto.
-Metrolist dan proyek lain di [docs/REFERENCES.md](docs/REFERENCES.md)
+Metrolist dan proyek lain di [Kredit & referensi](#kredit--referensi)
 hanyalah **referensi fitur dan desain — bukan kode**. Euristic bukan fork
 atau rebrand.
 
 > **Status:** 1.0.0 sedang disiapkan. Fitur di bawah adalah cakupan yang
 > dituju; belum ada klaim teruji sebelum run ID CI + KVM GitHub Actions
-> yang hijau dicatat di [docs/QA.md](docs/QA.md) (saat ini **TBD**).
+> yang hijau dicatat di sini (saat ini **TBD**).
 > Build, tes, lint, dan debugging hanya berjalan **di GitHub Actions**.
 
 ## Tangkapan layar
@@ -92,8 +92,7 @@ dan verifikasi dengan `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 | `Euristic-1.0.0-universal.apk` | Semua perangkat (unduhan lebih besar) |
 
 Butuh Android 8.0 (API 26) atau lebih baru. APK split memakai versionCode
-1001–1004 (basis 100 + offset ABI); universal 1000 — lihat
-[docs/RELEASE.md](docs/RELEASE.md).
+1001–1004 (basis 100 + offset ABI); universal 1000.
 
 ## Cara build
 
@@ -110,9 +109,10 @@ compileSdk 37.1, targetSdk 37, minSdk 26.
 
 ## Pustaka
 
-Setiap pustaka/model/font/ikon dipetakan ke fitur dan berkas kode di
-[docs/LIBRARIES.md](docs/LIBRARIES.md) — tidak boleh ada yang menganggur
-(CI mengauditnya). Model berat (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC)
+Setiap pustaka/model/font/ikon dipetakan ke fitur dan berkas kode —
+tidak boleh ada yang menganggur (CI mengauditnya; baris mapping
+non-impor yang diperiksa audit ada di
+[scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)). Model berat (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC)
 dan sebagian besar katalog 30 font adalah **unduhan on-demand** agar APK
 tetap ringan.
 
@@ -120,13 +120,11 @@ tetap ringan.
 
 Referensi fitur/UX dan kredit data (Vivi-music, Metrolist, ArchiveTune,
 Monochrome, AutoEq, klien gaya InnerTube, resolusi tautan gaya
-Kurl/Redomi, penyedia lirik) ada di
-[docs/REFERENCES.md](docs/REFERENCES.md). Referensi bukan berarti kode
-disalin.
+Kurl/Redomi, penyedia lirik) dikreditkan di sini. Referensi bukan
+berarti kode disalin.
 
 ## Lisensi
 
 Kode original Euristic berlisensi [MIT](LICENSE). Pustaka, model, font,
 dan data pihak ketiga mempertahankan lisensinya masing-masing — lihat
-[docs/LIBRARIES.md](docs/LIBRARIES.md) dan Pengaturan → Lisensi sumber
-terbuka di aplikasi.
+Pengaturan → Lisensi sumber terbuka di aplikasi.
