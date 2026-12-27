@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -54,6 +55,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +81,7 @@ fun songLink(song: Song): String = when (song.source) {
  * Previews are plain tinted surfaces over the already-loaded artwork --
  * no extra bitmap decode or backdrop blur, so the sheet opens cheap.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -194,6 +197,11 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         // start on screen and the link row scrolls into reach.
         Column(
             Modifier.fillMaxWidth()
+                // Separate dialog window: EuristicRoot's
+                // testTagsAsResourceId does not reach in here, so
+                // share_card/share_video never appeared as resource-id
+                // in uiautomator dumps (KVM 52135140287).
+                .semantics { testTagsAsResourceId = true }
                 .heightIn(
                     max = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.92f).toDp() },
                 )

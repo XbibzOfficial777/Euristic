@@ -8,6 +8,12 @@
 #   MODE       full | quick             (default full; quick = API 26-30
 #                                        liquid-glass fallback pass)
 #   LOCALES    space separated          (default "id-ID en-US zh-CN")
+#   First locale runs the FULL fixture set; later locales run a light
+#   pass (home/navbar/tabs/search/settings/import list/ask/EQ/font/QR/
+#   glass/dark-light/lyrics/now-playing/share/poster editor) so the
+#   API35 job fits <45 min instead of timing out at 60 (52135140287).
+#   Heavy gesture/structure/scroll fixtures are locale-independent and
+#   proven once in the first locale; exports run once after all locales.
 #   STRICT_UI  1 = missing fixture/screen is FAIL instead of WARN
 #
 # Strategy: prefer testTag (resource-id) / contentDescription / visible text
@@ -367,7 +373,8 @@ overlay_mode="$(adb shell appops get "$PACKAGE" SYSTEM_ALERT_WINDOW 2>/dev/null 
 record "dynamic-island-overlay" PASS "SYSTEM_ALERT_WINDOW appop: ${overlay_mode:-default (not forced)}"
 
 run_locale() {
-  local locale="$1"
+  local locale="$1" depth="${2:-full}"
+  echo "locale $locale depth=$depth"
   local tag
   tag="$(echo "$locale" | tr '-' '_')"
   set_locale "$locale"
@@ -406,6 +413,7 @@ run_locale() {
 
   # Navbar lens at rest (rim must read near-white, no rainbow ring).
   shot "${tag}_01b_navbar_idle"
+  if [[ "$depth" == "full" ]]; then
   # Navbar: drag the liquid-glass lens across the bottom bar, both ways,
   # and assert the selected tab actually followed the lens each time.
   swipe_rel 0.18 0.94 0.82 0.94 700
@@ -430,6 +438,7 @@ run_locale() {
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
   fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap
+  fi
   # Streak flame levels/states (debug fixture): one screenshot per level
   # sheet (0/3/10/20/45/75/120 days), at-risk, grey extinguished, and
   # the all-levels gallery. id-ID only; other locales share the layout.
@@ -470,6 +479,7 @@ run_locale() {
       record "gfxinfo:flame-max" WARN "no gfxinfo summary (see logs/gfxinfo-flame-max.txt)"
     fi
   fi
+  if [[ "$depth" == "full" ]]; then
   adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
   for _ in 1 2 3; do swipe_rel 0.5 0.8 0.5 0.35 300; swipe_rel 0.5 0.35 0.5 0.8 300; done
   adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-library.txt" 2>&1 || true
@@ -478,6 +488,7 @@ run_locale() {
   adb shell dumpsys meminfo "$PACKAGE" >"$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>&1 || true
   record "meminfo:$locale" PASS "$(grep -E 'TOTAL PSS|TOTAL RSS' "$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>/dev/null | tr '\n' ';')"
 
+  fi
   # Tabs by label in all three languages (3-tab Beranda/Pustaka/Kamu +
   # search button, or legacy 4-tab): try text, fall back to coordinates.
   local tab_index=0
@@ -559,6 +570,7 @@ run_locale() {
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
   fixture_screen "${tag}_35_accounts_import" "import" \
     'accounts_import_screen|Akun & impor|Accounts & import|账号与导入'
+  if [[ "$depth" == "full" ]]; then
   # Import fixtures per service: the real import screen with the example
   # link prefilled in import_link (scroll: the link field is below the
   # three service cards). No fetch is auto-started, so invalid/private
@@ -593,6 +605,7 @@ run_locale() {
     'import_preview|Pratinjau|Preview|预览|import_matched|import_duplicates' 6 notap
   fixture_screen "${tag}_35i_import_confirm" "import-confirm" \
     'import_save|Simpan sebagai playlist|Save as playlist|保存为播放列表' 6 notap
+  fi
   # Direct login: Sambungkan must open the provider sign-in page itself
   # (Google / Spotify / Apple), no intermediate screen. Host proof comes
   # from the login_host label + EuristicLogin logcat (no credentials).
@@ -603,7 +616,7 @@ run_locale() {
         -d "euristic://fixture/$fixture" -n "$ACTIVITY" >/dev/null 2>&1 || true
       LOGIN_DUMP=""
       for _try in 1 2 3; do
-        sleep 7
+        sleep 5
         LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
         grep -qi "$want_host" "$LOGIN_DUMP" && break
       done
@@ -670,6 +683,7 @@ run_locale() {
 
   # Lyrics: fixture, settings+preview, selection, duet/chat/alignment.
   fixture_screen "${tag}_50_lyrics" "lyrics" 'lirik|lyrics|歌词'
+  if [[ "$depth" == "full" ]]; then
   sleep 2; shot "${tag}_50b_lyrics_word_t2"
   sleep 3; shot "${tag}_50c_lyrics_word_t5"
   fixture_screen "${tag}_50d_lyrics_line" "lyrics-line" 'lirik|lyrics|歌词'
@@ -681,9 +695,11 @@ run_locale() {
   shot "${tag}_54_lyrics_selection"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
 
+  fi
   # Now Playing audio/video, quality badge, up-next; output panel; context.
   fixture_screen "${tag}_60_now_playing_audio" "now-playing" \
     'now_playing|np_audio_video|np_up_next|Audio|音频'
+  if [[ "$depth" == "full" ]]; then
   fixture_screen "${tag}_61_now_playing_video" "now-playing-video" \
     'np_video_surface|np_video|Video|视频'
   fixture_screen "${tag}_62_output_panel" "output" \
@@ -719,6 +735,7 @@ run_locale() {
     'artist_screen|artist_hero|Artis Contoh|Sample Artist|示例艺人|artist_play' 0 notap
   fixture_screen "${tag}_63c_artist_discography" "artist" \
     'artist_discography|Diskografi|Discography|唱片目录|artist_tab_albums' 4 notap
+  fi
   fixture_screen "${tag}_64_share" "share" \
     'share_song_sheet|share_card|share_video|Kirim kartu lagu|Send song card|发送歌曲卡片'
   # Reference sheet: two preview cards + volume toggle + link copy/send.
@@ -736,6 +753,7 @@ run_locale() {
   else
     record "share-sheet-structure:$locale" WARN "missing/extra:$share_missing"
   fi
+  if [[ "$depth" == "full" ]]; then
   # Playlist context menu (reference 2026-12-27): header pill + panel
   # with play/shuffle, queue mini-actions, similar, add-to-playlist,
   # download, Ada di (Pustaka + Disematkan), share, poster, export.
@@ -882,8 +900,10 @@ run_locale() {
   else
     record "playlist-drag:$locale" WARN "no playlist row bounds in library fixture"
   fi
+  fi
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
+  if [[ "$depth" == "full" ]]; then
   # Reference editor (2026-12-27): Susun panel (Gaya siap thumbnails +
   # tap-card hint + Susunan silhouettes) above the 8-icon toolbar.
   # Scroll the tall canvas away, screenshot panel+toolbar, verify tags,
@@ -922,6 +942,8 @@ run_locale() {
     record "poster-layout-tap:$locale" WARN \
       "poster_layout_CIRCLE not on screen after scrolling"
   fi
+  fi
+  if [[ "$depth" == "full" ]]; then
   fixture_screen "${tag}_66_song_info" "song-info" \
     'song_info_sheet|Info lagu|Song info|歌曲信息|statistik|stats'
   fixture_screen "${tag}_67_dynamic_island" "dynamic-island" \
@@ -940,10 +962,17 @@ run_locale() {
   shot "${tag}_74_queue_swipe_remove_undo"
   fixture_screen "${tag}_75_oled_ambient" "ambient" \
     'ambient_screen|ambient_play_pause|ambient_close'
+  fi
 }
 
+locale_first=1
 for locale in $LOCALES; do
-  run_locale "$locale"
+  if [[ "$locale_first" == "1" ]]; then
+    run_locale "$locale" full
+    locale_first=0
+  else
+    run_locale "$locale" light
+  fi
 done
 
 # --- poster export fixture: verify produced image file ---------------------
@@ -1072,7 +1101,7 @@ wait_poster_ready() { # max-seconds
   local waited=0 dump
   while [[ "$waited" -lt "$1" ]]; do
     dump="$(dump_ui poster_ready_wait)"
-    if grep -q "poster_ready" "$dump" 2>/dev/null; then
+    if grep -qE 'poster_ready|Video siap|Video ready|视频已准备好|Foto bergerak siap|Motion photo ready|动态照片已准备好|Gambar siap|Image ready|图片已准备好' "$dump" 2>/dev/null; then
       return 0
     fi
     if grep -q "poster_share_error" "$dump" 2>/dev/null; then
@@ -1091,6 +1120,12 @@ wait_poster_ready() { # max-seconds
 # above the sticky footer, so it scrolls options instead of dragging
 # the sheet or pressing Buat). KVM 52119674078 failed exactly here:
 # poster_make_video/share_video were below the fold and never scrolled to.
+# KVM 52135140287 then proved the deeper cause: ModalBottomSheet is a
+# separate dialog window, so EuristicRoot's testTagsAsResourceId never
+# reached the sheet -- dumps had ZERO sheet resource-ids while "Create
+# video" sat fully on screen in the sticky footer. The sheets now set
+# testTagsAsResourceId on their own root, and every export tap below
+# also matches the localized visible text as a fallback.
 tap_match_scroll() {
   local attempt max="${2:-6}"
   for attempt in $(seq 1 "$max"); do
@@ -1103,7 +1138,7 @@ tap_match_scroll() {
 save_ready_to_gallery() {
   # Ready actions live in the sticky footer now; scroll fallback kept
   # for short/landscape sheets where the footer itself may be tight.
-  if tap_match_scroll 'poster_ready_save_gallery' 6; then
+  if tap_match_scroll 'poster_ready_save_gallery|Simpan ke galeri|Save to gallery|保存到相册' 6; then
     sleep 2
     return 0
   fi
@@ -1145,12 +1180,12 @@ adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-video" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
 # Top-to-bottom so each option is scrolled to once; Buat is sticky.
-tap_match_scroll 'poster_duration_8' || true
-tap_match_scroll 'poster_sound_false' || true
-tap_match_scroll 'poster_quality_p720' || true
-tap_match_scroll 'poster_fps_24' || true
+tap_match_scroll 'poster_duration_8|^8 (s|dtk|秒) *$' || true
+tap_match_scroll 'poster_sound_false|Tanpa suara|No sound|无声' || true
+tap_match_scroll 'poster_quality_p720|^720p *$' || true
+tap_match_scroll 'poster_fps_24|^24 *$' || true
 poster_video_before="$(newest_gallery_file Movies)"
-if tap_match_scroll 'poster_make_video'; then
+if tap_match_scroll 'poster_make_video|Buat video|Create video|制作视频'; then
   record "poster-video-tap" PASS "tapped poster_make_video"
   if wait_poster_ready 240; then
     record "poster-video-ready" PASS "poster_ready shown after export"
@@ -1169,6 +1204,7 @@ if tap_match_scroll 'poster_make_video'; then
   fi
 else
   shot "80f_poster_video_failed"
+  dump_ui "80f_poster_video_failed" >/dev/null
   record "poster-video-tap" FAIL "poster_make_video not reachable after scrolling"
   record "poster-video-ready" FAIL "not attempted: poster_make_video unreachable"
 fi
@@ -1178,7 +1214,7 @@ adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-motion" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
 motion_before="$(newest_gallery_file Movies)"
-if tap_match_scroll 'poster_make_motion'; then
+if tap_match_scroll 'poster_make_motion|Buat foto bergerak|Create motion photo|制作动态照片'; then
   record "poster-motion-tap" PASS "tapped poster_make_motion"
   if wait_poster_ready 180; then
     record "poster-motion-ready" PASS "motion photo export finished"
@@ -1197,6 +1233,7 @@ if tap_match_scroll 'poster_make_motion'; then
   fi
 else
   shot "80g_poster_motion_failed"
+  dump_ui "80g_poster_motion_failed" >/dev/null
   record "poster-motion-tap" FAIL "poster_make_motion not reachable after scrolling"
   record "poster-motion-ready" FAIL "not attempted: poster_make_motion unreachable"
 fi
@@ -1205,9 +1242,9 @@ fi
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/poster-share-image" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
-tap_match_scroll 'poster_format_jpeg' || true
+tap_match_scroll 'poster_format_jpeg|^JPEG *$' || true
 image_before="$(newest_gallery_file Pictures)"
-if tap_match_scroll 'poster_make_image'; then
+if tap_match_scroll 'poster_make_image|Buat gambar|Create image|制作图片'; then
   record "poster-image-tap" PASS "tapped poster_make_image"
   if wait_poster_ready 60; then
     record "poster-image-ready" PASS "JPEG export finished, ready actions shown"
@@ -1235,6 +1272,7 @@ if tap_match_scroll 'poster_make_image'; then
   fi
 else
   shot "80h_poster_image_failed"
+  dump_ui "80h_poster_image_failed" >/dev/null
   record "poster-image-tap" FAIL "poster_make_image not reachable after scrolling"
   record "poster-image-ready" FAIL "not attempted: poster_make_image unreachable"
 fi
@@ -1246,7 +1284,7 @@ adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/share" -n "$ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
 lyric_before="$(adb shell run-as "$PACKAGE" ls -t cache/share 2>/dev/null | tr -d '\r' | grep -E '^euristic_lyrics_[0-9]+\.mp4$' | head -n 1 || true)"
-if tap_match_scroll 'share_video'; then
+if tap_match_scroll 'share_video|Buat video lagu|Make song video|制作歌曲视频'; then
   record "lyric-video-tap" PASS "tapped share_video"
   lyric_waited=0
   lyric_file=""
@@ -1270,6 +1308,7 @@ if tap_match_scroll 'share_video'; then
   fi
 else
   shot "80i_lyric_video_failed"
+  dump_ui "80i_lyric_video_failed" >/dev/null
   record "lyric-video-tap" FAIL "share_video not reachable after scrolling"
   record "lyric-video-file" FAIL "not attempted: share_video unreachable"
 fi
@@ -1286,7 +1325,11 @@ dismiss_dialogs
 # banner (not silent --:--) is the expected, recorded outcome.
 adb shell am start -a android.intent.action.VIEW \
   -d "euristic://fixture/stream-playback" -n "$ACTIVITY" >/dev/null 2>&1 || true
-sleep 25
+# Poll up to 25 s, but stop as soon as the stream resolves.
+for _stream_try in 1 2 3 4 5; do
+  sleep 5
+  adb logcat -d -s EuristicStream 2>/dev/null | grep -q "stream resolved" && break
+done
 dismiss_dialogs
 shot "80_stream_playback"
 STREAM_DUMP="$(dump_ui 80_stream_playback)"

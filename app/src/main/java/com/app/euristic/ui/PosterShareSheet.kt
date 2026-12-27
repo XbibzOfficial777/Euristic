@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +83,7 @@ private data class PosterReady(
  * fallback ladder in ShareRender; failures show a localized reason in
  * the sheet, never a silent no-op.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun PosterShareSheet(
     vm: AppViewModel,
@@ -240,6 +243,13 @@ fun PosterShareSheet(
         // squeeze the scroll area to zero or clip the footer.
         Column(
             Modifier.fillMaxWidth()
+                // ModalBottomSheet is a separate dialog window: the
+                // testTagsAsResourceId on EuristicRoot's Surface does not
+                // reach in here, so without this no testTag in the sheet
+                // appears as resource-id in uiautomator dumps and KVM
+                // could not tap poster_make_* even though the sticky
+                // footer button was fully on screen (KVM 52135140287).
+                .semantics { testTagsAsResourceId = true }
                 .heightIn(
                     max = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.92f).toDp() },
                 ),
