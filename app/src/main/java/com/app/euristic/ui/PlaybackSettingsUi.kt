@@ -58,7 +58,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -195,9 +194,8 @@ fun <T> GlassDropdownRow(
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val windowHeightPx = with(density) {
-        LocalConfiguration.current.screenHeightDp.dp.toPx()
-    }
+    val windowHeightPx =
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
     var open by remember { mutableStateOf(autoOpen) }
     var highlighted by remember { mutableIntStateOf(-1) }
     var rowTopInWindow by remember { mutableStateOf(0f) }
