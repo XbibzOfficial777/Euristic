@@ -148,11 +148,11 @@ private val RingSegments: List<Triple<Float, Float, Color>> = listOf(
 
 private fun playPath(): Path = Path().apply {
     moveTo(136f, 104f)
-    quadraticBezierTo(136f, 76f, 164f, 90f)
+    quadraticTo(136f, 76f, 164f, 90f)
     lineTo(316f, 184f)
-    quadraticBezierTo(344f, 200f, 316f, 218f)
+    quadraticTo(344f, 200f, 316f, 218f)
     lineTo(164f, 314f)
-    quadraticBezierTo(136f, 328f, 136f, 300f)
+    quadraticTo(136f, 328f, 136f, 300f)
     close()
 }
 
