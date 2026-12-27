@@ -78,6 +78,7 @@ Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, pla
 - [ ] Navbar drag, toggle, lirik, island, flame streak, chart count-up hidup tapi hemat baterai; hormati reduce-motion/animator scale.
 - [ ] Tidak ada lompatan layout; animasi tidak memblokir sentuhan; jank check KVM.
 - [ ] Bukti screenshot berurutan transisi utama + daftar timing vs video.
+- [ ] Video referensi gerak user 2026-12-27 17:17 (analisis: hidden_files/video-ref3/ANALISIS-GERAK.md): drag lensa navbar magnifikasi, tombol + morph, Cari+keyboard, Now Playing crossfade artwork antar lagu + warna background mengikuti, double-tap seek "+5 detik", like burst partikel, play/pause morph, pill Audio/Video berikon, transport lirik/prev/play/next/slider. Banner notifikasi putih di video itu notifikasi HP user, abaikan.
 
 ## G. Playlist impor bertanda sumber (permintaan 2026-12-27 16:49)
 - [ ] Playlist YouTube Music/Spotify/Apple Music masuk daftar playlist Euristic di Pustaka sejajar lokal.
