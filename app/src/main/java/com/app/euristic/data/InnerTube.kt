@@ -454,7 +454,7 @@ class InnerTube(
         }
         // Harvest visitorData (cached) so player contexts carry it; bare
         // contexts are bot-gated more aggressively.
-        runCatching { webRemixVersion() }
+        val _ = runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
         for (client in PLAYER_CLIENTS) {
             if (client.name in excludedClients) continue

@@ -500,8 +500,47 @@ fun SearchScreen(
         }
         Spacer(Modifier.height(12.dp))
         when {
-            query.isBlank() ->
-                EmptyState(stringResource(R.string.search_empty_title), stringResource(R.string.search_empty_body))
+            query.isBlank() -> Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(R.string.search_explore),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                val exploreCards = listOf(
+                    Triple(R.string.explore_mood, Color(0xFF0E7C7B), "mood"),
+                    Triple(R.string.explore_charts, Color(0xFFC62828), "top charts"),
+                    Triple(R.string.explore_new, Color(0xFF6A1B9A), "new releases"),
+                    Triple(R.string.explore_heard, Color(0xFF1565C0), "recently played"),
+                )
+                exploreCards.chunked(2).forEach { rowCards ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowCards.forEach { (labelRes, color, searchQuery) ->
+                            Box(
+                                Modifier.weight(1f).height(96.dp)
+                                    .clip(RoundedRectangle(20.dp))
+                                    .background(color)
+                                    .clickable {
+                                        query = searchQuery
+                                        vm.search(searchQuery)
+                                    }
+                                    .padding(14.dp)
+                                    .testTag("explore_" + searchQuery.replace(' ', '_')),
+                            ) {
+                                Text(
+                                    stringResource(labelRes),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             !searching && results.isEmpty() && localResults.isEmpty() ->
                 EmptyState(stringResource(R.string.search_no_results, query), stringResource(R.string.search_empty_body))
             else -> LazyColumn(

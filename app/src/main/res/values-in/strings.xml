@@ -521,4 +521,10 @@
     <string name="backup_now">Cadangkan sekarang</string>
     <string name="restore_from_account">Pulihkan dari cadangan</string>
     <string name="settings_search_hint">Cari di pengaturan</string>
+    <string name="search_explore">Jelajahi</string>
+    <string name="explore_mood">Suasana dan gaya musik</string>
+    <string name="explore_charts">Tangga lagu</string>
+    <string name="explore_new">Rilis baru</string>
+    <string name="explore_heard">Yang sudah kamu dengar</string>
+    <string name="ask_euristic">Tanya Euristic</string>
 </resources>

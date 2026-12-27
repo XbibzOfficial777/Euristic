@@ -521,4 +521,10 @@
     <string name="backup_now">立即备份</string>
     <string name="restore_from_account">从备份恢复</string>
     <string name="settings_search_hint">搜索设置</string>
+    <string name="search_explore">探索</string>
+    <string name="explore_mood">心情与流派</string>
+    <string name="explore_charts">排行榜</string>
+    <string name="explore_new">新发行</string>
+    <string name="explore_heard">你听过的</string>
+    <string name="ask_euristic">问 Euristic</string>
 </resources>

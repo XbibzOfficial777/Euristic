@@ -527,4 +527,10 @@
     <string name="backup_now">Back up now</string>
     <string name="restore_from_account">Restore from backup</string>
     <string name="settings_search_hint">Search settings</string>
+    <string name="search_explore">Explore</string>
+    <string name="explore_mood">Moods and genres</string>
+    <string name="explore_charts">Charts</string>
+    <string name="explore_new">New releases</string>
+    <string name="explore_heard">What you have heard</string>
+    <string name="ask_euristic">Ask Euristic</string>
 </resources>
