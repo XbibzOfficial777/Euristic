@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -485,7 +486,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     beyondViewportPageCount = 1,
                 ) { page ->
                     Box(
-                        Modifier.fillMaxSize().androidx.compose.ui.graphics.graphicsLayer {
+                        Modifier.fillMaxSize().graphicsLayer {
                             val offset = kotlin.math.abs(
                                 (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction,
                             ).coerceIn(0f, 1f)
@@ -900,7 +901,7 @@ fun SongContextMenu(
                 Modifier
                     .width(332.dp)
                     .androidx.compose.ui.draw.alpha(panelAlpha)
-                    .androidx.compose.ui.graphics.graphicsLayer {
+                    .graphicsLayer {
                         scaleX = panelScale
                         scaleY = panelScale
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)

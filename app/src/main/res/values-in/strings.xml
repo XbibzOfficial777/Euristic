@@ -572,4 +572,7 @@
     <string name="library_offline">Tanpa internet</string>
     <string name="library_cached">Lagu di cache</string>
     <string name="library_saved">Yang kamu simpan</string>
+    <string name="lyrics_per_word">per kata</string>
+    <string name="lyrics_per_line">per baris</string>
+    <string name="lyrics_plain_label">polos</string>
 </resources>

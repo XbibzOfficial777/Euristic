@@ -572,4 +572,7 @@
     <string name="library_offline">离线</string>
     <string name="library_cached">缓存歌曲</string>
     <string name="library_saved">你保存的</string>
+    <string name="lyrics_per_word">逐字</string>
+    <string name="lyrics_per_line">逐行</string>
+    <string name="lyrics_plain_label">纯文本</string>
 </resources>

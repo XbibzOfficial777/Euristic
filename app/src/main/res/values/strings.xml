@@ -578,4 +578,7 @@
     <string name="library_offline">Offline</string>
     <string name="library_cached">Cached songs</string>
     <string name="library_saved">Saved by you</string>
+    <string name="lyrics_per_word">per word</string>
+    <string name="lyrics_per_line">per line</string>
+    <string name="lyrics_plain_label">plain</string>
 </resources>

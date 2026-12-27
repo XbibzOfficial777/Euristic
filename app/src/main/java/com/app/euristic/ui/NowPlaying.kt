@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
@@ -646,6 +647,22 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     Column(Modifier.fillMaxSize().testTag("lyrics_view")) {
         // Source is automatic; the Aa button is the only (advanced) override.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val resultForLabel = lyrics
+            if (resultForLabel != null && resultForLabel.attribution.isNotBlank()) {
+                val syncLabel = stringResource(
+                    when (resultForLabel.sync) {
+                        LyricsSync.WORD -> R.string.lyrics_per_word
+                        LyricsSync.LINE -> R.string.lyrics_per_line
+                        LyricsSync.PLAIN -> R.string.lyrics_plain_label
+                    },
+                )
+                Text(
+                    resultForLabel.attribution.substringBefore(" ·") + " · " + syncLabel,
+                    color = Color.White.copy(alpha = 0.55f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 20.dp).testTag("lyrics_source_label"),
+                )
+            }
             Spacer(Modifier.weight(1f))
             Box {
                 TextButton(onClick = { providerMenu = true }, modifier = Modifier.testTag("lyrics_source")) {
@@ -882,7 +899,7 @@ private fun KaraokeLine(
                         color = Color.White,
                         modifier = Modifier.drawWithContent {
                             val w = size.width * fraction
-                            androidx.compose.ui.graphics.drawscope.clipRect(
+                            clipRect(
                                 left = 0f, top = 0f, right = w, bottom = size.height,
                             ) { this@drawWithContent.drawContent() }
                         },
