@@ -390,7 +390,7 @@ fun Modifier.longPressDragMenu(
                             excursionPx = excursion,
                             armExcursionPx = viewConfiguration.touchSlop,
                         ) ?: false
-                        if (changed && state?.highlightedKey != null) {
+                        if (changed && state.highlightedKey != null) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
                     } else {

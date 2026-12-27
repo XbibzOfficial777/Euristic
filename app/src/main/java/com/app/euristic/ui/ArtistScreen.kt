@@ -250,13 +250,15 @@ private fun ArtistTopBar(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "$name\n$url")
                         }
-                        runCatching {
+                        try {
                             context.startActivity(
                                 Intent.createChooser(
                                     send,
                                     context.getString(R.string.artist_share),
                                 ),
                             )
+                        } catch (_: Exception) {
+                            // No activity can handle the intent.
                         }
                     },
                     modifier = Modifier.liquidStretch(maxStretch = 0.06f)
@@ -267,10 +269,12 @@ private fun ArtistTopBar(
                     onClick = {
                         menuOpen = false
                         val url = "https://music.youtube.com/channel/$browseId"
-                        runCatching {
+                        try {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, url.toUri()),
                             )
+                        } catch (_: Exception) {
+                            // No activity can handle the intent.
                         }
                     },
                     modifier = Modifier.liquidStretch(maxStretch = 0.06f)
