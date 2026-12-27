@@ -722,7 +722,7 @@ fun LiquidGlassSwitch(
     val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF3A3A3C)
     Box(
         modifier = modifier
-            .size(width = 64.dp, height = 38.dp)
+            .size(width = 62.dp, height = 40.dp)
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "on" else "off"
@@ -769,8 +769,9 @@ fun LiquidGlassSwitch(
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(34.dp)
+                .align(Alignment.CenterStart)
+                .width(56.dp)
+                .height(32.dp)
                 .clip(Capsule())
                 .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
                 .background(
@@ -782,8 +783,8 @@ fun LiquidGlassSwitch(
         // Oversized glass thumb.
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = (2f + fraction.value * 20f).dp.roundToPx(), y = 0) }
-                .size(width = 42.dp, height = 34.dp)
+                .offset { IntOffset(x = (1f + fraction.value * 19f).dp.roundToPx(), y = 0) }
+                .size(width = 38.dp, height = 36.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.5f
@@ -793,13 +794,12 @@ fun LiquidGlassSwitch(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.98f else 0.72f),
-                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.86f else 0.55f),
+                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.82f else 0.55f),
+                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.55f else 0.35f),
                         ),
                     ),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.65f), Capsule())
-                .border(1.dp, Color.White.copy(alpha = 0.35f), Capsule()),
+                .border(1.dp, Color.White.copy(alpha = 0.8f), Capsule()),
         )
     }
 }

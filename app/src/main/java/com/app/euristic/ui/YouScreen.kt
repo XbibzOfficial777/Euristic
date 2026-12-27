@@ -405,7 +405,7 @@ fun YouScreen(
                     )
                     Spacer(Modifier.width(14.dp))
                     val animatedMinutes by androidx.compose.animation.core.animateIntAsState(
-                        targetValue = todaySummary.minutes,
+                        targetValue = todaySummary.minutes.toInt(),
                         animationSpec = androidx.compose.animation.core.tween(500),
                         label = "todayMinutes",
                     )

@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -900,7 +901,7 @@ fun SongContextMenu(
             Column(
                 Modifier
                     .width(332.dp)
-                    .androidx.compose.ui.draw.alpha(panelAlpha)
+                    .alpha(panelAlpha)
                     .graphicsLayer {
                         scaleX = panelScale
                         scaleY = panelScale
