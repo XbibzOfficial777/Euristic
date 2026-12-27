@@ -1,0 +1,114 @@
+# TASK — Revisi & Improve Euristic
+
+Dicatat 2026-12-27 atas perintah user: "semua buatkan di task md, apa yang perlu direvisi dan apa yang perlu di improve, itu catat semuanya, biar lu ga lupa."
+Sumber: verdict HP user (Redmi Note 13) v1.0.0–v1.1.1, video referensi Auvalys 2m15s, video referensi lirik+editor 62,7s, screenshot-screenshot user, APK Auvalys 5.0.5 (referensi spesifikasi saja).
+Aturan tetap: kode original dari nol (Metrolist/Auvalys/Vivi hanya referensi), branding Euristic, build/test hanya GitHub Actions, test = debug cepat (minify/R8/shrink/kompresi OFF), rilis = semua ON per-ABI+universal signing v2+v3+v4+.idsig, zero warning, jangan sentuh login gh XbibzOfficial777.
+Gate baru: TIDAK rilis sebelum paket screenshot berdampingan (referensi | Euristic) layar utama dikirim ke user sebagai preview dan user bilang lanjut.
+
+Status saat dicatat: v1.1.1 rilis, stream TERBUKTI bunyi di HP user (jalur VISIONOS). UI dinilai user jelek + kaku secara keseluruhan. Target berikutnya v1.1.2 = parity visual + gerak.
+
+## A. Navbar + mini-player (verdict: "navbar nya kok jelek banget")
+- [ ] Bar kaca tebal translusen (Backdrop liquid glass beneran: blur+refraksi konten belakang), bukan pill flat outline tipis.
+- [ ] Lensa oval MENONJOL di atas/bawah bar, tepi refraksi kromatik tebal, specular highlight, magnifikasi ikon+label di bawah lensa.
+- [ ] Proporsi diukur dari frame referensi (tinggi bar, lensa+tonjolan, ikon, label, margin, lingkaran cari, gap mini-player), ditulis di docs/UI-PARITY.md.
+- [ ] Ikon OUTLINE Cupertino: home, not musik, orang, cari. Bukan filled chunky.
+- [ ] Label tab bahasa Indonesia: Beranda/Pustaka/Kamu (sekarang bocor Home/Library/You). en/zh setara.
+- [ ] Drag lensa 1:1 ikut jari + squash/stretch spring, snap, haptic, tap pindah, crossfade konten 200–300ms setelah snap.
+- [ ] Lensa diam tidak menutupi tab tetangga/tombol cari.
+- [ ] Mini-player kapsul kaca rapat di atas navbar: artwork bulat kecil, judul/artis, heart merah, play, next, progress TIPIS (bukan oranye tebal).
+- [ ] 60fps di Redmi Note 13, fallback reduce-motion/perangkat lemah, tidak drain baterai idle.
+- [ ] Screenshot sebelum (crop HP user 16:54) / sesudah berdampingan referensi.
+
+## B. Toggle switch (verdict: "button toggle nya kok gini sih?")
+- [ ] Thumb kapsul KACA menonjol keluar track, translusen, tepi refraksi. Bukan oval putih raksasa memenuhi track.
+- [ ] Track ON hijau terang, OFF abu; proporsi diukur dari frame streak sheet video referensi.
+- [ ] Drag + tap, spring squash 250–350ms, haptic.
+- [ ] Satu komponen global untuk semua switch di app.
+- [ ] Screenshot sebelum/sesudah (streak sheet + pengaturan).
+
+## C. Lirik (verdict: "lyric nya kok kaku banget, jelek bgt" + video referensi lirik)
+- [ ] Background tint artwork SANGAT GELAP + gradient; lirik terbaca di artwork terang/merah (kasus Bleachers). Bukan artwork blur terang full.
+- [ ] Rata KIRI, font besar bold, margin sesuai referensi; baris aktif putih, tetangga abu+blur bertingkat menurut jarak.
+- [ ] Auto-scroll spring halus + crossfade/blur antar baris (bukan lompat). Garis vertikal tipis di kiri.
+- [ ] Word-timed: fill karaoke menyapu per kata mengikuti timing + kata aktif sedikit membesar. Bukan ganti warna oranye kasar.
+- [ ] Sumber lirik OTOMATIS penuh: word-timed → line-synced → plain, cocok judul/artis/durasi, cache per lagu, prefetch lagu berikutnya, provider gagal lanjut sendiri tanpa aksi user.
+- [ ] Label sumber kecil saja ("LrcLib · per kata"); tombol Change source mencolok dibuang (opsi lanjutan di menu/Aa bila perlu).
+- [ ] Bahasa: Lirik/Ganti sumber/Sumber/Setelah ini (sekarang bocor Lyrics/Change source/Source/Up next). en/zh setara.
+- [ ] Transport persis referensi: ikon lirik lingkaran putih aktif, prev, pause besar, next, Aa; badge kualitas tengah; bar Setelah ini + shuffle + repeat putih aktif. Buang baris timer/1x/EQ/download.
+- [ ] Tap baris = seek; scroll manual tidak dilawan (pill baris aktif untuk kembali); dots instrumental.
+- [ ] Semua setting lirik berpengaruh nyata: gaya baris/chat, alignment, duet, ukuran font, spasi, follow, dim, dots, fullscreen, kata di sampul, lockscreen, furigana/romaji, preview langsung.
+- [ ] Pilih multi-baris: kartu abu per baris terpilih, pill "× N baris | Semua | Salin | Bagikan".
+- [ ] Sheet Kirim lirik kaca: Buat gambar / Buat video / Kirim sebagai teks + Batal terpisah.
+- [ ] Editor bagikan lirik berfungsi nyata: Batal | Kembalikan | Kirim; gaya Sorot/Kutipan/Selotip/Pemutar; toolbar Tampilan/Bentuk/Teks/Warna/Baris (+Potongan, toggle Volume di mode video); rasio Status 9:16/Postingan 4:5/Kotak 1:1/Mendatar 16:9; latar Kabut/Sampul/Bening/Warna; Baris disorot + Isi kata; pratinjau video lirik bergerak; watermark Euristic; ekspor gambar/video beneran.
+- [ ] KVM fixture word/line/plain, screenshot beberapa posisi waktu + 3 frame transisi, berdampingan frame video lirik.
+
+## D. Menu konteks (verdict: "nah ini kok jelek gini?")
+- [ ] Panel KACA melayang di kanan, background artwork blur terlihat. Bukan sheet hitam flat full-screen.
+- [ ] Header lagu/artis/album + chevron; Atur suara/Mode ambient/Ke Reff; tiga mini-action sejajar (Putar setelah ini/Selipkan ke antrean/Tambah di akhir); Putar lagu serupa/Masukkan ke playlist/Unduh+subtitle; eyebrow Ada di (Lagu disukai, ✓ Pustaka); Bagikan/Buat poster; ikon di KANAN baris.
+- [ ] Bahasa Indonesia tuntas (sekarang Inggris semua). en/zh setara.
+- [ ] Animasi fade+scale 100–200ms dari titik menu.
+- [ ] Menu artis/playlist sekeluarga sama; buru pola "daftar flat bahasa Inggris" di SEMUA sheet/menu/dialog.
+
+## E. Parity visual semua layar (verdict: "app nya juga jelek", "padahal udh gw kasih referensi nya")
+Proses wajib tiap layar: gambar berdampingan frame referensi | screenshot KVM skala sama → daftar selisih → perbaiki → iterasi. Tidak ada klaim parity tanpa gambar itu. Tabel di docs/UI-PARITY.md.
+- [ ] Beranda (tanggal, Acak, streak, Selera kamu, dst)
+- [ ] Pustaka (search pill, Disematkan, grup, Yang kamu simpan)
+- [ ] Cari (Jelajahi 2×2 warna, Tanya Euristic, riwayat)
+- [ ] Kamu (profil, Titik Temu/Dengar Bersama, hari ini, Tebak Lagu, Pekan ini, Kilas Balik, Pola dengar)
+- [ ] Streak sheet (Obor→Api unggun, statistik, toggle kaca)
+- [ ] Tanya Euristic (on-device, aksi nyata)
+- [ ] Pengaturan (grup rapi, Akun Euristic, Asal musik) + semua sub-layar (Pemutaran, Lirik, Tampilan, Island/widget, Performa, Umum, Data/cache, Diagnostik, Info/lisensi)
+- [ ] Playlist (header kolase, Putar/Acak, segmented, statistik Hangat/dingin/lama, daftar lagu)
+- [ ] Now Playing (full-bleed, Audio/Video, badge, Setelah ini) + output panel + ambient + antrean + info lagu + poster editor
+- [ ] Antrean (Acak/Ulangi, lagu tadi, estimasi jam mulai, edit mode, swipe, dialog kosongkan kaca)
+- [ ] Asal musik: logo provider asli, connect = foto profil asli + nama + chevron, belum = pill putih Sambungkan, tap langsung login Google/Spotify/Apple.
+- [ ] Komponen kaca konsisten: toggle, chip, sheet, dialog, menu, island (tidak menutupi judul), mini-player, navbar.
+- [ ] Ikon outline Cupertino konsisten seluruh app; tipografi/radius/spacing/token warna #0d1114 + kartu #171b1e–#1c2023 + tint artwork.
+- [ ] Audit i18n total: tidak ada teks Inggris bocor di locale id; id/en/zh lengkap, plurals/format benar, screenshot KVM 3 bahasa.
+
+## F. Gerak / anti-kaku (verdict: "app nya masih kaku banget")
+Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, playlist slide 200–300ms, menu kaca 100–200ms, ambient ~500ms, toggle 250–350ms, count-up Kamu ~500ms.
+- [ ] Semua transisi layar spring physics (bukan tween linear), shared-element mini-player→Now Playing, header collapse saat scroll.
+- [ ] Press feedback kartu/baris/tombol/chip + haptic snap/toggle/long-press.
+- [ ] List item masuk/keluar/reorder, swipe antrean berfisika, fling natural.
+- [ ] Navbar drag, toggle, lirik, island, flame streak, chart count-up hidup tapi hemat baterai; hormati reduce-motion/animator scale.
+- [ ] Tidak ada lompatan layout; animasi tidak memblokir sentuhan; jank check KVM.
+- [ ] Bukti screenshot berurutan transisi utama + daftar timing vs video.
+
+## G. Playlist impor bertanda sumber (permintaan 2026-12-27 16:49)
+- [ ] Playlist YouTube Music/Spotify/Apple Music masuk daftar playlist Euristic di Pustaka sejajar lokal.
+- [ ] Badge logo provider + label sumber di kartu/baris + header detail; lokal tanpa badge provider.
+- [ ] Database simpan source + sourcePlaylistId + lastSynced (migrasi Room aman); impor ulang memperbarui, tidak duplikat.
+- [ ] KVM fixture 3 impor + 1 lokal screenshot badge; unit test mapping+dedupe; label id/en/zh.
+
+## H. Playback (sudah bunyi di HP user — jangan regresi)
+- [ ] Jalur client VISIONOS → IOS_PRODUCER → ANDROID_VR → WEB_REMIX auth → ANDROID_MUSIC → IOS → ANDROID + visitor koheren + rotasi sekali saat bot-wall tetap.
+- [ ] Lokal + streaming PLAYING, durasi terisi, background tidak di-kill, notifikasi MediaStyle ikon vektor, audio focus/noisy, restore process death.
+- [ ] Error spesifik berbahasa locale + banner + Coba lagi; Diagnostik per-client tanpa secret tetap.
+- [ ] Fase berikutnya bila perlu: TV_SAMSUNG + solver sig/n ter-cache (kids), BotGuard WebView + WEB_REMIX SABR (premium/age-restricted/eksplisit).
+- [ ] Data saver: cap bitrate metered, artwork, Wi-Fi-only download; kualitas badge dari stream asli.
+
+## I. Fitur yang harus tetap utuh (jangan hilang saat redesign)
+- [ ] Semua library/model/font/ikon Auvalys terpakai nyata, tidak ada nganggur; berat on-demand + cache-managed (ONNX, MODNet, Real-ESRGAN, IPADIC, 30 font).
+- [ ] Impor playlist 3 layanan (link publik + akun connect + QR + share intent), matching, preview sebelum simpan.
+- [ ] Login langsung halaman provider + deteksi sesi + foto profil asli.
+- [ ] Equalizer in-app + AutoEq + tombol equalizer bawaan Android.
+- [ ] Cache management ukuran nyata per kategori + batas + hapus per kategori.
+- [ ] Android Auto, widget, Dynamic Island, lockscreen lirik, Dengar Bersama/Titik Temu (batas server jujur), Tebak Lagu, Kilas Balik, streak, poster editor, share kartu/video/poster/link, backup/restore, Tanya Euristic aksi nyata.
+- [ ] README en default + id + zh-CN, logo di atas, cross-link.
+
+## J. Audit + optimasi lanjutan (dari docs/AUDIT-OPTIMASI.md, belum dikerjakan)
+- [ ] ONNX native split 32-bit (flavor per-ABI) — evaluasi ukuran APK.
+- [ ] Recompose Now Playing tiap frame + 5 permukaan liquid-glass (refactor flow posisi).
+- [ ] LibraryStore transaksi (bukan tulis-ulang snapshot).
+- [ ] Prefetch lagu berikutnya; batas cache dari Settings benar-benar bekerja.
+- [ ] TalkBack switch + aksesibilitas (contentDescription, target sentuh, font besar).
+- [ ] Startup dingin, memori, baterai, jaringan: angka sebelum/sesudah tiap perubahan.
+
+## K. Testing mendalam + rilis
+- [ ] KVM matriks penuh: 3 bahasa, light/dark, rotasi, font besar, process death, offline→online, cache penuh, izin ditolak, back gesture, deep link/share, monkey stress, logcat FATAL/ANR = FAIL.
+- [ ] Unit test regresi tiap bug verdict user.
+- [ ] Zero warning (perbaiki, jangan suppress/skip).
+- [ ] Preview screenshot berdampingan ke user SEBELUM rilis; rilis hanya setelah user bilang lanjut.
+- [ ] Rilis per-ABI+universal, R8/minify/shrink/kompresi ON, signing v2+v3+v4+.idsig, SHA256SUMS, verifikasi asset + apksigner.
+- [ ] Laporan jujur: yang terbukti, yang belum (login asli, Android Auto head unit, lockscreen), screenshot HP user = ground truth.
