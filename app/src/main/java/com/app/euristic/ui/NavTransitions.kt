@@ -4,7 +4,6 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -78,19 +77,16 @@ fun <T> AnimatedDetailNav(
                 reduceMotion ->
                     (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).apply {
                         targetContentZIndex = if (isForward) 1f else 0f
-                        sizeTransform = SizeTransform(clip = false)
                     }
                 isForward ->
                     (slideInHorizontally(slide) { it } + fadeIn(tween(180)) togetherWith
                         slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(160))).apply {
                         targetContentZIndex = 1f
-                        sizeTransform = SizeTransform(clip = false)
                     }
                 else ->
                     (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(160)) togetherWith
                         slideOutHorizontally(slide) { it } + fadeOut(tween(180))).apply {
                         targetContentZIndex = 0f
-                        sizeTransform = SizeTransform(clip = false)
                     }
             }
         },

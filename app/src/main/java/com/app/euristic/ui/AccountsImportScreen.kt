@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1249,7 +1250,7 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
                 contentDescription = null,
                 modifier = Modifier.weight(1f).height(96.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .androidx.compose.ui.graphics.graphicsLayer {
+                    .graphicsLayer {
                         scaleX = scaleState.value
                         scaleY = scaleState.value
                     },

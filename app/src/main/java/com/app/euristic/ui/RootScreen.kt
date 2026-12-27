@@ -872,7 +872,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(
-                    horizontal = 16.dp,
+                    start = 16.dp, end = 16.dp,
                     // Now Playing open: sit at the very bottom, below the
                     // lyrics area, not floating over it at 190dp. Else
                     // clear the mini-player + navbar (or navbar alone).

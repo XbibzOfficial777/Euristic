@@ -1957,7 +1957,7 @@ fun StreakFlame(
             ),
         )
         // Inner fire + pale core, counter-scaled against the flicker.
-        val coreScale = 0.46f + (flicker - 1f) * 0.6f
+        val coreScale = 0.46f + (flickerState.value - 1f) * 0.6f
         drawPath(
             flamePath(coreScale, 0.56f, 0.02f),
             Brush.verticalGradient(

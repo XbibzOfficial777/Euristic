@@ -2130,7 +2130,7 @@ private fun QueueRow(
                         // Swipe performs the opposite of the current
                         // state: filled = will like, outline = will unlike.
                         isFavorite ->
-                            androidx.compose.material.icons.rounded.FavoriteBorder
+                            androidx.compose.material.icons.outlined.FavoriteBorder
                         else -> Icons.Rounded.Favorite
                     },
                     contentDescription = stringResource(
