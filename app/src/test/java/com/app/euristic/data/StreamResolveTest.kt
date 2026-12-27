@@ -204,7 +204,7 @@ class StreamResolveTest {
     fun `average bitrate is the real rate for picking and badge`() {
         val json = playerJson(
             """
-            {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\\"", "bitrate": 160000,
+            {"itag": 251, "mimeType": "audio/webm; codecs=opus", "bitrate": 160000,
              "averageBitrate": 131000,
              "url": "https://example.invalid/a251", "contentLength": "1000",
              "audioSampleRate": "48000"},
@@ -225,9 +225,9 @@ class StreamResolveTest {
     fun `equal bitrate prefers opus and distance tie prefers higher`() {
         val json = playerJson(
             """
-            {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\\"", "bitrate": 128000,
+            {"itag": 140, "mimeType": "audio/mp4; codecs=mp4a.40.2", "bitrate": 128000,
              "url": "https://example.invalid/a140", "contentLength": "1000"},
-            {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\\"", "bitrate": 128000,
+            {"itag": 251, "mimeType": "audio/webm; codecs=opus", "bitrate": 128000,
              "url": "https://example.invalid/a251", "contentLength": "1000"}
             """.trimIndent(),
         )
