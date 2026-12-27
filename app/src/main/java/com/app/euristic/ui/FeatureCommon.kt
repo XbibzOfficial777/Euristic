@@ -210,9 +210,9 @@ internal fun EuristicSlider(
             )
         },
         track = { sliderState ->
-            val fraction = if (sliderState.valueRange.endInclusive > sliderState.valueRange.start) {
-                (sliderState.value - sliderState.valueRange.start) /
-                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+            val fraction = if (valueRange.endInclusive > valueRange.start) {
+                (sliderState.value - valueRange.start) /
+                    (valueRange.endInclusive - valueRange.start)
             } else {
                 0f
             }
