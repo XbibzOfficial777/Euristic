@@ -48,6 +48,45 @@ object SettingsProtoSerializer : Serializer<SettingsProto> {
 
 enum class DataSaverMode { AUTO, ON, OFF }
 
+/** Quality preset card (Pemutaran referensi 2026-12-28). OTOMATIS picks
+ *  by network, KUSTOM uses the per-network choices below. */
+enum class QualityPreset { OTOMATIS, HEMAT, SEIMBANG, JERNIH, HI_FI, KUSTOM }
+
+/** Per-network streaming choice. [targetBps] is a target: the nearest
+ *  real YTM format wins and the badge shows its true bitrate. OTOMATIS
+ *  resolves by network type/metered (see QualityPolicy). No lossless
+ *  entry: YTM audio formats are AAC/Opus; FLAC only comes from local
+ *  files, never relabelled. */
+enum class NetworkQuality(val targetBps: Int) {
+    OTOMATIS(0),
+    HEMAT_DATA(50_000),
+    SEDANG(70_000),
+    TINGGI(160_000),
+    HI_FI_256(256_000),
+    HI_FI_320(320_000),
+    ;
+    val targetKbps: Int get() = targetBps / 1000
+}
+
+/** Output precision request. FLOAT32 enables Media3 float output; the
+ *  final DAC conversion is the device's, stated honestly in the UI. */
+enum class PlaybackPrecision { BIT16, FLOAT32 }
+
+/** Loudness target; ORIGINAL = per-song level untouched. Others are
+ *  LUFS targets applied from the source loudness data when present. */
+enum class LoudnessMode(val targetLufs: Int?) {
+    ORIGINAL(null), STANDARD(-16), QUIET(-20), NIGHT(-23),
+}
+
+enum class ShuffleOrderMode { SMART, PLAIN }
+enum class QueuedSongAction { MOVE, ADD_AGAIN }
+enum class BetweenSongs { INSTANT, TIGHT, BLEND }
+enum class AppOpenAction { RESUME_QUEUE, WAIT }
+enum class BluetoothAction { WAIT, PLAY }
+enum class QueueEndAction { SIMILAR, STOP }
+enum class OtherAppAudio { KEEP_PLAYING, PAUSE }
+enum class AppClosedAction { KEEP_PLAYING, STOP }
+
 /**
  * Audio bitrate tier: a *target*, not a cap. Format picking chooses the
  * available stream nearest to [targetBps] (see StreamQuality.pickIndex),
@@ -138,6 +177,21 @@ data class EuristicSettings(
     val dynamicIsland: Boolean = true,
     val videoEnabled: Boolean = false,
     val shareVolume: Boolean = false,
+    // --- Pengaturan Pemutaran (referensi video 2026-12-28) ---
+    val qualityPreset: QualityPreset = QualityPreset.JERNIH,
+    val wifiQuality: NetworkQuality = NetworkQuality.TINGGI,
+    val cellularQuality: NetworkQuality = NetworkQuality.TINGGI,
+    val betweenSongs: BetweenSongs = BetweenSongs.INSTANT,
+    val queuedSongAction: QueuedSongAction = QueuedSongAction.MOVE,
+    val shuffleOrderMode: ShuffleOrderMode = ShuffleOrderMode.SMART,
+    val playbackPrecision: PlaybackPrecision = PlaybackPrecision.BIT16,
+    val loudnessMode: LoudnessMode = LoudnessMode.ORIGINAL,
+    val preferUsbDac: Boolean = false,
+    val appOpenAction: AppOpenAction = AppOpenAction.RESUME_QUEUE,
+    val bluetoothAction: BluetoothAction = BluetoothAction.WAIT,
+    val queueEndAction: QueueEndAction = QueueEndAction.SIMILAR,
+    val otherAppAudio: OtherAppAudio = OtherAppAudio.KEEP_PLAYING,
+    val appClosedAction: AppClosedAction = AppClosedAction.KEEP_PLAYING,
 ) {
     /** EQ band gains (millibels) parsed from [eqBandsCsv]; empty = flat. */
     val eqBandsMb: List<Int>
@@ -194,6 +248,9 @@ data class EuristicSettings(
         .build()
 }
 
+internal inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =
+    enumValues<T>().firstOrNull { it.name == name } ?: fallback
+
 class SettingsStore(private val context: Context) {
     private val mutex = Mutex()
 
@@ -246,6 +303,20 @@ class SettingsStore(private val context: Context) {
         val videoEnabled = booleanPreferencesKey("video_enabled")
         val shareVolume = booleanPreferencesKey("share_volume")
         val uiParityV11 = booleanPreferencesKey("ui_parity_v11")
+        val qualityPreset = stringPreferencesKey("quality_preset")
+        val wifiQuality = stringPreferencesKey("wifi_quality")
+        val cellularQuality = stringPreferencesKey("cellular_quality")
+        val betweenSongs = stringPreferencesKey("between_songs")
+        val queuedSongAction = stringPreferencesKey("queued_song_action")
+        val shuffleOrderMode = stringPreferencesKey("shuffle_order_mode")
+        val playbackPrecision = stringPreferencesKey("playback_precision")
+        val loudnessMode = stringPreferencesKey("loudness_mode")
+        val preferUsbDac = booleanPreferencesKey("prefer_usb_dac")
+        val appOpenAction = stringPreferencesKey("app_open_action")
+        val bluetoothAction = stringPreferencesKey("bluetooth_action")
+        val queueEndAction = stringPreferencesKey("queue_end_action")
+        val otherAppAudio = stringPreferencesKey("other_app_audio")
+        val appClosedAction = stringPreferencesKey("app_closed_action")
     }
 
     val settings: Flow<EuristicSettings> = context.dataStore.data
@@ -319,6 +390,28 @@ class SettingsStore(private val context: Context) {
         dynamicIsland = this[Keys.dynamicIsland] ?: true,
         videoEnabled = this[Keys.videoEnabled] ?: false,
         shareVolume = this[Keys.shareVolume] ?: false,
+        qualityPreset = enumOr(this[Keys.qualityPreset], QualityPreset.JERNIH),
+        wifiQuality = enumOr(this[Keys.wifiQuality], NetworkQuality.TINGGI),
+        cellularQuality = enumOr(this[Keys.cellularQuality], NetworkQuality.TINGGI),
+        betweenSongs = enumOr(
+            this[Keys.betweenSongs],
+            if ((this[Keys.crossfadeSeconds] ?: 0) > 0) BetweenSongs.BLEND
+            else BetweenSongs.INSTANT,
+        ),
+        queuedSongAction = enumOr(this[Keys.queuedSongAction], QueuedSongAction.MOVE),
+        shuffleOrderMode = enumOr(this[Keys.shuffleOrderMode], ShuffleOrderMode.SMART),
+        playbackPrecision = enumOr(this[Keys.playbackPrecision], PlaybackPrecision.BIT16),
+        loudnessMode = enumOr(this[Keys.loudnessMode], LoudnessMode.ORIGINAL),
+        preferUsbDac = this[Keys.preferUsbDac] ?: false,
+        appOpenAction = enumOr(this[Keys.appOpenAction], AppOpenAction.RESUME_QUEUE),
+        bluetoothAction = enumOr(this[Keys.bluetoothAction], BluetoothAction.WAIT),
+        queueEndAction = enumOr(
+            this[Keys.queueEndAction],
+            if (this[Keys.autoplayRecommendations] ?: true) QueueEndAction.SIMILAR
+            else QueueEndAction.STOP,
+        ),
+        otherAppAudio = enumOr(this[Keys.otherAppAudio], OtherAppAudio.KEEP_PLAYING),
+        appClosedAction = enumOr(this[Keys.appClosedAction], AppClosedAction.KEEP_PLAYING),
         )
     }
 
@@ -332,7 +425,24 @@ class SettingsStore(private val context: Context) {
     suspend fun update(transform: (EuristicSettings) -> EuristicSettings, current: EuristicSettings) {
         mutex.withLock {
             val latest = settings.first()
-            val next = transform(latest)
+            val raw = transform(latest)
+            // autoplayRecommendations (legacy) and queueEndAction are two
+            // views of one choice: whichever the caller changed wins.
+            val next = when {
+                raw.autoplayRecommendations != latest.autoplayRecommendations &&
+                    raw.queueEndAction == latest.queueEndAction -> raw.copy(
+                    queueEndAction = if (raw.autoplayRecommendations) {
+                        QueueEndAction.SIMILAR
+                    } else {
+                        QueueEndAction.STOP
+                    },
+                )
+                raw.queueEndAction != latest.queueEndAction -> raw.copy(
+                    autoplayRecommendations =
+                        raw.queueEndAction == QueueEndAction.SIMILAR,
+                )
+                else -> raw
+            }
             context.dataStore.edit { p ->
                 p[Keys.uiParityV11] = true
                 p[Keys.dynamicColor] = next.dynamicColor
@@ -382,6 +492,23 @@ class SettingsStore(private val context: Context) {
                 p[Keys.dynamicIsland] = next.dynamicIsland
                 p[Keys.videoEnabled] = next.videoEnabled
                 p[Keys.shareVolume] = next.shareVolume
+                p[Keys.qualityPreset] = next.qualityPreset.name
+                p[Keys.wifiQuality] = next.wifiQuality.name
+                p[Keys.cellularQuality] = next.cellularQuality.name
+                p[Keys.betweenSongs] = next.betweenSongs.name
+                p[Keys.queuedSongAction] = next.queuedSongAction.name
+                p[Keys.shuffleOrderMode] = next.shuffleOrderMode.name
+                p[Keys.playbackPrecision] = next.playbackPrecision.name
+                p[Keys.loudnessMode] = next.loudnessMode.name
+                p[Keys.preferUsbDac] = next.preferUsbDac
+                p[Keys.appOpenAction] = next.appOpenAction.name
+                p[Keys.bluetoothAction] = next.bluetoothAction.name
+                p[Keys.queueEndAction] = next.queueEndAction.name
+                // Keep the legacy autoplay flag in sync with queue-end.
+                p[Keys.autoplayRecommendations] =
+                    next.queueEndAction == QueueEndAction.SIMILAR
+                p[Keys.otherAppAudio] = next.otherAppAudio.name
+                p[Keys.appClosedAction] = next.appClosedAction.name
             }
             context.settingsProtoStore.updateData { next.toProto() }
         }

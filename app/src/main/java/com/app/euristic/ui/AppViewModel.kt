@@ -91,10 +91,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val player = PlayerController(appContext, innerTube) {
-        DataSaverPolicy.streamingRequest(
-            settings.value.dataSaver,
+        DataSaverPolicy.qualityRequest(
+            settings.value,
             appContext.isMeteredNetwork(),
-            settings.value.audioQuality,
+            appContext.isWifi(),
         )
     }
     val playerState: StateFlow<PlayerState> = player.state

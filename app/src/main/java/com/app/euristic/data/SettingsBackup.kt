@@ -64,6 +64,20 @@ object SettingsBackup {
         .put("dynamicIsland", s.dynamicIsland)
         .put("videoEnabled", s.videoEnabled)
         .put("shareVolume", s.shareVolume)
+        .put("qualityPreset", s.qualityPreset.name)
+        .put("wifiQuality", s.wifiQuality.name)
+        .put("cellularQuality", s.cellularQuality.name)
+        .put("betweenSongs", s.betweenSongs.name)
+        .put("queuedSongAction", s.queuedSongAction.name)
+        .put("shuffleOrderMode", s.shuffleOrderMode.name)
+        .put("playbackPrecision", s.playbackPrecision.name)
+        .put("loudnessMode", s.loudnessMode.name)
+        .put("preferUsbDac", s.preferUsbDac)
+        .put("appOpenAction", s.appOpenAction.name)
+        .put("bluetoothAction", s.bluetoothAction.name)
+        .put("queueEndAction", s.queueEndAction.name)
+        .put("otherAppAudio", s.otherAppAudio.name)
+        .put("appClosedAction", s.appClosedAction.name)
 
     /** Merge [json] over [base]; never throws on malformed values. */
     fun fromJson(json: JSONObject, base: EuristicSettings): EuristicSettings {
@@ -162,6 +176,20 @@ object SettingsBackup {
             dynamicIsland = bool("dynamicIsland", base.dynamicIsland),
             videoEnabled = bool("videoEnabled", base.videoEnabled),
             shareVolume = bool("shareVolume", base.shareVolume),
+            qualityPreset = enumOr(str("qualityPreset", ""), base.qualityPreset),
+            wifiQuality = enumOr(str("wifiQuality", ""), base.wifiQuality),
+            cellularQuality = enumOr(str("cellularQuality", ""), base.cellularQuality),
+            betweenSongs = enumOr(str("betweenSongs", ""), base.betweenSongs),
+            queuedSongAction = enumOr(str("queuedSongAction", ""), base.queuedSongAction),
+            shuffleOrderMode = enumOr(str("shuffleOrderMode", ""), base.shuffleOrderMode),
+            playbackPrecision = enumOr(str("playbackPrecision", ""), base.playbackPrecision),
+            loudnessMode = enumOr(str("loudnessMode", ""), base.loudnessMode),
+            preferUsbDac = bool("preferUsbDac", base.preferUsbDac),
+            appOpenAction = enumOr(str("appOpenAction", ""), base.appOpenAction),
+            bluetoothAction = enumOr(str("bluetoothAction", ""), base.bluetoothAction),
+            queueEndAction = enumOr(str("queueEndAction", ""), base.queueEndAction),
+            otherAppAudio = enumOr(str("otherAppAudio", ""), base.otherAppAudio),
+            appClosedAction = enumOr(str("appClosedAction", ""), base.appClosedAction),
         )
     }
 }

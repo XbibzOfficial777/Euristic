@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +33,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +58,19 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
+import com.app.euristic.data.AppClosedAction
+import com.app.euristic.data.AppOpenAction
 import com.app.euristic.data.AudioQualityPref
+import com.app.euristic.data.BetweenSongs
+import com.app.euristic.data.BluetoothAction
+import com.app.euristic.data.LoudnessMode
+import com.app.euristic.data.NetworkQuality
+import com.app.euristic.data.OtherAppAudio
+import com.app.euristic.data.PlaybackPrecision
+import com.app.euristic.data.QualityPreset
+import com.app.euristic.data.QueueEndAction
+import com.app.euristic.data.QueuedSongAction
+import com.app.euristic.data.ShuffleOrderMode
 import com.app.euristic.data.DataSaverMode
 import com.app.euristic.data.InnerTube
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
@@ -69,6 +81,22 @@ import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
 import compose.icons.simpleicons.Youtubemusic
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Wifi
 import compose.icons.lucideicons.Activity
 import compose.icons.lucideicons.Database
 import compose.icons.lucideicons.Download
@@ -76,6 +104,7 @@ import compose.icons.lucideicons.Gauge
 import compose.icons.lucideicons.Image
 import compose.icons.lucideicons.Info
 import compose.icons.lucideicons.Languages
+import compose.icons.lucideicons.ListMusic
 import compose.icons.lucideicons.Moon
 import compose.icons.lucideicons.Music
 import compose.icons.lucideicons.Palette
@@ -295,6 +324,8 @@ fun SettingsScreen(
         { onNavigate(SettingsEntry.ACCOUNTS) },
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     initialSection: String? = null,
+    /** KVM screenshot fixture name (settings-playback, -dropdown, …). */
+    fixture: String? = null,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -306,6 +337,17 @@ fun SettingsScreen(
     // push/pop transition instead of sharing one list offset.
     val indexListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // KVM fixtures: land on the playback band the screenshot must show.
+    androidx.compose.runtime.LaunchedEffect(fixture) {
+        val target = when (fixture) {
+            "settings-playback-bottom" -> 8
+            "settings-toggle-on", "settings-toggle-off" -> 5
+            else -> null
+        }
+        if (target != null) {
+            runCatching { sectionListState.scrollToItem(target) }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -418,14 +460,26 @@ fun SettingsScreen(
         if (shownSection == null) {
             item {
                 var settingsQuery by rememberSaveable { mutableStateOf("") }
+                // Real search over sections AND their rows: tapping a
+                // result opens the owning section.
                 val sectionNames = listOf(
                     "playback" to stringResource(R.string.sec_playback),
+                    "playback" to stringResource(R.string.pb_quality),
+                    "playback" to stringResource(R.string.pb_between),
+                    "playback" to stringResource(R.string.pb_shuffle_order),
+                    "playback" to stringResource(R.string.pb_loudness),
+                    "playback" to stringResource(R.string.pb_precision),
+                    "playback" to stringResource(R.string.pb_usb_dac),
+                    "playback" to stringResource(R.string.pb_sleep_timer),
+                    "playback" to stringResource(R.string.pb_sound_shape),
                     "lyrics" to stringResource(R.string.sec_lyrics),
                     "appearance" to stringResource(R.string.sec_appearance),
                     "island" to stringResource(R.string.sec_island_widget),
                     "performance" to stringResource(R.string.sec_performance),
                     "general" to stringResource(R.string.sec_general),
+                    "general" to stringResource(R.string.settings_language),
                     "data" to stringResource(R.string.sec_data_short),
+                    "data" to stringResource(R.string.settings_backup),
                     "diagnostics" to stringResource(R.string.sec_diagnostics),
                 )
                 Column {
@@ -454,12 +508,24 @@ fun SettingsScreen(
                         ),
                     )
                     if (settingsQuery.isNotBlank()) {
-                        sectionNames.filter { it.second.contains(settingsQuery, ignoreCase = true) }
+                        val results = sectionNames.filter {
+                            it.second.contains(settingsQuery, ignoreCase = true)
+                        }
+                        if (results.isEmpty()) {
+                            Text(
+                                stringResource(R.string.settings_no_results),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(8.dp)
+                                    .testTag("settings_search_empty"),
+                            )
+                        }
+                        results
                             .forEach { (key, label) ->
                                 Row(
                                     Modifier.liquidStretch().fillMaxWidth().glassTap { section = key }
                                         .padding(horizontal = 8.dp, vertical = 12.dp)
-                                        .testTag("settings_search_$key"),
+                                        .testTag("settings_search_${key}_$label"),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(label, Modifier.weight(1f),
@@ -554,37 +620,178 @@ fun SettingsScreen(
             }
         }
 
-        // ---- Playback ----
+        // ---- Playback (referensi video Pengaturan Pemutaran 2026-12-28) ----
         if (shownSection == "playback") {
         item {
-            SettingsRow(
-                LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
-                stringResource(R.string.eq_system_button), "settings_equalizer",
-            ) { onNavigate(SettingsEntry.EQUALIZER) }
+            // Kualitas card: preset tiles with signal bars + summary.
+            val presets = listOf(
+                QualityPreset.OTOMATIS to R.string.pb_quality_auto,
+                QualityPreset.HEMAT to R.string.quality_hemat,
+                QualityPreset.SEIMBANG to R.string.quality_seimbang,
+                QualityPreset.JERNIH to R.string.quality_jernih,
+                QualityPreset.HI_FI to R.string.quality_hifi,
+            )
+            val summaryRes = when (settings.qualityPreset) {
+                QualityPreset.OTOMATIS -> R.string.pb_quality_auto_body
+                QualityPreset.HEMAT -> R.string.pb_quality_hemat_body
+                QualityPreset.SEIMBANG -> R.string.pb_quality_seimbang_body
+                QualityPreset.JERNIH -> R.string.pb_quality_jernih_body
+                QualityPreset.HI_FI -> R.string.pb_quality_hifi_body
+                QualityPreset.KUSTOM -> R.string.pb_quality_custom_body
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp).testTag("settings_quality_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.pb_quality),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        stringResource(
+                            presets.firstOrNull { it.first == settings.qualityPreset }?.second
+                                ?: R.string.pb_quality_custom,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    presets.forEachIndexed { index, (preset, labelRes) ->
+                        val active = settings.qualityPreset == preset
+                        Column(
+                            Modifier.weight(1f).liquidStretch()
+                                .clip(RoundedRectangle(16.dp))
+                                .background(
+                                    if (active) {
+                                        MaterialTheme.colorScheme.surfaceBright
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                )
+                                .then(
+                                    if (active) {
+                                        Modifier.border(
+                                            1.5.dp,
+                                            MaterialTheme.colorScheme.onSurface,
+                                            RoundedRectangle(16.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .glassTap {
+                                    vm.updateSettings { it.copy(qualityPreset = preset) }
+                                }
+                                .padding(vertical = 12.dp)
+                                .testTag("settings_quality_preset_$preset"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            QualityBars(level = index, active = active)
+                            Text(
+                                stringResource(labelRes),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) {
+                                    androidx.compose.ui.text.font.FontWeight.Bold
+                                } else {
+                                    androidx.compose.ui.text.font.FontWeight.Normal
+                                },
+                                maxLines = 1, softWrap = false,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    stringResource(summaryRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         item {
-            val tierLabels = audioQualityTierLabels()
-            ChoiceRow(
-                title = stringResource(R.string.settings_streaming_quality),
-                options = AudioQualityPref.entries.map { it to null },
-                selected = settings.audioQuality,
-                testTag = "settings_quality",
-                labelFor = { tierLabels.getValue(it) },
-            ) { value -> vm.updateSettings { it.copy(audioQuality = value) } }
-        }
-        item {
-            val tierLabels = audioQualityTierLabels()
-            ChoiceRow(
-                title = stringResource(R.string.settings_download_quality),
-                options = AudioQualityPref.entries.map { it to null },
-                selected = settings.downloadQuality,
-                testTag = "settings_download_quality",
-                labelFor = { tierLabels.getValue(it) },
-            ) { value -> vm.updateSettings { it.copy(downloadQuality = value) } }
+            val netOptions = listOf(
+                GlassOption(
+                    NetworkQuality.OTOMATIS,
+                    stringResource(R.string.pb_net_auto),
+                    stringResource(R.string.pb_net_auto_body),
+                ),
+                GlassOption(
+                    NetworkQuality.HEMAT_DATA,
+                    stringResource(R.string.pb_net_hemat),
+                    stringResource(R.string.pb_net_hemat_body),
+                ),
+                GlassOption(
+                    NetworkQuality.SEDANG,
+                    stringResource(R.string.pb_net_sedang),
+                    stringResource(R.string.pb_net_sedang_body),
+                ),
+                GlassOption(
+                    NetworkQuality.TINGGI,
+                    stringResource(R.string.pb_net_tinggi),
+                    stringResource(R.string.pb_net_tinggi_body),
+                ),
+                GlassOption(
+                    NetworkQuality.HI_FI_256,
+                    stringResource(R.string.pb_net_hifi256),
+                    stringResource(R.string.pb_net_hifi256_body),
+                ),
+                GlassOption(
+                    NetworkQuality.HI_FI_320,
+                    stringResource(R.string.pb_net_hifi320),
+                    stringResource(R.string.pb_net_hifi320_body),
+                ),
+            )
+            PlaybackGroup(stringResource(R.string.pb_quality_custom), "section_quality_custom") {
+                PlaybackValueRow(
+                    LucideIcons.SlidersHorizontal,
+                    stringResource(R.string.pb_quality_custom),
+                    value = "",
+                    testTag = "settings_quality_custom",
+                ) {
+                    vm.updateSettings { it.copy(qualityPreset = QualityPreset.KUSTOM) }
+                }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Wifi,
+                    title = stringResource(R.string.pb_on_wifi),
+                    options = netOptions,
+                    selected = settings.wifiQuality,
+                    testTag = "settings_quality_wifi",
+                    autoOpen = fixture == "settings-quality",
+                ) { value ->
+                    vm.updateSettings {
+                        it.copy(wifiQuality = value, qualityPreset = QualityPreset.KUSTOM)
+                    }
+                }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Smartphone,
+                    title = stringResource(R.string.pb_on_cellular),
+                    options = netOptions,
+                    selected = settings.cellularQuality,
+                    testTag = "settings_quality_cellular",
+                ) { value ->
+                    vm.updateSettings {
+                        it.copy(
+                            cellularQuality = value,
+                            qualityPreset = QualityPreset.KUSTOM,
+                        )
+                    }
+                }
+            }
         }
         item {
             Text(
-                stringResource(R.string.settings_quality_note),
+                stringResource(R.string.pb_quality_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -592,78 +799,444 @@ fun SettingsScreen(
             )
         }
         item {
-            ChoiceRow(
-                title = stringResource(R.string.settings_data_saver),
-                options = listOf(
-                    DataSaverMode.AUTO to R.string.data_saver_auto,
-                    DataSaverMode.ON to R.string.data_saver_on,
-                    DataSaverMode.OFF to R.string.data_saver_off,
-                ),
-                selected = settings.dataSaver,
-                testTag = "settings_data_saver",
-            ) { value -> vm.updateSettings { it.copy(dataSaver = value) } }
-        }
-        item {
-            SettingsSwitchRow(
-                LucideIcons.Download, stringResource(R.string.settings_download_wifi),
-                stringResource(R.string.settings_wifi_only_body),
-                checked = settings.downloadWifiOnly && settings.cacheWifiOnly,
-                testTag = "switch_wifi_only",
-            ) { v -> vm.updateSettings { it.copy(downloadWifiOnly = v, cacheWifiOnly = v) } }
-        }
-        item {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_crossfade),
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Text(
-                        if (settings.crossfadeSeconds == 0) stringResource(R.string.settings_crossfade_off)
-                        else stringResource(R.string.settings_crossfade_seconds, settings.crossfadeSeconds),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                EuristicSlider(
-                    value = settings.crossfadeSeconds.toFloat(),
-                    onValueChange = { v ->
-                        vm.updateSettings { it.copy(crossfadeSeconds = v.toInt()) }
+            var betweenSheet by rememberSaveable {
+                mutableStateOf(fixture == "settings-between")
+            }
+            PlaybackGroup(stringResource(R.string.pb_section_playing), "section_playing") {
+                PlaybackValueRow(
+                    Icons.Rounded.GraphicEq,
+                    stringResource(R.string.pb_between),
+                    value = stringResource(
+                        when (settings.betweenSongs) {
+                            BetweenSongs.INSTANT -> R.string.pb_between_instant
+                            BetweenSongs.TIGHT -> R.string.pb_between_tight
+                            BetweenSongs.BLEND -> R.string.pb_between_blend
+                        },
+                    ),
+                    testTag = "settings_between",
+                ) { betweenSheet = true }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = LucideIcons.ListMusic,
+                    title = stringResource(R.string.pb_queued),
+                    options = listOf(
+                        GlassOption(
+                            QueuedSongAction.MOVE,
+                            stringResource(R.string.pb_queued_move),
+                            stringResource(R.string.pb_queued_move_body),
+                        ),
+                        GlassOption(
+                            QueuedSongAction.ADD_AGAIN,
+                            stringResource(R.string.pb_queued_add),
+                            stringResource(R.string.pb_queued_add_body),
+                        ),
+                    ),
+                    selected = settings.queuedSongAction,
+                    testTag = "settings_queued",
+                ) { value -> vm.updateSettings { it.copy(queuedSongAction = value) } }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Shuffle,
+                    title = stringResource(R.string.pb_shuffle_order),
+                    options = listOf(
+                        GlassOption(
+                            ShuffleOrderMode.SMART,
+                            stringResource(R.string.pb_shuffle_smart),
+                            stringResource(R.string.pb_shuffle_smart_body),
+                        ),
+                        GlassOption(
+                            ShuffleOrderMode.PLAIN,
+                            stringResource(R.string.pb_shuffle_plain),
+                            stringResource(R.string.pb_shuffle_plain_body),
+                        ),
+                    ),
+                    selected = settings.shuffleOrderMode,
+                    testTag = "settings_shuffle_order",
+                ) { value -> vm.updateSettings { it.copy(shuffleOrderMode = value) } }
+            }
+            if (betweenSheet) {
+                GlassChoiceSheet(
+                    title = stringResource(R.string.pb_between),
+                    options = listOf(
+                        GlassOption(
+                            BetweenSongs.INSTANT,
+                            stringResource(R.string.pb_between_instant),
+                            stringResource(R.string.pb_between_instant_body),
+                        ),
+                        GlassOption(
+                            BetweenSongs.TIGHT,
+                            stringResource(R.string.pb_between_tight),
+                            stringResource(R.string.pb_between_tight_body),
+                        ),
+                        GlassOption(
+                            BetweenSongs.BLEND,
+                            stringResource(R.string.pb_between_blend),
+                            stringResource(R.string.pb_between_blend_body),
+                        ),
+                    ),
+                    selected = settings.betweenSongs,
+                    testTag = "between_sheet",
+                    onDismiss = { betweenSheet = false },
+                    onSelect = { value ->
+                        vm.updateSettings {
+                            it.copy(
+                                betweenSongs = value,
+                                crossfadeSeconds = if (
+                                    value == BetweenSongs.BLEND &&
+                                    it.crossfadeSeconds == 0
+                                ) {
+                                    4
+                                } else {
+                                    it.crossfadeSeconds
+                                },
+                            )
+                        }
                     },
-                    valueRange = 0f..12f, steps = 11,
-                    modifier = Modifier.testTag("settings_crossfade"),
-                )
+                ) {
+                    if (settings.betweenSongs == BetweenSongs.BLEND) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.pb_blend_seconds),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.settings_crossfade_seconds,
+                                    settings.crossfadeSeconds.coerceIn(1, 12),
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        EuristicSlider(
+                            value = settings.crossfadeSeconds.coerceIn(1, 12).toFloat(),
+                            onValueChange = { v ->
+                                vm.updateSettings {
+                                    it.copy(crossfadeSeconds = v.toInt().coerceIn(1, 12))
+                                }
+                            },
+                            valueRange = 1f..12f, steps = 10,
+                            modifier = Modifier.testTag("settings_blend_seconds"),
+                        )
+                    }
+                }
             }
         }
         item {
-            ChoiceRow(
-                title = stringResource(R.string.settings_speed),
-                options = listOf(0.75f, 1f, 1.25f, 1.5f, 2f).map { speed ->
-                    speed to null
+            val playerState by vm.playerState.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val outputLabel = remember(playerState.outputRouteLabel) {
+                outputDeviceLabel(context)
+            }
+            val formatLine = playerState.streamQualityLabel.ifBlank {
+                stringResource(R.string.pb_no_song_format)
+            }
+            val precisionLine = stringResource(
+                if (settings.playbackPrecision == PlaybackPrecision.FLOAT32) {
+                    R.string.pb_precision_float
+                } else {
+                    R.string.pb_precision_16
                 },
-                selected = settings.playbackSpeed,
-                testTag = "settings_speed",
-                labelFor = { speed -> "${speed}×" },
-            ) { value ->
-                vm.updateSettings { it.copy(playbackSpeed = value) }
-                vm.player.setSpeed(value)
+            )
+            PlaybackGroup(stringResource(R.string.pb_section_output), "section_output") {
+                PlaybackValueRow(
+                    Icons.Rounded.Speaker,
+                    stringResource(R.string.pb_now_via),
+                    value = "",
+                    body = "$precisionLine · $formatLine\n$outputLabel",
+                    testTag = "settings_now_via",
+                ) { onNavigate(SettingsEntry.EQUALIZER) }
+                SettingsDivider()
+                PlaybackValueRow(
+                    LucideIcons.SlidersHorizontal, stringResource(R.string.pb_sound_shape),
+                    value = "", testTag = "settings_equalizer",
+                ) { onNavigate(SettingsEntry.EQUALIZER) }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    title = stringResource(R.string.pb_loudness),
+                    options = listOf(
+                        GlassOption(
+                            LoudnessMode.ORIGINAL,
+                            stringResource(R.string.pb_loudness_original),
+                            stringResource(R.string.pb_loudness_original_body),
+                        ),
+                        GlassOption(
+                            LoudnessMode.STANDARD,
+                            stringResource(R.string.pb_loudness_standard),
+                            stringResource(R.string.pb_loudness_body),
+                        ),
+                        GlassOption(
+                            LoudnessMode.QUIET,
+                            stringResource(R.string.pb_loudness_quiet),
+                            stringResource(R.string.pb_loudness_body),
+                        ),
+                        GlassOption(
+                            LoudnessMode.NIGHT,
+                            stringResource(R.string.pb_loudness_night),
+                            stringResource(R.string.pb_loudness_body),
+                        ),
+                    ),
+                    selected = settings.loudnessMode,
+                    testTag = "settings_loudness",
+                ) { value -> vm.updateSettings { it.copy(loudnessMode = value) } }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = stringResource(R.string.pb_precision),
+                    options = listOf(
+                        GlassOption(
+                            PlaybackPrecision.BIT16,
+                            stringResource(R.string.pb_precision_16),
+                            stringResource(R.string.pb_precision_16_body),
+                        ),
+                        GlassOption(
+                            PlaybackPrecision.FLOAT32,
+                            stringResource(R.string.pb_precision_float),
+                            stringResource(R.string.pb_precision_float_body),
+                        ),
+                    ),
+                    selected = settings.playbackPrecision,
+                    testTag = "settings_precision",
+                    autoOpen = fixture == "settings-dropdown",
+                ) { value -> vm.updateSettings { it.copy(playbackPrecision = value) } }
+                SettingsDivider()
+                PlaybackSwitchRow(
+                    icon = Icons.Rounded.Usb,
+                    title = stringResource(R.string.pb_usb_dac),
+                    body = stringResource(R.string.pb_usb_dac_body),
+                    checked = settings.preferUsbDac,
+                    testTag = "switch_usb_dac",
+                ) { v -> vm.updateSettings { it.copy(preferUsbDac = v) } }
             }
         }
         item {
-            SettingsSwitchRow(
-                LucideIcons.Play, stringResource(R.string.settings_video),
-                stringResource(R.string.settings_video_body),
-                checked = settings.videoEnabled, testTag = "switch_video",
-            ) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
+            Text(
+                stringResource(R.string.pb_precision_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+                    .testTag("settings_precision_note"),
+            )
         }
         item {
-            SettingsSwitchRow(
-                LucideIcons.Sparkles, stringResource(R.string.settings_autoplay),
-                stringResource(R.string.settings_autoplay_body),
-                checked = settings.autoplayRecommendations,
-                testTag = "switch_autoplay_recommendations",
-            ) { v -> vm.updateSettings { it.copy(autoplayRecommendations = v) } }
+            PlaybackGroup(stringResource(R.string.pb_section_start), "section_start") {
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Schedule,
+                    title = stringResource(R.string.pb_app_open),
+                    options = listOf(
+                        GlassOption(
+                            AppOpenAction.RESUME_QUEUE,
+                            stringResource(R.string.pb_app_open_resume),
+                        ),
+                        GlassOption(
+                            AppOpenAction.WAIT,
+                            stringResource(R.string.pb_app_open_wait),
+                        ),
+                    ),
+                    selected = settings.appOpenAction,
+                    testTag = "settings_app_open",
+                ) { value -> vm.updateSettings { it.copy(appOpenAction = value) } }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Bluetooth,
+                    title = stringResource(R.string.pb_bluetooth),
+                    options = listOf(
+                        GlassOption(
+                            BluetoothAction.WAIT,
+                            stringResource(R.string.pb_app_open_wait),
+                        ),
+                        GlassOption(
+                            BluetoothAction.PLAY,
+                            stringResource(R.string.pb_bluetooth_play),
+                        ),
+                    ),
+                    selected = settings.bluetoothAction,
+                    testTag = "settings_bluetooth",
+                ) { value -> vm.updateSettings { it.copy(bluetoothAction = value) } }
+                SettingsDivider()
+                PlaybackValueRow(
+                    Icons.Rounded.WbSunny, stringResource(R.string.pb_morning),
+                    value = stringResource(R.string.pb_not_yet),
+                    testTag = "settings_morning",
+                ) { vm.showMessageRes(R.string.pb_not_available) }
+                SettingsDivider()
+                PlaybackValueRow(
+                    Icons.Rounded.CalendarMonth, stringResource(R.string.pb_routines),
+                    value = stringResource(R.string.pb_not_yet),
+                    testTag = "settings_routines",
+                ) { vm.showMessageRes(R.string.pb_not_available) }
+            }
+        }
+        item {
+            val context = LocalContext.current
+            var overlayGranted by remember {
+                mutableStateOf(android.provider.Settings.canDrawOverlays(context))
+            }
+            val playerState by vm.playerState.collectAsStateWithLifecycle()
+            val sleepMinutes = playerState.sleepTimerEndMs?.let { end ->
+                ((end - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
+            }
+            PlaybackGroup(stringResource(R.string.pb_section_stop), "section_stop") {
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Layers,
+                    title = stringResource(R.string.pb_queue_end),
+                    options = listOf(
+                        GlassOption(
+                            QueueEndAction.SIMILAR,
+                            stringResource(R.string.pb_queue_end_similar),
+                        ),
+                        GlassOption(
+                            QueueEndAction.STOP,
+                            stringResource(R.string.pb_queue_end_stop),
+                        ),
+                    ),
+                    selected = settings.queueEndAction,
+                    testTag = "settings_queue_end",
+                ) { value -> vm.updateSettings { it.copy(queueEndAction = value) } }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Pause,
+                    title = stringResource(R.string.pb_other_app),
+                    options = listOf(
+                        GlassOption(
+                            OtherAppAudio.KEEP_PLAYING,
+                            stringResource(R.string.pb_keep_playing),
+                        ),
+                        GlassOption(
+                            OtherAppAudio.PAUSE,
+                            stringResource(R.string.pb_pause),
+                        ),
+                    ),
+                    selected = settings.otherAppAudio,
+                    testTag = "settings_other_app",
+                ) { value -> vm.updateSettings { it.copy(otherAppAudio = value) } }
+                SettingsDivider()
+                PlaybackValueRow(
+                    Icons.Rounded.Fullscreen, stringResource(R.string.pb_fullscreen),
+                    value = stringResource(
+                        if (overlayGranted) {
+                            R.string.pb_permission_granted
+                        } else {
+                            R.string.pb_permission_off
+                        },
+                    ),
+                    body = stringResource(R.string.pb_fullscreen_body),
+                    testTag = "settings_fullscreen",
+                ) {
+                    val _ = runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings
+                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    }
+                    overlayGranted =
+                        android.provider.Settings.canDrawOverlays(context)
+                }
+                SettingsDivider()
+                PlaybackValueRow(
+                    LucideIcons.Shield, stringResource(R.string.pb_grant_permission),
+                    value = "", testTag = "settings_grant_permission",
+                ) {
+                    val _ = runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings
+                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    }
+                }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = Icons.Rounded.Close,
+                    title = stringResource(R.string.pb_app_closed),
+                    options = listOf(
+                        GlassOption(
+                            AppClosedAction.KEEP_PLAYING,
+                            stringResource(R.string.pb_keep_playing),
+                        ),
+                        GlassOption(
+                            AppClosedAction.STOP,
+                            stringResource(R.string.pb_stop_music),
+                        ),
+                    ),
+                    selected = settings.appClosedAction,
+                    testTag = "settings_app_closed",
+                ) { value -> vm.updateSettings { it.copy(appClosedAction = value) } }
+                SettingsDivider()
+                GlassDropdownRow(
+                    icon = LucideIcons.Moon,
+                    title = stringResource(R.string.pb_sleep_timer),
+                    options = listOf(0, 15, 30, 45, 60).map { minutes ->
+                        GlassOption(
+                            minutes,
+                            if (minutes == 0) {
+                                stringResource(R.string.pb_sleep_off)
+                            } else {
+                                stringResource(R.string.pb_sleep_minutes, minutes)
+                            },
+                        )
+                    },
+                    selected = sleepMinutes ?: 0,
+                    testTag = "settings_sleep_timer",
+                ) { minutes -> vm.setSleepTimer(minutes) }
+            }
+        }
+        item {
+            // Kecepatan + video + unduhan: existing real controls, kept
+            // below the reference groups.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChoiceRow(
+                    title = stringResource(R.string.pb_speed),
+                    options = listOf(0.75f, 1f, 1.25f, 1.5f, 2f).map { it to null },
+                    selected = settings.playbackSpeed,
+                    testTag = "settings_speed",
+                    labelFor = { speed -> "${speed}×" },
+                ) { value ->
+                    vm.updateSettings { it.copy(playbackSpeed = value) }
+                    vm.player.setSpeed(value)
+                }
+                val tierLabels = audioQualityTierLabels()
+                ChoiceRow(
+                    title = stringResource(R.string.pb_download_quality),
+                    options = AudioQualityPref.entries.map { it to null },
+                    selected = settings.downloadQuality,
+                    testTag = "settings_download_quality",
+                    labelFor = { tierLabels.getValue(it) },
+                ) { value -> vm.updateSettings { it.copy(downloadQuality = value) } }
+                ChoiceRow(
+                    title = stringResource(R.string.settings_data_saver),
+                    options = listOf(
+                        DataSaverMode.AUTO to R.string.data_saver_auto,
+                        DataSaverMode.ON to R.string.data_saver_on,
+                        DataSaverMode.OFF to R.string.data_saver_off,
+                    ),
+                    selected = settings.dataSaver,
+                    testTag = "settings_data_saver",
+                ) { value -> vm.updateSettings { it.copy(dataSaver = value) } }
+                SettingsSwitchRow(
+                    LucideIcons.Download, stringResource(R.string.settings_download_wifi),
+                    stringResource(R.string.settings_wifi_only_body),
+                    checked = settings.downloadWifiOnly && settings.cacheWifiOnly,
+                    testTag = "switch_wifi_only",
+                ) { v ->
+                    vm.updateSettings { it.copy(downloadWifiOnly = v, cacheWifiOnly = v) }
+                }
+                SettingsSwitchRow(
+                    LucideIcons.Play, stringResource(R.string.settings_video),
+                    stringResource(R.string.settings_video_body),
+                    checked = settings.videoEnabled, testTag = "switch_video",
+                ) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
+            }
         }
 
         }
@@ -1172,4 +1745,43 @@ fun AboutScreen(
         // Scroll clear of the floating mini-player + navbar.
         Spacer(Modifier.height(bottomPadding.calculateBottomPadding() + 24.dp))
     }
+}
+
+/** Real current output device kind for "Sekarang lewat". */
+@Composable
+private fun outputDeviceLabel(context: android.content.Context): String {
+    val kind = remember {
+        runCatching {
+            val am = context.getSystemService(android.media.AudioManager::class.java)
+            val devices = am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                .orEmpty()
+            when {
+                devices.any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                } -> "usb"
+                devices.any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                } -> "bluetooth"
+                devices.any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                } -> "wired"
+                devices.any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } -> "speaker"
+                else -> "unknown"
+            }
+        }.getOrDefault("unknown")
+    }
+    return stringResource(
+        when (kind) {
+            "usb" -> R.string.pb_output_usb
+            "bluetooth" -> R.string.pb_output_bluetooth
+            "wired" -> R.string.pb_output_wired
+            "speaker" -> R.string.pb_speaker_phone
+            else -> R.string.pb_output_unknown
+        },
+    )
 }

@@ -269,6 +269,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var lyricsCardOpen by remember { mutableStateOf(false) }
     var fixtureDiagnostics by remember { mutableStateOf(false) }
+    // Debug fixture only: Pengaturan Pemutaran screenshot bands
+    // (settings-playback/-bottom/-dropdown/-between/-quality/-toggle-*).
+    var fixtureSettings by remember { mutableStateOf<String?>(null) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -378,6 +381,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureIsland = false
                 fixtureLyrics = false
                 fixtureDiagnostics = false
+                fixtureSettings = null
                 fixtureVideo = false
                 backStack = emptyList()
                 navForward = true
@@ -442,6 +446,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixture = true,
                     )
                     "settings", "language" -> route = Route.Settings
+                    "settings-playback", "settings-playback-bottom",
+                    "settings-dropdown", "settings-between",
+                    "settings-quality", "settings-toggle-on",
+                    "settings-toggle-off" -> {
+                        fixtureSettings = fixtureName
+                        // Toggle fixtures seed the real switch state so
+                        // on/off glass renders truthfully in screenshots.
+                        if (fixtureName == "settings-toggle-on") {
+                            vm.updateSettings { it.copy(preferUsbDac = true) }
+                        } else if (fixtureName == "settings-toggle-off") {
+                            vm.updateSettings { it.copy(preferUsbDac = false) }
+                        }
+                        route = Route.Settings
+                    }
                     "diagnostics", "diagnostik" -> {
                         fixtureDiagnostics = true
                         route = Route.Settings
@@ -810,7 +828,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             )
                         },
                         bottomPadding = bottomPadding,
-                        initialSection = if (fixtureDiagnostics) "diagnostics" else null,
+                        initialSection = when {
+                            fixtureDiagnostics -> "diagnostics"
+                            fixtureSettings != null -> "playback"
+                            else -> null
+                        },
+                        fixture = fixtureSettings,
                     )
                 }
                 is Route.Feature -> Box(Modifier.fillMaxSize().statusBarsPadding()) {

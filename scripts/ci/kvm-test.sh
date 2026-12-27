@@ -848,6 +848,25 @@ run_locale() {
   shot "${tag}_32_language"
   tap_match 'settings_back' || adb shell input keyevent 4 >/dev/null 2>&1 || true
   sleep 1
+  # Pengaturan Pemutaran (referensi 2026-12-28): main index already shot
+  # above (30); playback top/bottom, glass dropdown open, between-songs
+  # sheet, Wi-Fi quality dropdown, glass toggle on/off.
+  if [[ "$depth" == "full" ]]; then
+    fixture_screen "${tag}_31b_settings_playback_top" "settings-playback" \
+      'settings_quality_card|Kualitas|Quality|音质' 0 notap
+    fixture_screen "${tag}_31c_settings_playback_bottom" "settings-playback-bottom" \
+      'section_stop|Musik berhenti|Music stops|音乐停止' 0 notap
+    fixture_screen "${tag}_31d_settings_dropdown" "settings-dropdown" \
+      'settings_precision_menu|32-bit float' 0 notap
+    fixture_screen "${tag}_31e_settings_between" "settings-between" \
+      'between_sheet|Di antara lagu|Between songs|歌曲之间' 0 notap
+    fixture_screen "${tag}_31f_settings_quality_wifi" "settings-quality" \
+      'settings_quality_wifi_menu|Hemat data|Data saver|省流量' 0 notap
+    fixture_screen "${tag}_31g_settings_toggle_on" "settings-toggle-on" \
+      'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
+    fixture_screen "${tag}_31h_settings_toggle_off" "settings-toggle-off" \
+      'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
+  fi
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
   fixture_screen "${tag}_35_accounts_import" "import" \

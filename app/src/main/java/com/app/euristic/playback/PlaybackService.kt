@@ -7,6 +7,9 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -23,7 +26,9 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -51,6 +56,7 @@ import com.app.euristic.util.DataSaverPolicy
 import com.app.euristic.util.Http
 import com.app.euristic.util.SecureStore
 import com.app.euristic.util.isMeteredNetwork
+import com.app.euristic.util.isWifi
 import com.app.euristic.util.isOnline
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -62,6 +68,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -257,6 +264,7 @@ class EuristicPlaybackService : MediaLibraryService() {
     private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
     private val lastClientByVideo = ConcurrentHashMap<String, String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
     private var lastMediaButtonsKey: String = ""
     private val searchCache = ConcurrentHashMap<String, List<Song>>()
 
@@ -283,7 +291,25 @@ class EuristicPlaybackService : MediaLibraryService() {
             resolveDataSpec(dataSpec)
         }
 
-        val exo = ExoPlayer.Builder(this)
+        // Presisi: 32-bit float enables Media3 float output (the DAC's
+        // final conversion stays the device's; UI says so). Read once at
+        // service start, so a change applies from the next playback
+        // session — also stated in the UI note.
+        val initialSettings = runBlocking {
+            withTimeoutOrNull(600) {
+                runCatching { SettingsStore(this@EuristicPlaybackService).settings.first() }
+                    .getOrNull()
+            }
+        }
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setAudioSinkFactory(
+                DefaultAudioSink.Factory(this)
+                    .setEnableFloatOutput(
+                        initialSettings?.playbackPrecision ==
+                            com.app.euristic.data.PlaybackPrecision.FLOAT32,
+                    ),
+            )
+        val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -322,6 +348,7 @@ class EuristicPlaybackService : MediaLibraryService() {
 
         exo.addListener(playerListener)
         registerNetworkCallback()
+        registerAudioDeviceCallback()
         startLockscreenLyricsLoop()
     }
 
@@ -343,6 +370,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                 SettingsStore(this@EuristicPlaybackService).settings.collect { settings ->
                     lastSettings = settings
                     applyNetworkPolicy(settings)
+                    applyPlaybackPrefs(settings)
                     lockscreenLyricsSetting = settings.lyricsLockscreen
                 }
             }
@@ -357,11 +385,85 @@ class EuristicPlaybackService : MediaLibraryService() {
      */
     private fun applyNetworkPolicy(settings: EuristicSettings) {
         val metered = isMeteredNetwork()
-        streamRequest = DataSaverPolicy.streamingRequest(
-            settings.dataSaver, metered, settings.audioQuality,
+        streamRequest = DataSaverPolicy.qualityRequest(
+            settings, metered, isWifi(),
         )
         artworkSizePx = DataSaverPolicy.artworkSizePx(settings.dataSaver, metered)
         if (settings.dataSaver == DataSaverMode.ON) artworkSizePx = 256
+    }
+
+    /**
+     * Live-apply the Pemutaran choices that Media3 supports at runtime:
+     * Rapat = skip-silence (tight gapless), other-app audio = audio
+     * focus handling on/off, USB DAC preference = preferred device.
+     */
+    private fun applyPlaybackPrefs(settings: EuristicSettings) {
+        val exo = player ?: return
+        val _ = runCatching {
+            exo.skipSilenceEnabled =
+                settings.betweenSongs == com.app.euristic.data.BetweenSongs.TIGHT
+            exo.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                // Tetap putar: don't let another app's audio duck/pause
+                // us. Jeda: standard focus handling pauses/ducks.
+                settings.otherAppAudio ==
+                    com.app.euristic.data.OtherAppAudio.PAUSE,
+            )
+            exo.setPreferredAudioDevice(
+                if (settings.preferUsbDac) usbOutputDevice() else null,
+            )
+        }
+    }
+
+    private fun usbOutputDevice(): AudioDeviceInfo? = runCatching {
+        getSystemService(AudioManager::class.java)
+            ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            ?.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+            }
+    }.getOrNull()
+
+    /**
+     * Bluetooth/USB connect events: "Saat Bluetooth tersambung: Putar"
+     * resumes a paused queue; "Utamakan DAC USB" routes to the DAC as
+     * soon as it appears. Tunggu/off do nothing (honest no-op choice).
+     */
+    private fun registerAudioDeviceCallback() {
+        val am = getSystemService(AudioManager::class.java) ?: return
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+                val settings = lastSettings ?: return
+                val exo = player ?: return
+                val _ = runCatching {
+                    if (settings.preferUsbDac) {
+                        addedDevices.firstOrNull {
+                            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+                        }?.let { exo.setPreferredAudioDevice(it) }
+                    }
+                    val bluetoothAdded = addedDevices.any {
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                    }
+                    if (bluetoothAdded &&
+                        settings.bluetoothAction ==
+                        com.app.euristic.data.BluetoothAction.PLAY &&
+                        exo.mediaItemCount > 0 && !exo.isPlaying
+                    ) {
+                        exo.play()
+                    }
+                }
+            }
+        }
+        audioDeviceCallback = callback
+        val _ = runCatching { am.registerAudioDeviceCallback(callback, null) }
     }
 
     private fun publishSessionExtras(audioSessionId: Int) {
@@ -776,6 +878,15 @@ class EuristicPlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val exo = player
+        // "Saat aplikasi ditutup: Hentikan musik" stops even mid-song;
+        // Tetap putar keeps the foreground service alive (below).
+        if (lastSettings?.appClosedAction ==
+            com.app.euristic.data.AppClosedAction.STOP
+        ) {
+            exo?.let { saveQueueState(it); it.pause() }
+            stopSelf()
+            return
+        }
         if (exo == null || exo.mediaItemCount == 0 || !exo.playWhenReady) {
             exo?.let { saveQueueState(it) }
             stopSelf()
@@ -814,6 +925,12 @@ class EuristicPlaybackService : MediaLibraryService() {
         networkCallback?.let { callback ->
             val _ = runCatching {
                 getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+            }
+        }
+        audioDeviceCallback?.let { callback ->
+            val _ = runCatching {
+                getSystemService(AudioManager::class.java)
+                    ?.unregisterAudioDeviceCallback(callback)
             }
         }
         scope.cancel()

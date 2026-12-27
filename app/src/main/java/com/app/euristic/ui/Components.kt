@@ -1794,9 +1794,9 @@ fun LiquidGlassSwitch(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.16f),
-                            Color.White.copy(alpha = 0.04f),
-                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.38f),
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.24f),
                         ),
                     ),
                 )
@@ -1810,7 +1810,7 @@ fun LiquidGlassSwitch(
                     .width(24.dp)
                     .height(7.dp)
                     .clip(Capsule())
-                    .background(Color.White.copy(alpha = 0.28f)),
+                    .background(Color.White.copy(alpha = 0.45f)),
             )
         }
     }

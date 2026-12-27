@@ -480,6 +480,8 @@ class InnerTube(
         val userAgent: String = "",
         val contentLength: Long = 0L,
         val itag: Int = 0,
+        /** Source loudness offset (dB) from the format, null if absent. */
+        val loudnessDb: Double? = null,
     ) {
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         // Label from the audio codec, not the container mime: a muxed
@@ -853,6 +855,11 @@ class InnerTube(
             userAgent = client.userAgent,
             contentLength = chosenAudio.optString("contentLength").toLongOrNull() ?: 0L,
             itag = chosenAudio.optInt("itag"),
+            loudnessDb = if (chosenAudio.has("loudnessDb")) {
+                chosenAudio.optDouble("loudnessDb").takeIf { !it.isNaN() }
+            } else {
+                null
+            },
         )
     }
 
@@ -1130,6 +1137,7 @@ data class SongAudioInfo(
     /** Concentus probe of a local .opus file actually decoded frames. */
     val opusProbeValid: Boolean = false,
     val opusChannels: Int = 0,
+    val loudnessDb: Double? = null,
 )
 
 /** Pure quality labelling from mime/bitrate. Unit-tested. */
@@ -1207,6 +1215,24 @@ object StreamQuality {
                 .thenByDescending { bitratesBps[it] }
                 .thenBy { it },
         ) ?: pool.first()
+    }
+
+    /**
+     * Volume factor for a loudness target. [loudnessDb] is the source's
+     * per-track offset (positive = louder than the reference the source
+     * normalizes to, roughly -14 LUFS). Gain aims the track at
+     * [targetLufs], clamped to [-12, +6] dB so a bad value cannot blast
+     * or mute. Without source data only attenuation toward quieter
+     * targets applies (never a fake boost). ORIGINAL (null target) = 1.
+     */
+    fun loudnessFactor(targetLufs: Int?, loudnessDb: Double?): Float {
+        if (targetLufs == null) return 1f
+        val gainDb = if (loudnessDb != null) {
+            (targetLufs + 14.0 - loudnessDb).coerceIn(-12.0, 6.0)
+        } else {
+            minOf(0.0, (targetLufs + 16).toDouble())
+        }
+        return Math.pow(10.0, gainDb / 20.0).toFloat().coerceIn(0.1f, 2f)
     }
 
     /** Video may auto-enable only off metered networks; explicit user toggle always wins. */

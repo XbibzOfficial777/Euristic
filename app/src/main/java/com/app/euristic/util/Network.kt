@@ -5,6 +5,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.app.euristic.data.AudioQualityPref
 import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.EuristicSettings
+import com.app.euristic.data.NetworkQuality
+import com.app.euristic.data.QualityPreset
 import com.app.euristic.data.StreamBitrateRequest
 import kotlinx.coroutines.ensureActive
 import okhttp3.Cache
@@ -122,6 +125,61 @@ object DataSaverPolicy {
         if (wifiOnly && !onWifi) return false
         if (isActive(mode, metered) && metered) return false
         return true
+    }
+
+    /**
+     * Effective streaming request from the Pemutaran quality choices.
+     * Pure logic, unit-tested. The result is a *target*: format picking
+     * chooses the nearest real YTM format (StreamQuality.pickIndex) and
+     * the badge shows that format's true codec+bitrate.
+     *
+     * - OTOMATIS preset: Wi-Fi unmetered 256k, cellular unmetered 160k,
+     *   any metered network 70k capped at [SAVER_CAP_BPS].
+     * - Presets map to (Wi-Fi, cellular) targets; KUSTOM uses the
+     *   per-network choices, whose own OTOMATIS resolves the same way
+     *   for that network kind.
+     * - Data saver active still caps at [SAVER_CAP_BPS] on top, except
+     *   it never raises a lower explicit choice.
+     */
+    fun qualityRequest(
+        settings: EuristicSettings,
+        metered: Boolean,
+        onWifi: Boolean,
+    ): StreamBitrateRequest {
+        fun automatic(wifi: Boolean): Int = when {
+            metered -> 70_000
+            wifi -> 256_000
+            else -> 160_000
+        }
+        fun perNetwork(choice: NetworkQuality, wifi: Boolean): Int =
+            if (choice == NetworkQuality.OTOMATIS) automatic(wifi)
+            else choice.targetBps
+        val target = when (settings.qualityPreset) {
+            QualityPreset.OTOMATIS -> automatic(onWifi)
+            QualityPreset.HEMAT -> if (onWifi) 70_000 else 50_000
+            QualityPreset.SEIMBANG -> if (onWifi) 160_000 else 70_000
+            QualityPreset.JERNIH -> 160_000
+            QualityPreset.HI_FI -> if (onWifi) 320_000 else 256_000
+            QualityPreset.KUSTOM -> if (onWifi) {
+                perNetwork(settings.wifiQuality, wifi = true)
+            } else {
+                perNetwork(settings.cellularQuality, wifi = false)
+            }
+        }
+        val saverActive = isActive(settings.dataSaver, metered)
+        val meteredAuto = metered &&
+            (settings.qualityPreset == QualityPreset.OTOMATIS ||
+                (settings.qualityPreset == QualityPreset.KUSTOM &&
+                    (if (onWifi) settings.wifiQuality else settings.cellularQuality) ==
+                    NetworkQuality.OTOMATIS))
+        return if (saverActive || meteredAuto) {
+            StreamBitrateRequest(
+                targetBps = minOf(target, SAVER_CAP_BPS),
+                capBps = SAVER_CAP_BPS,
+            )
+        } else {
+            StreamBitrateRequest(targetBps = target)
+        }
     }
 
     /** On-demand assets are opt-in; Wi-Fi-only / data-saver gates still apply. */

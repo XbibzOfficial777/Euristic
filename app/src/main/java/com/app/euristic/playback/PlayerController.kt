@@ -29,6 +29,7 @@ import com.app.euristic.lyrics.ChorusFallback
 import com.app.euristic.lyrics.LyricLine
 import com.app.euristic.util.DataSaverPolicy
 import com.app.euristic.util.isMeteredNetwork
+import com.app.euristic.util.isWifi
 import com.app.euristic.util.isOnline
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
@@ -419,6 +420,10 @@ class PlayerController(
     private var baseVolume = 1f
     private var sleepFadeFactor = 1f
     private var crossfadeFactor = 1f
+    private var loudnessFactor = 1f
+    private var currentLoudnessDb: Double? = null
+    /** Queue restored paused, waiting for the app-open choice. */
+    private var restoredAwaitingOpenChoice = false
     private var crossfadeSeconds = 0
     private var crossfadeJob: Job? = null
     private var crossfadedItemKey: String = ""
@@ -581,8 +586,17 @@ class PlayerController(
                 player.repeatMode = persisted.repeatMode
                 player.playbackParameters = PlaybackParameters(persisted.speed, persisted.pitch)
                 player.prepare()
-                // Restored paused: never auto-play after process death.
-                player.pause()
+                // "Saat aplikasi dibuka": Lanjutkan antrean resumes the
+                // restored queue; Tunggu (and unknown-yet settings) stays
+                // paused until the choice is known.
+                when (latestSettings?.appOpenAction) {
+                    com.app.euristic.data.AppOpenAction.RESUME_QUEUE -> player.play()
+                    com.app.euristic.data.AppOpenAction.WAIT -> player.pause()
+                    null -> {
+                        player.pause()
+                        restoredAwaitingOpenChoice = true
+                    }
+                }
             }
         }
         applyEffectiveVolume()
@@ -623,13 +637,32 @@ class PlayerController(
                 SettingsStore(context).settings.collect { settings ->
                     latestSettings = settings
                     onStreamRequestChanged(
-                        DataSaverPolicy.streamingRequest(
-                            settings.dataSaver,
+                        DataSaverPolicy.qualityRequest(
+                            settings,
                             context.isMeteredNetwork(),
-                            settings.audioQuality,
+                            context.isWifi(),
                         ),
                     )
-                    crossfadeSeconds = settings.crossfadeSeconds.coerceIn(0, 12)
+                    crossfadeSeconds = if (
+                        settings.betweenSongs ==
+                        com.app.euristic.data.BetweenSongs.BLEND
+                    ) {
+                        settings.crossfadeSeconds.coerceIn(1, 12)
+                    } else {
+                        0
+                    }
+                    loudnessFactor = StreamQuality.loudnessFactor(
+                        settings.loudnessMode.targetLufs, currentLoudnessDb,
+                    )
+                    applyEffectiveVolume()
+                    if (restoredAwaitingOpenChoice) {
+                        restoredAwaitingOpenChoice = false
+                        if (settings.appOpenAction ==
+                            com.app.euristic.data.AppOpenAction.RESUME_QUEUE
+                        ) {
+                            controller?.let { if (it.mediaItemCount > 0) it.play() }
+                        }
+                    }
                     val autoplayWas = lastAutoplayEnabled
                     lastAutoplayEnabled = settings.autoplayRecommendations
                     if (autoplayWas == false && settings.autoplayRecommendations) {
@@ -690,10 +723,10 @@ class PlayerController(
         val settings = latestSettings ?: return
         scope.launch {
             onStreamRequestChanged(
-                DataSaverPolicy.streamingRequest(
-                    settings.dataSaver,
+                DataSaverPolicy.qualityRequest(
+                    settings,
                     context.isMeteredNetwork(),
-                    settings.audioQuality,
+                    context.isWifi(),
                 ),
             )
         }
@@ -1149,15 +1182,35 @@ class PlayerController(
 
     fun playSong(song: Song, source: String = "") = play(listOf(song), 0, source)
 
+    /** Index of [song] already waiting after the current item, or -1. */
+    private fun waitingIndex(player: Player, song: Song): Int {
+        if (latestSettings?.queuedSongAction !=
+            com.app.euristic.data.QueuedSongAction.MOVE
+        ) {
+            return -1
+        }
+        for (i in player.currentMediaItemIndex + 1 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId == song.id) return i
+        }
+        return -1
+    }
+
     fun addToQueue(song: Song) {
         withPlayer { player ->
             val item = SongMediaItem.fromSong(unmark(song))
-            if (player.mediaItemCount == 0) {
-                player.setMediaItem(item)
-                player.prepare()
-                player.play()
-            } else {
-                player.addMediaItem(item)
+            val waiting = waitingIndex(player, song)
+            when {
+                player.mediaItemCount == 0 -> {
+                    player.setMediaItem(item)
+                    player.prepare()
+                    player.play()
+                }
+                // "Lagu yang sudah menunggu: Pindahkan" — move the
+                // waiting copy to the end instead of duplicating it.
+                waiting >= 0 -> player.moveMediaItem(
+                    waiting, player.mediaItemCount - 1,
+                )
+                else -> player.addMediaItem(item)
             }
             refresh(player, structural = true)
         }
@@ -1172,7 +1225,12 @@ class PlayerController(
                 player.play()
             } else {
                 val nextIndex = (player.currentMediaItemIndex + 1).coerceAtMost(player.mediaItemCount)
-                player.addMediaItem(nextIndex, item)
+                val waiting = waitingIndex(player, song)
+                if (waiting >= 0) {
+                    player.moveMediaItem(waiting, nextIndex)
+                } else {
+                    player.addMediaItem(nextIndex, item)
+                }
             }
             refresh(player, structural = true)
         }
@@ -1335,7 +1393,18 @@ class PlayerController(
 
     fun toggleShuffle() {
         withPlayer { player ->
-            player.shuffleModeEnabled = !player.shuffleModeEnabled
+            val enabling = !player.shuffleModeEnabled
+            if (enabling &&
+                latestSettings?.shuffleOrderMode ==
+                com.app.euristic.data.ShuffleOrderMode.SMART
+            ) {
+                // Acak pintar: same-artist songs spread apart.
+                val artists = (0 until player.mediaItemCount).map {
+                    SongMediaItem.toSong(player.getMediaItemAt(it)).artist
+                }
+                player.setShuffleOrder(SmartShuffleOrder(artists))
+            }
+            player.shuffleModeEnabled = enabling
             refresh(player)
             saveQueueState(player, force = true)
         }
@@ -1406,7 +1475,8 @@ class PlayerController(
     }
 
     private fun applyEffectiveVolume() {
-        val effective = (baseVolume * sleepFadeFactor * crossfadeFactor).coerceIn(0f, 1f)
+        val effective = (baseVolume * sleepFadeFactor * crossfadeFactor * loudnessFactor)
+            .coerceIn(0f, 1f)
         controller?.volume = effective
     }
 
@@ -1523,12 +1593,18 @@ class PlayerController(
                             durationMs = stream.durationMs,
                             isVideoAvailable = stream.isVideoAvailable,
                             itag = stream.itag,
+                            loudnessDb = stream.loudnessDb,
                         )
                     }
                 }.getOrNull()
             }
             if (_state.value.current?.id == song.id) {
                 if (info != null) {
+                    currentLoudnessDb = info.loudnessDb
+                    loudnessFactor = StreamQuality.loudnessFactor(
+                        latestSettings?.loudnessMode?.targetLufs, info.loudnessDb,
+                    )
+                    applyEffectiveVolume()
                     _state.value = _state.value.copy(
                         streamQualityLabel = info.qualityLabel,
                         streamQualityCode = info.qualityCode,
