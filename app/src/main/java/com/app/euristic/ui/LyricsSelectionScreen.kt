@@ -94,6 +94,7 @@ internal fun shareExportErrorRes(failure: Throwable): Int =
         ShareExportError.MUXER_FAILED -> R.string.share_error_muxer
         ShareExportError.GALLERY_FAILED -> R.string.share_error_gallery
         ShareExportError.INVALID_OUTPUT -> R.string.share_error_invalid
+        ShareExportError.IMAGE_FAILED -> R.string.share_error_image
         ShareExportError.ENCODER_FAILED, null -> R.string.share_error_encoder
     }
 

@@ -73,7 +73,6 @@ import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
 import compose.icons.lucideicons.Download
 import compose.icons.lucideicons.Image
-import compose.icons.lucideicons.Info
 import compose.icons.lucideicons.ListMusic
 import compose.icons.lucideicons.Play
 import compose.icons.lucideicons.Plus
@@ -113,7 +112,7 @@ private sealed interface Route {
     ) : Route
     data class SongList(val kind: String) : Route
     data class PlaylistDetail(val playlistId: String) : Route
-    data class Poster(val songs: List<Song>) : Route
+    data class Poster(val songs: List<Song>, val shareTab: PosterShareTab? = null) : Route
     data object LyricsSettings : Route
     data object LyricsSelection : Route
     data object ListenTogether : Route
@@ -541,6 +540,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "poster", "poster-editor", "poster-export" ->
                         route = Route.Poster(listOf(vm.playerState.value.current ?: fixtureSong()))
+                    "poster-share-video", "poster-share-motion", "poster-share-image" ->
+                        route = Route.Poster(
+                            listOf(vm.playerState.value.current ?: fixtureSong()),
+                            shareTab = when (fixtureName) {
+                                "poster-share-motion" -> PosterShareTab.MOTION
+                                "poster-share-image" -> PosterShareTab.IMAGE
+                                else -> PosterShareTab.VIDEO
+                            },
+                        )
                     "info", "song-info" -> {
                         route = Route.Main
                         infoSong = vm.playerState.value.current ?: fixtureSong()
@@ -757,6 +765,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         vm = vm, initialSongs = currentRoute.songs,
                         onBack = { goBack() },
                         bottomPadding = bottomPadding,
+                        initialShareTab = currentRoute.shareTab,
                     )
                 }
                 Route.LyricsSettings -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1239,7 +1248,8 @@ fun SongContextMenu(
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
                         .glassTap { onInfo() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Artwork(song, Modifier.size(48.dp), corner = 12)
@@ -1255,15 +1265,14 @@ fun SongContextMenu(
                                 color = Color(0xFF8E9299), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text("›", color = Color(0xFFB9BDC2), style = MaterialTheme.typography.titleLarge)
+                    Icon(CupertinoChevronRightIcon, contentDescription = null,
+                        tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
                 ContextDivider()
                 ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                     "context_sound") { onOpenEqualizer() }
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
                     "context_ambient") { onOpenAmbient() }
-                ContextRow(LucideIcons.Play, stringResource(R.string.menu_chorus),
-                    "context_chorus") { vm.jumpToChorus(); onDismiss() }
                 ContextDivider()
                 // Three quick queue actions side by side.
                 Row(
@@ -1341,13 +1350,14 @@ fun SongContextMenu(
                         else Icons.Rounded.FavoriteBorder,
                     trailingTint = if (liked) EmberRed else Color.White,
                 ) { vm.library.toggleFavorite(song) }
+                // Library membership is derived (liked/downloaded/playlist);
+                // there is no saved-to-library collection to toggle, so this
+                // row is an indicator only, not a fake button.
                 ContextCheckRow(
                     stringResource(R.string.menu_in_library), inLibrary, "context_in_library",
-                    trailingIcon = Icons.Rounded.LibraryMusic,
+                    trailingIcon = Icons.Rounded.LibraryMusic, clickable = false,
                 ) { }
                 ContextDivider()
-                ContextRow(LucideIcons.Info, stringResource(R.string.menu_song_info),
-                    "context_info") { onInfo() }
                 ContextRow(CupertinoShareIcon, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
@@ -1399,11 +1409,18 @@ private fun ContextCheckRow(
     testTag: String,
     trailingIcon: ImageVector,
     trailingTint: Color = Color.White,
+    clickable: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
-            .glassTap { onClick() }
+        Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+            .then(
+                if (clickable) {
+                    Modifier.liquidStretch().glassTap { onClick() }
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

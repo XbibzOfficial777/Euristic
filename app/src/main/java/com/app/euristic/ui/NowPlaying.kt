@@ -1140,9 +1140,11 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         .then(
                             if (resultForLabel.attributionUrl.isBlank()) Modifier
                             else Modifier.clickable {
-                                runCatching {
+                                try {
                                     uriHandler.openUri(resultForLabel.attributionUrl)
-                                }.getOrNull()
+                                } catch (_: Exception) {
+                                    // Attribution link unavailable; label stays.
+                                }
                             },
                         )
                         .testTag("lyrics_source_label"),

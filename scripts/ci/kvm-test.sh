@@ -601,9 +601,45 @@ run_locale() {
   fixture_screen "${tag}_62_output_panel" "output" \
     'output_panel_sheet|output_current|keluaran|输出|volume|sleep|tidur|定时'
   fixture_screen "${tag}_63_song_context" "song-context" \
-    'song_context_menu|context_sound|Mode ambient|Ambient mode|环境模式|Ke Reff|Jump to chorus|跳到副歌'
+    'song_context_menu|context_header|context_sound|Mode ambient|Ambient mode|环境模式'
+  # Reference structure (2026-12-27): every menu row present, no extras
+  # (chorus/info rows were removed; header chevron opens song info).
+  context_dump="$(dump_ui "${tag}_63_song_context")"
+  context_missing=""
+  for context_tag in context_header context_sound context_ambient \
+      context_play_after context_insert_queue context_add_end context_similar \
+      context_add_playlist context_in_liked context_in_library \
+      context_share context_poster; do
+    grep -q "$context_tag" "$context_dump" 2>/dev/null \
+      || context_missing="$context_missing $context_tag"
+  done
+  grep -qE 'context_download|context_remove_download' "$context_dump" 2>/dev/null \
+    || context_missing="$context_missing context_download/remove"
+  if grep -qE 'context_chorus|context_info' "$context_dump" 2>/dev/null; then
+    context_missing="$context_missing extra:chorus/info"
+  fi
+  if [[ -z "$context_missing" ]]; then
+    record "song-context-structure:$locale" PASS "all reference rows, no extras"
+  else
+    record "song-context-structure:$locale" WARN "missing/extra:$context_missing"
+  fi
   fixture_screen "${tag}_64_share" "share" \
-    'share_song_sheet|bagikan|share|分享|poster|海报'
+    'share_song_sheet|share_card|share_video|Kirim kartu lagu|Send song card|发送歌曲卡片'
+  # Reference sheet: two preview cards + volume toggle + link copy/send.
+  share_dump="$(dump_ui "${tag}_64_share")"
+  share_missing=""
+  for share_tag in share_card share_video share_volume share_copy_link share_link; do
+    grep -q "$share_tag" "$share_dump" 2>/dev/null \
+      || share_missing="$share_missing $share_tag"
+  done
+  if grep -q 'share_poster' "$share_dump" 2>/dev/null; then
+    share_missing="$share_missing extra:share_poster"
+  fi
+  if [[ -z "$share_missing" ]]; then
+    record "share-sheet-structure:$locale" PASS "two cards + volume toggle + link row"
+  else
+    record "share-sheet-structure:$locale" WARN "missing/extra:$share_missing"
+  fi
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
   fixture_screen "${tag}_66_song_info" "song-info" \
@@ -677,13 +713,231 @@ else:
     print(f"unknown-format {size} bytes")
 PY
 )"
+  poster_bytes="$(stat -c%s "$OUT_DIR/poster-export.bin" 2>/dev/null || echo 0)"
   case "$poster_info" in
-    PNG*|JPEG*) record "poster-export-file" PASS "$poster_remote -> $poster_info" ;;
-    *) record "poster-export-file" WARN "exported file not a PNG/JPEG: $poster_info" ;;
+    PNG*|JPEG*)
+      if [[ "$poster_bytes" -gt 10000 ]]; then
+        record "poster-export-file" PASS "$poster_remote -> $poster_info"
+      else
+        record "poster-export-file" FAIL "poster file too small: $poster_info"
+      fi ;;
+    *) record "poster-export-file" FAIL "exported file not a PNG/JPEG: $poster_info" ;;
   esac
 else
-  record "poster-export-file" WARN "no exported poster in Pictures/Euristic (fixture not implemented or export failed)"
+  record "poster-export-file" FAIL "no exported poster in Pictures/Euristic (export failed)"
 fi
+
+
+# --- poster share sheet: Video | Foto bergerak | Gambar + real exports ----
+# Fixture deep links open the sheet on each tab; exports run for real and
+# the produced files are pulled and verified (magic, size, MP4 duration
+# from mvhd/tkhd boxes; ffprobe output recorded when available).
+mkdir -p "$OUT_DIR/exports"
+verify_mp4() { # name localfile min-bytes min-duration-s max-duration-s
+  local name="$1" file="$2" min_bytes="$3" min_dur="$4" max_dur="$5"
+  if command -v ffprobe >/dev/null 2>&1; then
+    ffprobe -hide_banner "$file" >"$OUT_DIR/exports/$name-ffprobe.txt" 2>&1 || true
+  fi
+  local info
+  info="$(python3 - "$file" <<'PYEOF'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+def boxes(buf, start, end):
+    i = start
+    while i + 8 <= end:
+        size, kind = struct.unpack(">I4s", buf[i:i+8])
+        if size == 1:
+            size = struct.unpack(">Q", buf[i+8:i+16])[0]
+        elif size == 0:
+            size = end - i
+        if size < 8:
+            break
+        yield kind.decode("latin1"), i, size
+        i += size
+duration = 0.0
+width = height = 0
+for kind, off, size in boxes(data, 0, len(data)):
+    if kind != "moov":
+        continue
+    for k2, o2, s2 in boxes(data, off + 8, off + size):
+        if k2 == "mvhd":
+            version = data[o2 + 8]
+            if version == 1:
+                timescale, dur = struct.unpack(">IQ", data[o2+28:o2+40])
+            else:
+                timescale, dur = struct.unpack(">II", data[o2+20:o2+28])
+            if timescale:
+                duration = dur / timescale
+        elif k2 == "trak":
+            for k3, o3, s3 in boxes(data, o2 + 8, o2 + s2):
+                if k3 == "tkhd":
+                    w, h = struct.unpack(">II", data[o3+s3-8:o3+s3])
+                    width, height = max(width, w >> 16), max(height, h >> 16)
+print(f"{len(data)} {duration:.2f} {width}x{height}")
+PYEOF
+)"
+  local bytes dur dims
+  bytes="$(echo "$info" | cut -d' ' -f1)"
+  dur="$(echo "$info" | cut -d' ' -f2)"
+  dims="$(echo "$info" | cut -d' ' -f3)"
+  if [[ "$bytes" -gt "$min_bytes" ]] && python3 -c \
+      "import sys; sys.exit(0 if $min_dur <= $dur <= $max_dur else 1)"; then
+    record "$name" PASS "$file $bytes bytes duration=${dur}s $dims"
+  else
+    record "$name" FAIL "$file bytes=$bytes duration=${dur}s $dims (want >$min_bytes bytes, ${min_dur}-${max_dur}s)"
+  fi
+}
+
+wait_poster_ready() { # max-seconds
+  local waited=0
+  while [[ "$waited" -lt "$1" ]]; do
+    if grep -q "poster_ready" "$(dump_ui poster_ready_wait)" 2>/dev/null; then
+      return 0
+    fi
+    if grep -q "poster_share_error" "$(dump_ui poster_error_wait)" 2>/dev/null; then
+      return 1
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  return 1
+}
+
+save_ready_to_gallery() {
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    if tap_match 'poster_ready_save_gallery'; then
+      sleep 2
+      return 0
+    fi
+    swipe_rel 0.5 0.8 0.5 0.4 500
+  done
+  return 1
+}
+
+newest_gallery_file() { # Movies|Pictures
+  adb shell "ls -t /sdcard/$1/Euristic/* 2>/dev/null | head -n 1" | tr -d '\r'
+}
+
+# Sheet screenshots, one per tab.
+fixture_screen "80c_poster_share_video" "poster-share-video" \
+  'poster_share_sheet|poster_make_video|Bagikan poster|Share poster|分享海报' 0 notap
+fixture_screen "80d_poster_share_motion" "poster-share-motion" \
+  'poster_share_sheet|poster_make_motion|Foto bergerak|Motion photo|动态照片' 0 notap
+fixture_screen "80e_poster_share_image" "poster-share-image" \
+  'poster_share_sheet|poster_make_image|poster_format_png|PNG' 0 notap
+
+# Poster video export: 720p/24fps/8s, no sound (fast on emulator, still
+# the real encoder ladder), then save to gallery and verify the MP4.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/poster-share-video" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+tap_match 'poster_sound_false' || true
+tap_match 'poster_duration_8' || true
+tap_match 'poster_quality_p720' || true
+tap_match 'poster_fps_24' || true
+if tap_match 'poster_make_video'; then
+  record "poster-video-tap" PASS "tapped poster_make_video"
+else
+  record "poster-video-tap" FAIL "poster_make_video not reachable"
+fi
+if wait_poster_ready 240; then
+  record "poster-video-ready" PASS "poster_ready shown after export"
+  shot "80f_poster_video_ready"
+  save_ready_to_gallery || record "poster-video-gallery-tap" FAIL "save-to-gallery not reachable"
+  sleep 2
+  poster_video_remote="$(newest_gallery_file Movies)"
+  if [[ -n "$poster_video_remote" ]]; then
+    adb pull "$poster_video_remote" "$OUT_DIR/exports/poster-video.mp4" >/dev/null 2>&1 || true
+    verify_mp4 "poster-video-file" "$OUT_DIR/exports/poster-video.mp4" 50000 7 9
+  else
+    record "poster-video-file" FAIL "no MP4 in Movies/Euristic after save"
+  fi
+else
+  shot "80f_poster_video_failed"
+  record "poster-video-ready" FAIL "poster video export did not finish (see screenshot/logcat)"
+fi
+
+# Motion photo export: seamless 3s MP4 loop.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/poster-share-motion" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+if tap_match 'poster_make_motion' && wait_poster_ready 180; then
+  record "poster-motion-ready" PASS "motion photo export finished"
+  shot "80g_poster_motion_ready"
+  save_ready_to_gallery || record "poster-motion-gallery-tap" FAIL "save-to-gallery not reachable"
+  sleep 2
+  motion_remote="$(newest_gallery_file Movies)"
+  if [[ -n "$motion_remote" ]]; then
+    adb pull "$motion_remote" "$OUT_DIR/exports/poster-motion.mp4" >/dev/null 2>&1 || true
+    verify_mp4 "poster-motion-file" "$OUT_DIR/exports/poster-motion.mp4" 20000 2.4 3.6
+  else
+    record "poster-motion-file" FAIL "no motion MP4 in Movies/Euristic after save"
+  fi
+else
+  shot "80g_poster_motion_failed"
+  record "poster-motion-ready" FAIL "motion photo export did not finish"
+fi
+
+# Image export as JPEG (format option must change the real file).
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/poster-share-image" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+tap_match 'poster_format_jpeg' || true
+if tap_match 'poster_make_image' && wait_poster_ready 60; then
+  record "poster-image-ready" PASS "JPEG export finished, ready actions shown"
+  shot "80h_poster_image_ready"
+  save_ready_to_gallery || record "poster-image-gallery-tap" FAIL "save-to-gallery not reachable"
+  sleep 2
+  image_remote="$(newest_gallery_file Pictures)"
+  if [[ -n "$image_remote" ]]; then
+    adb pull "$image_remote" "$OUT_DIR/exports/poster-image.bin" >/dev/null 2>&1 || true
+    image_magic="$(python3 -c "d=open('$OUT_DIR/exports/poster-image.bin','rb').read(); print('JPEG' if d[:2]==b'\\xff\\xd8' else 'PNG' if d[:4]==b'\\x89PNG' else 'unknown', len(d))")"
+    case "$image_magic" in
+      JPEG\ *)
+        if [[ "$(echo "$image_magic" | cut -d' ' -f2)" -gt 10000 ]]; then
+          record "poster-image-file" PASS "$image_remote -> $image_magic bytes"
+        else
+          record "poster-image-file" FAIL "JPEG too small: $image_magic"
+        fi ;;
+      *) record "poster-image-file" FAIL "expected JPEG after format choice, got $image_magic" ;;
+    esac
+  else
+    record "poster-image-file" FAIL "no image in Pictures/Euristic after save"
+  fi
+else
+  shot "80h_poster_image_failed"
+  record "poster-image-ready" FAIL "image export did not finish"
+fi
+
+# Lyric video export via the share sheet (volume defaults off, lines fall
+# back to title/artist): file lands in cacheDir/share, readable via run-as
+# on the debug build; the system share chooser proves success in UI.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/share" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+if tap_match 'share_video'; then
+  lyric_waited=0
+  lyric_file=""
+  while [[ "$lyric_waited" -lt 240 ]]; do
+    lyric_file="$(adb shell run-as "$PACKAGE" ls -t cache/share 2>/dev/null | tr -d '\r' | grep -E '^euristic_lyrics_[0-9]+\.mp4$' | head -n 1 || true)"
+    [[ -n "$lyric_file" ]] && break
+    sleep 5
+    lyric_waited=$((lyric_waited + 5))
+  done
+  if [[ -n "$lyric_file" ]]; then
+    adb exec-out run-as "$PACKAGE" cat "cache/share/$lyric_file" \
+      >"$OUT_DIR/exports/lyric-video.mp4" 2>/dev/null || true
+    verify_mp4 "lyric-video-file" "$OUT_DIR/exports/lyric-video.mp4" 50000 11 13
+  else
+    shot "80i_lyric_video_failed"
+    record "lyric-video-file" FAIL "no lyric MP4 in cache/share after export tap"
+  fi
+else
+  record "lyric-video-file" FAIL "share_video not reachable in share sheet"
+fi
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+adb logcat -d -s EuristicExport >"$OUT_DIR/logs/export-logcat.txt" 2>&1 || true
 
 # --- local playback + background + notification ----------------------------
 # The fixture itself starts playback (real EuristicFixture.wav when

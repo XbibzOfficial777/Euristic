@@ -23,6 +23,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
@@ -39,6 +40,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -101,6 +103,7 @@ enum class ShareExportError {
     MUXER_FAILED,
     GALLERY_FAILED,
     INVALID_OUTPUT,
+    IMAGE_FAILED,
 }
 
 class ShareExportException(
@@ -139,6 +142,26 @@ data class LyricVideoSpec(
  * MediaExtractor (dimensions, duration, audio track) before success.
  */
 object ShareRender {
+    private const val TAG = "EuristicExport"
+
+    /**
+     * Diagnostics for export failures: stage, canvas, attempt and the
+     * exception class/message only — never song titles, URIs or paths, so
+     * a user-shared logcat cannot leak library data.
+     */
+    internal fun logExport(stage: String, spec: LyricVideoSpec? = null, failure: Throwable? = null) {
+        val canvas = spec?.let { " ${it.width}x${it.height}@${it.fps} ${it.bitRate}bps" }.orEmpty()
+        if (failure == null) {
+            Log.i(TAG, "export $stage$canvas")
+        } else {
+            val cause = failure.cause ?: failure
+            Log.w(
+                TAG,
+                "export $stage failed$canvas: ${cause.javaClass.simpleName}: ${cause.message}",
+            )
+        }
+    }
+
     fun shareDir(context: Context): File = File(context.cacheDir, "share").apply { mkdirs() }
 
     fun uriFor(context: Context, file: File): Uri =
@@ -758,16 +781,39 @@ object ShareRender {
         return cursorY
     }
 
-    suspend fun saveBitmap(context: Context, bitmap: Bitmap, name: String): File =
+    suspend fun saveBitmap(
+        context: Context,
+        bitmap: Bitmap,
+        name: String,
+        format: ExportPolicy.PosterImageFormat = ExportPolicy.PosterImageFormat.PNG,
+    ): File =
         withContext(Dispatchers.IO) {
-            val file = File(shareDir(context), name)
-            file.outputStream().buffered().use { out ->
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                    "image render failed"
+            val dir = shareDir(context)
+            val file = File(dir, name)
+            try {
+                if (dir.usableSpace in 1 until bitmap.byteCount.toLong()) {
+                    throw IOException("not enough free storage for image export")
                 }
+                file.outputStream().buffered().use { out ->
+                    val compressFormat = when (format) {
+                        ExportPolicy.PosterImageFormat.PNG -> Bitmap.CompressFormat.PNG
+                        ExportPolicy.PosterImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
+                    }
+                    if (!bitmap.compress(compressFormat, 92, out)) {
+                        throw IOException("image compress returned false")
+                    }
+                }
+                if (file.length() == 0L) throw IOException("image export is empty")
+                logExport("image saved ${bitmap.width}x${bitmap.height} ${file.length()}B")
+                file
+            } catch (cancelled: CancellationException) {
+                file.delete()
+                throw cancelled
+            } catch (failure: Exception) {
+                file.delete()
+                logExport("image", failure = failure)
+                throw ShareExportException(ShareExportError.IMAGE_FAILED, failure)
             }
-            check(file.length() > 0) { "image render failed" }
-            file
         }
 
     /**
@@ -791,9 +837,6 @@ object ShareRender {
     ): Result<File> = withContext(Dispatchers.Default) {
         val normalized = config.normalized(lines.size)
         val spec = videoSpec(normalized)
-        val stamp = System.currentTimeMillis()
-        val tempVideo = File(shareDir(context), "euristic_lyrics_${stamp}_video.mp4")
-        val outFile = File(shareDir(context), "euristic_lyrics_$stamp.mp4")
         try {
             if (lines.isEmpty() || lines.all { it.text.isBlank() }) {
                 throw ShareExportException(ShareExportError.NO_LINES)
@@ -804,35 +847,127 @@ object ShareRender {
             } else {
                 null
             }
-            encodeVideoOnly(
-                tempVideo, song, artwork, lines, normalized, spec,
-            ) { fraction ->
-                onProgress(if (audioSource == null) fraction else fraction * 0.8f)
+            // Encoder/muxer/invalid failures retry down the ladder
+            // (lower bitrate + baseline, then smaller canvas + NV12
+            // byte buffers) instead of failing the whole export.
+            val outFile = ExportPolicy.runWithFallback(
+                spec,
+                onFailure = { attempt, candidate, failure ->
+                    logExport("lyric-video attempt $attempt", candidate, failure)
+                },
+            ) { attempt, candidate ->
+                val stamp = System.currentTimeMillis()
+                val tempVideo = File(shareDir(context), "euristic_lyrics_${stamp}_video.mp4")
+                val candidateOut = File(shareDir(context), "euristic_lyrics_$stamp.mp4")
+                try {
+                    encodeVideoOnly(
+                        tempVideo, candidate, attempt,
+                        drawFrame = { canvas, width, height, positionMs ->
+                            drawLyricCard(
+                                canvas, width, height, song, artwork, lines, normalized,
+                                positionMs = normalized.clipStartMs + positionMs,
+                                opaque = true,
+                            )
+                        },
+                    ) { fraction ->
+                        onProgress(if (audioSource == null) fraction else fraction * 0.8f)
+                    }
+                    if (audioSource != null) {
+                        remuxWithAudio(
+                            context, tempVideo, candidateOut, audioSource,
+                            normalized.clipStartMs, normalized.durationMs,
+                        )
+                        tempVideo.delete()
+                        onProgress(1f)
+                    } else if (!tempVideo.renameTo(candidateOut)) {
+                        tempVideo.copyTo(candidateOut, overwrite = true)
+                        tempVideo.delete()
+                    }
+                    validateExport(candidateOut, candidate, expectAudio = normalized.volume)
+                    logExport(
+                        "lyric-video saved attempt $attempt ${candidateOut.length()}B",
+                        candidate,
+                    )
+                    candidateOut
+                } catch (failure: Exception) {
+                    tempVideo.delete()
+                    candidateOut.delete()
+                    throw failure
+                }
             }
-            if (audioSource != null) {
-                remuxWithAudio(
-                    context, tempVideo, outFile, audioSource,
-                    normalized.clipStartMs, normalized.durationMs,
-                )
-                tempVideo.delete()
-                onProgress(1f)
-            } else if (!tempVideo.renameTo(outFile)) {
-                tempVideo.copyTo(outFile, overwrite = true)
-                tempVideo.delete()
-            }
-            validateExport(outFile, spec, expectAudio = normalized.volume)
             Result.success(outFile)
         } catch (cancelled: CancellationException) {
-            tempVideo.delete()
-            outFile.delete()
             throw cancelled
         } catch (failure: ShareExportException) {
-            tempVideo.delete()
-            outFile.delete()
+            logExport("lyric-video", spec, failure)
             Result.failure(failure)
         } catch (failure: Exception) {
-            tempVideo.delete()
-            outFile.delete()
+            logExport("lyric-video", spec, failure)
+            Result.failure(ShareExportException(ShareExportError.ENCODER_FAILED, failure))
+        }
+    }
+
+    /**
+     * Animated poster video: [drawFrame] renders one frame at a clip
+     * position (the poster editor passes its floating-card canvas), encoded
+     * through the same fallback ladder + validation as lyric video.
+     */
+    suspend fun renderAnimatedVideo(
+        context: Context,
+        spec: LyricVideoSpec,
+        filePrefix: String,
+        drawFrame: (canvas: Canvas, width: Int, height: Int, positionMs: Long) -> Unit,
+        audioUri: Uri? = null,
+        clipStartMs: Long = 0L,
+        onProgress: (Float) -> Unit = {},
+    ): Result<File> = withContext(Dispatchers.Default) {
+        try {
+            val outFile = ExportPolicy.runWithFallback(
+                spec,
+                onFailure = { attempt, candidate, failure ->
+                    logExport("animated-video attempt $attempt", candidate, failure)
+                },
+            ) { attempt, candidate ->
+                val stamp = System.currentTimeMillis()
+                val tempVideo = File(shareDir(context), "${filePrefix}_${stamp}_video.mp4")
+                val candidateOut = File(shareDir(context), "${filePrefix}_$stamp.mp4")
+                try {
+                    encodeVideoOnly(tempVideo, candidate, attempt, drawFrame) { fraction ->
+                        onProgress(if (audioUri == null) fraction else fraction * 0.8f)
+                    }
+                    if (audioUri != null) {
+                        remuxWithAudio(
+                            context, tempVideo, candidateOut, audioUri,
+                            clipStartMs.coerceAtLeast(0L), candidate.durationMs,
+                        )
+                        tempVideo.delete()
+                        onProgress(1f)
+                    } else if (!tempVideo.renameTo(candidateOut)) {
+                        tempVideo.copyTo(candidateOut, overwrite = true)
+                        tempVideo.delete()
+                    }
+                    validateExport(
+                        candidateOut, candidate, expectAudio = audioUri != null,
+                    )
+                    logExport(
+                        "animated-video saved attempt $attempt ${candidateOut.length()}B",
+                        candidate,
+                    )
+                    candidateOut
+                } catch (failure: Exception) {
+                    tempVideo.delete()
+                    candidateOut.delete()
+                    throw failure
+                }
+            }
+            Result.success(outFile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ShareExportException) {
+            logExport("animated-video", spec, failure)
+            Result.failure(failure)
+        } catch (failure: Exception) {
+            logExport("animated-video", spec, failure)
             Result.failure(ShareExportException(ShareExportError.ENCODER_FAILED, failure))
         }
     }
@@ -884,7 +1019,12 @@ object ShareRender {
                 if (!file.isFile || file.length() == 0L) {
                     throw ShareExportException(ShareExportError.GALLERY_FAILED)
                 }
-                val mime = if (video) "video/mp4" else "image/png"
+                val mime = when {
+                    video -> "video/mp4"
+                    file.name.endsWith(".jpg", ignoreCase = true) ||
+                        file.name.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                    else -> "image/png"
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val collection = if (video) {
                         MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -906,10 +1046,22 @@ object ShareRender {
                     try {
                         val out = context.contentResolver.openOutputStream(uri)
                             ?: throw ShareExportException(ShareExportError.GALLERY_FAILED)
-                        out.use { sink -> file.inputStream().use { it.copyTo(sink) } }
+                        val copied = out.use { sink ->
+                            file.inputStream().use { it.copyTo(sink) }
+                        }
+                        if (copied != file.length()) {
+                            throw IOException(
+                                "gallery copy truncated: $copied of ${file.length()} bytes",
+                            )
+                        }
                         values.clear()
                         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                        context.contentResolver.update(uri, values, null, null)
+                        // An unchecked update can leave the row pending
+                        // forever: the file exists but never shows in the
+                        // gallery, which reads as "export does not work".
+                        if (context.contentResolver.update(uri, values, null, null) <= 0) {
+                            throw IOException("gallery pending flag was not cleared")
+                        }
                     } catch (failure: Exception) {
                         context.contentResolver.delete(uri, null, null)
                         throw failure
@@ -936,8 +1088,10 @@ object ShareRender {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ShareExportException) {
+                logExport("gallery", failure = failure)
                 Result.failure(failure)
             } catch (failure: Exception) {
+                logExport("gallery", failure = failure)
                 Result.failure(ShareExportException(ShareExportError.GALLERY_FAILED, failure))
             }
         }
@@ -951,25 +1105,49 @@ object ShareRender {
         var samplesWritten: Int = 0
     }
 
+    /**
+     * Encode [spec] frames from [drawFrame]. Attempt 0 uses the flexible
+     * YUV Image input; attempt 1 adds an explicit AVC baseline profile
+     * (some MediaTek encoders reject the default profile/level combo);
+     * attempt 2 feeds NV12 semi-planar byte buffers, the input format
+     * those encoders reliably accept when getInputImage misbehaves.
+     */
     private suspend fun encodeVideoOnly(
         outFile: File,
-        song: Song,
-        artwork: Bitmap?,
-        lines: List<LyricLine>,
-        config: LyricShareConfig,
         spec: LyricVideoSpec,
+        attempt: Int,
+        drawFrame: (canvas: Canvas, width: Int, height: Int, positionMs: Long) -> Unit,
         onProgress: (Float) -> Unit,
     ) {
+        val semiPlanar = attempt >= 2
         val format = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC, spec.width, spec.height,
         ).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+                if (semiPlanar) {
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                } else {
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                },
             )
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitRate)
+            setInteger(
+                MediaFormat.KEY_BITRATE_MODE,
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+            )
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            if (attempt >= 1) {
+                setInteger(
+                    MediaFormat.KEY_PROFILE,
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                )
+                setInteger(
+                    MediaFormat.KEY_LEVEL,
+                    MediaCodecInfo.CodecProfileLevel.AVCLevel40,
+                )
+            }
         }
         val codec = try {
             MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
@@ -1003,19 +1181,32 @@ object ShareRender {
                 if (frame < spec.frames) {
                     val inputIndex = codec.dequeueInputBuffer(10_000L)
                     if (inputIndex >= 0) {
-                        drawLyricCard(
-                            canvas, spec.width, spec.height, song, artwork, lines, config,
-                            positionMs = config.clipStartMs + spec.framePositionMs(frame),
-                            opaque = true,
+                        drawFrame(
+                            canvas, spec.width, spec.height,
+                            spec.framePositionMs(frame),
                         )
                         bitmap.getPixels(pixels, 0, spec.width, 0, 0, spec.width, spec.height)
-                        val image = codec.getInputImage(inputIndex)
-                            ?: throw ShareExportException(ShareExportError.ENCODER_FAILED)
-                        fillYuv420(image, pixels, spec.width, spec.height)
-                        codec.queueInputBuffer(
-                            inputIndex, 0, spec.width * spec.height * 3 / 2,
-                            spec.framePtsUs(frame), 0,
-                        )
+                        if (semiPlanar) {
+                            val buffer = codec.getInputBuffer(inputIndex)
+                                ?: throw ShareExportException(
+                                    ShareExportError.ENCODER_FAILED,
+                                )
+                            buffer.clear()
+                            val size = fillNv12(buffer, pixels, spec.width, spec.height)
+                            codec.queueInputBuffer(
+                                inputIndex, 0, size, spec.framePtsUs(frame), 0,
+                            )
+                        } else {
+                            val image = codec.getInputImage(inputIndex)
+                                ?: throw ShareExportException(
+                                    ShareExportError.ENCODER_FAILED,
+                                )
+                            fillYuv420(image, pixels, spec.width, spec.height)
+                            codec.queueInputBuffer(
+                                inputIndex, 0, spec.width * spec.height * 3 / 2,
+                                spec.framePtsUs(frame), 0,
+                            )
+                        }
                         frame++
                         onProgress(frame.toFloat() / spec.frames)
                     }
@@ -1038,7 +1229,9 @@ object ShareRender {
             val _ = runCatching { codec.stop() }
             codec.release()
             if (state.started) {
-                val _ = runCatching { muxer.stop() }
+                runCatching { muxer.stop() }.onFailure { failure ->
+                    logExport("muxer stop", spec, failure)
+                }
             }
             muxer.release()
             bitmap.recycle()
@@ -1062,7 +1255,11 @@ object ShareRender {
                 MediaCodec.INFO_TRY_AGAIN_LATER -> return false
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     if (state.started) {
-                        throw ShareExportException(ShareExportError.MUXER_FAILED)
+                        // Some encoders re-announce the format; the track
+                        // already exists, so keep muxing instead of
+                        // failing the whole export.
+                        logExport("encoder re-announced output format, keeping track")
+                        continue
                     }
                     state.trackIndex = muxer.addTrack(codec.outputFormat)
                     muxer.start()
@@ -1102,10 +1299,17 @@ object ShareRender {
         val yBuffer = yPlane.buffer
         val uBuffer = uPlane.buffer
         val vBuffer = vPlane.buffer
+        // Encoders may hand back an Image whose valid area starts at a
+        // crop offset inside padded planes; ignoring it shifts/garbles
+        // every frame on those devices.
+        val crop = image.cropRect
         for (row in 0 until height) {
-            val yRowOffset = row * yPlane.rowStride
-            val uRowOffset = (row / 2) * uPlane.rowStride
-            val vRowOffset = (row / 2) * vPlane.rowStride
+            val yRowOffset = (crop.top + row) * yPlane.rowStride +
+                crop.left * yPlane.pixelStride
+            val uRowOffset = (crop.top / 2 + row / 2) * uPlane.rowStride +
+                (crop.left / 2) * uPlane.pixelStride
+            val vRowOffset = (crop.top / 2 + row / 2) * vPlane.rowStride +
+                (crop.left / 2) * vPlane.pixelStride
             val pixelRow = row * width
             for (col in 0 until width) {
                 val pixel = pixels[pixelRow + col]
@@ -1130,6 +1334,42 @@ object ShareRender {
         }
     }
 
+    /** NV12 (Y plane + interleaved UV) into a codec input buffer. */
+    private fun fillNv12(
+        buffer: java.nio.ByteBuffer,
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+    ): Int {
+        val size = width * height * 3 / 2
+        if (buffer.capacity() < size) {
+            throw ShareExportException(ShareExportError.ENCODER_FAILED)
+        }
+        var yIndex = 0
+        var uvIndex = width * height
+        for (row in 0 until height) {
+            val pixelRow = row * width
+            for (col in 0 until width) {
+                val pixel = pixels[pixelRow + col]
+                val red = (pixel shr 16) and 0xFF
+                val green = (pixel shr 8) and 0xFF
+                val blue = pixel and 0xFF
+                val y = (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16)
+                    .coerceIn(16, 235)
+                buffer.put(yIndex++, y.toByte())
+                if (row % 2 == 0 && col % 2 == 0) {
+                    val u = (((-38 * red - 74 * green + 112 * blue + 128) shr 8) + 128)
+                        .coerceIn(16, 240)
+                    val v = (((112 * red - 94 * green - 18 * blue + 128) shr 8) + 128)
+                        .coerceIn(16, 240)
+                    buffer.put(uvIndex++, u.toByte())
+                    buffer.put(uvIndex++, v.toByte())
+                }
+            }
+        }
+        return size
+    }
+
     /** Fail loudly unless the file really is the video we promised. */
     internal fun validateExport(file: File, spec: LyricVideoSpec, expectAudio: Boolean) {
         if (!file.isFile || file.length() == 0L) {
@@ -1152,7 +1392,33 @@ object ShareRender {
                         hasVideo = true
                         val width = format.getInteger(MediaFormat.KEY_WIDTH)
                         val height = format.getInteger(MediaFormat.KEY_HEIGHT)
-                        if (width != spec.width || height != spec.height) {
+                        val cropWidth = if (
+                            format.containsKey(MediaFormat.KEY_CROP_RIGHT) &&
+                            format.containsKey(MediaFormat.KEY_CROP_LEFT)
+                        ) {
+                            format.getInteger(MediaFormat.KEY_CROP_RIGHT) -
+                                format.getInteger(MediaFormat.KEY_CROP_LEFT) + 1
+                        } else {
+                            null
+                        }
+                        val cropHeight = if (
+                            format.containsKey(MediaFormat.KEY_CROP_BOTTOM) &&
+                            format.containsKey(MediaFormat.KEY_CROP_TOP)
+                        ) {
+                            format.getInteger(MediaFormat.KEY_CROP_BOTTOM) -
+                                format.getInteger(MediaFormat.KEY_CROP_TOP) + 1
+                        } else {
+                            null
+                        }
+                        if (!ExportPolicy.dimensionsAcceptable(
+                                width, height, spec, cropWidth, cropHeight,
+                            )
+                        ) {
+                            logExport(
+                                "validate: track ${width}x$height crop " +
+                                    "${cropWidth}x$cropHeight != spec",
+                                spec,
+                            )
                             throw ShareExportException(ShareExportError.INVALID_OUTPUT)
                         }
                     }
@@ -1242,9 +1508,29 @@ object ShareRender {
             }
             // Transcoded audio is already rebased to 0; copied AAC is not.
             val audioOffsetMs = if (transcoded != null) 0L else clipStartMs
-            copyMux(
-                context, videoFile, outFile, audioFileUri, audioOffsetMs, durationMs,
-            )
+            try {
+                copyMux(
+                    context, videoFile, outFile, audioFileUri, audioOffsetMs, durationMs,
+                )
+            } catch (failure: ShareExportException) {
+                // Some AAC downloads cannot be copied into a muxer as-is
+                // (missing csd, ADTS framing): transcode once instead of
+                // failing the export.
+                if (transcoded != null ||
+                    failure.error != ShareExportError.MUXER_FAILED
+                ) {
+                    throw failure
+                }
+                logExport("aac copy failed, transcoding instead", failure = failure)
+                outFile.delete()
+                val temp = File(
+                    shareDir(context),
+                    "euristic_lyrics_${System.currentTimeMillis()}_audio.m4a",
+                )
+                transcodeAudioClip(context, audioUri, temp, clipStartMs, durationMs)
+                transcoded = temp
+                copyMux(context, videoFile, outFile, Uri.fromFile(temp), 0L, durationMs)
+            }
         } finally {
             transcoded?.delete()
         }

@@ -1,13 +1,17 @@
 package com.app.euristic.ui
 
-import android.content.ContentValues
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
-import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withRotation
 import coil3.compose.AsyncImage
 import com.app.euristic.R
 import com.app.euristic.artwork.ArtworkEnhancer
@@ -72,15 +75,18 @@ import com.app.euristic.share.PosterHistory
 import com.app.euristic.share.PosterLayout
 import com.app.euristic.share.PosterPreset
 import com.app.euristic.share.PosterRatio
+import com.app.euristic.share.ExportPolicy
 import com.app.euristic.share.PosterState
 import com.app.euristic.share.ShareRender
 import com.app.euristic.util.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
+import java.io.File
 import kotlin.random.Random
 
 private enum class PosterTool { BACKGROUND, ARRANGE, GLASS, LIGHT, FILM, TEXT, STICKER, SONGS }
@@ -91,6 +97,7 @@ fun PosterEditorScreen(
     initialSongs: List<Song>,
     onBack: () -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+    initialShareTab: PosterShareTab? = null,
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
@@ -120,7 +127,37 @@ fun PosterEditorScreen(
     var tool by remember { mutableStateOf(PosterTool.ARRANGE) }
     var paused by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
     var fontPickerOpen by remember { mutableStateOf(false) }
+    var shareSheetOpen by remember(initialShareTab) {
+        mutableStateOf(initialShareTab != null)
+    }
+    // API 26-28 gallery writes need WRITE_EXTERNAL_STORAGE at runtime;
+    // without it MediaStore insert fails and the poster never appears.
+    var pendingGalleryAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val action = pendingGalleryAction
+        pendingGalleryAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            vm.showMessageRes(R.string.share_error_gallery)
+        }
+    }
+    fun withGalleryPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            pendingGalleryAction = action
+            galleryPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
 
     // Font picker push/pop animated; editor state above survives, the
     // float animation below leaves composition while the picker is open.
@@ -158,6 +195,59 @@ fun PosterEditorScreen(
                 label = "poster_phase",
             )
         }
+
+
+    // --- export: photo + animated video, gallery or share sheet ---------
+    // Every path is guarded: busy always resets, failures surface a
+    // localized reason (never a silent no-op or a stuck spinner), and the
+    // gallery write goes through ShareRender.saveToGallery (pending-flag
+    // verified) instead of a second hand-rolled MediaStore copy.
+    fun shareExportedFile(file: File, mimeType: String) {
+        val started = runCatching {
+            context.startActivity(
+                Intent.createChooser(
+                    ShareRender.shareFileIntent(context, file, mimeType, "Euristic"),
+                    "Euristic",
+                ),
+            )
+        }
+        if (started.isFailure) vm.showMessageRes(R.string.error_generic)
+    }
+
+    fun exportPosterPhoto(toGallery: Boolean) {
+        if (busy) return
+        val snapshot = state
+        val run = {
+            busy = true
+            exportProgress = 0f
+            scope.launch {
+                try {
+                    val bitmap = renderPosterBitmap(context, vm, snapshot)
+                    val file = ShareRender.saveBitmap(
+                        context, bitmap,
+                        "euristic_poster_${System.currentTimeMillis()}.png",
+                    )
+                    if (toGallery) {
+                        ShareRender.saveToGallery(context, file, video = false)
+                            .onSuccess { vm.showMessageRes(R.string.poster_saved) }
+                            .onFailure { failure ->
+                                vm.showMessageRes(shareExportErrorRes(failure))
+                            }
+                    } else {
+                        shareExportedFile(file, "image/png")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    vm.showMessageRes(shareExportErrorRes(failure))
+                } finally {
+                    busy = false
+                }
+            }
+            Unit
+        }
+        if (toGallery) withGalleryPermission(run) else run()
+    }
 
     FeatureScaffold(
         title = stringResource(R.string.poster_title),
@@ -517,45 +607,29 @@ fun PosterEditorScreen(
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrimaryAction(
-                text = stringResource(R.string.poster_save),
-                testTag = "poster_save",
-                enabled = !busy,
-            ) {
-                busy = true
-                scope.launch {
-                    val bitmap = renderPosterBitmap(context, vm, state)
-                    val saved = saveToGallery(context, bitmap)
-                    busy = false
-                    vm.showMessageRes(
-                        if (saved) R.string.poster_saved else R.string.error_generic,
-                    )
-                }
+            Box(Modifier.weight(1f)) {
+                PrimaryAction(
+                    text = stringResource(R.string.poster_save),
+                    testTag = "poster_save",
+                    enabled = !busy,
+                ) { exportPosterPhoto(toGallery = true) }
             }
-            SecondaryAction(
-                text = stringResource(R.string.poster_share),
-                testTag = "poster_share",
-                enabled = !busy,
-            ) {
-                busy = true
-                scope.launch {
-                    val shared = runCatching {
-                        val bitmap = renderPosterBitmap(context, vm, state)
-                        val file = ShareRender.saveBitmap(
-                            context, bitmap,
-                            "euristic_poster_${System.currentTimeMillis()}.png",
-                        )
-                        context.startActivity(
-                            Intent.createChooser(
-                                ShareRender.shareFileIntent(context, file, "image/png", "Euristic"),
-                                "Euristic",
-                            ),
-                        )
-                    }
-                    busy = false
-                    if (shared.isFailure) vm.showMessageRes(R.string.error_generic)
-                }
+            Box(Modifier.weight(1f)) {
+                SecondaryAction(
+                    text = stringResource(R.string.poster_share_title),
+                    testTag = "poster_share",
+                    enabled = !busy,
+                ) { shareSheetOpen = true }
             }
+        }
+        if (busy) {
+            Text(
+                stringResource(
+                    R.string.share_exporting, (exportProgress * 100).toInt(),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("poster_export_progress"),
+            )
         }
         if (settings.artworkEnhanceEnabled) {
             SecondaryAction(
@@ -563,24 +637,59 @@ fun PosterEditorScreen(
                 testTag = "poster_upscale",
                 enabled = !busy,
             ) {
-                busy = true
-                scope.launch {
-                    val bitmap = renderPosterBitmap(context, vm, state)
-                    val outcome = ArtworkEnhancer.enhance(
-                        context, bitmap, EnhanceMode.UPSCALE_X4,
-                    )
-                    val result = when (outcome) {
-                        is EnhanceResult.Success -> outcome.bitmap
-                        is EnhanceResult.Fallback -> outcome.bitmap
+                // Upscale from a half-size render: x4 of the full poster
+                // (4320x7680) OOMs the encoder/gallery write on device.
+                withGalleryPermission {
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            try {
+                                val bitmap = renderPosterBitmap(
+                                    context, vm, state, scale = 0.5f,
+                                )
+                                val outcome = ArtworkEnhancer.enhance(
+                                    context, bitmap, EnhanceMode.UPSCALE_X4,
+                                )
+                                val result = when (outcome) {
+                                    is EnhanceResult.Success -> outcome.bitmap
+                                    is EnhanceResult.Fallback -> outcome.bitmap
+                                }
+                                val file = ShareRender.saveBitmap(
+                                    context, result,
+                                    "euristic_poster_${System.currentTimeMillis()}.png",
+                                )
+                                ShareRender.saveToGallery(context, file, video = false)
+                                    .onSuccess {
+                                        vm.showMessageRes(R.string.poster_saved)
+                                    }
+                                    .onFailure { failure ->
+                                        vm.showMessageRes(shareExportErrorRes(failure))
+                                    }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                vm.showMessageRes(shareExportErrorRes(failure))
+                            } finally {
+                                busy = false
+                            }
+                        }
                     }
-                    val saved = saveToGallery(context, result)
-                    busy = false
-                    vm.showMessageRes(
-                        if (saved) R.string.poster_saved else R.string.error_generic,
-                    )
                 }
             }
         }
+    }
+    if (shareSheetOpen) {
+        PosterShareSheet(
+            vm = vm,
+            state = state,
+            songs = (
+                initialSongs + playerQueueSongs +
+                    history.map { it.song } + favorites
+                ).distinctBy { it.id }.take(30),
+            initialTab = initialShareTab ?: PosterShareTab.VIDEO,
+            onDismiss = { shareSheetOpen = false },
+            withGalleryPermission = { action -> withGalleryPermission(action) },
+        )
     }
     }
     }
@@ -629,132 +738,294 @@ private fun toolLabel(tool: PosterTool): String = stringResource(
     },
 )
 
-private suspend fun renderPosterBitmap(
+/**
+ * Artwork for export, decoded downsampled to at most 1024px. The old path
+ * decoded every card's cover at full resolution (and kept the raw bytes),
+ * which OOM-killed the export on device before anything was written.
+ * A failed cover degrades to the gradient tile, never a failed export.
+ */
+internal suspend fun loadPosterArtwork(
     context: android.content.Context,
     vm: AppViewModel,
     state: PosterState,
-): Bitmap {
-    // Load the same artwork the preview shows (cached HTTP), so the export
-    // is the multi-card collage on screen, not blank gradient tiles.
-    val artworkByUrl: Map<String, Bitmap> = withContext(Dispatchers.IO) {
-        state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
-            .mapNotNull { url ->
-                runCatching {
-                    val request = okhttp3.Request.Builder().url(url).build()
-                    Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
-                        .newCall(request).execute().use { response ->
-                            val bytes = response.body?.bytes() ?: return@use null
-                            android.graphics.BitmapFactory
-                                .decodeByteArray(bytes, 0, bytes.size)
+): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+    state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
+        .mapNotNull { url ->
+            runCatching {
+                val request = okhttp3.Request.Builder().url(url).build()
+                Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
+                    .newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@use null
+                        val bytes = response.body?.bytes() ?: return@use null
+                        val bounds = BitmapFactory.Options().apply {
+                            inJustDecodeBounds = true
                         }
-                }.getOrNull()?.let { url to it }
-            }.toMap()
-    }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        val options = BitmapFactory.Options().apply {
+                            inSampleSize = ExportPolicy.sampleSize(
+                                bounds.outWidth, bounds.outHeight, 1024,
+                            )
+                        }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    }
+            }.getOrNull()?.let { url to it }
+        }.toMap()
+}
+
+internal suspend fun renderPosterBitmap(
+    context: android.content.Context,
+    vm: AppViewModel,
+    state: PosterState,
+    scale: Float = 1f,
+): Bitmap {
+    val artworkByUrl = loadPosterArtwork(context, vm, state)
     return withContext(Dispatchers.Default) {
-        val width = state.ratio.width
-        val height = state.ratio.height
+        val width = ExportPolicy.evenDimension((state.ratio.width * scale).toInt())
+        val height = ExportPolicy.evenDimension((state.ratio.height * scale).toInt())
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        ShareRender.drawBackdrop(canvas, width, height, state.backgroundSeed)
-        // Light wash
-        val lightPaint = Paint().apply {
-            color = android.graphics.Color.WHITE
-            alpha = (state.lightIntensity * 46).toInt()
-        }
-        canvas.drawCircle(width * 0.5f, height * 0.3f, width * 0.7f, lightPaint)
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            alpha = (36 + state.glassIntensity * 76).toInt().coerceIn(0, 255)
-        }
-        state.cards.sortedBy { it.depth }.forEach { card ->
-            val size = width * 0.42f * card.scale
-            val left = width * card.x - size / 2
-            val top = height * card.y - size / 2
-            canvas.withRotation(card.rotationDeg, width * card.x, height * card.y) {
-                canvas.drawRoundRect(
-                    RectF(left, top, left + size, top + size * 1.18f),
-                    36f, 36f, cardPaint,
-                )
-                ShareRender.drawArtwork(
-                    canvas, artworkByUrl[card.artworkUrl],
-                    RectF(left + 14, top + 14, left + size - 14, top + size - 14),
-                    28f,
-                )
-                val titlePaint = ShareRender.textPaint(size * 0.075f, bold = true).apply {
-                    color = android.graphics.Color.WHITE
-                }
-                ShareRender.drawWrapped(
-                    canvas, card.title, left + 18, top + size + size * 0.09f,
-                    size - 36, titlePaint, 1,
-                )
-            }
-        }
-        if (state.headline.isNotBlank()) {
-            val paint = ShareRender.textPaint(width * 0.055f, bold = true)
-            ShareRender.drawWrapped(
-                canvas, state.headline, width * 0.08f, height * 0.09f,
-                width * 0.84f, paint, 2,
-            )
-        }
-        state.stickers.forEachIndexed { index, sticker ->
-            val paint = ShareRender.textPaint(width * 0.06f, bold = true)
-            canvas.drawText(sticker, width * 0.06f + index * width * 0.09f, height * 0.16f, paint)
-        }
-        if (state.filmGrain > 0.02f) {
-            val grainPaint = Paint().apply {
-                color = android.graphics.Color.WHITE
-                alpha = (state.filmGrain * 26).toInt()
-            }
-            val random = Random(42)
-            repeat(2400) {
-                canvas.drawPoint(
-                    random.nextFloat() * width,
-                    random.nextFloat() * height,
-                    grainPaint,
-                )
-            }
-        }
-        ShareRender.drawWatermark(canvas, width, height)
+        drawPosterFrame(Canvas(bitmap), width, height, state, artworkByUrl, phase = 0f)
         bitmap
     }
 }
 
-private suspend fun saveToGallery(
-    context: android.content.Context,
-    bitmap: Bitmap,
-): Boolean = withContext(Dispatchers.IO) {
-    var uri: android.net.Uri? = null
-    try {
-        val name = "euristic_poster_${System.currentTimeMillis()}.png"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Euristic")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-        uri = context.contentResolver.insert(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
-        ) ?: return@withContext false
-        val written = context.contentResolver.openOutputStream(uri)?.use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        } ?: false
-        if (!written) {
-            // Never leave a pending/empty MediaStore row behind.
-            val _ = runCatching { context.contentResolver.delete(uri, null, null) }
-            return@withContext false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            context.contentResolver.update(uri, values, null, null)
-        }
-        true
-    } catch (e: Exception) {
-        uri?.let { pending ->
-            val _ = runCatching { context.contentResolver.delete(pending, null, null) }
-        }
-        false
+/**
+ * One poster frame at float [phase] (0 = still photo; video advances the
+ * same 5.2 s float cycle the editor preview animates, so the exported
+ * video moves like the preview instead of being a static image).
+ */
+internal fun drawPosterFrame(
+    canvas: Canvas,
+    width: Int,
+    height: Int,
+    state: PosterState,
+    artworkByUrl: Map<String, Bitmap>,
+    phase: Float,
+) {
+    ShareRender.drawBackdrop(canvas, width, height, state.backgroundSeed)
+    // Dark vignette so the glass cards float over a deep backdrop
+    // (reference export: dark brown, edges falling to black).
+    val vignette = Paint().apply {
+        shader = android.graphics.RadialGradient(
+            width * 0.5f, height * 0.42f, width * 0.85f,
+            intArrayOf(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.argb(165, 0, 0, 0),
+            ),
+            floatArrayOf(0.55f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
     }
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vignette)
+    val lightPaint = Paint().apply {
+        color = android.graphics.Color.WHITE
+        alpha = (state.lightIntensity * 40).toInt()
+    }
+    canvas.drawCircle(width * 0.5f, height * 0.3f, width * 0.7f, lightPaint)
+    // Preview float is 7dp on a ~360dp-wide canvas; scale to export width.
+    val floatPx = width * 7f / 360f
+    state.cards.sortedBy { it.depth }.forEachIndexed { index, card ->
+        val size = width * 0.42f * card.scale
+        val cardHeight = size * 1.42f
+        val centerX = width * card.x
+        val centerY = height * card.y + sin(phase + index * 0.9f) * floatPx
+        val left = centerX - size / 2
+        val top = centerY - cardHeight / 2
+        val rotation = card.rotationDeg + sin(phase + index) * 1.5f
+        // Cheap 3D tilt: foreshorten + skew oscillating with the float
+        // phase (offline export render, no per-frame UI cost).
+        val tilt = sin(phase + index * 1.3f)
+        canvas.save()
+        canvas.translate(centerX, centerY)
+        canvas.rotate(rotation)
+        canvas.skew(0f, tilt * 0.045f)
+        canvas.scale(1f - kotlin.math.abs(tilt) * 0.055f, 1f)
+        canvas.translate(-centerX, -centerY)
+        val rect = RectF(left, top, left + size, top + cardHeight)
+        val radius = size * 0.07f
+        // Soft shadow under the floating card.
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(120, 0, 0, 0)
+        }
+        canvas.drawRoundRect(
+            RectF(rect.left, rect.top + size * 0.035f, rect.right, rect.bottom + size * 0.035f),
+            radius, radius, shadowPaint,
+        )
+        // Dark glass body + bright rim.
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(
+                (150 + state.glassIntensity * 70).toInt().coerceIn(0, 255),
+                22, 24, 28,
+            )
+        }
+        canvas.drawRoundRect(rect, radius, radius, bodyPaint)
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = size * 0.006f
+            color = android.graphics.Color.argb(150, 255, 255, 255)
+        }
+        canvas.drawRoundRect(rect, radius, radius, rimPaint)
+        val pad = size * 0.07f
+        ShareRender.drawArtwork(
+            canvas, artworkByUrl[card.artworkUrl],
+            RectF(left + pad, top + pad, left + size - pad, top + pad + size * 0.86f),
+            radius * 0.7f,
+        )
+        var textY = top + pad + size * 0.86f + size * 0.11f
+        val titlePaint = ShareRender.textPaint(size * 0.062f, bold = true).apply {
+            color = android.graphics.Color.WHITE
+        }
+        ShareRender.drawWrapped(
+            canvas, card.title, left + pad, textY, size - pad * 2, titlePaint, 1,
+        )
+        textY += size * 0.085f
+        val artistPaint = ShareRender.textPaint(size * 0.052f, alpha = 200)
+        ShareRender.drawWrapped(
+            canvas, card.artist, left + pad, textY, size - pad * 2, artistPaint, 1,
+        )
+        // Progress bar sweeping with the float cycle + transport glyphs,
+        // like the reference mini-player cards.
+        val progressY = top + cardHeight - size * 0.30f
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(90, 255, 255, 255)
+            strokeWidth = size * 0.012f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(left + pad, progressY, left + size - pad, progressY, trackPaint)
+        val cycle = ((phase / (Math.PI * 2)).toFloat() + index * 0.17f) % 1f
+        val fillPaint = Paint(trackPaint).apply {
+            color = android.graphics.Color.WHITE
+        }
+        canvas.drawLine(
+            left + pad, progressY,
+            left + pad + (size - pad * 2) * cycle, progressY, fillPaint,
+        )
+        drawMiniTransport(canvas, centerX, top + cardHeight - size * 0.16f, size)
+        // Shine sweep: a diagonal light band travelling across the glass.
+        canvas.save()
+        val clipPath = android.graphics.Path().apply {
+            addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(clipPath)
+        val sweep = ((phase / (Math.PI * 2)).toFloat() + index * 0.23f) % 1f
+        val sweepX = left - size * 0.6f + sweep * size * 2.2f
+        val shinePaint = Paint().apply {
+            shader = android.graphics.LinearGradient(
+                sweepX, top, sweepX + size * 0.55f, top + cardHeight,
+                intArrayOf(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.argb(64, 255, 255, 255),
+                    android.graphics.Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(rect, shinePaint)
+        canvas.restore()
+        // Sparkles twinkling at the card corners.
+        val twinkle = 0.55f + 0.45f * sin(phase * 2f + index * 1.7f)
+        drawSparkle(
+            canvas, left + size * 0.04f, top + size * 0.02f,
+            size * 0.055f * twinkle, (twinkle * 255).toInt(),
+        )
+        drawSparkle(
+            canvas, left + size * 0.96f, top + cardHeight * 0.30f,
+            size * 0.04f * (1.1f - twinkle * 0.5f), ((1.1f - twinkle * 0.5f) * 220).toInt(),
+        )
+        canvas.restore()
+    }
+    if (state.headline.isNotBlank()) {
+        val paint = ShareRender.textPaint(width * 0.055f, bold = true)
+        ShareRender.drawWrapped(
+            canvas, state.headline, width * 0.08f, height * 0.09f,
+            width * 0.84f, paint, 2,
+        )
+    }
+    state.stickers.forEachIndexed { index, sticker ->
+        val paint = ShareRender.textPaint(width * 0.06f, bold = true)
+        canvas.drawText(sticker, width * 0.06f + index * width * 0.09f, height * 0.16f, paint)
+    }
+    if (state.filmGrain > 0.02f) {
+        val grainPaint = Paint().apply {
+            color = android.graphics.Color.WHITE
+            alpha = (state.filmGrain * 26).toInt()
+        }
+        val random = Random(42)
+        repeat(2400) {
+            canvas.drawPoint(
+                random.nextFloat() * width,
+                random.nextFloat() * height,
+                grainPaint,
+            )
+        }
+    }
+    // Vertical Euristic watermark along the right edge.
+    val watermarkPaint = ShareRender.textPaint(width * 0.032f, bold = true, alpha = 225)
+    canvas.save()
+    canvas.translate(width * 0.965f, height * 0.5f)
+    canvas.rotate(-90f)
+    val label = "E u r i s t i c"
+    canvas.drawText(label, -watermarkPaint.measureText(label) / 2f, 0f, watermarkPaint)
+    canvas.restore()
+}
+
+/** Four-point sparkle star. */
+private fun drawSparkle(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha: Int) {
+    if (size <= 0f) return
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        this.alpha = alpha.coerceIn(0, 255)
+    }
+    val path = android.graphics.Path().apply {
+        moveTo(cx, cy - size)
+        quadraticBezierTo(cx, cy, cx + size, cy)
+        quadraticBezierTo(cx, cy, cx, cy + size)
+        quadraticBezierTo(cx, cy, cx - size, cy)
+        quadraticBezierTo(cx, cy, cx, cy - size)
+        close()
+    }
+    canvas.drawPath(path, paint)
+}
+
+/** Previous / pause / next glyphs for the mini-player poster card. */
+private fun drawMiniTransport(canvas: Canvas, centerX: Float, cy: Float, cardSize: Float) {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+    }
+    val glyph = cardSize * 0.045f
+    fun triangle(cx: Float, pointingRight: Boolean) {
+        val path = android.graphics.Path()
+        if (pointingRight) {
+            path.moveTo(cx - glyph * 0.7f, cy - glyph)
+            path.lineTo(cx + glyph, cy)
+            path.lineTo(cx - glyph * 0.7f, cy + glyph)
+        } else {
+            path.moveTo(cx + glyph * 0.7f, cy - glyph)
+            path.lineTo(cx - glyph, cy)
+            path.lineTo(cx + glyph * 0.7f, cy + glyph)
+        }
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+    // Previous
+    triangle(centerX - cardSize * 0.20f, pointingRight = false)
+    canvas.drawRect(
+        centerX - cardSize * 0.20f - glyph * 1.5f, cy - glyph,
+        centerX - cardSize * 0.20f - glyph * 1.15f, cy + glyph, paint,
+    )
+    // Pause
+    canvas.drawRect(
+        centerX - glyph * 0.75f, cy - glyph,
+        centerX - glyph * 0.25f, cy + glyph, paint,
+    )
+    canvas.drawRect(
+        centerX + glyph * 0.25f, cy - glyph,
+        centerX + glyph * 0.75f, cy + glyph, paint,
+    )
+    // Next
+    triangle(centerX + cardSize * 0.20f, pointingRight = true)
+    canvas.drawRect(
+        centerX + cardSize * 0.20f + glyph * 1.15f, cy - glyph,
+        centerX + cardSize * 0.20f + glyph * 1.5f, cy + glyph, paint,
+    )
 }
