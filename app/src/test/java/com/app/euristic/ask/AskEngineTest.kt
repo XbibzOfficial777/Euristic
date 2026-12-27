@@ -31,10 +31,17 @@ class AskEngineTest {
     }
 
     @Test
-    fun `bare text searches a song`() {
+    fun `bare text does not fall through to play`() {
+        assertEquals(AskIntent.UNKNOWN, AskEngine.parse("Raim Laode").intent)
+        assertEquals(AskIntent.ABOUT, AskEngine.parse("kamu siapa").intent)
+        assertEquals(AskIntent.ABOUT, AskEngine.parse("siapa kamu?").intent)
+        assertEquals(AskIntent.GREETING, AskEngine.parse("halo").intent)
+        assertEquals(AskIntent.NOW_PLAYING, AskEngine.parse("lagu apa ini").intent)
+        assertEquals(AskIntent.LIKE_CURRENT, AskEngine.parse("suka lagu ini").intent)
+        assertEquals(AskIntent.STATS, AskEngine.parse("lagu teratas bulan ini").intent)
         assertEquals(
-            AskResult(AskIntent.PLAY_QUERY, "Raim Laode"),
-            AskEngine.parse("Raim Laode"),
+            AskResult(AskIntent.PLAY_QUERY, "matimuda"),
+            AskEngine.parse("putar matimuda"),
         )
     }
 }

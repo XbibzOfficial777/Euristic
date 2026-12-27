@@ -30,7 +30,7 @@ object AskEngine {
         AskIntent.OPEN_SETTINGS to listOf("pengaturan", "settings", "设置"),
         AskIntent.OPEN_LIBRARY to listOf("pustaka", "library", "音乐库"),
         AskIntent.STATS to listOf(
-            "statistik", "berapa menit", "menit hari ini", "stats", "听了多久", "统计",
+            "statistik", "berapa menit", "menit hari ini", "lagu teratas", "paling sering", "stats", "听了多久", "统计",
         ),
         AskIntent.NOW_PLAYING to listOf(
             "lagu apa ini", "lagu apa", "what song", "now playing", "这是什么歌", "正在播放",
@@ -41,7 +41,7 @@ object AskEngine {
         AskIntent.REPEAT to listOf("ulangi", "repeat", "ulang lagu", "循环"),
         AskIntent.GREETING to listOf("halo", "hai", "hello", "hi", "你好", "selamat pagi", "selamat malam"),
         AskIntent.HELP to listOf("bantuan", "help", "bisa apa", "帮助", "tolong"),
-        AskIntent.ABOUT to listOf("tentang", "about", "siapa kamu", "你是谁", "关于"),
+        AskIntent.ABOUT to listOf("tentang", "about", "siapa kamu", "kamu siapa", "siapa namamu", "namamu siapa", "who are you", "你是谁", "关于"),
     )
 
     private val playPrefixes = listOf(
@@ -71,7 +71,8 @@ object AskEngine {
             }
         }
         if (best != null) return AskResult(best)
-        // Bare text is treated as a song search, like asking for a track.
-        return AskResult(AskIntent.PLAY_QUERY, raw.trim())
+        // Bare text must not fall through to PLAY: "kamu siapa" once
+        // searched and played a song. Only an explicit play verb plays.
+        return AskResult(AskIntent.UNKNOWN)
     }
 }
