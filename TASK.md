@@ -41,6 +41,8 @@ Status saat dicatat: v1.1.1 rilis, stream TERBUKTI bunyi di HP user (jalur VISIO
 - [ ] Sheet Kirim lirik kaca: Buat gambar / Buat video / Kirim sebagai teks + Batal terpisah.
 - [ ] Editor bagikan lirik berfungsi nyata: Batal | Kembalikan | Kirim; gaya Sorot/Kutipan/Selotip/Pemutar; toolbar Tampilan/Bentuk/Teks/Warna/Baris (+Potongan, toggle Volume di mode video); rasio Status 9:16/Postingan 4:5/Kotak 1:1/Mendatar 16:9; latar Kabut/Sampul/Bening/Warna; Baris disorot + Isi kata; pratinjau video lirik bergerak; watermark Euristic; ekspor gambar/video beneran.
 - [ ] KVM fixture word/line/plain, screenshot beberapa posisi waktu + 3 frame transisi, berdampingan frame video lirik.
+- [ ] Baris lirik berjalan di bawah judul Now Playing (verdict 16:58: "lyric nya yang ada dibawah kok ga jalan"): harus hidup mengikuti lagu — ganti baris dengan transisi halus, fill karaoke per kata bila word-timed, bukan teks merah statis. Jangan dobel dengan pill island di tengah layar; island lirik posisinya di atas sesuai referensi, bukan melayang di tengah artwork.
+- [ ] Background Now Playing: artwork full-bleed crop benar + gradient gelap bawah (referensi t075), bukan blur merah raksasa memenuhi layar.
 
 ## D. Menu konteks (verdict: "nah ini kok jelek gini?")
 - [ ] Panel KACA melayang di kanan, background artwork blur terlihat. Bukan sheet hitam flat full-screen.
