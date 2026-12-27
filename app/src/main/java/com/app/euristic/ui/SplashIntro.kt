@@ -808,7 +808,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
         }
         layers.satin?.let { satin ->
             withTransform({
-                translate(0f, (1f - frame.sceneAlpha) * 18.dp.toPx())
+                translate(0f, (1f - frame.sceneAlpha) * 18f * density)
             }) {
                 drawImage(
                     image = satin,
