@@ -326,14 +326,14 @@ fun YouScreen(
                     AsyncImage(
                         model = avatarUrl,
                         contentDescription = displayName,
-                        modifier = Modifier.size(72.dp).clip(CircleShape)
+                        modifier = Modifier.size(60.dp).clip(CircleShape)
                             .testTag("you_avatar"),
                         contentScale = ContentScale.Crop,
                     )
                 } else {
                     Box(
-                        Modifier.size(72.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberYellow)))
+                        Modifier.size(60.dp).clip(CircleShape)
+                            .background(Color(0xFFFF453A))
                             .testTag("you_avatar"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -385,14 +385,10 @@ fun YouScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            stringResource(R.string.you_today_title),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
                             today.format(
-                                DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
+                                DateTimeFormatter.ofPattern("EEEE, d MMM", locale),
+                            ).uppercase(locale) + " ›",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("you_today_date"),
                         )
@@ -427,63 +423,6 @@ fun YouScreen(
                         )
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().testTag("you_streak_detail"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(streakLevelRes(StreakLevel.forStreak(streak.current))),
-                        style = MaterialTheme.typography.titleMedium, color = EmberOrange,
-                    )
-                    Text(
-                        stringResource(R.string.streak_longest) + ": " + streak.longest,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.streak_music_days) + ": " + streak.musicDays,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.streak_recovery) + ": " + streak.recoveryTokens,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                val levelThresholds = listOf(1, 3, 7, 14, 30)
-                val nextThreshold = levelThresholds.firstOrNull { it > streak.current }
-                if (nextThreshold != null) {
-                    val floor = levelThresholds.lastOrNull { it <= streak.current } ?: 0
-                    AnimatedBar(
-                        fraction = if (nextThreshold > floor) {
-                            (streak.current - floor).toFloat() / (nextThreshold - floor)
-                        } else {
-                            1f
-                        },
-                        testTag = "you_streak_progress",
-                    )
-                    Text(
-                        stringResource(
-                            R.string.streak_next_level,
-                            nextThreshold - streak.current,
-                            stringResource(
-                                streakLevelRes(StreakLevel.forStreak(nextThreshold)),
-                            ),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("you_streak_next_level"),
-                    )
-                }
-                Text(
-                    stringResource(
-                        if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 val last = todaySummary.lastEntry ?: history.firstOrNull()
                 if (last == null) {
                     Text(
@@ -531,20 +470,6 @@ fun YouScreen(
                             tint = EmberOrange, modifier = Modifier.size(30.dp),
                         )
                     }
-                }
-                Text(
-                    stringResource(R.string.you_estimate_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (todaySummary.unknownDurationSongs > 0) {
-                    Text(
-                        stringResource(
-                            R.string.you_unknown_duration_note, todaySummary.unknownDurationSongs,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

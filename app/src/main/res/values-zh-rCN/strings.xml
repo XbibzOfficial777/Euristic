@@ -163,7 +163,7 @@
     <string name="sort_title">标题</string>
     <string name="sort_artist">艺人</string>
     <string name="sort_recent">最近</string>
-    <string name="filter_hint">筛选…</string>
+    <string name="filter_hint">标题、艺人或播放列表</string>
     <string name="tab_you">你</string>
     <string name="back">返回</string>
     <string name="close">关闭</string>
@@ -559,4 +559,17 @@
     <string name="menu_download_sub">离线收听</string>
     <string name="playlist_source_local">Euristic 播放列表</string>
     <string name="lyrics_auto">自动</string>
+    <string name="home_hour_title">这个时段的歌</string>
+    <string name="home_taste_eyebrow">来自你听过的歌</string>
+    <string name="home_taste_title">你的口味</string>
+    <string name="home_taste_familiar">熟悉</string>
+    <string name="home_taste_mix">混合</string>
+    <string name="home_taste_new">新歌</string>
+    <string name="ask_card_title">问 Euristic</string>
+    <string name="ask_card_body">用文字查找功能、解决问题或控制音乐。</string>
+    <string name="library_pinned">已置顶</string>
+    <string name="library_your_songs">你的歌曲</string>
+    <string name="library_offline">离线</string>
+    <string name="library_cached">缓存歌曲</string>
+    <string name="library_saved">你保存的</string>
 </resources>

@@ -525,6 +525,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         vm = vm,
                         onSongMenu = { menuSong = it },
                         onBack = { route = Route.Main },
+                        onOpenAsk = { route = Route.Ask },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )

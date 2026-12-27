@@ -18,7 +18,7 @@
     <string name="home_loading">Memuat musikmu…</string>
     <string name="home_error">Gagal memuat. Periksa koneksi lalu coba lagi.</string>
     <string name="retry">Coba lagi</string>
-    <string name="search_hint">Cari lagu, artis, album</string>
+    <string name="search_hint">Lagu, artis, podcast, atau tautan</string>
     <string name="search_empty_title">Temukan lagu favorit berikutnya</string>
     <string name="search_empty_body">Cari di YouTube Music dan file lokal sekaligus.</string>
     <string name="search_no_results">Tidak ada hasil untuk “%1$s”</string>
@@ -163,7 +163,7 @@
     <string name="sort_title">Judul</string>
     <string name="sort_artist">Artis</string>
     <string name="sort_recent">Terbaru</string>
-    <string name="filter_hint">Saring…</string>
+    <string name="filter_hint">Judul, artis, atau playlist</string>
     <string name="tab_you">Kamu</string>
     <string name="back">Kembali</string>
     <string name="close">Tutup</string>
@@ -559,4 +559,17 @@
     <string name="menu_download_sub">Untuk didengar tanpa internet</string>
     <string name="playlist_source_local">Playlist Euristic</string>
     <string name="lyrics_auto">Otomatis</string>
+    <string name="home_hour_title">Lagu jam segini</string>
+    <string name="home_taste_eyebrow">Dari lagu yang kamu putar</string>
+    <string name="home_taste_title">Selera kamu</string>
+    <string name="home_taste_familiar">Akrab</string>
+    <string name="home_taste_mix">Campur</string>
+    <string name="home_taste_new">Baru</string>
+    <string name="ask_card_title">Tanya Euristic</string>
+    <string name="ask_card_body">Cari fitur, benahi masalah, atau atur musik dengan kata-kata.</string>
+    <string name="library_pinned">Disematkan</string>
+    <string name="library_your_songs">Lagu kamu</string>
+    <string name="library_offline">Tanpa internet</string>
+    <string name="library_cached">Lagu di cache</string>
+    <string name="library_saved">Yang kamu simpan</string>
 </resources>

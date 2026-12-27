@@ -164,7 +164,7 @@
     <string name="sort_title">Title</string>
     <string name="sort_artist">Artist</string>
     <string name="sort_recent">Recent</string>
-    <string name="filter_hint">Filter…</string>
+    <string name="filter_hint">Title, artist, or playlist</string>
     <string name="tab_you">You</string>
     <string name="back">Back</string>
     <string name="close">Close</string>
@@ -565,4 +565,17 @@
     <string name="menu_download_sub">Listen offline</string>
     <string name="playlist_source_local">Euristic playlist</string>
     <string name="lyrics_auto">Automatic</string>
+    <string name="home_hour_title">Songs for this hour</string>
+    <string name="home_taste_eyebrow">From songs you play</string>
+    <string name="home_taste_title">Your taste</string>
+    <string name="home_taste_familiar">Familiar</string>
+    <string name="home_taste_mix">Mix</string>
+    <string name="home_taste_new">New</string>
+    <string name="ask_card_title">Ask Euristic</string>
+    <string name="ask_card_body">Find features, fix problems, or control music with words.</string>
+    <string name="library_pinned">Pinned</string>
+    <string name="library_your_songs">Your songs</string>
+    <string name="library_offline">Offline</string>
+    <string name="library_cached">Cached songs</string>
+    <string name="library_saved">Saved by you</string>
 </resources>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -179,6 +180,109 @@ fun HomeScreen(
                 )
             }
         }
+        // Reference sections: hour card + taste tiles.
+        item {
+            val pool = (history.map { it.song } + favorites + local).distinctBy { it.id }
+            Column {
+                Text(
+                    stringResource(R.string.home_hour_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(enabled = pool.isNotEmpty()) { vm.play(pool.shuffled(), 0) }
+                        .padding(14.dp).testTag("home_hour_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (pool.isNotEmpty()) {
+                        Row {
+                            pool.take(3).forEachIndexed { i, song ->
+                                Artwork(song, Modifier.size(56.dp).padding(start = if (i == 0) 0.dp else 2.dp), corner = 12)
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                pool.take(2).joinToString(", ") { it.artist.ifBlank { it.title } },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                pluralStringResource(R.plurals.songs_count_plurals, pool.size, pool.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(Color.White),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play),
+                                tint = Color.Black, modifier = Modifier.size(30.dp))
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.home_shuffle_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    stringResource(R.string.home_taste_eyebrow),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.home_taste_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    val tiles = listOf(
+                        Triple(R.string.home_taste_familiar, favorites, false),
+                        Triple(R.string.home_taste_mix, pool, true),
+                        Triple(R.string.home_taste_new, local, false),
+                    )
+                    tiles.forEach { (labelRes, songs, raised) ->
+                        Column(
+                            Modifier.weight(1f)
+                                .height(if (raised) 118.dp else 92.dp)
+                                .clip(RoundedRectangle(20.dp))
+                                .background(
+                                    if (raised) Color.White
+                                    else MaterialTheme.colorScheme.surfaceContainer,
+                                )
+                                .clickable(enabled = songs.isNotEmpty()) {
+                                    vm.play(songs.shuffled(), 0)
+                                }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.Bottom,
+                        ) {
+                            Text(
+                                stringResource(labelRes),
+                                color = if (raised) Color.Black else Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            )
+                            Text(
+                                pluralStringResource(R.plurals.songs_count_plurals, songs.size, songs.size),
+                                color = if (raised) Color.Black.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (history.isNotEmpty()) {
             item {
                 SectionTitle(stringResource(R.string.home_recent))
@@ -289,7 +393,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                stringResource(if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep),
+                stringResource(R.string.streak_level_torch),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -452,6 +556,7 @@ fun SearchScreen(
     vm: AppViewModel,
     onSongMenu: (Song) -> Unit,
     onBack: () -> Unit,
+    onOpenAsk: () -> Unit = {},
     initialQuery: String = "",
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
@@ -469,14 +574,25 @@ fun SearchScreen(
         val _ = runCatching { focusRequester.requestFocus() }
     }
 
-    Column(Modifier.fillMaxSize().padding(top = 12.dp).testTag("search_screen")) {
+    Column(Modifier.fillMaxSize().padding(top = 16.dp).testTag("search_screen")) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(
+                stringResource(R.string.search_title),
+                style = MaterialTheme.typography.displayMedium,
+                modifier = Modifier.weight(1f),
+            )
             IconButton(onClick = onBack, modifier = Modifier.testTag("search_back")) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
             }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it; vm.search(it) },
@@ -528,8 +644,8 @@ fun SearchScreen(
                     ) {
                         rowCards.forEach { (labelRes, color, searchQuery) ->
                             Box(
-                                Modifier.weight(1f).height(96.dp)
-                                    .clip(RoundedRectangle(20.dp))
+                                Modifier.weight(1f).height(112.dp)
+                                    .clip(RoundedRectangle(16.dp))
                                     .background(color)
                                     .clickable {
                                         query = searchQuery
@@ -546,6 +662,32 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable { onOpenAsk() }
+                        .padding(16.dp).testTag("search_ask_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("?", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.ask_card_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(stringResource(R.string.ask_card_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             !searching && results.isEmpty() && localResults.isEmpty() ->
@@ -621,7 +763,12 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.displayMedium,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { showCreate = true }, modifier = Modifier.testTag("library_create")) {
+                IconButton(
+                    onClick = { showCreate = true },
+                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .testTag("library_create"),
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.create_playlist))
                 }
             }
@@ -655,36 +802,104 @@ fun LibraryScreen(
             )
         }
         item {
+            Column {
+                SectionTitle(stringResource(R.string.library_pinned))
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier.width(132.dp).clickable { onOpenSongs("favorites", favorites) }
+                        .testTag("library_pinned_favorites"),
+                ) {
+                    Box(Modifier.size(132.dp).clip(RoundedRectangle(18.dp))) {
+                        val covers = favorites.take(4)
+                        if (covers.isEmpty()) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Ionicons.Outline.Heart, contentDescription = null,
+                                    tint = Color(0xFFFF453A), modifier = Modifier.size(40.dp))
+                            }
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                Row(Modifier.weight(1f)) {
+                                    covers.getOrNull(0)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
+                                    covers.getOrNull(1)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
+                                }
+                                Row(Modifier.weight(1f)) {
+                                    covers.getOrNull(2)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
+                                    covers.getOrNull(3)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.library_favorites),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(
+                        pluralStringResource(R.plurals.songs_count_plurals, favorites.size, favorites.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item {
+            val yourSongs = (favorites + history.map { it.song } + local).distinctBy { it.id }
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(vertical = 6.dp),
             ) {
-                LibraryEntry(Ionicons.Outline.Heart, stringResource(R.string.library_favorites), favorites.size) {
-                    onOpenSongs("favorites", favorites)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenSongs("your", yourSongs) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("library_your_songs"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (yourSongs.isNotEmpty()) {
+                        Artwork(yourSongs.first(), Modifier.size(56.dp), corner = 14)
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.library_your_songs),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(
+                            pluralStringResource(R.plurals.songs_count_plurals, yourSongs.size, yourSongs.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape).background(Color.White)
+                            .clickable(enabled = yourSongs.isNotEmpty()) { vm.play(yourSongs, 0) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play),
+                            tint = Color.Black, modifier = Modifier.size(30.dp))
+                    }
                 }
                 SettingsDivider()
-                LibraryEntry(Ionicons.Outline.Download, stringResource(R.string.library_downloads), downloads.size) {
+                LibraryEntry(Ionicons.Outline.Download, stringResource(R.string.library_offline), downloads.size) {
                     onOpenSongs("downloads", downloads)
+                }
+                SettingsDivider()
+                LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_cached), recent.size) {
+                    onOpenSongs("history", recent)
                 }
                 SettingsDivider()
                 LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
                     onOpenSongs("local", local)
                 }
                 SettingsDivider()
-                LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_history), history.size) {
-                    onOpenSongs("history", recent)
-                }
-                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.Flame, stringResource(R.string.library_most_played), mostPlayed.size) {
                     onOpenSongs("most", mostPlayed)
                 }
-                SettingsDivider()
-                LibraryEntry(Ionicons.Outline.Albums, stringResource(R.string.library_smart), mostPlayed.size + recent.size) {
-                    onOpenSongs("smart", (mostPlayed + recent).distinctBy { it.id })
-                }
             }
         }
-        item { SectionTitle(stringResource(R.string.library_playlists)) }
+        item { SectionTitle(stringResource(R.string.library_saved)) }
         val visiblePlaylists = playlists.filter {
             filter.isBlank() || it.name.contains(filter, ignoreCase = true)
         }
@@ -696,9 +911,8 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable { onOpenPlaylist(playlist) }
-                    .padding(12.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag("playlist_${playlist.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

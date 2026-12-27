@@ -713,7 +713,7 @@ fun LiquidGlassSwitch(
     val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF3A3A3C)
     Box(
         modifier = modifier
-            .size(width = 56.dp, height = 34.dp)
+            .size(width = 64.dp, height = 38.dp)
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "on" else "off"
@@ -761,7 +761,7 @@ fun LiquidGlassSwitch(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                .height(34.dp)
                 .clip(Capsule())
                 .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
                 .background(
@@ -773,8 +773,8 @@ fun LiquidGlassSwitch(
         // Oversized glass thumb.
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = (2f + fraction.value * 8f).dp.roundToPx(), y = 0) }
-                .size(width = 44.dp, height = 28.dp)
+                .offset { IntOffset(x = (2f + fraction.value * 20f).dp.roundToPx(), y = 0) }
+                .size(width = 42.dp, height = 34.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.5f
@@ -783,11 +783,14 @@ fun LiquidGlassSwitch(
                 .clip(Capsule())
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.78f)),
+                        listOf(
+                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.98f else 0.72f),
+                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.86f else 0.55f),
+                        ),
                     ),
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.65f), Capsule())
-                .chromaticEdge(Capsule(), alpha = 0.45f),
+                .border(1.dp, Color.White.copy(alpha = 0.35f), Capsule()),
         )
     }
 }
@@ -977,11 +980,15 @@ fun StreakFlame(
             cubicTo(cx - w * 0.02f, h * 0.24f, cx + w * 0.02f, h * 0.14f, cx, h * (0.02f + yShift))
             close()
         }
-        val outer = if (lit) Brush.verticalGradient(listOf(EmberYellow, EmberOrange, EmberRed))
-            else Brush.verticalGradient(listOf(Color(0xFF9A9AA0), Color(0xFF5A5A60)))
+        drawCircle(
+            Brush.radialGradient(listOf(EmberOrange.copy(alpha = if (lit) 0.35f else 0.18f), Color.Transparent)),
+            radius = w * 0.52f, center = Offset(w / 2f, h * 0.58f),
+        )
+        val outer = Brush.verticalGradient(
+            listOf(EmberYellow, EmberOrange, EmberRed).map { if (lit) it else it.copy(alpha = 0.55f) },
+        )
         drawPath(flamePath(1f, 0f), outer)
-        val inner = if (lit) Brush.verticalGradient(listOf(Color(0xFFFFF3C4), EmberAmber))
-            else Brush.verticalGradient(listOf(Color(0xFFE8E8EC), Color(0xFFB8B8BE)))
+        val inner = Brush.verticalGradient(listOf(Color(0xFFFFF3C4), EmberAmber))
         drawPath(flamePath(0.55f, 0.30f), inner)
     }
 }
