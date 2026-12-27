@@ -1,0 +1,21 @@
+name: Stream probe (real network)
+
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: Song search query to resolve and probe
+        required: false
+        default: Negoro Angin Silvy Kumalasari
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve + probe stream per player client
+        run: python3 scripts/ci/stream-probe.py "${{ inputs.query }}"
