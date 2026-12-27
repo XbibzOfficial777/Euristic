@@ -65,3 +65,83 @@ check now asserts the visible host. Local playback PASS (PLAYING +
 duration filled); stream playback WARN: every InnerTube client returns
 LOGIN_REQUIRED from the GitHub datacenter IP (probe runs 52045938576,
 52047313082), error banner shown instead of silent --:--.
+
+---
+
+# UI Parity v1.1.2 — pengukuran & audit (verdict HP user 2026-12-27)
+
+Acuan: video referensi 864×1920 (frame full/t000–t114), video lirik 62,7 dtk,
+screenshot Auvalys + screenshot HP user v1.1.1 (navbar label Inggris, lensa
+outline datar, lirik merah terang, menu konteks flat Inggris).
+Konversi: dp360 = px × 0,4167; dp412 = px × 0,4769.
+
+## Navbar + mini-player terukur
+
+| Elemen | px @864 | dp @360 | dp @412 |
+|---|---:|---:|---:|
+| Tinggi bar navbar | 141 | 58,8 | 67,3 |
+| Lebar bar navbar | 618 | 257,5 | 294,7 |
+| Diameter lingkaran cari | 141 | 58,8 | 67,3 |
+| Gap bar ↔ cari | 17 | 7,1 | 8,1 |
+| Margin tepi navbar | 43–45 | ±18 | ±21 |
+| Tinggi mini-player | 123 | 51,3 | 58,7 |
+| Margin tepi mini-player | 34–36 | ±14,5 | ±16,7 |
+| Gap mini-player ↔ navbar | 26 | 10,8 | 12,4 |
+| Glif ikon tab | ±40×41 | ±16,7×17,1 | ±19,1×19,6 |
+| Label tab | cap-height 17 | ±10sp | ±11,5sp |
+| Jarak pusat tab | 200 | 83,3 | 95,4 |
+
+Lensa diam ±197×118px (82×49dp @360, di dalam bar); drag ±280×184px
+(117×77dp) menonjol ±9dp atas/bawah, ikon+label magnifikasi ±1,22×, rim
+kromatik. Implementasi Backdrop combined-backdrop: bar kaca + salinan tab
+aksen tersembunyi + lensa me-refraksi keduanya, lens(12dp·p, 18dp·p,
+chromaticAberration) saat tekan/drag, skala 1,42×/1,56×, konten tab 1,16×.
+Ikon outline Cupertino, label 11sp, bar 64dp, gap cari 8dp, margin navbar
+18dp, mini-player margin 15dp gap 11dp artwork bulat 48dp progress 2dp putih.
+
+## Token
+
+Latar utama #0D1114 datar (tint artwork hanya NP/ambient/lirik); kartu
+#171B1E–#1C2023 radius 24–28; teks #F5F5F5 / ±#9AA0A6; aksi utama putih teks
+hitam; merah hanya hati/flame/destruktif; toggle ON hijau #34C759 thumb
+kapsul menonjol; outline=nonaktif, filled=aktif/transport.
+
+## Selisih → perbaikan per layar
+
+| Layar | v1.1.1 | v1.1.2 |
+|---|---|---|
+| Semua | Island menutupi judul; wash olive; CTA merah; toggle off=on; filled | Island fixture/NP saja; netral; primary putih; travel toggle jelas; outline |
+| Navbar | Flat outline pelangi, label Inggris | Kaca combined-backdrop, lensa kromatik+magnifikasi, label id |
+| Beranda | Flame pucat + penjelasan | Flame glow, Lagu jam segini, Selera kamu Akrab/Campur/Baru |
+| Pustaka | 6 baris outline | Disematkan kolase, grup Lagu kamu/Tanpa internet/Lagu di cache, Yang kamu simpan + badge sumber |
+| Cari | Tanpa judul, tile pendek | Judul Cari, tile 112dp, kartu Tanya Euristic |
+| Kamu | Avatar gradien besar, kartu teks | Avatar merah 60dp, eyebrow tanggal, count-up |
+| Pengaturan | Judul tertutup island | Judul besar + cari pengaturan, detail tengah |
+| Now Playing | Segmented + baris timer/1×/EQ | Header dua baris, kapsul aksi, transport referensi |
+| Lirik | Merah terang, highlight oranye | Blur+scrim gelap, karaoke fill, dim/blur jarak, spring scroll, label sumber kecil, Aa |
+| Menu konteks | Sheet flat Inggris ikon kiri | Panel kaca kanan ikon kanan, 3 mini-action, Ada di |
+| Ambient | Hitam polos play merah | Jam besar, kartu kaca, pause putih |
+
+## Timing gerak
+
+Tab crossfade+slide 200–300ms → pager spring(0,85;380)+fade/scale halaman.
+Mini-player→NP 200–300ms → slide spring(0,85;320)+fade 180ms. Menu konteks
+100–200ms → fade 160ms+scale spring kanan. Toggle 250–350ms spring. Count-up
+Kamu ±500ms tween. Lirik spring(0,85;160) alpha/scale/blur. Reduce-motion
+dihormati, animasi tidak memblokir sentuhan.
+
+## Lirik ref2
+
+Rata kiri bold, tint sangat gelap, aktif putih tetangga abu+blur, transport
+ikon lirik lingkaran putih + prev + pause besar + next + Aa, badge codec
+tengah, Setelah ini + shuffle + repeat putih, label "provider · per kata"
+otomatis, pilih baris kartu abu + pill × N/Semua/Salin/Bagikan, sheet Kirim
+lirik gambar/video/teks, editor Sorot/Kutipan/Selotip/Pemutar rasio
+9:16/4:5/1:1/16:9 latar Kabut/Sampul/Bening/Warna watermark Euristic ekspor
+nyata.
+
+## Gate preview
+
+Paket berdampingan frame referensi | KVM Euristic layar utama dilaporkan
+sebelum rilis; rilis hanya setelah disetujui. Tanpa gambar berdampingan,
+layar tidak disebut parity.
