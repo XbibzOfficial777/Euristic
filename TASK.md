@@ -97,6 +97,8 @@ Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, pla
 - [ ] Login langsung halaman provider + deteksi sesi + foto profil asli.
 - [ ] Equalizer in-app + AutoEq + tombol equalizer bawaan Android.
 - [ ] Cache management ukuran nyata per kategori + batas + hapus per kategori.
+- [ ] Unduhan lengkap (permintaan 2026-12-27 17:13): ada tombol BATAL unduhan (per lagu + semua), jeda/lanjut/coba lagi, progres % + ukuran + kecepatan, antrean unduhan, notifikasi progres yang bisa dibatalkan, Wi-Fi saja opsional, hapus unduhan per lagu/playlist/semua dengan konfirmasi, lagu terunduh bertanda dan bisa diputar offline.
+- [ ] Manajemen memori/storage: layar Data menampilkan ukuran nyata unduhan, cache stream, artwork, lirik, model AI/font on-demand, cache lain, total + sisa storage HP; batas cache bisa diatur dan benar-benar ditegakkan (LRU), bersihkan per kategori + semua cache, unduhan tidak ikut terhapus tanpa konfirmasi terpisah, peringatan storage hampir penuh.
 - [ ] Android Auto, widget, Dynamic Island, lockscreen lirik, Dengar Bersama/Titik Temu (batas server jujur), Tebak Lagu, Kilas Balik, streak, poster editor, share kartu/video/poster/link, backup/restore, Tanya Euristic aksi nyata.
 - [ ] README en default + id + zh-CN, logo di atas, cross-link.
 
