@@ -1,6 +1,8 @@
 package com.app.euristic.ui
 
 import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withScale
 
 import android.app.Activity
 import android.content.Context
@@ -419,7 +421,7 @@ private class SplashLayers {
     }
 
     private fun render(w: Int, h: Int, draw: (AndroidCanvas) -> Unit): ImageBitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         draw(AndroidCanvas(bitmap))
         bitmaps += bitmap
         return bitmap.asImageBitmap()
@@ -502,12 +504,7 @@ private class SplashLayers {
             Triple(true, AndroidColor.argb(88, 30, 26, 48), 0.72f),
         )
         for ((mirror, color, scale) in sheets) {
-            canvas.save()
-            if (mirror) {
-                canvas.scale(scale, scale, wf, hf)
-            } else {
-                canvas.scale(scale, scale, 0f, 0f)
-            }
+            canvas.withScale(scale, scale, if (mirror) wf else 0f, if (mirror) hf else 0f) {
             val gradient = if (mirror) {
                 LinearGradient(
                     wf, hf, wf * 0.45f, hf * 0.72f,
@@ -522,7 +519,7 @@ private class SplashLayers {
                 )
             }
             canvas.drawPath(wavePath(mirror), fillPaint(shader = gradient))
-            canvas.restore()
+            }
         }
 
         // Satin sheen lines along the wave edges.
@@ -630,12 +627,11 @@ private class SplashLayers {
 
         // Glow: scaled translucent copies under the solid crescents.
         for ((scale, alpha) in listOf(1.055f to 44, 1.028f to 78)) {
-            canvas.save()
-            canvas.scale(scale, scale, 216f, 216f)
-            val paint = fillPaint(shader = gradient, alpha = alpha)
-            canvas.drawPath(crescentA, paint)
-            canvas.drawPath(crescentB, paint)
-            canvas.restore()
+            canvas.withScale(scale, scale, 216f, 216f) {
+                val paint = fillPaint(shader = gradient, alpha = alpha)
+                drawPath(crescentA, paint)
+                drawPath(crescentB, paint)
+            }
         }
         val main = fillPaint(shader = gradient)
         canvas.drawPath(crescentA, main)
