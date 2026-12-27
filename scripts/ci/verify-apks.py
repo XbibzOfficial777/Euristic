@@ -163,11 +163,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--mode", choices=["signed", "unsigned", "auto", "debug"], default="auto")
-    parser.add_argument("--version", default="1.1.0")
+    parser.add_argument("--version", default=None,
+                        help="expected versionName; default: read appVersionName "
+                             "from app/build.gradle.kts so bumps never go stale")
     parser.add_argument("--require-all", action="store_true",
                         help="require exactly the 5 expected ABI APKs")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if args.version is None:
+        gradle = Path("app/build.gradle.kts")
+        match = None
+        if gradle.exists():
+            import re
+            match = re.search(r'appVersionName\s*=\s*"([^"]+)"', gradle.read_text())
+        if not match:
+            print("::error::--version not given and appVersionName not found")
+            return 1
+        args.version = match.group(1)
 
     apks: list[Path] = []
     for path in args.paths:
