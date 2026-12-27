@@ -1127,6 +1127,9 @@ data class SongAudioInfo(
     val fileSizeBytes: Long = -1L,
     val isVideoAvailable: Boolean = false,
     val itag: Int = 0,
+    /** Concentus probe of a local .opus file actually decoded frames. */
+    val opusProbeValid: Boolean = false,
+    val opusChannels: Int = 0,
 )
 
 /** Pure quality labelling from mime/bitrate. Unit-tested. */

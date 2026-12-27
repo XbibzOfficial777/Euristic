@@ -117,6 +117,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
 
+    /** Persisted search history (audit #17); recorded on explicit commits. */
+    val searchHistoryStore = com.app.euristic.data.SearchHistoryStore(appContext)
+    val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
+
+    fun recordSearch(query: String) = searchHistoryStore.record(query)
+    fun removeSearchHistory(query: String) = searchHistoryStore.remove(query)
+    fun clearSearchHistory() = searchHistoryStore.clear()
+
     private val _localSongs = MutableStateFlow<List<Song>>(emptyList())
     val localSongs: StateFlow<List<Song>> = _localSongs.asStateFlow()
 
@@ -184,6 +192,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsJob: Job? = null
     private var lyricsTranslationJob: Job? = null
     private var lastLyricsSongId: String = ""
+    private var lyricsPrefetchJob: Job? = null
+    private var lastPrefetchedLyricsKey: String = ""
     /** Provider result without any translation overlay, per current song. */
     private var baseLyrics: LyricsResult? = null
     private var baseLyricsSongId: String = ""
@@ -254,16 +264,79 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (song != null && song.id != lastLyricsSongId) {
                     lastLyricsSongId = song.id
                     loadLyrics(song)
-                    // Prefetch the next queue song's lyrics automatically.
-                    state.queue.getOrNull(state.queueIndex + 1)?.let { next ->
-                        viewModelScope.launch {
-                            val _ = runCatching { lyricsRepository.fetch(next) }
-                        }
-                    }
                     refreshArtworkSeed(song)
                 }
+                // Prefetch the next song's lyrics (audit #18). Runs on
+                // every state emission but the policy key dedupes, so
+                // queue edits that change the successor re-prefetch
+                // while position ticks cost one comparison.
+                maybePrefetchNextLyrics(state)
             }
         }
+    }
+
+    /**
+     * Warm the lyrics cache for the deterministic next queue song.
+     * Shuffle/repeat-one have no knowable successor, data saver and
+     * offline skip entirely, and a short delay keeps the prefetch from
+     * competing with the current song's resolve/lyrics (see
+     * LyricsPrefetchPolicy). A newer pairing cancels the pending one.
+     */
+    private fun maybePrefetchNextLyrics(state: PlayerState) {
+        val next = com.app.euristic.lyrics.LyricsPrefetchPolicy.nextSong(
+            state.queue, state.queueIndex, state.repeatMode, state.shuffle,
+        )
+        val currentId = state.current?.id
+        // Cheap dedupe first: this runs on every position tick, so the
+        // ConnectivityManager checks below must not run per tick.
+        if (currentId.isNullOrBlank() || next == null || next.id == currentId ||
+            com.app.euristic.lyrics.LyricsPrefetchPolicy.key(currentId, next.id) ==
+            lastPrefetchedLyricsKey
+        ) {
+            return
+        }
+        val dataSaverActive = DataSaverPolicy.isActive(
+            settings.value.dataSaver, appContext.isMeteredNetwork(),
+        )
+        if (!com.app.euristic.lyrics.LyricsPrefetchPolicy.shouldPrefetch(
+                currentId, next, dataSaverActive, appContext.isOnline(),
+                lastPrefetchedLyricsKey,
+            )
+        ) {
+            return
+        }
+        val target = next ?: return
+        val key = com.app.euristic.lyrics.LyricsPrefetchPolicy.key(
+            currentId.orEmpty(), target.id,
+        )
+        lastPrefetchedLyricsKey = key
+        lyricsPrefetchJob?.cancel()
+        lyricsPrefetchJob = viewModelScope.launch {
+            delay(com.app.euristic.lyrics.LyricsPrefetchPolicy.PREFETCH_DELAY_MS)
+            // Queue may have moved on during the delay; only warm the
+            // song that is still next.
+            val now = playerState.value
+            val stillNext = com.app.euristic.lyrics.LyricsPrefetchPolicy.nextSong(
+                now.queue, now.queueIndex, now.repeatMode, now.shuffle,
+            )
+            if (now.current?.id != currentId || stillNext?.id != target.id) {
+                return@launch
+            }
+            syncLyricsRepositoryFlags()
+            lyricsRepository.prefetch(target)
+        }
+    }
+
+    /**
+     * LyricsRepository's data-saver/Japanese flags were never set from
+     * settings, so provider timeouts never shortened under data saver.
+     * Sync them before every fetch/prefetch.
+     */
+    private fun syncLyricsRepositoryFlags() {
+        lyricsRepository.dataSaverActive = DataSaverPolicy.isActive(
+            settings.value.dataSaver, appContext.isMeteredNetwork(),
+        )
+        lyricsRepository.japaneseEnabled = settings.value.japaneseLyricsEnabled
     }
 
     fun loadHome() {
@@ -570,6 +643,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun playSong(song: Song) = player.play(listOf(song), 0)
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {
+        syncLyricsRepositoryFlags()
         lyricsJob?.cancel()
         lyricsTranslationJob?.cancel()
         _lyricsTranslationLoading.value = false
@@ -728,6 +802,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { _message.value = UiMessage(R.string.msg_downloaded, listOf(song.title)) }
                 .onFailure { _message.value = UiMessage(R.string.msg_download_failed) }
         }
+    }
+
+    /**
+     * Download a whole playlist (audit #14): one data-saver/Wi-Fi gate
+     * check for the batch (not per song), then DownloadManager queues
+     * the eligible songs. Returns via message how many were queued.
+     */
+    fun downloadPlaylist(songs: List<Song>) {
+        val current = settings.value
+        if (!DataSaverPolicy.canDownload(
+                current.dataSaver,
+                appContext.isMeteredNetwork(),
+                current.downloadWifiOnly,
+                appContext.isWifi(),
+            )
+        ) {
+            _message.value = UiMessage(R.string.msg_download_deferred)
+            return
+        }
+        val queued = downloads.downloadAll(
+            songs, DataSaverPolicy.downloadTargetBps(current.downloadQuality),
+        )
+        _message.value = if (queued > 0) {
+            UiMessage(R.string.menu_download_started, listOf(queued))
+        } else {
+            UiMessage(R.string.msg_playlist_all_downloaded)
+        }
+    }
+
+    /** Remove every download belonging to a playlist, in one batch. */
+    fun removePlaylistDownloads(songs: List<Song>) {
+        val removed = downloads.deleteSongs(songs)
+        _message.value = UiMessage(R.string.msg_playlist_downloads_removed, listOf(removed))
     }
 
     /** Sleep timer is owned by the playback service; see PlayerController. */

@@ -268,7 +268,7 @@
     <string name="source_youtube_body">账号、头像与登录</string>
     <string name="settings_qr">扫描二维码</string>
     <string name="settings_qr_body">打开分享的歌曲或播放列表链接</string>
-    <string name="settings_backup_body">以 JSON 导出或恢复你的音乐库</string>
+    <string name="settings_backup_body">以 JSON 导出或恢复你的音乐库和设置</string>
     <string name="settings_stats_body">播放次数、不同歌曲与最常听艺人</string>
     <string name="settings_listen_together">一起听</string>
     <string name="settings_listen_together_body">与朋友共享播放</string>
@@ -937,4 +937,15 @@
     <plurals name="artist_albums_count">
         <item quantity="other">%1$d 张专辑</item>
     </plurals>
+    <string name="info_opus_probe">Opus 校验</string>
+    <string name="info_opus_probe_valid">可播放 · %1$d 声道</string>
+    <string name="menu_download_playlist_sub">%1$d 首尚未下载</string>
+    <string name="menu_remove_playlist_downloads">删除歌单下载</string>
+    <string name="menu_remove_playlist_downloads_sub">%1$d 首已下载</string>
+    <string name="msg_playlist_all_downloaded">此歌单中的歌曲均已下载</string>
+    <string name="msg_playlist_downloads_removed">已删除下载：%1$d</string>
+    <string name="search_history">最近搜索</string>
+    <string name="search_history_clear">全部清除</string>
+    <string name="search_history_remove">从历史中删除</string>
+    <string name="menu_unpin_library">从资料库移除</string>
 </resources>

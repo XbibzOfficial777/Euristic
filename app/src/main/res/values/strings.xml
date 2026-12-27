@@ -269,7 +269,7 @@
     <string name="source_youtube_body">Account, avatar and login</string>
     <string name="settings_qr">Scan QR code</string>
     <string name="settings_qr_body">Open a shared song or playlist link</string>
-    <string name="settings_backup_body">Export or restore your library as JSON</string>
+    <string name="settings_backup_body">Export or restore your library and settings as JSON</string>
     <string name="settings_stats_body">Plays, unique songs and top artist</string>
     <string name="settings_listen_together">Listen together</string>
     <string name="settings_listen_together_body">Share playback with friends</string>
@@ -943,4 +943,15 @@
     <plurals name="artist_albums_count">
         <item quantity="other">%1$d albums</item>
     </plurals>
+    <string name="info_opus_probe">Opus check</string>
+    <string name="info_opus_probe_valid">Playable · %1$d channels</string>
+    <string name="menu_download_playlist_sub">%1$d songs not downloaded yet</string>
+    <string name="menu_remove_playlist_downloads">Remove playlist downloads</string>
+    <string name="menu_remove_playlist_downloads_sub">%1$d downloaded songs</string>
+    <string name="msg_playlist_all_downloaded">Every song in this playlist is already downloaded</string>
+    <string name="msg_playlist_downloads_removed">Removed downloads: %1$d</string>
+    <string name="search_history">Recent searches</string>
+    <string name="search_history_clear">Clear all</string>
+    <string name="search_history_remove">Remove from history</string>
+    <string name="menu_unpin_library">Remove from Library</string>
 </resources>

@@ -3,9 +3,9 @@ package com.app.euristic.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -37,6 +37,8 @@ import com.app.euristic.artwork.EnhanceMode
 import com.app.euristic.artwork.EnhanceResult
 import com.app.euristic.data.OnDemandAssets
 import com.app.euristic.data.formatBytes
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -46,9 +48,11 @@ fun ArtworkEnhanceScreen(
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
-    val playerState by vm.playerState.collectAsState()
+    // Current song only (see EqualizerScreen): no 2 Hz recomposition.
+    val song by remember(vm) {
+        vm.playerState.map { it.current }.distinctUntilChanged()
+    }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
-    val song = playerState.current
     val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     var mode by remember { mutableStateOf(EnhanceMode.CUTOUT) }
     var quality by remember { mutableStateOf(false) }

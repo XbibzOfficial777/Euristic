@@ -50,6 +50,15 @@ object LocalFilePolicy {
     fun isFlac(name: String, mimeType: String?): Boolean =
         mimeType?.contains("flac") == true || name.lowercase().endsWith(".flac")
 
+    /**
+     * Ogg Opus candidate for the Concentus probe (audit #8). `.ogg` is
+     * included because Opus-in-Ogg is often named that way; the probe
+     * itself rejects Vorbis (no OpusHead), so this only gates the attempt.
+     */
+    fun isOpusCandidate(name: String, mimeType: String?): Boolean =
+        mimeType?.contains("opus") == true ||
+            name.lowercase().let { it.endsWith(".opus") || it.endsWith(".ogg") }
+
     /** "01 - Artist - Title.flac" -> "Title"; plain names pass through. */
     fun titleFromFileName(name: String): String {
         val base = name.substringBeforeLast('.').trim()
@@ -314,6 +323,27 @@ object LocalLibrary {
         } catch (e: SecurityException) {
             throw e
         } catch (e: Exception) {
+            // Platform retriever rejected it. A local .opus the Concentus
+            // probe can actually decode is still a real, playable song
+            // (audit #8) — import it with filename metadata instead of
+            // counting it corrupt. Anything else stays skipped.
+            if (LocalFilePolicy.isOpusCandidate(displayName, mime)) {
+                val probe = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use {
+                        com.app.euristic.audio.OpusFallback.probeOggOpus(it)
+                    }
+                }.getOrNull()
+                if (probe?.valid == true) {
+                    return Song(
+                        id = LocalFilePolicy.safSongId(uri.toString()),
+                        title = LocalFilePolicy.titleFromFileName(displayName),
+                        artist = LocalFilePolicy.artistFromFileName(displayName),
+                        durationMs = 0L,
+                        source = SongSource.LOCAL,
+                        localUri = uri.toString(),
+                    )
+                }
+            }
             return null
         } finally {
             val _ = runCatching { retriever.release() }
@@ -416,6 +446,27 @@ object LocalLibrary {
                 else -> ""
             }
         }
+        // Concentus probe (audit #8): for Ogg/Opus candidates, actually
+        // decode the first packets from a bounded prefix. This validates
+        // the file (a .ogg that is really Opus reports codec opus, a
+        // corrupt one reports probe-invalid) and fills sample rate /
+        // channels the platform extractor may not expose. Runs on IO,
+        // reads at most OpusFallback.MAX_PROBE_BYTES.
+        var opusProbeValid = false
+        var opusChannels = 0
+        if (LocalFilePolicy.isOpusCandidate(uriString, mime) || codec == "opus") {
+            val probe = runCatching {
+                context.contentResolver.openInputStream(uri)?.use {
+                    com.app.euristic.audio.OpusFallback.probeOggOpus(it)
+                }
+            }.getOrNull()
+            if (probe != null && probe.valid) {
+                opusProbeValid = true
+                opusChannels = probe.channels
+                codec = "opus"
+                if (sampleRate <= 0) sampleRate = probe.sampleRate
+            }
+        }
         SongAudioInfo(
             codec = codec,
             mimeType = mime,
@@ -428,6 +479,8 @@ object LocalLibrary {
             qualityLabel = StreamQuality.localLabel(codec, bitrate, sampleRate),
             durationMs = durationMs,
             fileSizeBytes = queryFileSize(context, uri),
+            opusProbeValid = opusProbeValid,
+            opusChannels = opusChannels,
         )
     }
 }

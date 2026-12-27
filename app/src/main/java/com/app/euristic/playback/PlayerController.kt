@@ -358,15 +358,35 @@ object QueueStateStore {
     }
 }
 
-/** Simple playback flags file the service reads (lockscreen lyrics etc.). */
+/**
+ * Simple playback flags file the service reads (lockscreen lyrics etc.).
+ * Reads are cached on (mtime, length): the service polls this flag in its
+ * lockscreen loop, and re-reading + JSON-parsing a file from disk on the
+ * main thread every tick is pure idle cost. A stat() per poll still sees
+ * writes from any process; our own writes update the cache directly.
+ */
 object PlaybackFlags {
     private fun file(context: Context): File = File(context.filesDir, "playback_flags.json")
 
-    fun lyricsLockscreen(context: Context): Boolean = read(context).optBoolean("lyricsLockscreen", false)
+    @Volatile private var cachedStamp: Pair<Long, Long>? = null
+    @Volatile private var cachedLyricsLockscreen: Boolean = false
+
+    fun lyricsLockscreen(context: Context): Boolean {
+        val target = file(context)
+        val stamp = target.lastModified() to target.length()
+        if (stamp == cachedStamp) return cachedLyricsLockscreen
+        val value = read(context).optBoolean("lyricsLockscreen", false)
+        cachedStamp = stamp
+        cachedLyricsLockscreen = value
+        return value
+    }
 
     fun setLyricsLockscreen(context: Context, enabled: Boolean) {
         val json = read(context).put("lyricsLockscreen", enabled)
         val _ = runCatching { file(context).writeText(json.toString()) }
+        val target = file(context)
+        cachedStamp = target.lastModified() to target.length()
+        cachedLyricsLockscreen = enabled
     }
 
     private fun read(context: Context): JSONObject = runCatching {
@@ -403,6 +423,10 @@ class PlayerController(
     private var crossfadeJob: Job? = null
     private var crossfadedItemKey: String = ""
     private var lastSavedAtMs = 0L
+    private var lastEstimatesAtMs = 0L
+    private var lastSavedSignature: String = ""
+    private var lastSavedPositionMs = -1L
+    private var lastSavedIndex = -1
     private var lastRouteCheckMs = 0L
     private var lastQualitySongId: String = ""
     private var settingsJob: Job? = null
@@ -816,11 +840,16 @@ class PlayerController(
         val position = player.currentPosition.coerceAtLeast(0)
         val duration = player.duration.takeIf { it > 0 } ?: _state.value.durationMs
         if (position != _state.value.positionMs || player.isPlaying != _state.value.isPlaying) {
-            _state.value = _state.value.copy(
-                positionMs = position,
-                durationMs = duration,
-                isPlaying = player.isPlaying,
-                estimatedStartTimesMs = QueueEstimates.startTimesMs(
+            // Estimated start times are O(queue) + a fresh list; recomputing
+            // them on every 500 ms tick for a minute-resolution display is
+            // waste. Refresh at most every 10 s here; structural refresh()
+            // (track/queue/mode change) always recomputes immediately.
+            val nowMs = System.currentTimeMillis()
+            val estimates = if (nowMs - lastEstimatesAtMs >= 10_000L ||
+                _state.value.estimatedStartTimesMs.size != cachedQueueSongs.size
+            ) {
+                lastEstimatesAtMs = nowMs
+                QueueEstimates.startTimesMs(
                     durationsMs = cachedQueueSongs.mapIndexed { index, song ->
                         if (index == player.currentMediaItemIndex && duration > 0) {
                             duration
@@ -833,7 +862,15 @@ class PlayerController(
                     speed = player.playbackParameters.speed,
                     repeatMode = player.repeatMode,
                     shuffle = player.shuffleModeEnabled,
-                ),
+                )
+            } else {
+                _state.value.estimatedStartTimesMs
+            }
+            _state.value = _state.value.copy(
+                positionMs = position,
+                durationMs = duration,
+                isPlaying = player.isPlaying,
+                estimatedStartTimesMs = estimates,
             )
         }
         maybeUpdateRoute()
@@ -862,7 +899,23 @@ class PlayerController(
         val now = System.currentTimeMillis()
         if (!force && now - lastSavedAtMs < 5000) return
         if (player.mediaItemCount == 0) return
+        // Paused/idle: queue, index and position unchanged since the last
+        // write -- rewriting the whole queue JSON every tick is disk churn
+        // for zero new information. Position moves while playing, so the
+        // playing cadence is unchanged.
+        val positionNow = player.currentPosition.coerceAtLeast(0)
+        if (!force &&
+            cachedQueueSignature == lastSavedSignature &&
+            player.currentMediaItemIndex == lastSavedIndex &&
+            positionNow == lastSavedPositionMs
+        ) {
+            lastSavedAtMs = now
+            return
+        }
         lastSavedAtMs = now
+        lastSavedSignature = cachedQueueSignature
+        lastSavedIndex = player.currentMediaItemIndex
+        lastSavedPositionMs = positionNow
         val songs = (0 until player.mediaItemCount).map { SongMediaItem.toSong(player.getMediaItemAt(it)) }
         val persisted = PersistedQueue(
             songs = songs,

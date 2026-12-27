@@ -121,6 +121,20 @@ class ContextMenuDragState {
     }
 
     /**
+     * Finger went down ON an already-open (tap-opened) menu panel and
+     * starts sliding over its rows — verdict HP 2026-12-28: "option nya
+     * bisa mengikuti jari yang digeser, dan dimana jarinya itu berhenti
+     * di contoh View Artist itu ya membuka view artist". Same selection
+     * session as [begin] but the anchor stays null so the panel does
+     * not jump/reposition under the finger.
+     */
+    fun beginPanelSelection() {
+        dragging = true
+        highlightedKey = null
+        maxExcursionPx = 0f
+    }
+
+    /**
      * Forward the finger position. Highlight only arms once the finger
      * has actually slid ([armExcursionPx]), so the row that happens to
      * sit under the stationary finger never lights up. Returns true when
@@ -456,6 +470,82 @@ fun Modifier.contextDragTarget(
 }
 
 /**
+ * Panel side of the drag-select gesture for tap-opened menus: press on
+ * the panel, slide over rows (highlight follows the finger, haptic per
+ * row), release on a row runs it, release outside the rows cancels the
+ * selection but keeps the menu open. A plain tap (no slide) is left
+ * completely untouched so row taps/TalkBack keep working: nothing is
+ * consumed until the finger has slid past touch slop, then moves+up
+ * are consumed in the Initial pass so the row under the finger cannot
+ * also fire its tap. When the menu was opened by long-press-drag the
+ * source item already owns the pointer ([ContextMenuDragState.dragging])
+ * and this handler stands down to avoid a double finish.
+ */
+@Composable
+fun Modifier.contextMenuDragSelect(): Modifier {
+    val state = LocalContextDrag.current ?: return this
+    val haptics = LocalHapticFeedback.current
+    var panelWindowPos by remember { mutableStateOf(Offset.Zero) }
+    return this
+        .onGloballyPositioned { panelWindowPos = it.positionInWindow() }
+        .pointerInput(state) {
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.pressed && !it.previousPressed }
+                        ?: continue
+                    if (state.dragging) continue // source item owns it
+                    val id = down.id
+                    val downPos = down.position
+                    var slid = false
+                    var released = false
+                    while (!released) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == id }
+                            ?: continue
+                        val excursion = (change.position - downPos).getDistance()
+                        if (!slid && excursion > viewConfiguration.touchSlop) {
+                            slid = true
+                            state.beginPanelSelection()
+                        }
+                        if (change.pressed) {
+                            if (slid) {
+                                change.consume()
+                                val changed = state.updatePointer(
+                                    windowPos = panelWindowPos + change.position,
+                                    excursionPx = excursion,
+                                    armExcursionPx = viewConfiguration.touchSlop,
+                                )
+                                if (changed && state.highlightedKey != null) {
+                                    haptics.performHapticFeedback(
+                                        HapticFeedbackType.SegmentTick,
+                                    )
+                                }
+                            }
+                        } else {
+                            released = true
+                            if (slid) {
+                                change.consume()
+                                when (val release = state.finish(0f)) {
+                                    is ContextMenuDragState.Release.Run -> {
+                                        haptics.performHapticFeedback(
+                                            HapticFeedbackType.Confirm,
+                                        )
+                                        release.action()
+                                    }
+                                    // Released off-row: selection cancels,
+                                    // menu stays open for a normal tap.
+                                    else -> state.cancelDrag()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+}
+
+/**
  * In-window overlay shell for the context menus (replaces Dialog so the
  * long-press-drag touch stream survives): dim scrim that follows the
  * panel fade, tap-outside + Back to dismiss, panel placed next to the
@@ -467,6 +557,9 @@ fun Modifier.contextDragTarget(
 fun ContextMenuOverlay(
     onDismissRequest: () -> Unit,
     scrimAlpha: () -> Float,
+    // Only the Favorit kamu long-press preview uses the fully
+    // blurred/dimmed background (user correction 2026-12-28).
+    strongScrim: Boolean = false,
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val state = LocalContextDrag.current
@@ -486,7 +579,14 @@ fun ContextMenuOverlay(
         Modifier.fillMaxSize()
             .onSizeChanged { windowSize = it }
             .drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.38f * scrimAlpha()))
+                // Long-press preview pattern: background fully blurred/dimmed
+                // behind the lifted preview card + menu panel.
+                drawRect(
+                    Color.Black.copy(
+                        alpha = (if (strongScrim) 0.58f else 0.38f) *
+                            scrimAlpha(),
+                    ),
+                )
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

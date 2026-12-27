@@ -116,6 +116,9 @@ fun PlaylistContextMenu(
     onPoster: (List<Song>) -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
+    // Favorit kamu ONLY: lifted preview card + blurred background +
+    // Putar/Acak/Lepas dari Pustaka menu (user correction 2026-12-28).
+    favoritesPreview: Boolean = false,
 ) {
     val context = LocalContext.current
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
@@ -130,8 +133,14 @@ fun PlaylistContextMenu(
     val pinned = current.id in pinnedIds
     val inLibrary = remember(playlists, current.id) { playlists.any { it.id == current.id } }
     val downloadedIds = remember(downloads) { downloads.mapTo(HashSet()) { it.id } }
+    // Playlist batch download/remove (audit #14): eligible skips local
+    // files, already-downloaded songs and duplicate rows; removable is
+    // shown even when only part of the playlist is downloaded.
     val missingDownloads = remember(songs, downloadedIds) {
-        songs.filter { it.id !in downloadedIds }
+        com.app.euristic.data.PlaylistDownloadPolicy.eligible(songs, downloadedIds)
+    }
+    val downloadedInPlaylist = remember(songs, downloadedIds) {
+        com.app.euristic.data.PlaylistDownloadPolicy.removable(songs, downloadedIds)
     }
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
 
@@ -202,6 +211,7 @@ fun PlaylistContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = favoritesPreview,
     ) { placement ->
             Column(
                 placement
@@ -225,11 +235,19 @@ fun PlaylistContextMenu(
                         },
                         indication = null,
                     ) { }
+                    .contextMenuDragSelect()
                     .testTag("playlist_context_menu"),
             ) {
                 // Header pill: collage + name/owner, tap opens the detail.
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
+                        .graphicsLayer {
+                            // Lifted preview card above the menu panel.
+                            val lift = if (favoritesPreview) 1.04f else 1f
+                            scaleX = lift
+                            scaleY = lift
+                            shadowElevation = if (favoritesPreview) 24f else 0f
+                        }
                         .cheapPanelGlass(backdrop)
                         .clip(RoundedRectangle(28.dp))
                         .contextDragTarget("playlist_context_header") { onOpenDetail(current) }
@@ -299,6 +317,18 @@ fun PlaylistContextMenu(
                             enabled = songs.isNotEmpty(),
                         ) { requireSongs { vm.play(songs.shuffled(), 0); onDismiss() } }
                     }
+                    if (favoritesPreview) {
+                        ContextDivider()
+                        ContextRow(
+                            PlaylistPinIcon,
+                            stringResource(R.string.menu_unpin_library),
+                            "playlist_context_unpin_library",
+                        ) {
+                            vm.library.togglePlaylistPin(current.id)
+                            vm.showMessageRes(R.string.msg_playlist_unpinned)
+                            onDismiss()
+                        }
+                    } else {
                     ContextDivider()
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
@@ -380,28 +410,35 @@ fun PlaylistContextMenu(
                             }
                         }
                     }
-                    if (songs.isNotEmpty() && missingDownloads.isEmpty()) {
-                        ContextRow(
-                            LucideIcons.Trash2, stringResource(R.string.menu_remove_download),
-                            "playlist_context_remove_download", destructive = true,
-                        ) {
-                            songs.forEach { vm.removeDownload(it) }
-                            onDismiss()
-                        }
-                    } else {
+                    if (missingDownloads.isNotEmpty()) {
                         ContextRow(
                             LucideIcons.Download, stringResource(R.string.download),
                             "playlist_context_download",
-                            subtitle = stringResource(R.string.menu_download_sub),
+                            subtitle = stringResource(
+                                R.string.menu_download_playlist_sub,
+                                missingDownloads.size,
+                            ),
                             enabled = songs.isNotEmpty(),
                         ) {
                             requireSongs {
-                                missingDownloads.forEach { vm.download(it) }
-                                vm.showMessageRes(
-                                    R.string.menu_download_started, missingDownloads.size,
-                                )
+                                vm.downloadPlaylist(songs)
                                 onDismiss()
                             }
+                        }
+                    }
+                    if (downloadedInPlaylist.isNotEmpty()) {
+                        ContextRow(
+                            LucideIcons.Trash2,
+                            stringResource(R.string.menu_remove_playlist_downloads),
+                            "playlist_context_remove_download",
+                            subtitle = stringResource(
+                                R.string.menu_remove_playlist_downloads_sub,
+                                downloadedInPlaylist.size,
+                            ),
+                            destructive = true,
+                        ) {
+                            vm.removePlaylistDownloads(songs)
+                            onDismiss()
                         }
                     }
                     ContextDivider()
@@ -456,6 +493,7 @@ fun PlaylistContextMenu(
                         requireSongs {
                             exportLauncher.launch(playlistExportFileName(current))
                         }
+                    }
                     }
                 }
             }

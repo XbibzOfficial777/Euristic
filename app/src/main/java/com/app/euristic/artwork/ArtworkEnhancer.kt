@@ -75,7 +75,11 @@ object ArtworkEnhancer {
                         EnhanceResult.Fallback(source, "model_missing")
                     }
                 }
+                val beforeUpscale = current
                 current = realEsrganTiled(file.absolutePath, current)
+                if (beforeUpscale !== source && beforeUpscale !== current) {
+                    beforeUpscale.recycle()
+                }
                 usedModel = listOf(usedModel, asset.name).filter { it.isNotBlank() }.joinToString(" + ")
             }
             EnhanceResult.Success(current, usedModel)
@@ -86,11 +90,18 @@ object ArtworkEnhancer {
 
     private fun session(modelPath: String): Pair<OrtEnvironment, OrtSession> {
         val env = OrtEnvironment.getEnvironment()
-        val options = OrtSession.SessionOptions().apply {
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+        // SessionOptions owns native memory and is AutoCloseable: closing it
+        // after createSession (the session copies what it needs) stops a
+        // native leak on every enhance run. The session itself is closed by
+        // callers with `use`, so no model stays resident between runs.
+        val session = OrtSession.SessionOptions().use { options ->
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            options.setIntraOpNumThreads(
+                Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+            )
+            env.createSession(modelPath, options)
         }
-        return env to env.createSession(modelPath, options)
+        return env to session
     }
 
     /** Run one inference on an already-open [session] (created once per
@@ -148,6 +159,12 @@ object ArtworkEnhancer {
             xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
         }
         canvas.drawBitmap(matteFull, 0f, 0f, paint)
+        // Intermediates are full-size bitmaps; recycle now instead of
+        // leaving megabytes for the GC finalizer. Guards: scale() may
+        // return the receiver itself when the size already matches.
+        if (resized !== source) resized.recycle()
+        if (matteFull !== matte) matteFull.recycle()
+        matte.recycle()
         return out
     }
 
@@ -179,7 +196,12 @@ object ArtworkEnhancer {
                     if (drawW > 0 && drawH > 0) {
                         val piece = Bitmap.createBitmap(upscaled, cropLeft, cropTop, drawW, drawH)
                         canvas.drawBitmap(piece, (x * 4 + cropLeft).toFloat(), (y * 4 + cropTop).toFloat(), null)
+                        if (piece !== upscaled) piece.recycle()
                     }
+                    // Per-tile bitmaps (512x512 upscaled) must not pile up
+                    // across a whole image waiting for finalization.
+                    upscaled.recycle()
+                    if (tile !== source) tile.recycle()
                     if (x + tileW >= source.width) break
                     x += step
                 }

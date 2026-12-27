@@ -626,12 +626,17 @@ class LibraryStore private constructor(context: Context) {
         save()
     }
 
-    fun removeDownload(songId: String) {
+    fun removeDownload(songId: String) = removeDownloads(setOf(songId))
+
+    /** Batch variant: one state update + one save for a whole playlist. */
+    fun removeDownloads(songIds: Set<String>) {
+        if (songIds.isEmpty()) return
         val changed = synchronized(lock) {
-            if (_downloads.value.none { it.id == songId }) {
+            val next = _downloads.value.filterNot { it.id in songIds }
+            if (next.size == _downloads.value.size) {
                 false
             } else {
-                _downloads.value = _downloads.value.filterNot { it.id == songId }
+                _downloads.value = next
                 true
             }
         }
@@ -652,33 +657,53 @@ class LibraryStore private constructor(context: Context) {
 
     // ---- backup / restore ----
 
-    fun exportJson(): String {
+    /**
+     * JSON backup v3: library + [settings] (audit #6 — v2 carried no
+     * settings, so a restore lost every preference). Settings are passed
+     * in by the caller because they live in SettingsStore, not here.
+     */
+    fun exportJson(settings: EuristicSettings? = null): String {
         val snap = snapshot()
-        return JSONObject()
-            .put("app", "Euristic").put("version", 2).put("exportedAt", System.currentTimeMillis())
+        val root = JSONObject()
+            .put("app", "Euristic").put("version", 3).put("exportedAt", System.currentTimeMillis())
             .put("playlists", JSONArray().also { a -> snap.playlists.forEach { a.put(it.toJson()) } })
             .put("favorites", JSONArray().also { a -> snap.favorites.forEach { a.put(it.toJson()) } })
             .put("downloads", JSONArray().also { a -> snap.downloads.forEach { a.put(it.toJson()) } })
             .put("history", JSONArray().also { a -> snap.history.forEach { a.put(it.toJson()) } })
             .put("stats", JSONArray().also { a -> snap.stats.forEach { a.put(it.toJson()) } })
             .put("streak", streakToJson(snap.streak))
-            .toString(2)
+        if (settings != null) root.put("settings", SettingsBackup.toJson(settings))
+        return root.toString(2)
     }
 
-    fun importJson(text: String): Boolean = runCatching {
-        val root = JSONObject(text)
-        val hist = root.optJSONArray("history") ?: JSONArray()
-        applyBackup(
-            playlists = root.optJSONArray("playlists").toPlaylists(),
-            favorites = root.optJSONArray("favorites").toSongs(),
-            downloads = root.optJSONArray("downloads").toSongs(),
-            history = (0 until hist.length())
-                .mapNotNull { hist.optJSONObject(it)?.let(HistoryEntry::fromJson) },
-            stats = root.optJSONArray("stats").toStats(),
-            streak = root.optJSONObject("streak")?.let(::streakFromJson),
-        )
-        true
-    }.getOrDefault(false)
+    /** Result of [importJson]: [settings] is null for pre-v3 backups. */
+    data class BackupImport(val ok: Boolean, val settings: EuristicSettings? = null)
+
+    /**
+     * Restore a JSON backup. [currentSettings] is the merge base for the
+     * settings section (keys absent from the file keep their current
+     * value); the merged settings are returned for the caller to persist
+     * via SettingsStore. Old v2 files without settings still restore.
+     */
+    fun importJson(text: String, currentSettings: EuristicSettings): BackupImport =
+        runCatching {
+            val root = JSONObject(text)
+            val hist = root.optJSONArray("history") ?: JSONArray()
+            applyBackup(
+                playlists = root.optJSONArray("playlists").toPlaylists(),
+                favorites = root.optJSONArray("favorites").toSongs(),
+                downloads = root.optJSONArray("downloads").toSongs(),
+                history = (0 until hist.length())
+                    .mapNotNull { hist.optJSONObject(it)?.let(HistoryEntry::fromJson) },
+                stats = root.optJSONArray("stats").toStats(),
+                streak = root.optJSONObject("streak")?.let(::streakFromJson),
+            )
+            BackupImport(
+                ok = true,
+                settings = root.optJSONObject("settings")
+                    ?.let { SettingsBackup.fromJson(it, currentSettings) },
+            )
+        }.getOrDefault(BackupImport(ok = false))
 
     /** Binary Protocol Buffers backup (see euristic.proto). */
     fun exportProtoBytes(): ByteArray {

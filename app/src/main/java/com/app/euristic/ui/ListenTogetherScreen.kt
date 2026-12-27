@@ -4,8 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +35,8 @@ import com.app.euristic.qr.QrDecoder
 import com.app.euristic.share.ListenPayload
 import com.app.euristic.share.ShareRender
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -48,7 +50,11 @@ fun ListenTogetherScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val playerState by vm.playerState.collectAsState()
+    // Song + play state only: position is read fresh when a payload is
+    // built, so the screen need not recompose on every position tick.
+    val playerKey by remember(vm) {
+        vm.playerState.map { it.current to it.isPlaying }.distinctUntilChanged()
+    }.collectAsState(initial = null to false)
     val scope = rememberCoroutineScope()
     var roomCode by remember { mutableStateOf(ListenPayload.newRoomCode()) }
     var joinText by remember { mutableStateOf("") }
@@ -57,15 +63,15 @@ fun ListenTogetherScreen(
     var autoSync by remember { mutableStateOf(false) }
 
     fun currentPayload(): ListenPayload? {
-        val song = playerState.current ?: return null
+        val song = playerKey.first ?: return null
         return ListenPayload(
             roomCode = roomCode,
             songId = song.id,
             title = song.title,
             artist = song.artist,
-            positionMs = playerState.positionMs,
+            positionMs = vm.playerState.value.positionMs,
             sentAtMs = System.currentTimeMillis(),
-            isPlaying = playerState.isPlaying,
+            isPlaying = playerKey.second,
         )
     }
 
@@ -91,7 +97,7 @@ fun ListenTogetherScreen(
     // Periodic re-share while auto-sync is on: refresh the payload text so a
     // friend re-opening the link lands near the current position.
     var liveLink by remember { mutableStateOf("") }
-    LaunchedEffect(autoSync, playerState.current?.id) {
+    LaunchedEffect(autoSync, playerKey.first?.id) {
         while (autoSync) {
             liveLink = currentPayload()?.encode().orEmpty()
             delay(10_000)

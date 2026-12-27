@@ -40,6 +40,9 @@ class LyricsTranslationRepository(
     // Under cacheDir/lyrics so the existing lyrics cache category
     // (size/clear/evict in CacheManager) covers translations too.
     private val cacheDir = File(context.cacheDir, "lyrics/translation").apply { mkdirs() }
+    // Bounded: a long session must not retain every translated song's full
+    // line list forever (disk cache below is the durable layer). Caps are
+    // enforced on insert via IdlePollPolicy.trimToMax.
     private val memory = ConcurrentHashMap<String, LyricsResult>()
     private val negativeUntil = ConcurrentHashMap<String, Long>()
 
@@ -48,6 +51,10 @@ class LyricsTranslationRepository(
         const val NEGATIVE_TTL_MS = 6L * 60 * 60 * 1000
         private const val CAPTION_TIMEOUT_MS = 15_000L
         private const val MYMEMORY_TIMEOUT_MS = 30_000L
+
+        /** In-memory translated results kept; disk holds the rest. */
+        const val MAX_MEMORY_ENTRIES = 24
+        const val MAX_NEGATIVE_ENTRIES = 128
 
         fun cacheKey(song: Song, language: String): String =
             LyricsRepository.cacheKey(song) + "-" +
@@ -73,6 +80,7 @@ class LyricsTranslationRepository(
         }
         if (System.currentTimeMillis() < (negativeUntil[key] ?: 0L)) return null
         readDisk(song, target, original)?.let { disk ->
+            com.app.euristic.playback.IdlePollPolicy.trimToMax(memory, MAX_MEMORY_ENTRIES)
             memory[key] = disk
             return disk
         }
@@ -83,14 +91,25 @@ class LyricsTranslationRepository(
             ?: original?.let { myMemoryTranslation(it, target) }
 
         if (result != null) {
+            com.app.euristic.playback.IdlePollPolicy.trimToMax(memory, MAX_MEMORY_ENTRIES)
             memory[key] = result
             negativeUntil.remove(key)
             store(song, target, result)
         } else {
+            pruneNegative()
             negativeUntil[key] = System.currentTimeMillis() + NEGATIVE_TTL_MS
             storeNegative(song, target)
         }
         return result
+    }
+
+    /** Drop expired negative entries, then bound what is left. */
+    private fun pruneNegative() {
+        val now = System.currentTimeMillis()
+        negativeUntil.entries.removeAll { it.value <= now }
+        com.app.euristic.playback.IdlePollPolicy.trimToMax(
+            negativeUntil, MAX_NEGATIVE_ENTRIES,
+        )
     }
 
     private fun sameLines(a: LyricsResult, b: LyricsResult): Boolean =

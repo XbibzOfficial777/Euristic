@@ -21,6 +21,57 @@ import java.io.File
 import java.net.URLEncoder
 
 /**
+ * Pure next-song lyrics prefetch planning (audit #18). Unit-tested.
+ *
+ * The next song is only knowable when playback order is deterministic:
+ * shuffle picks an unknown successor (prefetching queueIndex+1 would
+ * usually warm the wrong song and burn data), repeat-one replays the
+ * current song (its lyrics are already loading), repeat-all wraps to
+ * the first queue song. Prefetch also respects data saver and offline,
+ * and never repeats for the same current->next pair.
+ *
+ * Repeat values mirror Media3 Player.REPEAT_MODE_* (OFF=0, ONE=1,
+ * ALL=2) so this layer needs no Media3 dependency.
+ */
+object LyricsPrefetchPolicy {
+    const val REPEAT_OFF = 0
+    const val REPEAT_ONE = 1
+    const val REPEAT_ALL = 2
+
+    /** Delay before prefetching so it never competes with the current
+     *  song's stream resolve / lyrics fetch. */
+    const val PREFETCH_DELAY_MS = 3_000L
+
+    fun nextSong(
+        queue: List<Song>,
+        queueIndex: Int,
+        repeatMode: Int,
+        shuffle: Boolean,
+    ): Song? {
+        if (queue.isEmpty() || queueIndex !in queue.indices) return null
+        if (shuffle || repeatMode == REPEAT_ONE) return null
+        queue.getOrNull(queueIndex + 1)?.let { return it }
+        return if (repeatMode == REPEAT_ALL && queue.size > 1) queue.first() else null
+    }
+
+    /** Dedupe key for one current->next pairing. */
+    fun key(currentId: String, nextId: String): String = "$currentId>$nextId"
+
+    fun shouldPrefetch(
+        currentId: String?,
+        next: Song?,
+        dataSaverActive: Boolean,
+        online: Boolean,
+        lastPrefetchedKey: String,
+    ): Boolean {
+        if (currentId.isNullOrBlank() || next == null) return false
+        if (next.id == currentId) return false
+        if (dataSaverActive || !online) return false
+        return key(currentId, next.id) != lastPrefetchedKey
+    }
+}
+
+/**
  * Tiered lyrics chain: word-timed -> line-synced -> plain.
  * Providers are queried sequentially with short timeouts and the search stops
  * at the first word-timed hit, which keeps data use small. Results are cached

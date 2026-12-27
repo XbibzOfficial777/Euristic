@@ -17,8 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -57,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -392,6 +397,7 @@ fun SearchScreen(
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val localResults by vm.searchLocal.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
+    val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val currentSongId by remember(vm) {
@@ -441,6 +447,10 @@ fun SearchScreen(
                     }
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { vm.recordSearch(query); vm.search(query) },
+                ),
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -454,9 +464,77 @@ fun SearchScreen(
         Spacer(Modifier.height(12.dp))
         when {
             query.isBlank() -> Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = 16.dp, end = 16.dp,
+                        bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (searchHistory.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.search_history),
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { vm.clearSearchHistory() },
+                            modifier = Modifier.liquidStretch()
+                                .testTag("search_history_clear"),
+                        ) {
+                            Text(stringResource(R.string.search_history_clear))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        searchHistory.forEach { entry ->
+                            Row(
+                                Modifier.liquidStretch().fillMaxWidth()
+                                    .clip(RoundedRectangle(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .glassTap {
+                                        query = entry
+                                        vm.recordSearch(entry)
+                                        vm.search(entry)
+                                    }
+                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                                    .testTag("search_history_item"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    CupertinoSearchIcon, contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    entry,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { vm.removeSearchHistory(entry) },
+                                    modifier = Modifier.liquidStretch().size(36.dp)
+                                        .testTag("search_history_remove"),
+                                ) {
+                                    Icon(
+                                        CupertinoCloseIcon,
+                                        contentDescription = stringResource(
+                                            R.string.search_history_remove,
+                                        ),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
                     stringResource(R.string.search_explore),
                     style = MaterialTheme.typography.headlineSmall,
@@ -479,6 +557,7 @@ fun SearchScreen(
                                     .background(color)
                                     .glassTap {
                                         query = searchQuery
+                                        vm.recordSearch(searchQuery)
                                         vm.search(searchQuery)
                                     }
                                     .padding(14.dp)
@@ -536,7 +615,7 @@ fun SearchScreen(
                             song = song,
                             isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
-                            onClick = { vm.play(localResults, index) },
+                            onClick = { vm.recordSearch(query); vm.play(localResults, index) },
                             onMore = { onSongMenu(song) },
                         )
                     }
@@ -550,7 +629,7 @@ fun SearchScreen(
                             isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
                             isDownloaded = downloads.any { it.id == song.id },
-                            onClick = { vm.play(results, index) },
+                            onClick = { vm.recordSearch(query); vm.play(results, index) },
                             onMore = { onSongMenu(song) },
                         )
                     }
@@ -698,7 +777,19 @@ fun LibraryScreen(
                 Column(
                     Modifier.liquidStretch().width(132.dp)
                         .semantics { contentDescription = "$pinnedLabel, $pinnedCount" }
-                        .glassTap { onOpenSongs("favorites", favorites) }
+                        .longPressDragMenu(
+                            longClickLabel = pinnedLabel,
+                            onClick = { onOpenSongs("favorites", favorites) },
+                            onOpenMenu = {
+                                onPlaylistMenu(
+                                    com.app.euristic.data.Playlist(
+                                        id = "favorites",
+                                        name = pinnedLabel,
+                                        songs = favorites,
+                                    ),
+                                )
+                            },
+                        )
                         .testTag("library_pinned_favorites"),
                 ) {
                     Box(Modifier.size(132.dp).clip(RoundedRectangle(18.dp))) {

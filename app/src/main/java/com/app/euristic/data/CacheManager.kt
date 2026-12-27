@@ -71,6 +71,25 @@ object LruEviction {
     }
 }
 
+/** Pure throttle decision for cache enforcement. Unit-tested. */
+object CacheEnforcePolicy {
+    /** Minimum gap between automatic (non-forced) enforcements. */
+    const val MIN_INTERVAL_MS = 60_000L
+
+    /**
+     * Automatic enforcement (after a download) is skipped when one ran
+     * less than [minIntervalMs] ago: a 100-song playlist download must
+     * not walk the whole cache 100 times. Forced runs (app start, the
+     * end of a playlist batch, slider changes) always run.
+     */
+    fun shouldEnforce(
+        lastEnforcedMs: Long,
+        nowMs: Long,
+        force: Boolean,
+        minIntervalMs: Long = MIN_INTERVAL_MS,
+    ): Boolean = force || lastEnforcedMs <= 0L || nowMs - lastEnforcedMs >= minIntervalMs
+}
+
 /**
  * Real on-disk accounting for every byte the app owns. Directory layout:
  * cacheDir/audio (Media3 SimpleCache stream cache), cacheDir/artwork
@@ -236,15 +255,24 @@ object CacheManager {
         audioLimitMb: Int,
         imageLimitMb: Int,
         protectedPaths: Set<String> = emptySet(),
-    ): Long {
+    ): Long = synchronized(enforceLock) {
+        // Serialized: startup, post-download and Cache-screen enforcements
+        // can race, and two LRU walks evicting at once would double-count
+        // and fight over the Media3 cache index.
         var freed = 0L
         freed += trimAudioCache(context, audioLimitMb)
         freed += evictDir(categoryDir(context, CacheCategory.ARTWORK), imageLimitMb, protectedPaths)
         freed += evictDir(File(context.cacheDir, "http"), imageLimitMb, protectedPaths)
         freed += evictDir(categoryDir(context, CacheCategory.LYRICS), 32, protectedPaths)
         freed += pruneShare(context)
-        return freed
+        lastEnforcedMs = System.currentTimeMillis()
+        freed
     }
+
+    private val enforceLock = Any()
+
+    @Volatile
+    private var lastEnforcedMs: Long = 0L
 
     /**
      * Share renders are throwaway: delete anything older than
@@ -267,16 +295,34 @@ object CacheManager {
     private const val SHARE_TTL_MS = 24L * 60 * 60 * 1000
 
     /**
-     * Startup enforcement with the user's saved limits. Hook for the app
-     * entry point (EuristicApp / MainActivity, outside this module's
-     * files): launch once on an IO dispatcher at process start.
+     * Enforcement with the user's saved limits (audit #11: limits used to
+     * be enforced only when the Cache screen opened). Callers: app start
+     * ([enforceOnStartup], forced), after each finished download
+     * ([enforceAfterDownload], throttled by [CacheEnforcePolicy] so a
+     * playlist batch walks the cache once, not per song), and forced at
+     * the end of a playlist download batch. Always call off the main
+     * thread; returns bytes freed (0 when throttled away).
      */
-    suspend fun enforceOnStartup(context: Context): Long {
+    suspend fun enforceWithSavedLimits(context: Context, force: Boolean): Long {
+        if (!CacheEnforcePolicy.shouldEnforce(
+                lastEnforcedMs, System.currentTimeMillis(), force,
+            )
+        ) {
+            return 0L
+        }
         val settings = runCatching {
             SettingsStore(context).settings.first()
         }.getOrNull() ?: return 0L
         return enforceLimits(context, settings.cacheLimitMb, settings.imageCacheLimitMb)
     }
+
+    /** App-start enforcement; EuristicApp launches this once on IO. */
+    suspend fun enforceOnStartup(context: Context): Long =
+        enforceWithSavedLimits(context, force = true)
+
+    /** Post-download enforcement, throttled (see [CacheEnforcePolicy]). */
+    suspend fun enforceAfterDownload(context: Context): Long =
+        enforceWithSavedLimits(context, force = false)
 
     /**
      * Trim the Media3 stream cache to [limitMb] by removing

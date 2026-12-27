@@ -2,6 +2,7 @@ package com.app.euristic.ui
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -1389,7 +1390,7 @@ fun LiquidGlassNavbar(
                                         .coerceIn(0f, tabs.lastIndex.toFloat())
                                     val stretch = ((change.position.x - lastX) / 120f)
                                         .coerceIn(-0.16f, 0.16f)
-                                    scope.launch { squash.snapTo(stretch) }
+                                    squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
                                     val nearest = nearestTab(pos, tabs.size)
                                     if (nearest != dragNearest) {
                                         dragNearest = nearest
@@ -1397,7 +1398,10 @@ fun LiquidGlassNavbar(
                                             HapticFeedbackType.SegmentTick,
                                         )
                                     }
-                                    scope.launch { lens.snapTo(pos) }
+                                    // Direct snap in the gesture coroutine: launching a
+                                    // coroutine per move event lagged the lens
+                                    // behind the finger (not 1:1).
+                                    lens.snapTo(pos)
                                 }
                                 lastX = change.position.x
                             }
@@ -1687,7 +1691,7 @@ fun LiquidGlassSwitch(
     val squash = (pressSquash + dragSquash).coerceIn(-0.16f, 0.16f)
     Box(
         modifier = modifier
-            .size(width = 66.dp, height = 48.dp)
+            .size(width = 70.dp, height = 52.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics {
                 role = Role.Switch
@@ -1719,7 +1723,7 @@ fun LiquidGlassSwitch(
             }
             .pointerInput(enabled, rtl) {
                 if (!enabled) return@pointerInput
-                val travelPx = 18.dp.toPx()
+                val travelPx = 20.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { dragging = true; pressed = true },
                     onHorizontalDrag = { change, dragAmount ->
@@ -1754,8 +1758,8 @@ fun LiquidGlassSwitch(
         Box(
             Modifier
                 .align(Alignment.Center)
-                .width(54.dp)
-                .height(30.dp)
+                .width(56.dp)
+                .height(32.dp)
                 .clip(Capsule())
                 .background(trackColor)
                 .background(
@@ -1772,11 +1776,11 @@ fun LiquidGlassSwitch(
         Box(
             modifier = Modifier
                 .offset {
-                    val x = 3f + fraction.value * 18f
+                    val x = 2f + fraction.value * 20f
                     IntOffset(x = (if (rtl) 24f - x else x).dp.roundToPx(), y = 0)
                 }
                 .align(Alignment.CenterStart)
-                .size(width = 42.dp, height = 34.dp)
+                .size(width = 46.dp, height = 38.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.45f
@@ -1786,13 +1790,13 @@ fun LiquidGlassSwitch(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.16f),
+                            Color.White.copy(alpha = 0.04f),
                             Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.22f),
                         ),
                     ),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.42f), Capsule()),
+                .border(1.5.dp, Color.White.copy(alpha = 0.65f), Capsule()),
             contentAlignment = Alignment.TopCenter,
         ) {
             // Specular highlight along the top of the glass.
@@ -1899,10 +1903,10 @@ private fun AnimatedLikeHeartInner(
             }
             launch {
                 if (liked) {
-                    rotation.snapTo(-10f)
-                    scale.animateTo(0.62f, tween(70))
+                    rotation.snapTo(-4f)
+                    scale.animateTo(0.82f, tween(70))
                     launch { rotation.animateTo(0f, spring(0.5f, 420f)) }
-                    scale.animateTo(1.28f, spring(0.42f, 520f))
+                    scale.animateTo(1.18f, spring(0.55f, 520f))
                     scale.animateTo(1f, spring(0.62f, 420f))
                 } else {
                     rotation.snapTo(12f)
@@ -2007,14 +2011,98 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onPrevious: () -> Unit = {},
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Boolean = { false },
 ) {
+    // Drag gestures (verdict 2026-12-28): swipe up expands into Now
+    // Playing following the finger, swipe left/right changes track.
+    // Observed in Initial pass; consumed only past touch slop so taps
+    // and the transport buttons keep working.
+    val dragOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val dragScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier.liquidStretch()
             .fillMaxWidth()
+            .graphicsLayer {
+                translationX = dragOffset.value.x
+                translationY = dragOffset.value.y.coerceAtMost(0f)
+                val lift = (-dragOffset.value.y / 220f).coerceIn(0f, 1f)
+                scaleX = 1f + lift * 0.03f
+                scaleY = 1f + lift * 0.03f
+            }
             .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false)
             .clip(Capsule())
+            .pointerInput(song.id) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitPointerEvent(PointerEventPass.Initial)
+                            .changes.firstOrNull { it.pressed && !it.previousPressed }
+                            ?: continue
+                        val id = down.id
+                        val downPos = down.position
+                        var total = Offset.Zero
+                        var slid = false
+                        var released = false
+                        while (!released) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == id }
+                                ?: continue
+                            total = change.position - downPos
+                            if (!slid && total.getDistance() > viewConfiguration.touchSlop) {
+                                slid = true
+                            }
+                            if (change.pressed) {
+                                if (slid) {
+                                    change.consume()
+                                    dragScope.launch {
+                                        dragOffset.snapTo(
+                                            Offset(
+                                                total.x,
+                                                if (total.y < 0f) total.y else total.y * 0.25f,
+                                            ),
+                                        )
+                                    }
+                                }
+                            } else {
+                                released = true
+                                if (slid) {
+                                    change.consume()
+                                    val openPx = 64.dp.toPx()
+                                    val trackPx = 72.dp.toPx()
+                                    when {
+                                        total.y < -openPx &&
+                                            kotlin.math.abs(total.y) > kotlin.math.abs(total.x) -> {
+                                            haptics.performHapticFeedback(
+                                                HapticFeedbackType.Confirm,
+                                            )
+                                            onOpen()
+                                        }
+                                        total.x < -trackPx -> {
+                                            haptics.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick,
+                                            )
+                                            onNext()
+                                        }
+                                        total.x > trackPx -> {
+                                            haptics.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick,
+                                            )
+                                            onPrevious()
+                                        }
+                                    }
+                                    dragScope.launch {
+                                        dragOffset.animateTo(
+                                            Offset.Zero, spring(0.75f, 420f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             .glassTap { onOpen() }
             .testTag("mini_player"),
     ) {
@@ -2037,7 +2125,7 @@ fun MiniPlayer(
                 songId = song.id,
                 onToggle = onToggleFavorite,
                 iconSize = 24.dp,
-                burst = false,
+                burst = true,
                 testTag = "mini_player_favorite",
             )
             if (resolving) {

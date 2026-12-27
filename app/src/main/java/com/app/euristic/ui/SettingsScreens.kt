@@ -313,7 +313,11 @@ fun SettingsScreen(
         if (uri != null) {
             val ok = runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(vm.library.exportJson().toByteArray(Charsets.UTF_8))
+                    // v3 backup: library + settings (audit #6).
+                    out.write(
+                        vm.library.exportJson(vm.settings.value)
+                            .toByteArray(Charsets.UTF_8),
+                    )
                 } ?: error("no stream")
             }.isSuccess
             vm.showMessageRes(if (ok) R.string.backup_done else R.string.backup_failed)
@@ -323,12 +327,29 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            val ok = runCatching {
+            val result = runCatching {
                 val text = context.contentResolver.openInputStream(uri)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("no stream")
-                vm.library.importJson(text)
-            }.getOrDefault(false)
-            vm.showMessageRes(if (ok) R.string.backup_restored else R.string.backup_failed)
+                vm.library.importJson(text, vm.settings.value)
+            }.getOrNull()
+            // Persist restored settings (v3+); pre-v3 files carry none and
+            // leave current preferences untouched.
+            result?.settings?.let { restored ->
+                vm.updateSettings { restored }
+                if (restored.languageTag != vm.settings.value.languageTag) {
+                    com.app.euristic.util.AppLocale.markExplicitChoice(context)
+                    val effective = applyLanguageTag(context, restored.languageTag)
+                    if (!com.app.euristic.util.AppLocale.isApplied(
+                            listOf(configLanguage), effective,
+                        )
+                    ) {
+                        (context as? android.app.Activity)?.recreate()
+                    }
+                }
+            }
+            vm.showMessageRes(
+                if (result?.ok == true) R.string.backup_restored else R.string.backup_failed,
+            )
         }
     }
 
@@ -766,6 +787,9 @@ fun SettingsScreen(
                 selected = settings.languageTag,
                 testTag = "settings_language",
             ) { tag ->
+                // Deliberate pick: exempt from the stale-default
+                // migration in AppLocale (old builds persisted "en").
+                com.app.euristic.util.AppLocale.markExplicitChoice(context)
                 vm.updateSettings { it.copy(languageTag = tag) }
                 val effective = applyLanguageTag(context, tag)
                 // ComponentActivity does not pick up per-app locales by

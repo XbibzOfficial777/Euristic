@@ -2,7 +2,13 @@ package com.app.euristic.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -202,8 +208,19 @@ internal fun EuristicSlider(
         if (kotlin.math.abs(state.value - value) > 0.0001f) state.value = value
     }
     val sliderColors = colors ?: SliderDefaults.colors()
+    // Verdict HP 2026-12-28: timeline effect kurang bagus — thin elegant
+    // track, glass capsule thumb that springs bigger while scrubbing
+    // (like the poster sheet "Mulai dari" slider), no heavy capsule wrap.
+    val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val scrubbing = dragged || pressed
+    val thumbW by animateDpAsState(if (scrubbing) 30.dp else 13.dp, spring(0.7f, 420f), label = "thumbW")
+    val thumbH by animateDpAsState(if (scrubbing) 18.dp else 13.dp, spring(0.7f, 420f), label = "thumbH")
+    val trackH by animateDpAsState(if (scrubbing) 5.dp else 3.dp, spring(0.8f, 420f), label = "trackH")
     Slider(
         state = state,
+        interactionSource = interaction,
         onValueChange = { state.value = it; onValueChange(it) },
         modifier = modifier,
         onValueChangeFinished = onValueChangeFinished,
@@ -214,9 +231,13 @@ internal fun EuristicSlider(
         // artwork (screenshot verdict: seekbar not visible).
         thumb = {
             Box(
-                Modifier.size(12.dp).clip(CircleShape)
-                    .background(sliderColors.thumbColor)
-                    .border(1.5.dp, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f), CircleShape),
+                Modifier.width(thumbW).height(thumbH).clip(RoundedCornerShape(50))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.White, Color.White.copy(alpha = 0.82f)),
+                        ),
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(50)),
             )
         },
         track = { sliderState ->
@@ -227,12 +248,12 @@ internal fun EuristicSlider(
                 0f
             }
             Box(
-                Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                Modifier.fillMaxWidth().height(trackH).clip(RoundedCornerShape(50))
                     .background(sliderColors.inactiveTrackColor),
             ) {
                 Box(
-                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(trackH)
+                        .clip(RoundedCornerShape(50))
                         .background(sliderColors.activeTrackColor),
                 )
             }

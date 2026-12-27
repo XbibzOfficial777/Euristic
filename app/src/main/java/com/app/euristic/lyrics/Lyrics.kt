@@ -18,6 +18,8 @@ data class LyricWord(
     val endMs: Long,
     /** Background-vocal word (TTML `ttm:role="x-bg"`); rendered dimmed by the UI. */
     val isBackground: Boolean = false,
+    /** A real word boundary follows this token (TTML syllable spans). */
+    val spaceAfter: Boolean = false,
 ) {
     /** Tap-to-seek target for this word. */
     val seekMs: Long get() = startMs
@@ -327,6 +329,32 @@ object LyricsParser {
         }.coerceAtLeast(0)
     }
 
+    /**
+     * Merge syllable tokens into whole words: providers like Better
+     * Lyrics time each syllable ("Se","ri","bu") with the word boundary
+     * only in the whitespace between spans. Joining tokens with spaces
+     * leaked syllable spacing into the text (verdict 2026-12-28:
+     * "Se ri bu ta hun"). Tokens without [LyricWord.spaceAfter] glue to
+     * the next; the merged word keeps first start / last end so karaoke
+     * fill sweeps the whole word.
+     */
+    internal fun mergeSyllables(words: List<LyricWord>): List<LyricWord> {
+        if (words.none { it.spaceAfter }) return words
+        val out = mutableListOf<LyricWord>()
+        var acc: LyricWord? = null
+        for (w in words) {
+            val cur = acc
+            acc = if (cur == null) w else cur.copy(
+                text = cur.text + w.text,
+                endMs = maxOf(cur.endMs, w.endMs),
+                spaceAfter = w.spaceAfter,
+            )
+            if (w.spaceAfter) { out += acc!!; acc = null }
+        }
+        acc?.let { out += it }
+        return out
+    }
+
     // ------------------------------------------------------------- TTML
 
     private data class SpanContext(
@@ -373,7 +401,7 @@ object LyricsParser {
 
         fun flushParagraph() {
             val start = lineStart ?: return
-            val words = mainWords.toList()
+            val words = mergeSyllables(mainWords.toList())
             val text = when {
                 words.isNotEmpty() -> words.joinToString(" ") { it.text }
                 else -> plainText.toString().replace(Regex("\\s+"), " ").trim()
@@ -388,10 +416,10 @@ object LyricsParser {
                     startMs = start,
                     endMs = end,
                     text = text,
-                    words = (words + bgWords.toList()).sortedBy { it.startMs },
+                    words = (words + mergeSyllables(bgWords.toList())).sortedBy { it.startMs },
                     translation = translationText.toString().replace(Regex("\\s+"), " ").trim(),
                     romanization = romanizationText.toString().replace(Regex("\\s+"), " ").trim(),
-                    backgroundText = bgWords.joinToString(" ") { it.text },
+                    backgroundText = mergeSyllables(bgWords.toList()).joinToString(" ") { it.text },
                     agent = lineAgent,
                 )
             }
@@ -410,7 +438,21 @@ object LyricsParser {
         fun handleText(raw: String) {
             if (!inParagraph) return
             val text = decodeXml(raw)
-            if (text.isBlank()) return
+            if (text.isBlank()) {
+                // Whitespace between syllable spans IS the word boundary.
+                if (text.contains(' ') || text.contains('\n')) {
+                    val role0 = effectiveRole()
+                    val list = if (role0.contains("x-bg") || role0.contains("background")) {
+                        bgWords
+                    } else {
+                        mainWords
+                    }
+                    if (list.isNotEmpty()) {
+                        list[list.lastIndex] = list.last().copy(spaceAfter = true)
+                    }
+                }
+                return
+            }
             val role = effectiveRole()
             when {
                 role.contains("translation") -> {
@@ -434,7 +476,18 @@ object LyricsParser {
                     val trimmed = text.trim()
                     if (begin != null && currentContext() != null && trimmed.isNotBlank()) {
                         val end = effectiveEnd()?.takeIf { it > begin } ?: (begin + 400)
-                        splitWords(trimmed, begin, end, isBackground = false).forEach(mainWords::add)
+                        if (text.first().isWhitespace() && mainWords.isNotEmpty()) {
+                            mainWords[mainWords.lastIndex] =
+                                mainWords.last().copy(spaceAfter = true)
+                        }
+                        val parts = splitWords(trimmed, begin, end, isBackground = false)
+                        parts.forEachIndexed { i, w ->
+                            mainWords += if (i == parts.lastIndex && text.last().isWhitespace()) {
+                                w.copy(spaceAfter = true)
+                            } else {
+                                w
+                            }
+                        }
                     }
                     if (plainText.isNotEmpty() && !plainText.endsWith(' ')) plainText.append(' ')
                     plainText.append(trimmed)

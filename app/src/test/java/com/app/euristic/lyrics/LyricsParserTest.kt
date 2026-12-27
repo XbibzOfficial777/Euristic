@@ -325,6 +325,25 @@ class LyricsParserTest {
     }
 
     @Test
+    fun `ttml syllable spans merge into whole words without syllable spaces`() {
+        // Better Lyrics times syllables; word boundary is the whitespace
+        // between spans. Verdict 2026-12-28 rendered "Se ri bu ta hun".
+        val ttml = """
+            <tt><body><div>
+            <p begin="00:01.000" end="00:05.000"><span begin="00:01.000" end="00:01.300">Se</span><span begin="00:01.300" end="00:01.600">ri</span><span begin="00:01.600" end="00:02.000">bu</span> <span begin="00:02.000" end="00:02.400">ta</span><span begin="00:02.400" end="00:02.800">hun</span> <span begin="00:02.800" end="00:03.200">la</span><span begin="00:03.200" end="00:03.600">gi</span></p>
+            </div></body></tt>
+        """.trimIndent()
+        val result = LyricsParser.parseTtml(ttml, "Better Lyrics").orFail()
+        assertEquals("Seribu tahun lagi", result.lines.single().text)
+        assertEquals(
+            listOf("Seribu", "tahun", "lagi"),
+            result.lines.single().words.map { it.text },
+        )
+        assertEquals(1000L, result.lines.single().words.first().startMs)
+        assertEquals(2000L, result.lines.single().words.first().endMs)
+    }
+
+    @Test
     fun `plain lyrics return null for empty input`() {
         assertNull(LyricsParser.parsePlain("", "test"))
         assertNull(LyricsParser.parsePlain("  \n \n\t", "test"))

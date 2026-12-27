@@ -58,19 +58,53 @@ object OpusFallback {
     }
 
     /**
+     * Upper bound on bytes read for a probe. The first audio packets live
+     * in the first Ogg pages, so a bounded prefix proves playability
+     * without loading a whole (potentially 100 MB) .opus into memory.
+     */
+    const val MAX_PROBE_BYTES = 512 * 1024
+
+    /**
      * Probe an Ogg Opus (.opus) file: parse OpusHead, then decode the first
      * audio packets to prove the file is playable. Returns valid=false for
-     * non-Opus/corrupt files instead of throwing.
+     * non-Opus/corrupt files instead of throwing. Only a bounded prefix
+     * ([MAX_PROBE_BYTES]) is read — see LocalLibrary.audioInfo / SAF import,
+     * the production callers (audit #8: this decoder used to have none).
      */
     fun probeOggOpus(file: File, maxPackets: Int = 25): OpusProbe {
         val invalid = OpusProbe(48_000, 2, 0, 0, 0, false)
         if (!file.exists() || file.length() < 64) return invalid
         return runCatching {
-            val bytes = file.inputStream().buffered().use { it.readBytes() }
+            val bytes = file.inputStream().buffered().use { readBounded(it) }
+            probeBytes(bytes, maxPackets)
+        }.getOrDefault(invalid)
+    }
+
+    /** Probe from a stream (e.g. a SAF content URI); reads a bounded prefix. */
+    fun probeOggOpus(input: java.io.InputStream, maxPackets: Int = 25): OpusProbe =
+        runCatching { probeBytes(readBounded(input), maxPackets) }
+            .getOrDefault(OpusProbe(48_000, 2, 0, 0, 0, false))
+
+    private fun readBounded(input: java.io.InputStream): ByteArray {
+        val buffer = ByteArray(MAX_PROBE_BYTES)
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return buffer.copyOf(total)
+    }
+
+    /** Probe already-read Ogg bytes. Pure apart from the decoder; tested. */
+    internal fun probeBytes(bytes: ByteArray, maxPackets: Int = 25): OpusProbe {
+        val invalid = OpusProbe(48_000, 2, 0, 0, 0, false)
+        if (bytes.size < 64) return invalid
+        return runCatching {
             if (!isOgg(bytes)) return invalid
             val head = findOpusHead(bytes) ?: return invalid
             val channels = head.second
-            val packets = extractOggPackets(bytes)
+            val packets = extractOggPackets(bytes, maxPackets + 2)
                 .filter { !it.startsWithAscii("OpusHead") && !it.startsWithAscii("OpusTags") }
                 .take(maxPackets)
             if (packets.isEmpty()) return invalid.copy(channels = channels)
@@ -112,12 +146,20 @@ object OpusFallback {
         return null
     }
 
-    /** Minimal Ogg page walk collecting packets (handles lacing continuation). */
-    internal fun extractOggPackets(bytes: ByteArray): List<ByteArray> {
+    /**
+     * Minimal Ogg page walk collecting packets (handles lacing
+     * continuation). Stops after [maxPackets] complete packets so a probe
+     * never walks more of the prefix than it will decode, and accumulates
+     * into a byte buffer instead of a boxed MutableList<Byte>.
+     */
+    internal fun extractOggPackets(
+        bytes: ByteArray,
+        maxPackets: Int = Int.MAX_VALUE,
+    ): List<ByteArray> {
         val packets = mutableListOf<ByteArray>()
-        var current = mutableListOf<Byte>()
+        var current = java.io.ByteArrayOutputStream()
         var offset = 0
-        while (offset + 27 <= bytes.size) {
+        while (offset + 27 <= bytes.size && packets.size < maxPackets) {
             if (!(bytes[offset] == 'O'.code.toByte() && bytes[offset + 1] == 'g'.code.toByte() &&
                     bytes[offset + 2] == 'g'.code.toByte() && bytes[offset + 3] == 'S'.code.toByte())
             ) {
@@ -131,21 +173,16 @@ object OpusFallback {
             for (s in 0 until segments) {
                 val size = bytes[tableStart + s].toInt() and 0xFF
                 if (dataOffset + size > bytes.size) return packets
-                for (k in 0 until size) current.add(bytes[dataOffset + k])
+                current.write(bytes, dataOffset, size)
                 dataOffset += size
                 if (size < 255) {
                     packets += current.toByteArray()
-                    current = mutableListOf()
+                    current = java.io.ByteArrayOutputStream()
+                    if (packets.size >= maxPackets) return packets
                 }
             }
             offset = dataOffset
         }
         return packets
-    }
-
-    private fun MutableList<Byte>.toByteArray(): ByteArray {
-        val out = ByteArray(size)
-        forEachIndexed { index, byte -> out[index] = byte }
-        return out
     }
 }

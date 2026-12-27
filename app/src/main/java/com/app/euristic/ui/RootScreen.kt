@@ -267,6 +267,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
     }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var lyricsCardOpen by remember { mutableStateOf(false) }
     var fixtureDiagnostics by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
@@ -292,7 +293,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         resetRoute(Route.Main)
         scope.launch {
             if (settings.reduceMotion) pagerState.scrollToPage(index)
-            else pagerState.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.spring(0.85f, 380f))
+            else pagerState.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.spring(0.9f, 260f))
         }
     }
 
@@ -657,7 +658,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
 
     val bottomPadding = PaddingValues(
-        bottom = if (current != null && !showNowPlaying) 176.dp else 104.dp,
+        bottom = if (current != null && !showNowPlaying) 200.dp else 128.dp,
     )
     // One glass surface at a time: while a menu/sheet/dialog overlay is
     // open, navbar + mini-player + island drop their backdrop blur/lens
@@ -965,6 +966,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             openArtist(song)
                         },
                         fixtureLyrics = fixtureLyrics,
+                        onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
                     )
                 }
@@ -972,7 +974,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
 
         // Dynamic Island pill (leaf: lyric position tick stays local).
-        if ((fixtureIsland || settings.dynamicIsland) && !showNowPlaying &&
+        // Island only over the main tabs: over settings/detail screens it
+        // covered the screen title (verdict 2026-12-28, Lyrics settings).
+        if ((fixtureIsland || settings.dynamicIsland) &&
+            lyricsCardOpen &&
             (current != null || fixtureIsland)
         ) {
             IslandLeaf(
@@ -1061,10 +1066,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         PlaylistContextMenu(
             vm = vm, playlist = playlist, backdrop = backdrop,
             reduceMotion = settings.reduceMotion,
+            favoritesPreview = playlist.id == "favorites",
             onDismiss = { menuPlaylist = null },
             onOpenDetail = {
                 menuPlaylist = null
-                navigate(Route.PlaylistDetail(it.id))
+                if (it.id == "favorites") navigate(Route.SongList("favorites"))
+                else navigate(Route.PlaylistDetail(it.id))
             },
             onPoster = { songs ->
                 menuPlaylist = null
@@ -1204,6 +1211,7 @@ private fun MiniPlayerLeaf(
             playerState.positionMs.toFloat() / playerState.durationMs else 0f,
         onToggle = { vm.player.togglePlayPause() },
         onNext = { vm.player.next() },
+        onPrevious = { vm.player.previous() },
         onOpen = onOpen,
         isFavorite = favorites.any { it.id == song.id },
         onToggleFavorite = { vm.library.toggleFavorite(song) },
@@ -1370,6 +1378,7 @@ fun SongContextMenu(
                         indication = null,
                     ) { }
                     .padding(vertical = 10.dp)
+                    .contextMenuDragSelect()
                     .testTag("song_context_menu"),
             ) {
                 // Header: artwork + title/artist/album, chevron to info.

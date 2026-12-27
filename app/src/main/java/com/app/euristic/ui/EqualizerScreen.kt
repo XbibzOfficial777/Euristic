@@ -1,7 +1,7 @@
 package com.app.euristic.ui
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -29,10 +29,12 @@ import com.app.euristic.eq.EqState
 import com.app.euristic.eq.EqualizerManager
 import com.app.euristic.eq.applyState
 import com.app.euristic.eq.currentState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 @Composable
 fun EqualizerScreen(
@@ -41,7 +43,11 @@ fun EqualizerScreen(
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
-    val playerState by vm.playerState.collectAsState()
+    // Narrow projection: whole-PlayerState collection recomposed this
+    // screen on every 500 ms position tick.
+    val playerKey by remember(vm) {
+        vm.playerState.map { it.isPlaying to it.current?.id }.distinctUntilChanged()
+    }.collectAsState(initial = false to null)
     var sessionId by remember { mutableIntStateOf(0) }
     var bandsVersion by remember { mutableIntStateOf(0) }
     var autoEq by remember { mutableStateOf<List<AutoEqPreset>>(emptyList()) }
@@ -50,7 +56,7 @@ fun EqualizerScreen(
     var bass by remember(settings.bassBoost) { mutableFloatStateOf(settings.bassBoost.toFloat()) }
     var virtualizer by remember(settings.virtualizer) { mutableFloatStateOf(settings.virtualizer.toFloat()) }
     var loudness by remember(settings.loudnessMb) { mutableFloatStateOf(settings.loudnessMb.toFloat()) }
-    val outputKey = remember(playerState.current?.id) { EqProfiles.outputKey(context) }
+    val outputKey = remember(playerKey.second) { EqProfiles.outputKey(context) }
     val outputLabel = remember(outputKey) { EqProfiles.outputLabel(context) }
 
     fun persist(preset: String = settings.eqPreset) {
@@ -76,7 +82,7 @@ fun EqualizerScreen(
     // Attach to the live player session; retry while playback starts so the
     // screen works when opened before/without playback and never crashes on
     // emulators or outputs without audio effects.
-    LaunchedEffect(playerState.isPlaying, playerState.current?.id) {
+    LaunchedEffect(playerKey.first, playerKey.second) {
         repeat(12) {
             val id = vm.player.audioSessionId()
             if (id > 0) {

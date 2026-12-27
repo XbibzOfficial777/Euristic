@@ -1,11 +1,9 @@
 package com.app.euristic.ui
 
-import androidx.core.net.toUri
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,8 +39,6 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatBytes
 import com.app.euristic.data.formatDuration
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,38 +89,30 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
     var editing by remember { mutableStateOf(false) }
     var audioInfo by remember(song.id) { mutableStateOf("") }
+    var opusProbeValid by remember(song.id) { mutableStateOf(false) }
+    var opusChannels by remember(song.id) { mutableStateOf(0) }
     var description by remember(song.id) { mutableStateOf(song.description.ifBlank { stats?.description.orEmpty() }) }
     var views by remember(song.id) { mutableStateOf(if (song.views > 0) song.views.toString() else "") }
 
     LaunchedEffect(song.id) {
-        withContext(Dispatchers.IO) {
-            // Real local file probing for downloads/local songs.
-            val uri = when {
-                downloadFile.exists() -> Uri.fromFile(downloadFile)
-                song.localUri.isNotBlank() -> (song.localUri).toUri()
-                else -> null
-            }
-            if (uri != null) {
-                val retriever = MediaMetadataRetriever()
-                val _ = runCatching {
-                    retriever.setDataSource(context, uri)
-                    val bitrate = retriever.extractMetadata(
-                        MediaMetadataRetriever.METADATA_KEY_BITRATE,
-                    )?.toIntOrNull()
-                    val sampleRate = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        retriever.extractMetadata(
-                            MediaMetadataRetriever.METADATA_KEY_SAMPLERATE,
-                        )
-                    } else {
-                        null
-                    }
-                    audioInfo = listOfNotNull(
-                        bitrate?.let { "${it / 1000} kbps" },
-                        sampleRate?.let { "$it Hz" },
-                    ).joinToString(" · ")
-                }
-                val _ = runCatching { retriever.release() }
-            }
+        // Shared local probing (retriever + extractor + Concentus .opus
+        // probe, audit #8) instead of a second retriever copy here.
+        val localUri = when {
+            downloadFile.exists() -> Uri.fromFile(downloadFile).toString()
+            song.localUri.isNotBlank() -> song.localUri
+            else -> ""
+        }
+        if (localUri.isNotBlank()) {
+            val info = com.app.euristic.data.LocalLibrary.audioInfo(
+                context, song.copy(localUri = localUri),
+            )
+            audioInfo = listOfNotNull(
+                info.codec.takeIf { it.isNotBlank() }?.uppercase(),
+                info.bitrateBps.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
+                info.sampleRateHz.takeIf { it > 0 }?.let { "$it Hz" },
+            ).joinToString(" · ")
+            opusProbeValid = info.opusProbeValid
+            opusChannels = info.opusChannels
         }
     }
 
@@ -211,6 +199,13 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                 )
                 if (audioInfo.isNotBlank()) {
                     InfoRow(stringResource(R.string.info_sound), audioInfo, "info_audio")
+                }
+                if (opusProbeValid) {
+                    InfoRow(
+                        stringResource(R.string.info_opus_probe),
+                        stringResource(R.string.info_opus_probe_valid, opusChannels),
+                        "info_opus_probe",
+                    )
                 }
                 InfoRow(
                     stringResource(R.string.info_source),

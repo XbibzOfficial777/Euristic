@@ -27,13 +27,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -70,8 +70,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.app.euristic.R
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private val SheetGlass = Color(0xFF14181B)
 private val CardGlass = Color.White.copy(alpha = 0.08f)
@@ -88,8 +90,11 @@ private val CardEdge = Color.White.copy(alpha = 0.10f)
 @Composable
 fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val playerState by vm.playerState.collectAsState()
-    val sleepEnd = playerState.sleepTimerEndMs
+    // Sleep-timer end only: whole-PlayerState collection recomposed the
+    // sheet on every 500 ms position tick.
+    val sleepEnd by remember(vm) {
+        vm.playerState.map { it.sleepTimerEndMs }.distinctUntilChanged()
+    }.collectAsState(initial = null)
     val audio = remember {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -108,13 +113,22 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
 
-    LaunchedEffect(Unit) {
+    // External volume/device changes while the sheet is open. Guards keep
+    // this 1 Hz poll from recomposing the whole sheet: a fresh device list
+    // and a new `now` every second invalidated everything even when
+    // nothing changed (and `now` only matters with a sleep timer set).
+    val sleepActive = sleepEnd != null
+    LaunchedEffect(sleepActive) {
         while (true) {
             if (!draggingVolume) {
-                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                if (current != volume) volume = current
             }
-            devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-            now = System.currentTimeMillis()
+            val fresh = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            if (fresh.map { it.id to it.type } != devices.map { it.id to it.type }) {
+                devices = fresh
+            }
+            if (sleepActive) now = System.currentTimeMillis()
             delay(1000)
         }
     }

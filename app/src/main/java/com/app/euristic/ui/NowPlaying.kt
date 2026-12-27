@@ -176,6 +176,7 @@ fun NowPlayingScreen(
     onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
     fixtureVideo: Boolean = false,
+    onLyricsOpenChanged: (Boolean) -> Unit = {},
 ) {
     val state by vm.playerState.collectAsStateWithLifecycle()
     val song = state.current ?: return
@@ -186,6 +187,8 @@ fun NowPlayingScreen(
         mutableStateOf(fixtureLyrics)
     }
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showLyrics) { onLyricsOpenChanged(showLyrics) }
+    DisposableEffect(Unit) { onDispose { onLyricsOpenChanged(false) } }
     // Video mode is real player state (muxed stream + attached surface),
     // never a local lookalike toggle. fixtureVideo only previews layout.
     val videoMode = state.isVideoEnabled || fixtureVideo
@@ -351,7 +354,27 @@ fun NowPlayingScreen(
                 videoMode -> "video"
                 else -> "artwork"
             },
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                // Lyrics enter/exit: slide up + fade + slight scale
+                // (verdict 2026-12-28: no visible transition before).
+                val enter = fadeIn(androidx.compose.animation.core.tween(260)) +
+                    androidx.compose.animation.slideInVertically(
+                        androidx.compose.animation.core.spring(0.85f, 320f),
+                    ) { it / 8 } +
+                    androidx.compose.animation.scaleIn(
+                        androidx.compose.animation.core.spring(0.85f, 320f),
+                        initialScale = 0.97f,
+                    )
+                val exit = fadeOut(androidx.compose.animation.core.tween(200)) +
+                    androidx.compose.animation.slideOutVertically(
+                        androidx.compose.animation.core.tween(220),
+                    ) { it / 10 } +
+                    androidx.compose.animation.scaleOut(
+                        androidx.compose.animation.core.tween(220),
+                        targetScale = 0.98f,
+                    )
+                enter togetherWith exit
+            },
             label = "nowPlayingContent",
             modifier = Modifier.weight(1f),
         ) { mode ->
@@ -849,12 +872,28 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
         duration > 0 -> position.toFloat() / duration
         else -> 0f
     }
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(18.dp))
-            .background(Color.Black.copy(alpha = 0.32f))
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-    ) {
+    // No heavy dark capsule wrap (verdict 2026-12-28): thin line +
+    // glass thumb directly over the artwork, times/badge below.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Box(Modifier.fillMaxWidth()) {
+            if (sliderPosition >= 0f && duration > 0) {
+                // Scrub time label following the thumb.
+                Box(
+                    Modifier.fillMaxWidth(sliderPosition.coerceIn(0.02f, 0.98f)),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Text(
+                        formatDuration((sliderPosition * duration).toLong()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.clip(RoundedRectangle(50))
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag("np_scrub_time"),
+                    )
+                }
+            }
+        }
         EuristicSlider(
             value = progress.coerceIn(0f, 1f),
             onValueChange = { sliderPosition = it },
@@ -1110,39 +1149,14 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         else -> R.string.lyrics_per_word
                     },
                 )
+                // Only transient translation states join the label;
+                // the steady-state source stays short (see below).
                 val translationLabel = when {
                     translationMode == LyricsTranslationMode.ORIGINAL -> ""
                     translationLoading -> stringResource(R.string.lyrics_tr_loading)
                     translationUnavailable ->
                         stringResource(R.string.lyrics_tr_unavailable)
-                    else -> when (
-                        LyricsTranslationSource.of(resultForLabel.translationSource)
-                    ) {
-                        LyricsTranslationSource.YOUTUBE_CAPTION -> stringResource(
-                            R.string.lyrics_tr_source_caption,
-                            LyricsTranslationLanguages.displayName(
-                                resultForLabel.translationLanguage
-                                    .ifBlank { translationLanguage },
-                            ),
-                        )
-                        LyricsTranslationSource.YOUTUBE_AUTO -> stringResource(
-                            R.string.lyrics_tr_source_youtube_auto,
-                            LyricsTranslationLanguages.displayName(
-                                resultForLabel.translationLanguage
-                                    .ifBlank { translationLanguage },
-                            ),
-                        )
-                        LyricsTranslationSource.EMBEDDED ->
-                            stringResource(R.string.lyrics_tr_source_embedded)
-                        LyricsTranslationSource.MYMEMORY -> stringResource(
-                            R.string.lyrics_tr_source_mymemory,
-                            LyricsTranslationLanguages.displayName(
-                                resultForLabel.translationLanguage
-                                    .ifBlank { translationLanguage },
-                            ),
-                        )
-                        null -> ""
-                    }
+                    else -> ""
                 }
                 // The ONE source label (the old duplicate "Sumber: …"
                 // button under the lyrics is gone; its attribution link
@@ -1150,6 +1164,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // truncates instead of squeezing the Aa button into
                 // wrapping "A" over "a" (KVM 52111707487).
                 Text(
+                    // Small label only: "Better Lyrics · per kata".
+                    // Translation source lives in the Aa menu, not here
+                    // (verdict 2026-12-28: label too long + English).
                     resultForLabel.attribution.substringBefore(" ·") + " · " + syncLabel +
                         if (translationLabel.isBlank()) "" else " · " + translationLabel,
                     color = Color.White.copy(alpha = 0.55f),
@@ -1236,6 +1253,31 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 .testTag("lyrics_translation_lang_" + code),
                         )
                     }
+                    // Default highlight mode, same setting as Pengaturan
+                    // Lirik: per kata (fill sweeps word by word) or per
+                    // kalimat (whole line lights). Text is always whole
+                    // words either way.
+                    listOf(
+                        "word" to R.string.lyrics_per_word,
+                        "line" to R.string.lyrics_highlight_sentence,
+                    ).forEach { (value, labelRes) ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (settings.lyricsHighlightMode == value) "✓ " else "") +
+                                        stringResource(labelRes),
+                                )
+                            },
+                            onClick = {
+                                providerMenu = false
+                                vm.updateSettings {
+                                    it.copy(lyricsHighlightMode = value)
+                                }
+                            },
+                            modifier = Modifier.liquidStretch()
+                                .testTag("lyrics_highlight_mode_" + value),
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_auto)) },
                         onClick = {
@@ -1287,6 +1329,23 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 LaunchedEffect(listState) {
                     snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
                         if (scrolling) manualUntilMs = System.currentTimeMillis() + 4_000
+                    }
+                }
+                // Idle return: after manual scroll, if the user does
+                // nothing for 4s, glide back to the synced line even
+                // when the active line has not changed meanwhile.
+                LaunchedEffect(manualUntilMs, settings.lyricsFollow) {
+                    val wait = manualUntilMs - System.currentTimeMillis()
+                    if (wait > 0) kotlinx.coroutines.delay(wait)
+                    if (settings.lyricsFollow && activeIndex >= 0 &&
+                        !listState.isScrollInProgress &&
+                        System.currentTimeMillis() >= manualUntilMs &&
+                        manualUntilMs > 0
+                    ) {
+                        val viewport = listState.layoutInfo.viewportSize.height
+                        val offset = if (viewport > 0) -(viewport * 0.36f).toInt() else 0
+                        if (reduceMotion) listState.scrollToItem(activeIndex, offset)
+                        else listState.animateScrollToItem(activeIndex, offset)
                     }
                 }
                 LaunchedEffect(activeIndex, settings.lyricsFollow) {
@@ -1573,7 +1632,7 @@ fun QueueSheet(
     val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
     val sheetTint by animateColorAsState(
         targetValue = androidx.compose.ui.graphics.lerp(
-            Color(0xFF161210), artworkSeed ?: Color(0xFF161210), 0.42f,
+            Color(0xFF101216), artworkSeed ?: Color(0xFF101216), 0.14f,
         ),
         animationSpec = tween(500),
         label = "queueSheetTint",
@@ -2017,6 +2076,9 @@ private fun QueueRow(
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                 .clip(RoundedRectangle(18.dp))
+                .background(
+                    if (isCurrent) Color(0xFF23262B) else Color(0xFF171B1E),
+                )
                 .combinedClickable(
                     onClick = { if (editMode) onToggleSelect() else onClick() },
                     onLongClick = { if (!editMode) onMore() },

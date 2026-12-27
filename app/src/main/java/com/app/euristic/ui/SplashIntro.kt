@@ -94,7 +94,7 @@ import kotlin.random.Random
  * of MainActivity so the existing fixture extra (which suppresses the
  * splash for deterministic screen shots) is untouched.
  */
-internal const val SPLASH_INTRO_MS = 1450
+internal const val SPLASH_INTRO_MS = 1900
 
 /** Fixed, small ember count: enough to read as sparks, cheap to blit. */
 internal const val SPLASH_PARTICLE_COUNT = 28
@@ -758,6 +758,13 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
     val progress = remember { Animatable(hold ?: 0f) }
     LaunchedEffect(hold, animatorScale) {
         if (hold == null) {
+            // Start the clock only after the first frame (cached layers
+            // baked) is actually on screen: starting in LaunchedEffect
+            // burned the sweep/pop while the main thread baked bitmaps,
+            // so on device only the static emblem was seen
+            // (verdict 2026-12-28).
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
             // Honour the system animator scale (0 already returned above).
             val durationMs = (SPLASH_INTRO_MS * animatorScale.coerceIn(0.25f, 2f))
                 .toInt().coerceAtLeast(1)

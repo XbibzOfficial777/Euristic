@@ -1258,24 +1258,56 @@ private fun HomeEntryCard(
 
 @Composable
 private fun HomeSkeletonRow() {
+    // Skeleton cards sized like the real cards, gentle shimmer pulse,
+    // NO text: the old 3x96dp + spinner + "Memuat…" row squeezed the
+    // text into vertical letters at the right edge (verdict 2026-12-28).
+    val reduceMotion = LocalReduceMotion.current
+    val pulse = if (reduceMotion) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "homeSkeleton")
+        transition.animateFloat(
+            initialValue = 0.45f, targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                tween(900), RepeatMode.Reverse,
+            ),
+            label = "homeSkeletonAlpha",
+        )
+    }
     Row(
         Modifier.fillMaxWidth().testTag("home_section_loading"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(3) {
-            Box(
-                Modifier.size(96.dp)
-                    .clip(RoundedRectangle(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-            )
+            Column(Modifier.weight(1f)) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f)
+                        .clip(RoundedRectangle(16.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainer
+                                .copy(alpha = pulse?.value ?: 0.7f),
+                        ),
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth(0.8f).height(12.dp)
+                        .clip(RoundedRectangle(6.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainer
+                                .copy(alpha = pulse?.value ?: 0.7f),
+                        ),
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.fillMaxWidth(0.55f).height(10.dp)
+                        .clip(RoundedRectangle(5.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainer
+                                .copy(alpha = pulse?.value ?: 0.7f),
+                        ),
+                )
+            }
         }
-        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        Text(
-            stringResource(R.string.home_loading_section),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

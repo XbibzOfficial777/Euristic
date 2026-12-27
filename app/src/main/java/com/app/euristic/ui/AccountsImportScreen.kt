@@ -518,7 +518,7 @@ fun AccountsImportScreen(
                     ) {
                         if (avatarUrl.isNotBlank()) {
                             AsyncImage(
-                                model = avatarUrl,
+                                model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 192),
                                 contentDescription = name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
@@ -1172,7 +1172,7 @@ private fun ManualMatchDialog(
                         ) {
                             if (song.artworkUrl.isNotBlank()) {
                                 AsyncImage(
-                                    model = song.artworkUrl,
+                                    model = com.app.euristic.data.RendererParser.resizeArtwork(song.artworkUrl, 192),
                                     contentDescription = song.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(44.dp)
@@ -1246,7 +1246,7 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
     ) {
         artworks.forEach { url ->
             AsyncImage(
-                model = url,
+                model = com.app.euristic.data.RendererParser.resizeArtwork(url, 384),
                 contentDescription = null,
                 modifier = Modifier.weight(1f).height(96.dp)
                     .clip(RoundedCornerShape(16.dp))

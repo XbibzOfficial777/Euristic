@@ -15,6 +15,26 @@
 #   Heavy gesture/structure/scroll fixtures are locale-independent and
 #   proven once in the first locale; exports run once after all locales.
 #   STRICT_UI  1 = missing fixture/screen is FAIL instead of WARN
+#   SUITE      all | locales | tail     (default all; CI splits API 35
+#                                        into parallel full/light/tail
+#                                        jobs so no single emulator run
+#                                        carries locales + exports + EQ)
+#   LOCALE_DEPTH auto | full | light    (default auto = first locale
+#                                        full, rest light; light forces
+#                                        every locale light)
+#   KVM_BUDGET_MINUTES                  soft script budget (default 30).
+#                                        Past it, remaining fixtures /
+#                                        phases are skipped with a FAIL
+#                                        record and the logcat gate still
+#                                        runs, so the job ends with
+#                                        artifacts instead of being
+#                                        cancelled at the job timeout
+#                                        (API 35 run 52149205679: 45 min
+#                                        ANR timeout, 0-byte screenshot).
+#
+# Every adb call is timeout-bounded (adb() wrapper below): one hung
+# screencap/uiautomator dump while Pixel Launcher ANRs used to eat the
+# whole job. Long operations opt into adb_t <seconds>.
 #
 # Strategy: prefer testTag (resource-id) / contentDescription / visible text
 # from uiautomator dumps, then fixture deep links
@@ -31,11 +51,46 @@ LOCALES="${LOCALES:-id-ID en-US zh-CN}"
 STRICT_UI="${STRICT_UI:-0}"
 PACKAGE="${PACKAGE:-com.app.euristic.debug}"
 ACTIVITY="$PACKAGE/com.app.euristic.MainActivity"
+SUITE="${SUITE:-all}"
+LOCALE_DEPTH="${LOCALE_DEPTH:-auto}"
+KVM_BUDGET_MINUTES="${KVM_BUDGET_MINUTES:-30}"
 mkdir -p "$OUT_DIR/screenshots" "$OUT_DIR/dumps" "$OUT_DIR/logs"
 CHECKS="$OUT_DIR/checks.tsv"
 printf 'check\tstatus\tdetail\n' >"$CHECKS"
+METRICS="$OUT_DIR/metrics.txt"
+{
+  echo "# Euristic KVM screen metrics (before/after comparison)"
+  echo "# EMULATOR numbers only (x86_64, swiftshader GPU): use to compare"
+  echo "# builds on the same emulator config, NOT as physical-device"
+  echo "# performance claims. Raw dumps: logs/metrics-<screen>-*.txt"
+  echo "# method: meminfo PSS/RSS after settle; gfxinfo reset + standard"
+  echo "# scroll (scrollable screens) + 4s; CPU = app utime+stime delta"
+  echo "# and system busy% over 10s idle (no input), dumpsys cpuinfo raw."
+} >"$METRICS"
+if [[ "$SUITE" == "locales" ]]; then
+  echo "# suite=locales: screen metrics run in the tail/all suite job" >>"$METRICS"
+fi
 FAILURES=0
 WARNINGS=0
+START_EPOCH="$(date +%s)"
+DEADLINE_EPOCH=$((START_EPOCH + KVM_BUDGET_MINUTES * 60))
+SCREEN_SIZE_CACHE=""
+SHOT_FAIL_STREAK=0
+BUDGET_SKIP_RECORDED=0
+
+# Bounded adb: default 20 s per call, adb_t <secs> for install/push/
+# monkey/logcat. Without this a single hung screencap or uiautomator
+# dump (Pixel Launcher ANR, swiftshader stall) blocks until the whole
+# job is cancelled and no checks.tsv summary is ever written.
+REAL_ADB="$(command -v adb || echo adb)"
+if command -v timeout >/dev/null 2>&1; then
+  adb() { timeout --kill-after=2s 20s "$REAL_ADB" "$@"; }
+  adb_t() { local secs="$1"; shift; timeout --kill-after=2s "${secs}s" "$REAL_ADB" "$@"; }
+else
+  adb() { "$REAL_ADB" "$@"; }
+  adb_t() { shift; "$REAL_ADB" "$@"; }
+fi
+
 API_LEVEL="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || echo 0)"
 
 record() { # name status detail
@@ -47,19 +102,100 @@ record() { # name status detail
   esac
 }
 
-shot() { # name
-  adb exec-out screencap -p >"$OUT_DIR/screenshots/$1.png" 2>/dev/null || true
-  if [[ -s "$OUT_DIR/screenshots/$1.png" ]]; then
-    record "screenshot:$1" PASS "$OUT_DIR/screenshots/$1.png"
-  else
-    record "screenshot:$1" WARN "screencap produced no file"
-  fi
+elapsed_s() { echo $(( $(date +%s) - START_EPOCH )); }
+budget_left_s() { echo $(( DEADLINE_EPOCH - $(date +%s) )); }
+# Soft deadline keeps a 2 min reserve for the final logcat gate.
+past_deadline() { [[ "$(date +%s)" -ge $((DEADLINE_EPOCH - 120)) ]]; }
+
+PHASE_NAME=""
+PHASE_START=0
+phase_begin() { PHASE_NAME="$1"; PHASE_START="$(date +%s)"; echo "== phase $1 (elapsed $(elapsed_s)s, budget left $(budget_left_s)s)"; }
+phase_end() {
+  local dur=$(( $(date +%s) - PHASE_START ))
+  record "phase:$PHASE_NAME" PASS "${dur}s elapsed=$(elapsed_s)s budget_left=$(budget_left_s)s"
 }
 
+# budget_guard <phase> <min-seconds-needed>: FAIL-record and return 1
+# when the phase no longer fits, so later critical phases (EQ, logcat
+# gate) and artifact upload still happen inside the job timeout.
+budget_guard() {
+  if [[ "$(budget_left_s)" -lt "$2" ]]; then
+    record "budget:$1" FAIL "skipped: $(budget_left_s)s left, need $2s (elapsed $(elapsed_s)s of ${KVM_BUDGET_MINUTES}m budget)"
+    return 1
+  fi
+  return 0
+}
+
+# shot <name>: screencap with timeout + retry + PNG validation. A
+# 0-byte/truncated PNG (launcher ANR / SurfaceFlinger stall) retries
+# up to 3x, dismissing a system ANR dialog between attempts. After 2
+# consecutive exhausted shots a circuit breaker drops to 1 short
+# attempt so a wedged emulator cannot burn 30 s per screenshot.
+shot() { # name
+  local name="$1" file="$OUT_DIR/screenshots/$1.png"
+  local attempts=3 timeout_s=12 attempt bytes
+  if [[ "$SHOT_FAIL_STREAK" -ge 2 ]] || past_deadline; then
+    attempts=1; timeout_s=8
+  fi
+  for attempt in $(seq 1 "$attempts"); do
+    adb_t "$timeout_s" exec-out screencap -p >"$file" 2>/dev/null || true
+    bytes="$(stat -c%s "$file" 2>/dev/null || echo 0)"
+    if [[ "$bytes" -gt 4096 ]] && python3 -c \
+        "import sys; sys.exit(0 if open(sys.argv[1],'rb').read(8)==b'\\x89PNG\\r\\n\\x1a\\n' else 1)" \
+        "$file" 2>/dev/null; then
+      SHOT_FAIL_STREAK=0
+      record "screenshot:$name" PASS "$file ${bytes}B attempt=$attempt"
+      return 0
+    fi
+    if [[ "$attempt" -lt "$attempts" ]]; then
+      sleep "$attempt"
+      # A system ANR dialog over the app is the usual cause of a
+      # 0-byte screencap; tap its Wait button before retrying.
+      [[ "$attempt" -eq 2 ]] && { dismiss_anr_dialog || true; }
+    fi
+  done
+  SHOT_FAIL_STREAK=$((SHOT_FAIL_STREAK + 1))
+  record "screenshot:$name" WARN "screencap invalid after $attempts attempt(s), ${bytes}B (streak=$SHOT_FAIL_STREAK)"
+  return 1
+}
+
+# dump_ui <name> -> echoes dump path. Primary: single exec-out dump
+# (half the adb round trips of dump+pull, and no stale-file risk).
+# Fallback: file dump + pull after removing the remote file first, so
+# a failed dump can never resurrect the previous screen's XML and
+# produce a false PASS / wrong tap. Total failure yields an empty
+# hierarchy so grep/python callers fail gracefully instead of hanging.
 dump_ui() { # name -> echoes dump path
-  local path="$OUT_DIR/dumps/$1.xml"
-  adb shell uiautomator dump /sdcard/euristic_dump.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/euristic_dump.xml "$path" >/dev/null 2>&1 || true
+  local path="$OUT_DIR/dumps/$1.xml" attempt attempts=2
+  past_deadline && attempts=1
+  for attempt in $(seq 1 "$attempts"); do
+    adb_t 10 exec-out uiautomator dump /dev/tty >"$path.raw" 2>/dev/null || true
+    if python3 - "$path.raw" "$path" <<'PY'
+import sys
+try:
+    data = open(sys.argv[1], errors="replace").read()
+except OSError:
+    sys.exit(1)
+end = data.find("</hierarchy>")
+if "<hierarchy" not in data or end < 0:
+    sys.exit(1)
+open(sys.argv[2], "w").write(data[:end + len("</hierarchy>")])
+PY
+    then
+      rm -f "$path.raw"
+      echo "$path"
+      return 0
+    fi
+    rm -f "$path.raw"
+    [[ "$attempt" -lt "$attempts" ]] && sleep 1
+  done
+  adb_t 10 shell rm -f /sdcard/euristic_dump.xml >/dev/null 2>&1 || true
+  adb_t 15 shell uiautomator dump /sdcard/euristic_dump.xml >/dev/null 2>&1 || true
+  adb_t 10 pull /sdcard/euristic_dump.xml "$path" >/dev/null 2>&1 || true
+  if ! grep -q '</hierarchy>' "$path" 2>/dev/null; then
+    printf '<hierarchy></hierarchy>' >"$path"
+    echo "dump_ui $1: no valid hierarchy (emulator busy/ANR?)" >&2
+  fi
   echo "$path"
 }
 
@@ -100,11 +236,17 @@ PY
 )" || return 1
   # shellcheck disable=SC2086
   adb shell input tap $coords >/dev/null 2>&1
-  sleep 1
+  sleep 0.7
 }
 
+# Cached: screen_size was an adb round trip inside every tap/swipe/
+# node lookup (hundreds per run). Primed once in the main shell after
+# boot (subshell callers inherit the value); cleared on rotation.
 screen_size() {
-  adb shell wm size 2>/dev/null | grep -oE '[0-9]+x[0-9]+' | tail -n 1
+  if [[ -z "$SCREEN_SIZE_CACHE" ]]; then
+    SCREEN_SIZE_CACHE="$(adb_t 10 shell wm size 2>/dev/null | grep -oE '[0-9]+x[0-9]+' | tail -n 1)"
+  fi
+  echo "$SCREEN_SIZE_CACHE"
 }
 
 tap_rel() { # x-fraction y-fraction
@@ -113,7 +255,7 @@ tap_rel() { # x-fraction y-fraction
   adb shell input tap \
     "$(python3 -c "print(int($w * $1))")" \
     "$(python3 -c "print(int($h * $2))")" >/dev/null 2>&1
-  sleep 1
+  sleep 0.7
 }
 
 swipe_rel() { # x1 y1 x2 y2 duration-ms
@@ -123,7 +265,7 @@ swipe_rel() { # x1 y1 x2 y2 duration-ms
     "$(python3 -c "print(int($w * $1))")" "$(python3 -c "print(int($h * $2))")" \
     "$(python3 -c "print(int($w * $3))")" "$(python3 -c "print(int($h * $4))")" \
     "${5:-600}" >/dev/null 2>&1
-  sleep 1
+  sleep 0.7
 }
 
 long_press_rel() { swipe_rel "$1" "$2" "$1" "$2" 900; }
@@ -190,18 +332,63 @@ for i in range(1, 6):
 }
 
 foreground_package() {
-  adb shell dumpsys activity activities 2>/dev/null \
+  adb_t 15 shell dumpsys activity activities 2>/dev/null \
     | grep -E 'topResumedActivity|mResumedActivity' | head -n 1 || true
 }
 
-app_alive() { adb shell pidof "$PACKAGE" >/dev/null 2>&1; }
+# Retry: one timed-out pidof under load must not read as process death.
+app_alive() {
+  local i
+  for i in 1 2 3; do
+    adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && return 0
+    [[ "$i" -lt 3 ]] && sleep 1
+  done
+  return 1
+}
+
+# tap_from_dump <dump> <regex>: tap using an existing dump instead of
+# paying for a fresh uiautomator dump inside tap_match.
+tap_from_dump() {
+  local coords
+  coords="$(node_center "$1" "$2")" || return 1
+  [[ -n "$coords" ]] || return 1
+  # shellcheck disable=SC2086
+  adb shell input tap $coords >/dev/null 2>&1
+  sleep 0.7
+}
+
+ANR_DIALOG_RE='isn.t responding|is not responding|tidak merespons|无响应'
+# dismiss_anr_dialog: a system ANR dialog (Pixel Launcher on API 35
+# google_apis) sits over the app, steals taps and makes screencap
+# return 0 bytes. Tap Wait (never Close app: killing the launcher
+# restarts it into another ANR). One dump, only when called.
+dismiss_anr_dialog() {
+  local dump
+  dump="$(dump_ui anr_check)"
+  if grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
+    record "anr-dialog" WARN "system ANR dialog dismissed via Wait (see dumps/anr_check.xml)"
+    tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 2
+    return 0
+  fi
+  return 1
+}
 
 # Dismiss one-time dialogs that legitimately appear (battery prompt after
-# first playback, ANR "Wait" on slow cold start) so they cannot block taps.
+# first playback, ANR "Wait" on slow cold start) so they cannot block
+# taps. Single dump for both checks (was two tap_match dumps).
 dismiss_dialogs() {
-  tap_match 'Nanti|Later|稍后' || true
-  tap_match '^Wait$' || true
-  sleep 1
+  local dump
+  dump="$(dump_ui dialogs)"
+  if grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
+    record "anr-dialog" WARN "system ANR dialog dismissed via Wait (see dumps/dialogs.xml)"
+    tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 2
+    return 0
+  fi
+  tap_from_dump "$dump" 'Nanti|Later|稍后' || true
 }
 
 launch_app() {
@@ -250,16 +437,29 @@ PY
 fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   local name="$1" path="$2" keywords="$3"
   local max_scrolls="${4:-0}" notap="${5:-}"
+  # Budget exhausted: skip instantly (one FAIL record total) instead of
+  # grinding through every remaining fixture past the job timeout.
+  if past_deadline; then
+    if [[ "$BUDGET_SKIP_RECORDED" == "0" ]]; then
+      BUDGET_SKIP_RECORDED=1
+      record "budget:fixtures" FAIL "budget exhausted at $name; remaining fixtures skipped (elapsed $(elapsed_s)s)"
+    fi
+    return 0
+  fi
+  # Per-scenario cap: a wedged screen must not eat the phase.
+  local cap_s=60
+  [[ "$max_scrolls" -gt 0 ]] && cap_s=90
+  local deadline=$(( $(date +%s) + cap_s ))
   adb shell am start -a android.intent.action.VIEW \
     -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
-  sleep 2
-  local dump attempt=0
+  sleep 1
+  local dump attempt=0 wait_attempt=0 anr_retried=0
   while true; do
     dump="$(dump_ui "$name")"
     # Once-only battery prompt can appear over a fixture (first playback):
     # dismiss it so the fixture screen itself is verified.
     if grep -qE '保持后台播放|tetap berputar di latar|Keep background playback' "$dump" 2>/dev/null; then
-      tap_match 'Nanti|Later|稍后' || true
+      tap_from_dump "$dump" 'Nanti|Later|稍后' || true
       sleep 1
       dump="$(dump_ui "$name")"
     fi
@@ -268,7 +468,26 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
       record "screen:$name" PASS "fixture keywords matched on screen"
       break
     fi
-    if [[ "$attempt" -ge "$max_scrolls" ]]; then
+    # System ANR dialog over the fixture: dismiss once and re-check
+    # the same screen instead of scrolling/tapping under the dialog.
+    if [[ "$anr_retried" == "0" ]] && grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
+      anr_retried=1
+      record "anr-dialog:$name" WARN "system ANR dialog over fixture; dismissed via Wait"
+      tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
+        adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 2
+      continue
+    fi
+    # Slow render on a loaded emulator: poll briefly before deciding
+    # the target is below the fold (scroll) or missing (tap fallback).
+    # Faster than the old fixed sleep on a healthy emulator, and far
+    # fewer false WARNs / wrong taps on a slow one.
+    if [[ "$attempt" -eq 0 && "$wait_attempt" -lt 2 && "$(date +%s)" -lt "$deadline" ]]; then
+      wait_attempt=$((wait_attempt + 1))
+      sleep 2
+      continue
+    fi
+    if [[ "$attempt" -ge "$max_scrolls" || "$(date +%s)" -ge "$deadline" ]]; then
       shot "$name"
       if grep -qiE "$keywords" "$dump" 2>/dev/null; then
         record "screen:$name" PASS "fixture keywords matched in dump (off-screen)"
@@ -276,6 +495,8 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
         sleep 1
         shot "$name"
         record "screen:$name" PASS "reached via text/tag tap"
+      elif [[ "$(date +%s)" -ge "$deadline" ]]; then
+        record "screen:$name" WARN "fixture euristic://fixture/$path not confirmed within ${cap_s}s cap"
       else
         record "screen:$name" WARN "fixture euristic://fixture/$path not confirmed in UI dump"
       fi
@@ -312,7 +533,54 @@ set_dark() { # yes|no
   sleep 1
 }
 
-echo "Euristic KVM test: API $API_LEVEL, mode=$MODE, locales=$LOCALES"
+# wait_for_stable_boot: the runner starts the script at
+# boot_completed, but Pixel Launcher / GMS / package manager keep
+# churning for minutes on API 35 google_apis; installing and cold-
+# starting into that churn is what ANRs the launcher. Wait for boot +
+# launcher process + package service, settle, clear any ANR dialog,
+# and prime the screen-size cache in the main shell.
+wait_for_stable_boot() {
+  local waited=0 boot_done="" launcher_up=0
+  adb_t 120 wait-for-device || true
+  while [[ "$waited" -lt 240 ]]; do
+    boot_done="$(adb_t 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+    [[ "$boot_done" == "1" ]] && break
+    sleep 3
+    waited=$((waited + 3))
+  done
+  waited=0
+  while [[ "$waited" -lt 90 ]]; do
+    if adb_t 8 shell pidof com.google.android.apps.nexuslauncher >/dev/null 2>&1 || \
+       adb_t 8 shell pidof com.android.launcher3 >/dev/null 2>&1; then
+      launcher_up=1
+      break
+    fi
+    sleep 3
+    waited=$((waited + 3))
+  done
+  adb_t 15 shell service check package >/dev/null 2>&1 || true
+  # Reduce background churn competing with swiftshader rendering.
+  adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+  adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+  adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+  adb shell settings put secure spell_checker_enabled 0 >/dev/null 2>&1 || true
+  sleep 5
+  dismiss_anr_dialog || true
+  screen_size >/dev/null
+  if [[ "$boot_done" == "1" && "$launcher_up" == "1" ]]; then
+    record "boot-stable" PASS "boot_completed + launcher up, screen=${SCREEN_SIZE_CACHE:-unknown}, elapsed=$(elapsed_s)s"
+  else
+    record "boot-stable" WARN "boot_completed=${boot_done:-?} launcher_up=$launcher_up after waits; continuing"
+  fi
+}
+
+# If the job timeout still cancels us, leave a FAIL record behind
+# instead of a silently truncated checks.tsv.
+trap 'record "kvm-interrupted" FAIL "script terminated at elapsed=$(elapsed_s)s (job timeout?)"; exit 124' TERM INT
+
+echo "Euristic KVM test: API $API_LEVEL, mode=$MODE, suite=$SUITE, locales=$LOCALES, depth=$LOCALE_DEPTH, budget=${KVM_BUDGET_MINUTES}m"
+phase_begin install
+wait_for_stable_boot
 if [[ "$API_LEVEL" -ge 31 ]]; then
   record "liquid-glass-path" PASS "API $API_LEVEL >= 31: AGSL path expected"
 else
@@ -320,9 +588,18 @@ else
 fi
 
 # --- install ---------------------------------------------------------------
-adb wait-for-device
-if adb install -r -g "$APK_PATH" >"$OUT_DIR/logs/install.log" 2>&1; then
-  record "install" PASS "$APK_PATH"
+install_ok=0
+for install_attempt in 1 2; do
+  if adb_t 240 install -r -g "$APK_PATH" >"$OUT_DIR/logs/install.log" 2>&1; then
+    install_ok=1
+    break
+  fi
+  echo "install attempt $install_attempt failed; dismissing ANR dialog and retrying"
+  dismiss_anr_dialog || true
+  sleep 5
+done
+if [[ "$install_ok" == "1" ]]; then
+  record "install" PASS "$APK_PATH attempt=$install_attempt"
 else
   record "install" FAIL "see logs/install.log"
   cat "$OUT_DIR/logs/install.log"
@@ -336,10 +613,11 @@ adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&
 for _warm in 1 2; do
   adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 10
+  dismiss_anr_dialog || true
   adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
   sleep 1
 done
-adb logcat -c >/dev/null 2>&1 || true
+adb_t 30 logcat -c >/dev/null 2>&1 || true
 
 # --- local playback fixture: 30 s silent WAV pushed to Music ----------------
 # 30 s (not 3 s) so playback is still PLAYING when the media-session /
@@ -351,7 +629,7 @@ with wave.open(sys.argv[1], "wb") as wav:
     wav.writeframes(b"\x00\x00" * 44100 * 30)
 PY
 adb shell mkdir -p /sdcard/Music >/dev/null 2>&1 || true
-adb push "$OUT_DIR/EuristicFixture.wav" /sdcard/Music/EuristicFixture.wav >/dev/null 2>&1 || true
+adb_t 60 push "$OUT_DIR/EuristicFixture.wav" /sdcard/Music/EuristicFixture.wav >/dev/null 2>&1 || true
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
   -d file:///sdcard/Music/EuristicFixture.wav >/dev/null 2>&1 || true
 
@@ -371,6 +649,8 @@ fi
 # Dynamic Island overlay permission must never be force-granted by the app.
 overlay_mode="$(adb shell appops get "$PACKAGE" SYSTEM_ALERT_WINDOW 2>/dev/null | tr -d '\r' || true)"
 record "dynamic-island-overlay" PASS "SYSTEM_ALERT_WINDOW appop: ${overlay_mode:-default (not forced)}"
+
+phase_end
 
 run_locale() {
   local locale="$1" depth="${2:-full}"
@@ -489,6 +769,7 @@ run_locale() {
   record "meminfo:$locale" PASS "$(grep -E 'TOTAL PSS|TOTAL RSS' "$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>/dev/null | tr '\n' ';')"
 
   fi
+  past_deadline && return
   # Tabs by label in all three languages (3-tab Beranda/Pustaka/Kamu +
   # search button, or legacy 4-tab): try text, fall back to coordinates.
   local tab_index=0
@@ -525,6 +806,7 @@ run_locale() {
     search_dump="$(dump_ui "${tag}_20_search")"
   done
 
+  past_deadline && return
   # Settings via the gear on the Kamu tab (you_open_settings /
   # settings_open in all three languages); fixture deep link as fallback.
   if tap_match 'you_open_settings|Buka pengaturan|Open settings|打开设置'; then
@@ -615,8 +897,8 @@ run_locale() {
       adb shell am start -a android.intent.action.VIEW \
         -d "euristic://fixture/$fixture" -n "$ACTIVITY" >/dev/null 2>&1 || true
       LOGIN_DUMP=""
-      for _try in 1 2 3; do
-        sleep 5
+      for _try in 1 2 3 4; do
+        sleep 3
         LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
         grep -qi "$want_host" "$LOGIN_DUMP" && break
       done
@@ -633,7 +915,7 @@ run_locale() {
       adb shell input keyevent 4 >/dev/null 2>&1 || true
       sleep 1
     done
-    adb logcat -d -s EuristicLogin >"$OUT_DIR/logs/direct-login-logcat.txt" 2>&1 || true
+    adb_t 30 logcat -d -s EuristicLogin >"$OUT_DIR/logs/direct-login-logcat.txt" 2>&1 || true
   fi
   if [ "$locale" = "id-ID" ]; then
     # Asal musik connected state: name + profile photo + chevron, and
@@ -652,6 +934,7 @@ run_locale() {
       record "sources-connected-avatar" WARN "account name not in dump (see screenshot)"
     fi
   fi
+  past_deadline && return
   fixture_screen "${tag}_35l_ask" "ask" 'ask_screen|Tanya Euristic|Ask Euristic|ask_input'
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
@@ -681,6 +964,7 @@ run_locale() {
     return
   fi
 
+  past_deadline && return
   # Lyrics: fixture, settings+preview, selection, duet/chat/alignment.
   fixture_screen "${tag}_50_lyrics" "lyrics" 'lirik|lyrics|歌词'
   if [[ "$depth" == "full" ]]; then
@@ -696,6 +980,7 @@ run_locale() {
   adb shell input keyevent 4 >/dev/null 2>&1 || true
 
   fi
+  past_deadline && return
   # Now Playing audio/video, quality badge, up-next; output panel; context.
   fixture_screen "${tag}_60_now_playing_audio" "now-playing" \
     'now_playing|np_audio_video|np_up_next|Audio|音频'
@@ -712,7 +997,7 @@ run_locale() {
   context_missing=""
   for context_tag in context_header context_sound context_ambient \
       context_play_after context_insert_queue context_add_end context_similar \
-      context_add_playlist context_in_liked context_in_library \
+      context_artist context_add_playlist context_in_liked context_in_library \
       context_share context_poster; do
     grep -q "$context_tag" "$context_dump" 2>/dev/null \
       || context_missing="$context_missing $context_tag"
@@ -858,6 +1143,54 @@ run_locale() {
   else
     record "context-drag:$locale" WARN "no song_row_ bounds in context-drag fixture"
   fi
+  # 4) Hold, slide to Lihat artis / View artist (context_artist),
+  # release: artist page opens. The context-drag fixture song needs a
+  # wired artist link for this to land on artist_screen (fixture
+  # added by coordinator); until then this records WARN, never FAIL,
+  # and the highlight screenshot still proves the gesture path.
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/context-drag" -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 2
+  drag_list_dump="$(dump_ui "${tag}_64f_artist_drag_list")"
+  song_row_center="$(node_center "$drag_list_dump" 'song_row_')"
+  if [[ -n "$song_row_center" ]]; then
+    # shellcheck disable=SC2086
+    set -- $song_row_center; row_x="$1"; row_y="$2"
+    adb shell input motionevent DOWN "$row_x" "$row_y" >/dev/null 2>&1 || true
+    sleep 1
+    drag_menu_dump="$(dump_ui "${tag}_64f_artist_drag_menu")"
+    artist_center="$(node_center "$drag_menu_dump" 'context_artist|Lihat artis|View artist|查看艺人')"
+    if [[ -n "$artist_center" ]]; then
+      # shellcheck disable=SC2086
+      set -- $artist_center; artist_x="$1"; artist_y="$2"
+      drag_move_steps "$row_x" "$row_y" "$artist_x" "$artist_y"
+      shot "${tag}_64f_artist_drag_highlight"
+      adb shell input motionevent UP "$artist_x" "$artist_y" >/dev/null 2>&1 || true
+      sleep 2
+      shot "${tag}_64f_artist_drag_opened"
+      drag_dump="$(dump_ui "${tag}_64f_artist_drag_opened")"
+      if grep -qE 'artist_screen|artist_hero|Artis Contoh|Sample Artist|示例艺人' "$drag_dump" 2>/dev/null; then
+        record "context-drag-artist:$locale" PASS \
+          "slide to Lihat artis + release opened artist page"
+      elif grep -q 'song_context_menu' "$drag_dump" 2>/dev/null; then
+        record "context-drag-artist:$locale" WARN \
+          "released on context_artist but menu stayed open (fixture artist link not wired yet?)"
+      else
+        record "context-drag-artist:$locale" WARN \
+          "released on context_artist, artist page not confirmed in dump"
+      fi
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    else
+      adb shell input motionevent UP "$row_x" "$row_y" >/dev/null 2>&1 || true
+      record "context-drag-artist:$locale" WARN \
+        "context_artist bounds not found while finger held"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
+    fi
+  else
+    record "context-drag-artist:$locale" WARN "no song_row_ bounds in context-drag fixture"
+  fi
   # Playlist variant: hold the seeded playlist row in Pustaka, slide to
   # Disematkan (toggle keeps the menu open), release. Menu still open
   # after a long slide proves the row ran instead of cancelling.
@@ -901,6 +1234,7 @@ run_locale() {
     record "playlist-drag:$locale" WARN "no playlist row bounds in library fixture"
   fi
   fi
+  past_deadline && return
   fixture_screen "${tag}_65_poster_editor" "poster-editor" \
     'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
   if [[ "$depth" == "full" ]]; then
@@ -965,16 +1299,164 @@ run_locale() {
   fi
 }
 
-locale_first=1
-for locale in $LOCALES; do
-  if [[ "$locale_first" == "1" ]]; then
-    run_locale "$locale" full
+if [[ "$SUITE" == "tail" ]]; then
+  # Tail-only job (exports/playback/EQ/deep): pin id-ID so export and
+  # playback screenshots stay comparable side-by-side with the id-ID
+  # reference set instead of inheriting the last light locale.
+  phase_begin tail-locale
+  set_locale "id-ID"
+  dismiss_dialogs
+  shot "00_tail_home"
+  phase_end
+else
+  locale_first=1
+  for locale in $LOCALES; do
+    if [[ "$LOCALE_DEPTH" == "light" ]]; then
+      depth="light"
+    elif [[ "$locale_first" == "1" ]]; then
+      depth="full"
+    else
+      depth="light"
+    fi
     locale_first=0
-  else
-    run_locale "$locale" light
-  fi
-done
+    # Full pass needs ~12 min of headroom, light ~6; skip with a FAIL
+    # record rather than starting a locale that cannot finish.
+    need_s=360
+    [[ "$depth" == "full" ]] && need_s=720
+    phase_begin "locale-$locale-$depth"
+    if budget_guard "locale-$locale" "$need_s"; then
+      run_locale "$locale" "$depth"
+    fi
+    phase_end
+  done
+fi
 
+# --- per-screen metrics: Beranda / Pustaka / Now Playing / Lirik / menu
+# konteks. Runs in tail + all suites (id-ID pinned in tail), never in
+# the locales jobs, so the longest fixture job carries no extra load.
+# Measurement problems are WARN, never FAIL; process death still FAILs.
+measure_screen() { # label fixture-path scroll(yes|no)
+  local label="$1" path="$2" scroll="$3"
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 3
+  dismiss_anr_dialog || true
+  shot "metrics_${label}"
+  adb_t 20 shell dumpsys meminfo "$PACKAGE" \
+    >"$OUT_DIR/logs/metrics-${label}-meminfo.txt" 2>&1 || true
+  adb_t 15 shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
+  if [[ "$scroll" == "yes" ]]; then
+    swipe_rel 0.5 0.7 0.5 0.4 400
+    sleep 1
+    swipe_rel 0.5 0.4 0.5 0.7 400
+  fi
+  sleep 4
+  adb_t 20 shell dumpsys gfxinfo "$PACKAGE" \
+    >"$OUT_DIR/logs/metrics-${label}-gfxinfo.txt" 2>&1 || true
+  adb_t 20 shell dumpsys gfxinfo "$PACKAGE" framestats \
+    >"$OUT_DIR/logs/metrics-${label}-framestats.txt" 2>&1 || true
+  # CPU idle 10 s: app utime+stime + system busy from /proc, no input.
+  local pid cpu_before cpu_after sys_before sys_after
+  pid="$(adb_t 8 shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+  cpu_before="$(adb_t 8 shell cat "/proc/${pid:-0}/stat" 2>/dev/null | tr -d '\r')"
+  sys_before="$(adb_t 8 shell head -n 1 /proc/stat 2>/dev/null | tr -d '\r')"
+  sleep 10
+  cpu_after="$(adb_t 8 shell cat "/proc/${pid:-0}/stat" 2>/dev/null | tr -d '\r')"
+  sys_after="$(adb_t 8 shell head -n 1 /proc/stat 2>/dev/null | tr -d '\r')"
+  adb_t 20 shell dumpsys cpuinfo \
+    >"$OUT_DIR/logs/metrics-${label}-cpuinfo.txt" 2>&1 || true
+  local row
+  row="$(python3 - "$label" "$path" \
+      "$OUT_DIR/logs/metrics-${label}-meminfo.txt" \
+      "$OUT_DIR/logs/metrics-${label}-gfxinfo.txt" \
+      "$cpu_before" "$cpu_after" "$sys_before" "$sys_after" <<'PY'
+import re, sys
+label, path, mem_path, gfx_path = sys.argv[1:5]
+cpu_b, cpu_a, sys_b, sys_a = sys.argv[5:9]
+def read(p):
+    try: return open(p, errors="replace").read()
+    except OSError: return ""
+mem, gfx = read(mem_path), read(gfx_path)
+def num(pattern, text, group=1):
+    m = re.search(pattern, text)
+    return m.group(group) if m else "na"
+pss = num(r"TOTAL PSS:\s*(\d+)", mem)
+rss = num(r"TOTAL RSS:\s*(\d+)", mem)
+native = num(r"Native Heap\s+(\d+)", mem)
+dalvik = num(r"Dalvik Heap\s+(\d+)", mem)
+frames = num(r"Total frames rendered:\s*(\d+)", gfx)
+janky = num(r"Janky frames:\s*(\d+)", gfx)
+jank_pct = "na"
+if frames.isdigit() and janky.isdigit() and int(frames) > 0:
+    jank_pct = f"{100.0 * int(janky) / int(frames):.2f}"
+def pctile(n):
+    return num(rf"{n}th percentile:\s*(\d+)ms", gfx)
+missed = num(r"Number Missed Vsync:\s*(\d+)", gfx)
+slow_ui = num(r"Number Slow UI thread:\s*(\d+)", gfx)
+slow_draw = num(r"Number Slow issue draw commands:\s*(\d+)", gfx)
+def app_ticks(stat):
+    # fields after comm (in parens): utime=14, stime=15 overall
+    try:
+        rest = stat.rsplit(")", 1)[1].split()
+        return int(rest[11]) + int(rest[12])
+    except Exception:
+        return None
+def sys_busy(before, after):
+    try:
+        b = [int(x) for x in before.split()[1:]]
+        a = [int(x) for x in after.split()[1:]]
+        total = sum(a) - sum(b)
+        idle = (a[3] + a[4]) - (b[3] + b[4])
+        return f"{100.0 * (total - idle) / total:.1f}" if total > 0 else "na"
+    except Exception:
+        return "na"
+tb, ta = app_ticks(cpu_b), app_ticks(cpu_a)
+# USER_HZ=100 on Android x86_64: delta ticks / 10 s = % of one core
+cpu_app = f"{(ta - tb) / 10.0:.1f}" if tb is not None and ta is not None else "na"
+print("\t".join([
+    label, f"fixture={path}", f"pss_kb={pss}", f"rss_kb={rss}",
+    f"native_heap_kb={native}", f"dalvik_heap_kb={dalvik}",
+    f"frames={frames}", f"janky={janky}", f"jank_pct={jank_pct}",
+    f"p50_ms={pctile(50)}", f"p90_ms={pctile(90)}",
+    f"p95_ms={pctile(95)}", f"p99_ms={pctile(99)}",
+    f"missed_vsync={missed}", f"slow_ui_thread={slow_ui}",
+    f"slow_draw_cmds={slow_draw}",
+    f"cpu_app_pct_1core_idle10s={cpu_app}",
+    f"cpu_system_busy_pct_idle10s={sys_busy(sys_b, sys_a)}",
+]))
+PY
+)"
+  echo "$row" >>"$METRICS"
+  echo "metrics $row"
+  if [[ "$row" == *"pss_kb=na"* || "$row" == *"frames=na"* ]]; then
+    record "metrics:$label" WARN "partial metrics (see metrics.txt + logs/metrics-${label}-*.txt)"
+  else
+    record "metrics:$label" PASS "$row"
+  fi
+  if ! app_alive; then
+    record "process:metrics-$label" FAIL "process died during metrics on $label"
+    launch_app
+  fi
+}
+
+if [[ "$SUITE" != "locales" ]]; then
+phase_begin metrics
+if budget_guard metrics 300; then
+  {
+    echo "date_utc=$(date -u +%FT%TZ) api=$API_LEVEL suite=$SUITE mode=$MODE package=$PACKAGE"
+    echo "model=$(adb_t 8 shell getprop ro.product.model 2>/dev/null | tr -d '\r') build=$(adb_t 8 shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r')"
+  } >>"$METRICS"
+  measure_screen "beranda" "home-rich" yes
+  measure_screen "pustaka" "library" yes
+  measure_screen "now-playing" "now-playing" no
+  measure_screen "lirik" "lyrics" yes
+  measure_screen "menu-konteks" "song-context" no
+else
+  echo "metrics skipped: budget guard (see checks.tsv budget:metrics)" >>"$METRICS"
+fi
+phase_end
+phase_begin exports
+if budget_guard exports 540; then
 # --- poster export fixture: verify produced image file ---------------------
 fixture_screen "80_poster_export" "poster-export" \
   'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
@@ -997,7 +1479,7 @@ sleep 2
 shot "80b_poster_exported"
 poster_remote="$(adb shell 'ls -t /sdcard/Pictures/Euristic/* /sdcard/DCIM/Euristic/* 2>/dev/null | head -n 1' | tr -d '\r' || true)"
 if [[ -n "$poster_remote" ]]; then
-  adb pull "$poster_remote" "$OUT_DIR/poster-export.bin" >/dev/null 2>&1 || true
+  adb_t 60 pull "$poster_remote" "$OUT_DIR/poster-export.bin" >/dev/null 2>&1 || true
   poster_info="$(python3 - "$OUT_DIR/poster-export.bin" <<'PY'
 import struct, sys
 data = open(sys.argv[1], "rb").read()
@@ -1187,13 +1669,13 @@ tap_match_scroll 'poster_fps_24|^24 *$' || true
 poster_video_before="$(newest_gallery_file Movies)"
 if tap_match_scroll 'poster_make_video|Buat video|Create video|制作视频'; then
   record "poster-video-tap" PASS "tapped poster_make_video"
-  if wait_poster_ready 240; then
+  if wait_poster_ready 150; then
     record "poster-video-ready" PASS "poster_ready shown after export"
     shot "80f_poster_video_ready"
     save_ready_to_gallery || record "poster-video-gallery-tap" FAIL "save-to-gallery not reachable"
     poster_video_remote="$(wait_new_gallery_file Movies "$poster_video_before" || true)"
     if [[ -n "$poster_video_remote" ]]; then
-      adb pull "$poster_video_remote" "$OUT_DIR/exports/poster-video.mp4" >/dev/null 2>&1 || true
+      adb_t 60 pull "$poster_video_remote" "$OUT_DIR/exports/poster-video.mp4" >/dev/null 2>&1 || true
       verify_mp4 "poster-video-file" "$OUT_DIR/exports/poster-video.mp4" 50000 7 9
     else
       record "poster-video-file" FAIL "no new MP4 in Movies/Euristic after save"
@@ -1216,13 +1698,13 @@ sleep 2
 motion_before="$(newest_gallery_file Movies)"
 if tap_match_scroll 'poster_make_motion|Buat foto bergerak|Create motion photo|制作动态照片'; then
   record "poster-motion-tap" PASS "tapped poster_make_motion"
-  if wait_poster_ready 180; then
+  if wait_poster_ready 120; then
     record "poster-motion-ready" PASS "motion photo export finished"
     shot "80g_poster_motion_ready"
     save_ready_to_gallery || record "poster-motion-gallery-tap" FAIL "save-to-gallery not reachable"
     motion_remote="$(wait_new_gallery_file Movies "$motion_before" || true)"
     if [[ -n "$motion_remote" ]]; then
-      adb pull "$motion_remote" "$OUT_DIR/exports/poster-motion.mp4" >/dev/null 2>&1 || true
+      adb_t 60 pull "$motion_remote" "$OUT_DIR/exports/poster-motion.mp4" >/dev/null 2>&1 || true
       verify_mp4 "poster-motion-file" "$OUT_DIR/exports/poster-motion.mp4" 20000 2.4 3.6
     else
       record "poster-motion-file" FAIL "no new motion MP4 in Movies/Euristic after save"
@@ -1246,13 +1728,13 @@ tap_match_scroll 'poster_format_jpeg|^JPEG *$' || true
 image_before="$(newest_gallery_file Pictures)"
 if tap_match_scroll 'poster_make_image|Buat gambar|Create image|制作图片'; then
   record "poster-image-tap" PASS "tapped poster_make_image"
-  if wait_poster_ready 60; then
+  if wait_poster_ready 45; then
     record "poster-image-ready" PASS "JPEG export finished, ready actions shown"
     shot "80h_poster_image_ready"
     save_ready_to_gallery || record "poster-image-gallery-tap" FAIL "save-to-gallery not reachable"
     image_remote="$(wait_new_gallery_file Pictures "$image_before" || true)"
     if [[ -n "$image_remote" ]]; then
-      adb pull "$image_remote" "$OUT_DIR/exports/poster-image.bin" >/dev/null 2>&1 || true
+      adb_t 60 pull "$image_remote" "$OUT_DIR/exports/poster-image.bin" >/dev/null 2>&1 || true
       image_magic="$(python3 -c "d=open('$OUT_DIR/exports/poster-image.bin','rb').read(); print('JPEG' if d[:2]==b'\\xff\\xd8' else 'PNG' if d[:4]==b'\\x89PNG' else 'unknown', len(d))")"
       case "$image_magic" in
         JPEG\ *)
@@ -1288,7 +1770,7 @@ if tap_match_scroll 'share_video|Buat video lagu|Make song video|制作歌曲视
   record "lyric-video-tap" PASS "tapped share_video"
   lyric_waited=0
   lyric_file=""
-  while [[ "$lyric_waited" -lt 240 ]]; do
+  while [[ "$lyric_waited" -lt 150 ]]; do
     lyric_file="$(adb shell run-as "$PACKAGE" ls -t cache/share 2>/dev/null | tr -d '\r' | grep -E '^euristic_lyrics_[0-9]+\.mp4$' | head -n 1 || true)"
     if [[ -n "$lyric_file" && "$lyric_file" != "$lyric_before" ]]; then
       break
@@ -1299,7 +1781,7 @@ if tap_match_scroll 'share_video|Buat video lagu|Make song video|制作歌曲视
     lyric_waited=$((lyric_waited + 5))
   done
   if [[ -n "$lyric_file" ]]; then
-    adb exec-out run-as "$PACKAGE" cat "cache/share/$lyric_file" \
+    adb_t 60 exec-out run-as "$PACKAGE" cat "cache/share/$lyric_file" \
       >"$OUT_DIR/exports/lyric-video.mp4" 2>/dev/null || true
     verify_mp4 "lyric-video-file" "$OUT_DIR/exports/lyric-video.mp4" 50000 11 13
   else
@@ -1313,8 +1795,11 @@ else
   record "lyric-video-file" FAIL "not attempted: share_video unreachable"
 fi
 adb shell input keyevent 4 >/dev/null 2>&1 || true
-adb logcat -d -s EuristicExport >"$OUT_DIR/logs/export-logcat.txt" 2>&1 || true
+adb_t 30 logcat -d -s EuristicExport >"$OUT_DIR/logs/export-logcat.txt" 2>&1 || true
 
+fi
+phase_end
+phase_begin playback-eq
 # --- local playback + background + notification ----------------------------
 # The fixture itself starts playback (real EuristicFixture.wav when
 # indexed, fixture song otherwise) and opens Now Playing, so verify the
@@ -1328,12 +1813,12 @@ adb shell am start -a android.intent.action.VIEW \
 # Poll up to 25 s, but stop as soon as the stream resolves.
 for _stream_try in 1 2 3 4 5; do
   sleep 5
-  adb logcat -d -s EuristicStream 2>/dev/null | grep -q "stream resolved" && break
+  adb_t 15 logcat -d -s EuristicStream 2>/dev/null | grep -q "stream resolved" && break
 done
 dismiss_dialogs
 shot "80_stream_playback"
 STREAM_DUMP="$(dump_ui 80_stream_playback)"
-adb logcat -d -s EuristicStream EuristicPlayback >"$OUT_DIR/logs/stream-playback-logcat.txt" 2>&1 || true
+adb_t 30 logcat -d -s EuristicStream EuristicPlayback >"$OUT_DIR/logs/stream-playback-logcat.txt" 2>&1 || true
 if grep -q "stream resolved" "$OUT_DIR/logs/stream-playback-logcat.txt" && \
    ! grep -q "np_error_banner" "$STREAM_DUMP" 2>/dev/null; then
   record "stream-playback" PASS "real stream resolved and playing (see logcat)"
@@ -1413,7 +1898,7 @@ fi
 # scroll until it is ON SCREEN, then tap. Exact button text in all three
 # languages (eq_system_button string) + its testTag. Gate stays FAIL.
 eq_system_tapped=0
-panel_starts_before="$(adb logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)"
+panel_starts_before="$(adb_t 30 logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if tap_match 'Equalizer bawaan Android|Android built-in equalizer|Android 内置均衡器|eq_system_button'; then
     eq_system_tapped=1
@@ -1457,7 +1942,7 @@ if echo "$foreground" | grep -qv "$PACKAGE" && [[ -n "$foreground" ]]; then
 elif grep -qiE 'tidak punya panel equalizer sistem|no system equalizer panel|没有系统均衡器面板' \
     "$panel_dump" 2>/dev/null; then
   record "system-eq-panel" PASS "no system panel on emulator; fallback message shown, app foreground"
-elif [[ "$(adb logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)" -gt "$panel_starts_before" ]]; then
+elif [[ "$(adb_t 30 logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)" -gt "$panel_starts_before" ]]; then
   # Emulator MusicFX opens and closes within ~1s (no default effect), so
   # foreground polling misses it; ActivityTaskManager START line in logcat
   # is direct evidence the system panel activity was launched by the tap.
@@ -1486,6 +1971,9 @@ launch_app
 shot "86_after_unlock"
 
 
+phase_end
+phase_begin deep
+if budget_guard deep 240; then
 # --- deep checks v1.1.1: diagnostics, rotation, font scale, offline,
 # --- process death, monkey stress -------------------------------------------
 fixture_screen "88_diagnostics" "diagnostics" 'diagnostics_panel|Diagnostik|Diagnostics|诊断'
@@ -1510,6 +1998,8 @@ if app_alive; then record "rotation" PASS "alive in landscape"; else record "rot
 adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
 adb shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
 sleep 1
+SCREEN_SIZE_CACHE=""
+screen_size >/dev/null
 
 # Large font scale.
 adb shell settings put system font_scale 1.3 >/dev/null 2>&1 || true
@@ -1551,15 +2041,19 @@ sleep 1
 if app_alive; then record "back-gesture" PASS "alive after back from settings"; else record "back-gesture" FAIL "died on back"; fi
 
 # Short monkey stress (seeded, throttled): crashes surface in logcat gate.
-adb shell monkey -p "$PACKAGE" --seed 42 --throttle 120 \
-  --pct-syskeys 0 --pct-nav 10 --pct-majornav 10 300 >/dev/null 2>&1 || true
+adb_t 90 shell monkey -p "$PACKAGE" --seed 42 --throttle 100 \
+  --pct-syskeys 0 --pct-nav 10 --pct-majornav 10 200 >/dev/null 2>&1 || true
 sleep 2
 launch_app
-if app_alive; then record "monkey-stress" PASS "alive after 300-event monkey"; else record "monkey-stress" FAIL "died during monkey"; fi
+if app_alive; then record "monkey-stress" PASS "alive after 200-event monkey"; else record "monkey-stress" FAIL "died during monkey"; fi
 shot "93_after_monkey"
 
+fi
+phase_end
+fi
+
 # --- logcat crash / ANR gate ------------------------------------------------
-adb logcat -d >"$OUT_DIR/logs/logcat.txt" 2>&1 || true
+adb_t 60 logcat -d >"$OUT_DIR/logs/logcat.txt" 2>&1 || true
 # Only crashes OF THIS APP count: emulator system death
 # (DeadSystemException in every process, FATAL in com.android.phone/maps)
 # is infra, not an Euristic crash. ANR lines naming the app still FAIL.
@@ -1592,7 +2086,13 @@ else
 fi
 adb shell dumpsys activity exit-info "$PACKAGE" >"$OUT_DIR/logs/exit-info.txt" 2>&1 || true
 
-echo "KVM checks: failures=$FAILURES warnings=$WARNINGS (see $CHECKS)"
+if [[ "$(elapsed_s)" -le $((KVM_BUDGET_MINUTES * 60)) ]]; then
+  record "kvm-budget" PASS "finished in $(elapsed_s)s of ${KVM_BUDGET_MINUTES}m budget (suite=$SUITE)"
+else
+  record "kvm-budget" FAIL "overran budget: $(elapsed_s)s > ${KVM_BUDGET_MINUTES}m (suite=$SUITE)"
+fi
+echo "KVM checks: failures=$FAILURES warnings=$WARNINGS elapsed=$(elapsed_s)s budget=${KVM_BUDGET_MINUTES}m suite=$SUITE (see $CHECKS)"
+grep -vP '\tPASS\t' "$CHECKS" || true
 if [[ "$FAILURES" -gt 0 ]]; then
   exit 1
 fi

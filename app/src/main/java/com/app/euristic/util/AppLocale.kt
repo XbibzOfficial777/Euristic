@@ -41,6 +41,37 @@ object AppLocale {
 
     private const val PREFS = "euristic_locale"
     private const val KEY_SETTING_TAG = "language_tag"
+    private const val KEY_EXPLICIT = "language_explicit"
+
+    /**
+     * True once the user has actually picked a language in the picker.
+     * Builds before the follow-system fix persisted a default "en" into
+     * DataStore on any settings write, so a stored non-blank tag alone
+     * does NOT prove a deliberate choice (verdict HP 2026-12-28: UI
+     * still English on an Indonesian phone). A non-explicit stored tag
+     * that disagrees with the system language is treated as that stale
+     * default and follow-system wins; the picker marks explicit.
+     */
+    fun isExplicitChoice(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXPLICIT, false)
+
+    fun markExplicitChoice(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_EXPLICIT, true) }
+    }
+
+    /** Pure decision for the stale-default migration above. */
+    fun resolvedSettingTag(
+        settingTag: String?,
+        explicitChoice: Boolean,
+        systemLanguages: List<String>,
+    ): String {
+        val normalized = normalize(settingTag) ?: return ""
+        if (explicitChoice) return normalized
+        val system = systemLanguages.firstNotNullOfOrNull { normalize(it) }
+        return if (system != null && system != normalized) "" else normalized
+    }
 
     /** Normalize any language/tag spelling to a supported tag, or null. */
     fun normalize(tag: String?): String? {
@@ -110,8 +141,11 @@ object AppLocale {
      * when it differs from the activity's current configuration language.
      */
     fun apply(context: Context, settingTag: String): String {
-        cacheSettingTag(context, settingTag)
-        val effective = effectiveTag(settingTag)
+        val resolved = resolvedSettingTag(
+            settingTag, isExplicitChoice(context), systemLanguages(),
+        )
+        cacheSettingTag(context, resolved)
+        val effective = effectiveTag(resolved)
         Locale.setDefault(Locale.forLanguageTag(effective))
         val current = AppCompatDelegate.getApplicationLocales()
         val currentLanguages = (0 until current.size()).map { current[it]?.language.orEmpty() }
@@ -131,8 +165,18 @@ object AppLocale {
      * a ComponentActivity.
      */
     fun wrap(base: Context, settingTag: String): Context {
-        val effective = effectiveTag(settingTag)
-        val locale = Locale.forLanguageTag(effective)
+        val resolved = resolvedSettingTag(
+            settingTag, isExplicitChoice(base), systemLanguages(),
+        )
+        val effective = effectiveTag(resolved)
+        // Resource qualifier is the legacy values-in; some OEM/Android
+        // versions fail to match it from a modern "id" configuration
+        // locale and silently fall back to English default resources.
+        val locale = if (effective == "id") {
+            @Suppress("DEPRECATION") Locale("in", "ID")
+        } else {
+            Locale.forLanguageTag(effective)
+        }
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration)
         config.setLocale(locale)

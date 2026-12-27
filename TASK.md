@@ -303,3 +303,21 @@ API29: 116 PASS, 8 FAIL semua ekspor (poster-video/motion/image tap+ready, lyric
 - [x] Durasi API35: locale pertama (id-ID) full, en-US/zh-CN light pass — tetap bukti bahasa: splash/home/navbar idle/tab/search/settings index+playback+general/cache/lisensi/import list/ask/EQ/font/QR/glass switch/dark-light/lirik/now-playing/share+struktur/poster editor; yang dibuang per locale light = 19 fixture + gestur navbar-drag/context-drag/playlist-drag, gfx/meminfo, import per-layanan+large+preview, varian lirik, NP-video/output/konteks/artis/playlist-context, panel Susun poster, song-info/dynamic-island/antrean/ambient (semua locale-independent, terbukti sekali di id-ID). Ekspor tetap sekali sesudah semua locale (sudah begitu). Poll login 7->5 dtk, stream poll logcat maks 25 dtk berhenti saat resolved.
 - [x] `.github/workflows/kvm.yml`: `concurrency.cancel-in-progress: true` (push baru membatalkan KVM basi di ref sama — antrean macet keluhan user; catatan: release.yml workflow_call berbagi grup `kvm-<ref>` yang sama), timeout emulator 60->45 mnt, emulator-boot-timeout 900->600.
 - [ ] Belum terbukti (worker ini tidak commit/push/build lokal; `bash -n` + parse YAML OK, regex tap terverifikasi terhadap dump API29 asli): KVM API29+API35 hijau poster-video/motion/image+lyric-video dengan file terverifikasi, durasi nyata API35 <45 mnt, testTag sheet benar-benar muncul di dump sesudah semantics root sheet, tidak ada regresi TalkBack/semantics sheet, sheet lain yang kena akar sama.
+
+## Verdict HP 2026-12-28 04:41-05:01 (debug 92f9d49) — iterasi berjalan
+- [ ] Menu konteks: geser jari highlight mengikuti, lepas di opsi menjalankan (termasuk menu dibuka via tap …)
+- [ ] Locale follow-system Indonesia di HP asli (migrasi tag basi + values-in)
+- [ ] Seekbar timeline tipis, thumb kaca membesar saat scrub + label waktu
+- [ ] Toggle kapsul kaca bening menonjol keluar track hijau
+- [ ] Lirik kata utuh (bukan suku kata), mode per kata/per kalimat, label sumber pendek
+- [ ] Mini-player seret atas expand, slide horizontal ganti lagu, like wajar
+- [ ] Island hanya saat kartu lirik dibuka
+- [ ] Antrean netral, jam tanpa tumpang tindih, rekomendasi relevan tema
+- [ ] Splash animasi terlihat sejak frame pertama sesuai SVG user
+- [ ] Transisi masuk/keluar lirik + idle-return scroll sinkron
+- [ ] Optimasi resource lagi: angka PSS/CPU/jank per layar
+- [ ] Loading Beranda skeleton shimmer tanpa teks vertikal
+- [ ] Tekan lama Favorit kamu SAJA: pratinjau terangkat + Putar/Acak/Lepas dari Pustaka
+- [ ] Navbar bentuk dipertahankan, animasi smooth (lens 1:1)
+- [ ] Refresh rate adaptif 60/90/120 sesuai perangkat, jangan kunci 60
+- [ ] Target 28 Des: semua selesai+terbukti, preview gate, lalu rilis v1.1.2 bila user setuju

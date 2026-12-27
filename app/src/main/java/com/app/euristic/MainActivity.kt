@@ -86,6 +86,34 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Adaptive refresh rate: ask for the display's highest mode
+        // (60/90/120Hz whatever the device supports) instead of being
+        // capped at 60; Compose animations already run on the device
+        // frame clock. Same resolution only, to avoid mode-switch
+        // resize glitches.
+        runCatching {
+            val display = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            val current = display?.mode
+            val best = display?.supportedModes
+                ?.filter {
+                    current == null ||
+                        (it.physicalWidth == current.physicalWidth &&
+                            it.physicalHeight == current.physicalHeight)
+                }
+                ?.maxByOrNull { it.refreshRate }
+            if (best != null && current != null &&
+                best.refreshRate > current.refreshRate + 1f
+            ) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = best.modeId
+                }
+            }
+        }
         // Splash first, before super.onCreate as the API requires. No
         // keep-on-screen condition: the system splash leaves at the first
         // frame and never delays startup; the motion continues in the

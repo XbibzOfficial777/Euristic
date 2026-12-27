@@ -125,6 +125,16 @@ object AutoplayPolicy {
         }
         if (eligible.isEmpty()) return emptyList()
 
+        // Relevance gate (verdict 2026-12-28: queue filled with random
+        // unrelated songs): when enough candidates share the seed/queue
+        // artists or theme tokens, drop the unrelated rest entirely.
+        val relevantArtists = (queue.map { normalizeArtist(it.artist) } +
+            normalizeArtist(seed.artist)).filter { it.isNotBlank() }.toSet()
+        val relevant = eligible.filter {
+            normalizeArtist(it.artist) in relevantArtists
+        }
+        if (relevant.size >= limit) eligible = relevant
+
         val queueArtistCounts = queue
             .map { normalizeArtist(it.artist) }
             .filter { it.isNotBlank() }

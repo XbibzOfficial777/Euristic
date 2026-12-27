@@ -131,6 +131,40 @@ object PlaybackRecordPolicy {
 }
 
 /**
+ * Pure idle-polling policy. The service lives for hours in the background,
+ * so every periodic loop must back off hard when there is nothing to do:
+ * a 1 Hz wakeup that reads a file / parses a Song / hashes a cache key is
+ * pure battery + main-thread cost when the feature is off or paused.
+ * Unit-tested.
+ */
+object IdlePollPolicy {
+    /** Lockscreen-lyric refresh cadence: 1 s only while a line can change. */
+    fun lockscreenDelayMs(enabled: Boolean, playing: Boolean, hasItem: Boolean): Long =
+        if (enabled && playing && hasItem) 1_000L else 10_000L
+
+    /** Sleep timer: sleep in one stretch until the fade window opens. */
+    fun sleepWaitMs(nowMs: Long, fadeStartMs: Long): Long =
+        (fadeStartMs - nowMs).coerceAtLeast(0L)
+
+    /**
+     * Bound an in-memory cache map: drop arbitrary entries until at most
+     * [maxEntries] remain. Returns how many were dropped. Callers keep the
+     * just-inserted entry by trimming before insert or re-putting after.
+     */
+    fun <K, V> trimToMax(map: MutableMap<K, V>, maxEntries: Int): Int {
+        if (maxEntries < 0 || map.size <= maxEntries) return 0
+        var dropped = 0
+        val iterator = map.keys.iterator()
+        while (map.size > maxEntries && iterator.hasNext()) {
+            iterator.next()
+            iterator.remove()
+            dropped++
+        }
+        return dropped
+    }
+}
+
+/**
  * Pure lockscreen/notification button policy: which icon + label each
  * queue-mode state shows, and the repeat cycle order. Unit-tested; the
  * service only binds these to real [CommandButton]s. Overflow order is
@@ -214,6 +248,11 @@ class EuristicPlaybackService : MediaLibraryService() {
     private var sleepTimerEndMs: Long = 0L
     private var lyricsJob: Job? = null
     private var lastLyricLine: String = ""
+    // Per-song lockscreen lyric result: cached() re-hashes the song identity
+    // (SHA-256) on every call, which must not run at 1 Hz for a whole song.
+    private var lastLyricSongId: String = ""
+    private var lastLyricResult: com.app.euristic.lyrics.LyricsResult? = null
+    private var lastLyricMissAtMs: Long = 0L
     private var retryCount: Int = 0
     private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
     private val lastClientByVideo = ConcurrentHashMap<String, String>()
@@ -367,6 +406,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             Log.w(TAG, "resolve failed video=$videoId excluded=$excluded code=${e.message}")
             throw IOException(e.message ?: "stream_unavailable", e)
         } ?: throw IOException("stream_resolve_timeout")
+        IdlePollPolicy.trimToMax(lastClientByVideo, 256)
         lastClientByVideo[videoId] = stream.clientName
         val builder = dataSpec.buildUpon()
             .setUri((stream.url).toUri())
@@ -411,6 +451,9 @@ class EuristicPlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updateWidget()
+            // Wake the lockscreen loop out of its idle backoff so the
+            // first lyric line is not up to 10 s late after pressing play.
+            startLockscreenLyricsLoop()
             if (isPlaying) {
                 player?.currentMediaItem?.let { scheduleRecordPlay(it, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) }
             }
@@ -437,6 +480,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         if (song.isLocal || retryCount >= MAX_STREAM_RETRIES) return
         retryCount++
         lastClientByVideo[song.id]?.let { client ->
+            IdlePollPolicy.trimToMax(failedClients, 256)
             failedClients.getOrPut(song.id) {
                 java.util.Collections.newSetFromMap(ConcurrentHashMap())
             }.add(client)
@@ -512,6 +556,15 @@ class EuristicPlaybackService : MediaLibraryService() {
                 val exo = player ?: return@launch
                 if (token != recordInstanceToken) return@launch
                 if (exo.currentMediaItem?.mediaId != song.id) return@launch
+                // User-paused or queue ended: played time cannot grow, so
+                // stop waking every second forever. Resume reschedules via
+                // onIsPlayingChanged (same reset semantics as before);
+                // buffering keeps playWhenReady=true and keeps polling.
+                if (!exo.playWhenReady ||
+                    exo.playbackState == Player.STATE_ENDED
+                ) {
+                    return@launch
+                }
                 val position = exo.currentPosition
                 if (exo.isPlaying) {
                     val delta = position - lastPosition
@@ -626,7 +679,9 @@ class EuristicPlaybackService : MediaLibraryService() {
         publishSessionExtras(player?.audioSessionId ?: 0)
         sleepJob = scope.launch {
             val fadeStart = end - 10_000L
-            while (System.currentTimeMillis() < fadeStart) delay(1000)
+            // One stretch until the fade window (was: 1 Hz polling for up
+            // to 24 h). Cancellation via sleepJob still interrupts delay().
+            delay(IdlePollPolicy.sleepWaitMs(System.currentTimeMillis(), fadeStart))
             var step = 0
             while (step < 20 && System.currentTimeMillis() < end) {
                 step++
@@ -652,7 +707,21 @@ class EuristicPlaybackService : MediaLibraryService() {
         lyricsJob?.cancel()
         lyricsJob = scope.launch {
             while (true) {
-                delay(1000)
+                // 1 Hz only while a lyric line can actually change; the
+                // disabled/paused/idle service wakes every 10 s instead.
+                // Toggling the setting forces an immediate refresh via
+                // COMMAND_REFRESH_LOCKSCREEN_LYRICS, so no latency is added
+                // where the user can see it.
+                val exo = player
+                val enabled = lockscreenLyricsSetting ||
+                    PlaybackFlags.lyricsLockscreen(this@EuristicPlaybackService)
+                delay(
+                    IdlePollPolicy.lockscreenDelayMs(
+                        enabled = enabled,
+                        playing = exo?.isPlaying == true,
+                        hasItem = exo?.currentMediaItem != null,
+                    ),
+                )
                 val _ = runCatching { updateLockscreenLyric() }
             }
         }
@@ -661,10 +730,14 @@ class EuristicPlaybackService : MediaLibraryService() {
     private fun updateLockscreenLyric() {
         val exo = player ?: return
         val item = exo.currentMediaItem ?: return
-        val song = SongMediaItem.toSong(item)
         val enabled = lockscreenLyricsSetting || PlaybackFlags.lyricsLockscreen(this)
+        // Cheap exit before parsing the Song: feature off and nothing to
+        // clear from the metadata (the common background state).
+        if (!enabled && lastLyricLine.isEmpty()) return
+        if (enabled && !exo.isPlaying && lastLyricLine.isEmpty()) return
+        val song = SongMediaItem.toSong(item)
         val line = if (enabled && exo.isPlaying) {
-            lyricsRepository.cached(song)
+            lockscreenLyricsFor(song)
                 ?.lineAt(exo.currentPosition)?.text.orEmpty()
         } else {
             ""
@@ -682,6 +755,21 @@ class EuristicPlaybackService : MediaLibraryService() {
             .build()
         // Same URI + same mediaId: metadata-only replace, playback continues.
         exo.replaceMediaItem(index, current.buildUpon().setMediaMetadata(metadata).build())
+    }
+
+    /** Memory-cached lyrics for [song], re-asked at most every 30 s on a miss. */
+    private fun lockscreenLyricsFor(
+        song: Song,
+    ): com.app.euristic.lyrics.LyricsResult? {
+        if (song.id == lastLyricSongId) {
+            lastLyricResult?.let { return it }
+            if (System.currentTimeMillis() - lastLyricMissAtMs < 30_000L) return null
+        }
+        val result = lyricsRepository.cached(song)
+        lastLyricSongId = song.id
+        lastLyricResult = result
+        if (result == null) lastLyricMissAtMs = System.currentTimeMillis()
+        return result
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
@@ -823,6 +911,8 @@ class EuristicPlaybackService : MediaLibraryService() {
                 COMMAND_REFRESH_LOCKSCREEN_LYRICS -> {
                     lastLyricLine = "\u0000" // force metadata refresh on next tick
                     scope.launch { val _ = runCatching { updateLockscreenLyric() } }
+                    // Also leave idle backoff: cadence follows the new flag.
+                    startLockscreenLyricsLoop()
                     SessionResult(SessionResult.RESULT_SUCCESS)
                 }
                 else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
@@ -961,6 +1051,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<Void>> {
             scope.launch {
                 val results = searchSongs(query)
+                IdlePollPolicy.trimToMax(searchCache, 32)
                 searchCache[query] = results
                 session.notifySearchResultChanged(browser, query, results.size, params)
             }
@@ -983,6 +1074,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             }
             return asyncFuture {
                 val results = searchSongs(query)
+                IdlePollPolicy.trimToMax(searchCache, 32)
                 searchCache[query] = results
                 val items = AutoSearchRanking.page(results, page, pageSize)
                     .map { SongMediaItem.fromSong(it, artworkSizePx = artworkSizePx) }

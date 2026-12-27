@@ -67,4 +67,19 @@ class AppLocaleTest {
         assertTrue(AppLocale.isApplied(listOf("zh"), "zh-CN"))
         assertFalse(AppLocale.isApplied(emptyList(), "id"))
     }
+
+    @Test
+    fun `stale persisted en without explicit choice follows system`() {
+        // Verdict HP 2026-12-28: old build persisted default "en",
+        // Indonesian phone still showed English everywhere.
+        assertEquals("", AppLocale.resolvedSettingTag("en", false, listOf("id")))
+        assertEquals("id", AppLocale.effectiveTag(
+            AppLocale.resolvedSettingTag("en", false, listOf("id")), listOf("id"),
+        ))
+        // Deliberate English pick on Indonesian phone stays English.
+        assertEquals("en", AppLocale.resolvedSettingTag("en", true, listOf("id")))
+        // Stored tag agreeing with system is kept either way.
+        assertEquals("id", AppLocale.resolvedSettingTag("id", false, listOf("id")))
+        assertEquals("", AppLocale.resolvedSettingTag("", false, listOf("id")))
+    }
 }

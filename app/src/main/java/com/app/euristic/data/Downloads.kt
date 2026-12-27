@@ -107,6 +107,26 @@ object DownloadResumePolicy {
     }
 }
 
+/**
+ * Pure playlist-batch planning (audit #14). Unit-tested.
+ *
+ * [eligible]: songs worth queueing — YouTube songs not already
+ * downloaded, deduped by id (a playlist may list a song twice; queueing
+ * it twice would double-download). Local files are already on the
+ * device and download-source rows are by definition downloaded, so both
+ * are skipped instead of being sent to the stream resolver.
+ * [removable]: downloaded songs in the playlist, deduped — shown even
+ * when only part of the playlist is downloaded.
+ */
+object PlaylistDownloadPolicy {
+    fun eligible(songs: List<Song>, downloadedIds: Set<String>): List<Song> =
+        songs.distinctBy { it.id }
+            .filter { it.source == SongSource.YOUTUBE && it.id !in downloadedIds }
+
+    fun removable(songs: List<Song>, downloadedIds: Set<String>): List<Song> =
+        songs.distinctBy { it.id }.filter { it.id in downloadedIds }
+}
+
 /** File name for a downloaded song; shared with the playback resolver. */
 fun downloadFileName(songId: String): String =
     songId.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".audio"
@@ -228,9 +248,10 @@ class DownloadManager(
             requests.remove(song.id)
             // A finished download is a natural enforcement point: trim
             // stream/artwork/share caches to the user's limits right away
-            // instead of waiting for a Cache-screen visit.
+            // instead of waiting for a Cache-screen visit. Throttled, so
+            // a playlist batch does not walk the cache per song (#11/#14).
             scope.launch {
-                val _ = runCatching { CacheManager.enforceOnStartup(context) }
+                val _ = runCatching { CacheManager.enforceAfterDownload(context) }
             }
             Result.success(result)
         } catch (e: CancellationException) {
@@ -582,6 +603,56 @@ class DownloadManager(
         library.removeDownload(song.id)
         removeTask(song.id)
         requests.remove(song.id)
+    }
+
+    /**
+     * Queue a whole playlist for download (audit #14). Eligibility is
+     * [PlaylistDownloadPolicy]'s; transfers still pass through the
+     * bounded-concurrency gate, and pause-all/cancel-all act on every
+     * queued task. Returns how many songs were queued. When the batch
+     * settles, cache limits are enforced once, forced (#11) — the
+     * per-song post-download enforcement is throttled meanwhile.
+     */
+    fun downloadAll(songs: List<Song>, targetBitrateBps: Int): Int {
+        val eligible = PlaylistDownloadPolicy.eligible(
+            songs, library.downloads.value.mapTo(HashSet()) { it.id },
+        ).filterNot { isDownloaded(it) }
+        if (eligible.isEmpty()) return 0
+        scope.launch {
+            kotlinx.coroutines.coroutineScope {
+                eligible.map { song ->
+                    async { download(song, targetBitrateBps) }
+                }.forEach { it.await() }
+            }
+            val _ = runCatching {
+                CacheManager.enforceWithSavedLimits(context, force = true)
+            }
+        }
+        return eligible.size
+    }
+
+    /**
+     * Delete the downloads of [songs] (one playlist) in one batch: files
+     * and partials removed, library index updated with a single save.
+     * Returns how many downloaded songs were removed.
+     */
+    fun deleteSongs(songs: List<Song>): Int {
+        val removable = PlaylistDownloadPolicy.removable(
+            songs, library.downloads.value.mapTo(HashSet()) { it.id },
+        )
+        // Also catch files whose index row is gone (orphaned download).
+        val targets = (removable + songs.filter { isDownloaded(it) })
+            .distinctBy { it.id }
+        targets.forEach { song ->
+            cancel(song.id)
+            fileFor(song).delete()
+            partFileFor(song).delete()
+            removeTask(song.id)
+            requests.remove(song.id)
+        }
+        library.removeDownloads(targets.mapTo(HashSet()) { it.id })
+        syncProgressAndNotification()
+        return targets.size
     }
 
     /** Delete every download + partial. UI confirms beforehand. */

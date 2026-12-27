@@ -268,7 +268,7 @@
     <string name="source_youtube_body">Akun, avatar, dan login</string>
     <string name="settings_qr">Pindai kode QR</string>
     <string name="settings_qr_body">Buka link lagu atau playlist yang dibagikan</string>
-    <string name="settings_backup_body">Ekspor atau pulihkan pustakamu sebagai JSON</string>
+    <string name="settings_backup_body">Ekspor atau pulihkan pustaka dan pengaturanmu sebagai JSON</string>
     <string name="settings_stats_body">Putaran, lagu unik, dan artis teratas</string>
     <string name="settings_listen_together">Dengar Bersama</string>
     <string name="settings_listen_together_body">Bagikan pemutaran dengan teman</string>
@@ -937,4 +937,15 @@
     <plurals name="artist_albums_count">
         <item quantity="other">%1$d album</item>
     </plurals>
+    <string name="info_opus_probe">Cek Opus</string>
+    <string name="info_opus_probe_valid">Bisa diputar · %1$d kanal</string>
+    <string name="menu_download_playlist_sub">%1$d lagu belum terunduh</string>
+    <string name="menu_remove_playlist_downloads">Hapus unduhan playlist</string>
+    <string name="menu_remove_playlist_downloads_sub">%1$d lagu terunduh</string>
+    <string name="msg_playlist_all_downloaded">Semua lagu di playlist ini sudah terunduh</string>
+    <string name="msg_playlist_downloads_removed">Unduhan dihapus: %1$d</string>
+    <string name="search_history">Riwayat pencarian</string>
+    <string name="search_history_clear">Hapus semua</string>
+    <string name="search_history_remove">Hapus dari riwayat</string>
+    <string name="menu_unpin_library">Lepas dari Pustaka</string>
 </resources>
