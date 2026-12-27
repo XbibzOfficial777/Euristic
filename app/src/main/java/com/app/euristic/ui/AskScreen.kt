@@ -64,7 +64,7 @@ fun AskScreen(
     onOpenSettings: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val state by vm.playerState.collectAsState()
     val history by vm.library.history.collectAsState()
     val scope = rememberCoroutineScope()
@@ -90,7 +90,7 @@ fun AskScreen(
         val current = state.current
         when (result.intent) {
             AskIntent.PLAY_QUERY -> {
-                reply(context.getString(R.string.ask_done_search, result.query))
+                reply(resources.getString(R.string.ask_done_search, result.query))
                 scope.launch {
                     val songs = runCatching { vm.innerTube.search(result.query) }
                         .getOrDefault(emptyList())
@@ -99,30 +99,30 @@ fun AskScreen(
             }
             AskIntent.PAUSE -> {
                 if (state.isPlaying) vm.player.togglePlayPause()
-                reply(context.getString(R.string.ask_done_pause))
+                reply(resources.getString(R.string.ask_done_pause))
             }
             AskIntent.RESUME -> {
                 if (!state.isPlaying) vm.player.togglePlayPause()
-                reply(context.getString(R.string.ask_done_resume))
+                reply(resources.getString(R.string.ask_done_resume))
             }
             AskIntent.NEXT -> {
                 vm.player.next()
-                reply(context.getString(R.string.ask_done_next))
+                reply(resources.getString(R.string.ask_done_next))
             }
             AskIntent.PREVIOUS -> {
                 vm.player.previous()
-                reply(context.getString(R.string.ask_done_previous))
+                reply(resources.getString(R.string.ask_done_previous))
             }
             AskIntent.LIKE_CURRENT -> {
                 if (current == null) reply(noSong) else {
                     vm.library.toggleFavorite(current)
-                    reply(context.getString(R.string.ask_done_like))
+                    reply(resources.getString(R.string.ask_done_like))
                 }
             }
             AskIntent.DOWNLOAD_CURRENT -> {
                 if (current == null) reply(noSong) else {
                     vm.download(current)
-                    reply(context.getString(R.string.ask_done_download))
+                    reply(resources.getString(R.string.ask_done_download))
                 }
             }
             AskIntent.OPEN_LYRICS -> onOpenLyrics()
@@ -134,12 +134,12 @@ fun AskScreen(
                 val minutes = (ListeningStats.today(
                     history, ZoneId.systemDefault(), LocalDate.now(),
                 ).estimatedMs / 60_000L).toInt()
-                reply(context.getString(R.string.ask_stats, minutes))
+                reply(resources.getString(R.string.ask_stats, minutes))
             }
             AskIntent.NOW_PLAYING -> {
                 if (current == null) reply(noSong) else {
                     reply(
-                        context.getString(
+                        resources.getString(
                             R.string.ask_now_playing,
                             "${current.title} — ${current.artist}",
                         ),
