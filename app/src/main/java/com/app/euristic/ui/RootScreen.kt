@@ -663,7 +663,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 isPlaying = playerState.isPlaying,
                 onOpen = { if (current != null) showNowPlaying = true },
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .statusBarsPadding().padding(top = 54.dp, start = 48.dp, end = 48.dp),
+                    .statusBarsPadding().padding(top = 6.dp, start = 84.dp, end = 84.dp),
             )
         }
 

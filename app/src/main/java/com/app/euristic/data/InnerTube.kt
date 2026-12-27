@@ -490,9 +490,10 @@ class InnerTube(
                 errors += (e as? InnerTubeException) ?: InnerTubeException(code)
             }
         }
-        // Prefer a concrete failure over a login gate when both happened;
-        // only report login-required when every client demanded it.
-        throw errors.firstOrNull { it.code != "stream_login_required" }
+        // A login gate from the working clients is the actionable error;
+        // a stale client's HTTP 400 must not mask it.
+        throw errors.firstOrNull { it.code == "stream_probe_failed" }
+            ?: errors.firstOrNull { it.code == "stream_login_required" }
             ?: errors.firstOrNull()
             ?: InnerTubeException("stream_unavailable")
     }

@@ -455,12 +455,14 @@ run_locale() {
       sleep 8
       shot "${tag}_35j_${fixture}"
       LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
-      if grep -q "login_webview" "$LOGIN_DUMP" && grep -qi "$want_host" "$LOGIN_DUMP"; then
+      # Dialog is a separate window: testTags do not reach the dump, but
+      # the visible host label (accounts.google.com etc.) does.
+      if grep -qi "$want_host" "$LOGIN_DUMP"; then
         record "direct-login:$fixture" PASS "login page host $want_host shown"
-      elif grep -q "login_webview" "$LOGIN_DUMP"; then
-        record "direct-login:$fixture" WARN "login WebView open, host not yet $want_host in dump"
+      elif grep -qiE "login|masuk|sign in" "$LOGIN_DUMP"; then
+        record "direct-login:$fixture" WARN "login page open, host not yet $want_host in dump"
       else
-        record "direct-login:$fixture" FAIL "login WebView did not open"
+        record "direct-login:$fixture" FAIL "login page did not open"
       fi
       adb shell input keyevent 4 >/dev/null 2>&1 || true
       sleep 1
