@@ -590,6 +590,12 @@ fi
 # stay foreground without crashing. Any other outcome FAILs the job.
 launch_app
 dismiss_dialogs
+# Live audio session first: with a stale/ended session MusicFX opens and
+# closes instantly, which is not a fair system-panel test.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/local-playback" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 3
+dismiss_dialogs
 fixture_screen "84_eq_before" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
 # Change a band: drag across the slider area; then try preset + AutoEq taps.
 swipe_rel 0.25 0.45 0.65 0.45 500
@@ -626,8 +632,8 @@ fi
 # open and close again quickly on emulators, so a single check 2s later
 # misses it. Screenshot as soon as a non-Euristic panel is foreground.
 panel_foreground=""
-for _ in 1 2 3 4 5 6; do
-  sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 0.5
   fg_now="$(foreground_package)"
   if [[ -n "$fg_now" ]] && ! echo "$fg_now" | grep -q "$PACKAGE"; then
     panel_foreground="$fg_now"
