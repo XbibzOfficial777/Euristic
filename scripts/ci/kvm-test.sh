@@ -452,9 +452,13 @@ run_locale() {
       fixture="${svc%%:*}"; want_host="${svc##*:}"
       adb shell am start -a android.intent.action.VIEW \
         -d "euristic://fixture/$fixture" -n "$ACTIVITY" >/dev/null 2>&1 || true
-      sleep 8
+      LOGIN_DUMP=""
+      for _try in 1 2 3; do
+        sleep 7
+        LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
+        grep -qi "$want_host" "$LOGIN_DUMP" && break
+      done
       shot "${tag}_35j_${fixture}"
-      LOGIN_DUMP="$(dump_ui "${tag}_35j_${fixture}")"
       # Dialog is a separate window: testTags do not reach the dump, but
       # the visible host label (accounts.google.com etc.) does.
       if grep -qi "$want_host" "$LOGIN_DUMP"; then
