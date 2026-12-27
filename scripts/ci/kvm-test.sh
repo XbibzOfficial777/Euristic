@@ -263,6 +263,13 @@ else
 fi
 adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&1 || true
+# Warm-up launch: first cold start on a fresh emulator (dexopt + AGSL
+# shader compile) can ANR on FocusEvent; warm it once, then clear logcat
+# so the ANR gate measures the real test flow, not install cold start.
+adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 8
+adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+sleep 1
 adb logcat -c >/dev/null 2>&1 || true
 
 # --- local playback fixture: 30 s silent WAV pushed to Music ----------------
@@ -615,16 +622,28 @@ else
   adb shell am start -a android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL \
     >/dev/null 2>&1 || true
 fi
-sleep 2
-# If Euristic is still foreground, the fallback message renders below the
-# button: scroll a little so it is on screen for the screenshot/dump.
-# (Never swipe when a system panel is foreground - it could dismiss it.)
-if foreground_package | grep -q "$PACKAGE"; then
+# Poll foreground right after the tap: the system panel (MusicFX) can
+# open and close again quickly on emulators, so a single check 2s later
+# misses it. Screenshot as soon as a non-Euristic panel is foreground.
+panel_foreground=""
+for _ in 1 2 3 4 5 6; do
+  sleep 1
+  fg_now="$(foreground_package)"
+  if [[ -n "$fg_now" ]] && ! echo "$fg_now" | grep -q "$PACKAGE"; then
+    panel_foreground="$fg_now"
+    break
+  fi
+done
+if [[ -n "$panel_foreground" ]]; then
+  shot "86_system_eq_panel_or_fallback"
+else
+  # Euristic still foreground: fallback message renders below the button;
+  # scroll a little so it is on screen for the screenshot/dump.
   swipe_rel 0.5 0.75 0.5 0.45 500
+  shot "86_system_eq_panel_or_fallback"
 fi
-shot "86_system_eq_panel_or_fallback"
 panel_dump="$(dump_ui 86_system_eq)"
-foreground="$(foreground_package)"
+foreground="${panel_foreground:-$(foreground_package)}"
 if echo "$foreground" | grep -qv "$PACKAGE" && [[ -n "$foreground" ]]; then
   record "system-eq-panel" PASS "system EQ panel opened: $foreground"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
