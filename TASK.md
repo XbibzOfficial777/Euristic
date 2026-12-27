@@ -335,3 +335,11 @@ API29: 116 PASS, 8 FAIL semua ekspor (poster-video/motion/image tap+ready, lyric
 - [x] Fixture KVM: settings (utama), settings-playback (atas), settings-playback-bottom (bawah), settings-dropdown (presisi terbuka), settings-between (sheet), settings-quality (dropdown Wi-Fi), settings-toggle-on/off; script kvm-test.sh screenshot 31b–31h (full depth).
 - [x] Unit test: QualityPolicyTest (otomatis per jaringan, preset, kustom, cap data saver, pilihan→format terdekat, badge asli anti-lossless-palsu, loudness factor), SmartShuffleTest.
 - [ ] Belum nyata/jujur: Musik pagi & Rutinitas belum ada backend (ditandai belum tersedia, bukan tombol mati diam); layar penuh hanya status+izin overlay, belum ada perilaku fullscreen khusus; presisi DAC final ditentukan perangkat; kenyaringan tanpa loudnessDb sumber hanya redaman; bukti screenshot KVM + verdict HP user belum ada (preview gate tetap: JANGAN rilis).
+
+## W. Fix compile CI 52179781833 (6bdc93f)
+- [x] PlaybackService: `setAudioSinkFactory`/`DefaultAudioSink.Factory` tidak ada di Media3 1.8.0 → `DefaultRenderersFactory.setEnableAudioFloatOutput(FLOAT32)` (factory meneruskannya ke DefaultAudioSink.Builder internal); `ExoPlayer.Builder.setMediaSourceFactory` tetap (error ikutannya dari tipe renderersFactory yang gagal).
+- [x] Acak pintar nyata: import `ShuffleOrder` diperbaiki ke `androidx.media3.exoplayer.source.ShuffleOrder` (+`@UnstableApi` di SmartShuffleOrder & testnya); MediaController tidak punya `setShuffleOrder`, jadi PlayerController mengirim custom command trusted `COMMAND_SMART_SHUFFLE` dan service menerapkan `SmartShuffleOrder(artists)` + `shuffleModeEnabled=true` di ExoPlayer-nya (antrean tidak diacak ulang fisik, urutan putar menyebar artis sama).
+- [x] HomeFeed skeleton: import animation core hilang (rememberInfiniteTransition/animateFloat/infiniteRepeatable/tween/RepeatMode).
+- [x] NowPlaying label scrub: `RoundedRectangle(percent=50)` (kyant shapes tidak punya percent) → `Capsule()`.
+- [x] SettingsScreens: `outputDeviceLabel` @Composable dipanggil dari lambda `remember` → parameter `routeKey`, `remember(routeKey)` di dalam fungsi composable-nya.
+- [ ] Bukti: CI hijau pada commit fix ini (compile+unit test+lint zero warnings); verdict HP untuk acak pintar & presisi float tetap gate preview.

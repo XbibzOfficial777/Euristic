@@ -1,6 +1,6 @@
 package com.app.euristic.playback
 
-import androidx.media3.common.ShuffleOrder
+import androidx.media3.exoplayer.source.ShuffleOrder
 import kotlin.random.Random
 
 /**
@@ -9,6 +9,7 @@ import kotlin.random.Random
  * unit-tested; this class only adapts it to Media3's [ShuffleOrder].
  * "Acak biasa" keeps ExoPlayer's default shuffle order.
  */
+@androidx.media3.common.util.UnstableApi
 class SmartShuffleOrder(
     private val order: IntArray,
     private val seed: Long = System.nanoTime(),

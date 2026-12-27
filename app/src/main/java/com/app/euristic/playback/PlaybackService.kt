@@ -28,7 +28,6 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -301,13 +300,13 @@ class EuristicPlaybackService : MediaLibraryService() {
                     .getOrNull()
             }
         }
+        // Media3 1.8: float output is a DefaultRenderersFactory flag
+        // (there is no setAudioSinkFactory / DefaultAudioSink.Factory);
+        // the factory passes it to DefaultAudioSink.Builder internally.
         val renderersFactory = DefaultRenderersFactory(this)
-            .setAudioSinkFactory(
-                DefaultAudioSink.Factory(this)
-                    .setEnableFloatOutput(
-                        initialSettings?.playbackPrecision ==
-                            com.app.euristic.data.PlaybackPrecision.FLOAT32,
-                    ),
+            .setEnableAudioFloatOutput(
+                initialSettings?.playbackPrecision ==
+                    com.app.euristic.data.PlaybackPrecision.FLOAT32,
             )
         val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSource))
@@ -963,6 +962,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
             if (trusted) {
                 sessionCommands
+                    .add(SessionCommand(COMMAND_SMART_SHUFFLE, Bundle.EMPTY))
                     .add(SessionCommand(COMMAND_SLEEP_TIMER, Bundle.EMPTY))
                     .add(SessionCommand(COMMAND_REFRESH_LOCKSCREEN_LYRICS, Bundle.EMPTY))
             }
@@ -999,6 +999,24 @@ class EuristicPlaybackService : MediaLibraryService() {
                         SessionResult(SessionError.ERROR_INVALID_STATE)
                     } else {
                         exo.shuffleModeEnabled = !exo.shuffleModeEnabled
+                        saveQueueStateAsync(exo)
+                        refreshMediaButtons()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+                }
+                COMMAND_SMART_SHUFFLE -> {
+                    // MediaController has no setShuffleOrder; only the
+                    // service's ExoPlayer does. Apply the artist-spreading
+                    // order here and enable shuffle in the same step.
+                    val exo = player
+                    if (exo == null) {
+                        SessionResult(SessionError.ERROR_INVALID_STATE)
+                    } else {
+                        val artists = (0 until exo.mediaItemCount).map {
+                            SongMediaItem.toSong(exo.getMediaItemAt(it)).artist
+                        }
+                        exo.setShuffleOrder(SmartShuffleOrder(artists))
+                        exo.shuffleModeEnabled = true
                         saveQueueStateAsync(exo)
                         refreshMediaButtons()
                         SessionResult(SessionResult.RESULT_SUCCESS)
@@ -1324,6 +1342,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             COMMAND_CYCLE_REPEAT,
             COMMAND_TOGGLE_SHUFFLE,
         )
+        const val COMMAND_SMART_SHUFFLE = "com.app.euristic.SMART_SHUFFLE"
         const val COMMAND_SLEEP_TIMER = "com.app.euristic.SLEEP_TIMER"
         const val COMMAND_REFRESH_LOCKSCREEN_LYRICS = "com.app.euristic.REFRESH_LOCKSCREEN_LYRICS"
         private const val ROOT_ID = "root"

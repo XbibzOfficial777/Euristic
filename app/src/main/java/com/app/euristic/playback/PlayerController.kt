@@ -1391,6 +1391,9 @@ class PlayerController(
         }
     }
 
+    // Service class is @UnstableApi; referencing its command constant
+    // here is safe (same pattern as connect()).
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
     fun toggleShuffle() {
         withPlayer { player ->
             val enabling = !player.shuffleModeEnabled
@@ -1399,14 +1402,23 @@ class PlayerController(
                 com.app.euristic.data.ShuffleOrderMode.SMART
             ) {
                 // Acak pintar: same-artist songs spread apart.
-                val artists = (0 until player.mediaItemCount).map {
-                    SongMediaItem.toSong(player.getMediaItemAt(it)).artist
-                }
-                player.setShuffleOrder(SmartShuffleOrder(artists))
+                // MediaController cannot set a ShuffleOrder, so the
+                // service applies SmartShuffleOrder on its ExoPlayer and
+                // enables shuffle there; the listener refreshes state
+                // when the mode change lands. No local refresh/save here:
+                // both would read the pre-command (shuffle off) state.
+                player.sendCustomCommand(
+                    SessionCommand(
+                        EuristicPlaybackService.COMMAND_SMART_SHUFFLE,
+                        Bundle.EMPTY,
+                    ),
+                    Bundle.EMPTY,
+                )
+            } else {
+                player.shuffleModeEnabled = enabling
+                refresh(player)
+                saveQueueState(player, force = true)
             }
-            player.shuffleModeEnabled = enabling
-            refresh(player)
-            saveQueueState(player, force = true)
         }
     }
 

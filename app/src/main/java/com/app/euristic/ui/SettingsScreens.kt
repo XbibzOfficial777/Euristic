@@ -929,9 +929,10 @@ fun SettingsScreen(
         item {
             val playerState by vm.playerState.collectAsStateWithLifecycle()
             val context = LocalContext.current
-            val outputLabel = remember(playerState.outputRouteLabel) {
-                outputDeviceLabel(context)
-            }
+            val outputLabel = outputDeviceLabel(
+                context,
+                routeKey = playerState.outputRouteLabel,
+            )
             val formatLine = playerState.streamQualityLabel.ifBlank {
                 stringResource(R.string.pb_no_song_format)
             }
@@ -1749,8 +1750,12 @@ fun AboutScreen(
 
 /** Real current output device kind for "Sekarang lewat". */
 @Composable
-private fun outputDeviceLabel(context: android.content.Context): String {
-    val kind = remember {
+private fun outputDeviceLabel(
+    context: android.content.Context,
+    routeKey: String,
+): String {
+    // Re-probe the output device when the route label changes.
+    val kind = remember(routeKey) {
         runCatching {
             val am = context.getSystemService(android.media.AudioManager::class.java)
             val devices = am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)

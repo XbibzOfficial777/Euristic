@@ -886,7 +886,7 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
                         formatDuration((sliderPosition * duration).toLong()),
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
-                        modifier = Modifier.clip(RoundedRectangle(percent = 50))
+                        modifier = Modifier.clip(Capsule())
                             .background(Color.Black.copy(alpha = 0.55f))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                             .testTag("np_scrub_time"),
