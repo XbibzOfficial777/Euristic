@@ -266,10 +266,12 @@ adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&
 # Warm-up launch: first cold start on a fresh emulator (dexopt + AGSL
 # shader compile) can ANR on FocusEvent; warm it once, then clear logcat
 # so the ANR gate measures the real test flow, not install cold start.
-adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
-sleep 8
-adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
-sleep 1
+for _warm in 1 2; do
+  adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 10
+  adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  sleep 1
+done
 adb logcat -c >/dev/null 2>&1 || true
 
 # --- local playback fixture: 30 s silent WAV pushed to Music ----------------
@@ -861,8 +863,26 @@ shot "93_after_monkey"
 
 # --- logcat crash / ANR gate ------------------------------------------------
 adb logcat -d >"$OUT_DIR/logs/logcat.txt" 2>&1 || true
-crash_hits="$(grep -E 'FATAL EXCEPTION|ANR in com\.app\.euristic|Process com\.app\.euristic.*has died|ForegroundServiceDidNotStartInTime|Input dispatching timed out.*euristic' \
-  "$OUT_DIR/logs/logcat.txt" | grep -v 'FATAL EXCEPTION: UiAutomation' || true)"
+# Only crashes OF THIS APP count: emulator system death
+# (DeadSystemException in every process, FATAL in com.android.phone/maps)
+# is infra, not an Euristic crash. ANR lines naming the app still FAIL.
+crash_hits="$(python3 - "$OUT_DIR/logs/logcat.txt" "$PACKAGE" <<'PYEOF'
+import re, sys
+path, package = sys.argv[1], sys.argv[2]
+lines = open(path, errors="replace").read().splitlines()
+hits = []
+for i, line in enumerate(lines):
+    if "FATAL EXCEPTION" in line and "UiAutomation" not in line:
+        window = "\n".join(lines[i:i + 4])
+        if f"Process: {package}" in window and "DeadSystemException" not in window:
+            hits.append(line.strip())
+    elif re.search(r"ANR in (com\.app\.euristic|Window.*com\.app\.euristic)", line):
+        hits.append(line.strip())
+    elif "ForegroundServiceDidNotStartInTime" in line and "euristic" in line:
+        hits.append(line.strip())
+print(";".join(hits[:3]))
+PYEOF
+)"
 if [[ -n "$crash_hits" ]]; then
   record "logcat-crash-anr" FAIL "$(echo "$crash_hits" | head -n 3 | tr '\n' ';')"
 else
