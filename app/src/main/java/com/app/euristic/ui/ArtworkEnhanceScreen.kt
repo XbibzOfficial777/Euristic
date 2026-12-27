@@ -182,7 +182,7 @@ fun ArtworkEnhanceScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     context, asset,
                                     wifiOnly = settings.cacheWifiOnly,
                                     dataSaver = settings.dataSaver,
-                                , onProgress = { value -> progress = progress + (asset.id to value) })
+                                onProgress = { value -> progress = progress + (asset.id to value) })
                                 progress = progress - asset.id
                                 status = if (outcome.isSuccess) {
                                     asset.name
