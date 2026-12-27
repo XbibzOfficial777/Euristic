@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo.png" alt="Euristic logo" width="160"></p>
+<p align="center"><img src="assets/logo.png" alt="Euristic logo" width="160"></p>
 
 # Euristic
 
