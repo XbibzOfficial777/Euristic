@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -725,6 +726,7 @@ fun SettingsScreen(
         item {
             val attempts by InnerTube.streamAttempts.collectAsStateWithLifecycle()
             val context = LocalContext.current
+            val localeTag = LocalConfiguration.current.locales[0].toLanguageTag()
             var copied by remember { mutableStateOf(false) }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
@@ -737,7 +739,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     stringResource(R.string.diagnostics_locale) + ": " +
-                        java.util.Locale.getDefault().toLanguageTag() +
+                        localeTag +
                         " / " + settings.languageTag.ifBlank { "system" } +
                         " / v" + BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.bodySmall,
@@ -757,7 +759,7 @@ fun SettingsScreen(
                     onClick = {
                         val text = buildString {
                             appendLine("Euristic " + BuildConfig.VERSION_NAME + " diagnostics")
-                            appendLine("locale=" + java.util.Locale.getDefault().toLanguageTag() +
+                            appendLine("locale=" + localeTag +
                                 " setting=" + settings.languageTag.ifBlank { "system" })
                             attempts.forEach { appendLine(it.toLine()) }
                         }
