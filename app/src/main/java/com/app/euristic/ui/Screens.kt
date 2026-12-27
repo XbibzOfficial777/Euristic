@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -70,6 +71,10 @@ import com.app.euristic.data.ListeningStats
 import java.time.LocalDate
 import java.time.ZoneId
 import com.app.euristic.R
+import compose.icons.SimpleIcons
+import compose.icons.simpleicons.Applemusic
+import compose.icons.simpleicons.Spotify
+import compose.icons.simpleicons.Youtubemusic
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.kyant.shapes.Capsule
@@ -931,12 +936,17 @@ fun LibraryScreen(
                 Column(Modifier.weight(1f)) {
                     Text(playlist.name, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        PlaylistSourceBadge(playlist.origin)
+                    }
                 }
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -966,6 +976,30 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreate = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+/** Source mark for imported playlists (YT Music/Spotify/Apple Music). */
+@Composable
+fun PlaylistSourceBadge(origin: String) {
+    val (icon, label, tint) = when (origin.uppercase()) {
+        "YOUTUBE_MUSIC", "YOUTUBE", "YTMUSIC" ->
+            Triple(SimpleIcons.Youtubemusic, "YouTube Music", Color(0xFFFF0000))
+        "SPOTIFY" -> Triple(SimpleIcons.Spotify, "Spotify", Color(0xFF1DB954))
+        "APPLE_MUSIC", "APPLE" -> Triple(SimpleIcons.Applemusic, "Apple Music", Color(0xFFFA243C))
+        else -> return
+    }
+    Spacer(Modifier.width(8.dp))
+    Row(
+        Modifier.clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag("playlist_source_${origin.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 
