@@ -125,7 +125,6 @@
     <string name="account_not_connected">Not connected</string>
     <string name="account_connect">Connect</string>
     <string name="account_disconnect">Disconnect</string>
-    <string name="account_note">Login is detected from the session inside Euristic. Android does not allow apps to read another app\'s login.</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_enable">Enable equalizer</string>
     <string name="eq_preset">Preset</string>
@@ -524,4 +523,8 @@
     <string name="percent_value">%1$d%%</string>
     <string name="error_stream_login">YouTube Music asked for sign-in before streaming this song. Sign in under Settings → Music sources, or try again.</string>
     <string name="error_stream_unplayable">This song is not available for streaming right now.</string>
+    <string name="sec_account_euristic">Euristic account</string>
+    <string name="backup_now">Back up now</string>
+    <string name="restore_from_account">Restore from backup</string>
+    <string name="settings_search_hint">Search settings</string>
 </resources>

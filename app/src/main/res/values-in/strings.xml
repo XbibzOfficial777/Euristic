@@ -124,7 +124,6 @@
     <string name="account_not_connected">Belum terhubung</string>
     <string name="account_connect">Hubungkan</string>
     <string name="account_disconnect">Putuskan</string>
-    <string name="account_note">Login terdeteksi dari sesi di dalam Euristic. Android tidak mengizinkan app membaca login app lain.</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_enable">Aktifkan equalizer</string>
     <string name="eq_preset">Preset</string>
@@ -518,4 +517,8 @@
     <string name="percent_value">%1$d%%</string>
     <string name="error_stream_login">YouTube Music meminta login sebelum memutar lagu ini. Masuk di Pengaturan → Asal musik, atau coba lagi.</string>
     <string name="error_stream_unplayable">Lagu ini tidak tersedia untuk di-stream saat ini.</string>
+    <string name="sec_account_euristic">Akun Euristic</string>
+    <string name="backup_now">Cadangkan sekarang</string>
+    <string name="restore_from_account">Pulihkan dari cadangan</string>
+    <string name="settings_search_hint">Cari di pengaturan</string>
 </resources>

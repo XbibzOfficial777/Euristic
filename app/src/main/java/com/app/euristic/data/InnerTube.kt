@@ -452,6 +452,9 @@ class InnerTube(
         if (excludedClients.isEmpty()) {
             cachedStream(videoId, maxBitrateBps, wantVideo)?.let { return it }
         }
+        // Harvest visitorData (cached) so player contexts carry it; bare
+        // contexts are bot-gated more aggressively.
+        runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
         for (client in PLAYER_CLIENTS) {
             if (client.name in excludedClients) continue
@@ -524,7 +527,7 @@ class InnerTube(
     private suspend fun playerResponse(videoId: String, client: PlayerClient): JSONObject {
         val extra = JSONObject()
         client.extra.forEach { (k, v) -> extra.put(k, v) }
-        val body = context(client.name, client.version, extra, includeVisitor = false)
+        val body = context(client.name, client.version, extra, includeVisitor = true)
             .put("videoId", videoId)
             .put("racyCheckOk", true)
             .put("contentCheckOk", true)
@@ -533,8 +536,8 @@ class InnerTube(
             body = body,
             clientName = client.name,
             clientVersion = client.version,
-            host = "www.youtube.com",
-            authenticated = false,
+            host = client.host,
+            authenticated = client.authenticated,
             userAgent = client.userAgent,
         )
     }
@@ -666,6 +669,9 @@ class InnerTube(
         val version: String,
         val userAgent: String,
         val extra: Map<String, Any>,
+        /** Signed-in WEB_REMIX fallback: carries the user's own cookie. */
+        val authenticated: Boolean = false,
+        val host: String = "www.youtube.com",
     )
 
     companion object {
@@ -721,6 +727,17 @@ class InnerTube(
                     "osName" to "Android",
                     "osVersion" to "14",
                 ),
+            ),
+            PlayerClient(
+                // Last resort when the user is signed in: their own
+                // WEB_REMIX session. Only plain-URL formats are accepted,
+                // ciphered ones are skipped like everywhere else.
+                name = "WEB_REMIX",
+                version = WEB_REMIX_FALLBACK_VERSION,
+                userAgent = WEB_USER_AGENT,
+                extra = emptyMap(),
+                authenticated = true,
+                host = "music.youtube.com",
             ),
             PlayerClient(
                 name = "ANDROID",

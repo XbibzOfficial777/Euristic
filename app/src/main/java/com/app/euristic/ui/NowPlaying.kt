@@ -174,11 +174,6 @@ fun NowPlayingScreen(
         duration > 0 -> position.toFloat() / duration
         else -> 0f
     }
-    val artworkScale by animateFloatAsState(
-        targetValue = if (state.isPlaying && !settings.reduceMotion) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 220f),
-        label = "artworkScale",
-    )
     val currentLyric = remember(lyrics, position) {
         lyrics?.lines?.lastOrNull { it.startMs <= position }?.text.orEmpty()
     }
@@ -186,12 +181,26 @@ fun NowPlayingScreen(
     val metered = remember(song.id) { context.isMeteredNetwork() }
     val videoAvailable = settings.videoEnabled && !metered
 
+    // Full-bleed artwork background with a dark gradient (video reference);
+    // controls sit in the lower half over it.
+    Box(Modifier.fillMaxSize().testTag("now_playing")) {
+        Artwork(song, Modifier.fillMaxSize(), corner = 0)
+        Box(
+            Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.25f),
+                    0.45f to Color.Black.copy(alpha = 0.45f),
+                    1f to Color.Black.copy(alpha = 0.88f),
+                ),
+            ),
+        )
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides Color.White,
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 24.dp, vertical = 12.dp)
-            .testTag("now_playing"),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("np_close")) {
@@ -283,12 +292,7 @@ fun NowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box {
-                        Artwork(
-                            song,
-                            Modifier.fillMaxWidth(0.92f).aspectRatio(1f).scale(artworkScale),
-                            corner = 30,
-                        )
+                    Box(Modifier.fillMaxSize()) {
                         if (settings.lyricsOnCover && currentLyric.isNotBlank()) {
                             Text(
                                 currentLyric,
@@ -519,6 +523,10 @@ fun NowPlayingScreen(
                 }
             }
         }
+    }
+
+    }
+    }
     }
 
     if (showQueue) {

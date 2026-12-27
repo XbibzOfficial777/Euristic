@@ -276,6 +276,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "streak" -> { goTab(0); fixtureStreak = true }
                     "search" -> route = Route.Search()
                     "settings", "language" -> route = Route.Settings
+                    "sources-connected" -> {
+                        // KVM fixture: connected Asal musik rows with a real
+                        // profile photo (fixture name/avatar only).
+                        vm.secureStore.put("ytm_cookie_name", "Xbibz Official")
+                        vm.secureStore.put(
+                            "ytm_cookie_avatar",
+                            "https://github.com/XbibzOfficial777.png",
+                        )
+                        vm.secureStore.put("spotify_cookie_name", "Xbibz Official")
+                        vm.secureStore.put(
+                            "spotify_cookie_avatar",
+                            "https://github.com/XbibzOfficial777.png",
+                        )
+                        route = Route.Settings
+                    }
                     "cache" -> route = Route.Feature(SettingsEntry.CACHE)
                     "eq", "equalizer" -> route = Route.Feature(SettingsEntry.EQUALIZER)
                     "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)

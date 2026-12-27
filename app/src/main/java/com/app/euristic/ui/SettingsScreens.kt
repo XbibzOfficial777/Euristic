@@ -234,6 +234,19 @@ fun SourceRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        if (avatarUrl.isBlank() && accountName.isNotBlank()) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceBright),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    accountName.first().uppercase(),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         if (avatarUrl.isNotBlank()) {
             coil3.compose.AsyncImage(
                 model = avatarUrl,
@@ -341,6 +354,61 @@ fun SettingsScreen(
             }
         }
         if (section == null) {
+            item { SettingsSectionTitle(stringResource(R.string.sec_account_euristic), "section_account") }
+            item {
+                val accountName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onNavigate(SettingsEntry.ACCOUNTS) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("settings_account_profile"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape)
+                                .background(Color(0xFFFF453A)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                accountName.firstOrNull()?.uppercase() ?: "E",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                accountName.ifBlank { stringResource(R.string.app_name) },
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                stringResource(R.string.sec_account_euristic),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    SettingsDivider()
+                    SettingsIndexGroup(
+                        listOf(
+                            SettingsIndexEntry(
+                                LucideIcons.Database, R.string.backup_now, "settings_backup_now",
+                            ) { exportLauncher.launch("euristic-backup.json") },
+                            SettingsIndexEntry(
+                                LucideIcons.Database, R.string.restore_from_account, "settings_restore",
+                            ) { importLauncher.launch(arrayOf("application/json")) },
+                        ),
+                    )
+                }
+            }
             item {
                 SettingsIndexGroup(
                     listOf(
@@ -644,6 +712,9 @@ fun SettingsScreen(
             val ytmName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
             val ytmAvatar = remember { vm.secureStore.get("ytm_cookie_avatar").orEmpty() }
             val spotifyName = remember { vm.secureStore.get("spotify_cookie_name").orEmpty() }
+            val spotifyAvatar = remember { vm.secureStore.get("spotify_cookie_avatar").orEmpty() }
+            val appleName = remember { vm.secureStore.get("apple_cookie_name").orEmpty() }
+            val appleAvatar = remember { vm.secureStore.get("apple_cookie_avatar").orEmpty() }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer),
@@ -670,6 +741,7 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.source_spotify_subtitle),
                     testTag = "source_spotify",
                     brandIcon = SimpleIcons.Spotify, brandColor = Color(0xFF1DB954),
+                    avatarUrl = spotifyAvatar,
                     accountName = spotifyName,
                     showConnect = true,
                 ) {
@@ -685,8 +757,16 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.source_apple_subtitle),
                     testTag = "source_apple",
                     brandIcon = SimpleIcons.Applemusic, brandColor = Color(0xFFFA243C),
+                    avatarUrl = appleAvatar,
+                    accountName = appleName,
                     showConnect = true,
-                ) { onConnectService(com.app.euristic.auth.MusicService.APPLE_MUSIC) }
+                ) {
+                    if (appleName.isBlank()) {
+                        onConnectService(com.app.euristic.auth.MusicService.APPLE_MUSIC)
+                    } else {
+                        onNavigate(SettingsEntry.ACCOUNTS)
+                    }
+                }
             }
         }
 

@@ -1,6 +1,7 @@
 package com.app.euristic.ui
 
 import android.webkit.WebView
+import androidx.core.net.toUri
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -148,9 +149,28 @@ fun AccountsImportScreen(
     val importer = remember(vm) { PlaylistImporter(vm.innerTube) }
 
     fun verify(service: MusicService) {
+        if (service == MusicService.SPOTIFY) {
+            scope.launch {
+                // Real profile photo + name from the user's own session.
+                val profile = com.app.euristic.auth.SpotifyProfile.fetch(
+                    vm.secureStore.get(service.secureKey),
+                )
+                val ok = profile != null || AccountSessions.hasSession(
+                    service, vm.secureStore.get(service.secureKey),
+                )
+                verified = verified + (service to ok)
+                if (!profile?.name.isNullOrBlank()) {
+                    accountNames = accountNames + (service to profile.name)
+                }
+                AccountState.recordVerification(
+                    vm.secureStore, service, ok,
+                    accountName = profile?.name, avatarUrl = profile?.avatarUrl,
+                )
+                statusVersion++
+            }
+            return
+        }
         if (service != MusicService.YOUTUBE_MUSIC) {
-            // Spotify/Apple: session-cookie presence only; no token is read
-            // and no private API is called with the user's cookie.
             val ok = AccountSessions.hasSession(
                 service, vm.secureStore.get(service.secureKey),
             )
@@ -159,17 +179,20 @@ fun AccountsImportScreen(
             return
         }
         scope.launch {
-            // Live check against the WEB_REMIX library/account endpoints.
-            val name = runCatching { vm.innerTube.accountName() }.getOrNull()
+            // Live account check: name + real profile photo from the session.
+            val account = runCatching { vm.innerTube.account() }.getOrNull()
             val libraryOk = runCatching {
                 vm.innerTube.browse("FEmusic_library_landing").isNotEmpty()
             }.getOrDefault(false)
-            val ok = !name.isNullOrBlank() || libraryOk
+            val ok = account != null || libraryOk
             verified = verified + (service to ok)
-            if (!name.isNullOrBlank()) {
-                accountNames = accountNames + (service to name)
+            if (!account?.name.isNullOrBlank()) {
+                accountNames = accountNames + (service to account.name)
             }
-            AccountState.recordVerification(vm.secureStore, service, ok, accountName = name)
+            AccountState.recordVerification(
+                vm.secureStore, service, ok,
+                accountName = account?.name, avatarUrl = account?.avatarUrl,
+            )
             statusVersion++
         }
     }
@@ -235,7 +258,6 @@ fun AccountsImportScreen(
         testTag = "accounts_import_screen",
         onBack = onBack,
     ) {
-        BodyText(stringResource(R.string.account_note))
         MusicService.entries.forEach { service ->
             val status = remember(statusVersion, verified) {
                 AccountSessions.status(vm.secureStore, service, verified[service])
@@ -546,7 +568,7 @@ private fun LoginDialog(
                             onPageFinished = { url ->
                                 loading = false
                                 currentHost = runCatching {
-                                    android.net.Uri.parse(url).host.orEmpty()
+                                    url.toUri().host.orEmpty()
                                 }.getOrDefault("")
                                 android.util.Log.i(
                                     "EuristicLogin",

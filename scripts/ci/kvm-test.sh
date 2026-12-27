@@ -467,6 +467,23 @@ run_locale() {
     done
     adb logcat -d -s EuristicLogin >"$OUT_DIR/logs/direct-login-logcat.txt" 2>&1 || true
   fi
+  if [ "$locale" = "id-ID" ]; then
+    # Asal musik connected state: name + profile photo + chevron, and
+    # Spotify/Apple white Sambungkan pill when not connected (settings
+    # index screenshot above covers not-connected; this seeds connected).
+    adb shell am start -a android.intent.action.VIEW \
+      -d "euristic://fixture/sources-connected" -n "$ACTIVITY" >/dev/null 2>&1 || true
+    sleep 3
+    swipe_rel 0.5 0.75 0.5 0.3 400
+    sleep 1
+    shot "${tag}_35k_sources_connected"
+    SRC_DUMP="$(dump_ui "${tag}_35k_sources_connected")"
+    if grep -q "Xbibz Official" "$SRC_DUMP"; then
+      record "sources-connected-avatar" PASS "connected rows show account name (photo in screenshot)"
+    else
+      record "sources-connected-avatar" WARN "account name not in dump (see screenshot)"
+    fi
+  fi
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'

@@ -124,7 +124,6 @@
     <string name="account_not_connected">未连接</string>
     <string name="account_connect">连接</string>
     <string name="account_disconnect">断开连接</string>
-    <string name="account_note">登录状态来自 Euristic 内部会话。Android 不允许应用读取其他应用的登录状态。</string>
     <string name="eq_title">均衡器</string>
     <string name="eq_enable">启用均衡器</string>
     <string name="eq_preset">预设</string>
@@ -518,4 +517,8 @@
     <string name="percent_value">%1$d%%</string>
     <string name="error_stream_login">YouTube Music 要求先登录才能播放这首歌。请在“设置 → 音乐来源”中登录，或重试。</string>
     <string name="error_stream_unplayable">这首歌暂时无法串流播放。</string>
+    <string name="sec_account_euristic">Euristic 账户</string>
+    <string name="backup_now">立即备份</string>
+    <string name="restore_from_account">从备份恢复</string>
+    <string name="settings_search_hint">搜索设置</string>
 </resources>
