@@ -17,7 +17,7 @@ class SplashIntroTest {
         assertEquals(1f, frame.emblemAlpha, 0.001f)
         assertTrue("scene floor visible", frame.sceneAlpha in 0.25f..0.45f)
         assertTrue("aura floor visible", frame.auraAlpha > 0.15f)
-        assertEquals(0f, frame.haloAlpha, 0.001f)
+        assertTrue("halo floor visible", frame.haloAlpha in 0.05f..0.2f)
         assertEquals(0f, frame.particleAlpha, 0.001f)
         assertEquals(0f, frame.loadingAlpha, 0.001f)
         assertEquals(0f, frame.progressFill, 0.001f)
@@ -36,7 +36,7 @@ class SplashIntroTest {
         assertEquals(1f, frame.progressFill, 0.001f)
         assertEquals(0f, frame.loadingAlpha, 0.001f)
         assertEquals(0f, frame.particleAlpha, 0.001f)
-        assertEquals(0f, frame.haloAlpha, 0.001f)
+        assertTrue("halo floor visible", frame.haloAlpha in 0.05f..0.2f)
         // Play rests at the reference -2 degrees, scale settled, sheen done:
         // nothing is mid-bounce when Beranda is revealed.
         assertEquals(-2f, frame.playRotationDeg, 0.001f)
