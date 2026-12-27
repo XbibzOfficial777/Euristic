@@ -115,7 +115,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var lastLyricsSongId: String = ""
 
     init {
-        player.connect()
+        // Defer service connect + network/MediaStore loads past first frame:
+        // doing them in init blocks the main thread on cold start (ANR
+        // FocusEvent on slow devices/emulators).
+        viewModelScope.launch {
+            delay(600)
+            player.connect()
+            loadHome()
+            loadLocal()
+        }
         viewModelScope.launch {
             while (true) {
                 player.tick()
@@ -134,8 +142,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        loadHome()
-        loadLocal()
     }
 
     fun loadHome() {
