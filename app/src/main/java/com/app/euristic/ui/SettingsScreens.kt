@@ -53,8 +53,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -340,14 +342,30 @@ fun SettingsScreen(
     val indexListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
     // KVM fixtures: land on the playback band the screenshot must show.
+    // Item map (header=0): 1 quality card, 2 custom quality, 3 note,
+    // 4 playing, 5 output (precision dropdown + USB toggle), 6 note,
+    // 7 start, 8 stop, 9 speed/download. The list state survives fixture
+    // deep links, so EVERY band fixture must scroll: 31d used to inherit
+    // 31c's bottom scroll and its auto-opened menu rendered off-screen.
     androidx.compose.runtime.LaunchedEffect(fixture) {
         val target = when (fixture) {
-            "settings-playback-bottom" -> 8
-            "settings-toggle-on", "settings-toggle-off" -> 5
+            "settings-playback" -> 0
+            "settings-quality" -> 2
+            "settings-between" -> 4
+            "settings-dropdown", "settings-toggle-on", "settings-toggle-off" -> 5
+            "settings-playback-bottom" -> 9
             else -> null
         }
         if (target != null) {
-            val _ = runCatching { sectionListState.scrollToItem(target) }
+            val _ = runCatching {
+                if (fixture == "settings-playback-bottom") {
+                    // Align the END of the last item (download quality
+                    // etc.) above the navbar, not its top at the fold.
+                    sectionListState.scrollToItem(target, Int.MAX_VALUE)
+                } else {
+                    sectionListState.scrollToItem(target)
+                }
+            }
         }
     }
 
@@ -699,16 +717,29 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             QualityBars(level = index, active = active)
-                            Text(
-                                stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) {
-                                    androidx.compose.ui.text.font.FontWeight.Bold
-                                } else {
-                                    androidx.compose.ui.text.font.FontWeight.Normal
-                                },
-                                maxLines = 1, softWrap = false,
-                            )
+                            // 5 tiles on a phone: labelLarge 1-line clipped
+                            // "Automatic"/"Data saver" (API29 screenshot).
+                            // 11sp + up to 2 centered lines in a fixed-height
+                            // slot keeps every tile the same height.
+                            Box(
+                                Modifier.height(28.dp).padding(horizontal = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                    ),
+                                    fontWeight = if (active) {
+                                        androidx.compose.ui.text.font.FontWeight.Bold
+                                    } else {
+                                        androidx.compose.ui.text.font.FontWeight.Normal
+                                    },
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }

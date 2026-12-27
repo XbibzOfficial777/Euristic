@@ -77,6 +77,7 @@ DEADLINE_EPOCH=$((START_EPOCH + KVM_BUDGET_MINUTES * 60))
 SCREEN_SIZE_CACHE=""
 SHOT_FAIL_STREAK=0
 BUDGET_SKIP_RECORDED=0
+EMULATOR_RECOVERY_TRIED=0
 
 # Bounded adb: default 20 s per call, adb_t <secs> for install/push/
 # monkey/logcat. Without this a single hung screencap or uiautomator
@@ -156,6 +157,20 @@ shot() { # name
   done
   SHOT_FAIL_STREAK=$((SHOT_FAIL_STREAK + 1))
   record "screenshot:$name" WARN "screencap invalid after $attempts attempt(s), ${bytes}B (streak=$SHOT_FAIL_STREAK)"
+  # Repeated 0-byte screencaps are how a dead emulator presents
+  # (API35 tail 52182170807). One reconnect attempt; only when the
+  # emulator is provably unreachable, never to mask an app failure.
+  if [[ "$SHOT_FAIL_STREAK" -ge 2 ]] && recover_emulator_once "screenshot:$name"; then
+    adb_t 12 exec-out screencap -p >"$file" 2>/dev/null || true
+    bytes="$(stat -c%s "$file" 2>/dev/null || echo 0)"
+    if [[ "$bytes" -gt 4096 ]] && python3 -c \
+        "import sys; sys.exit(0 if open(sys.argv[1],'rb').read(8)==b'\\x89PNG\\r\\n\\x1a\\n' else 1)" \
+        "$file" 2>/dev/null; then
+      SHOT_FAIL_STREAK=0
+      record "screenshot:$name" PASS "$file ${bytes}B after emulator recovery"
+      return 0
+    fi
+  fi
   return 1
 }
 
@@ -396,6 +411,70 @@ launch_app() {
   sleep 2
 }
 
+# emulator_alive: adb transport up AND Android finished booting. This
+# distinguishes "emulator died" (infra: get-state != device, 0-byte
+# screencaps, empty logcat, process gone) from "app crashed" (emulator
+# answers fine, pidof empty) -- only the former may be recovered, and
+# the recovery is recorded as WARN so it stays visible in checks.tsv.
+emulator_alive() {
+  [[ "$(adb_t 8 get-state 2>/dev/null | tr -d '\r')" == "device" ]] || return 1
+  [[ "$(adb_t 8 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]
+}
+
+# recover_emulator_once <context>: ONE reconnect + wait-for-boot
+# attempt per run. Returns 0 only if the emulator was unreachable and
+# came back; 1 if it was alive all along (real app failure, caller
+# records FAIL as before), already tried, or stayed dead (FAIL here).
+recover_emulator_once() {
+  [[ "$EMULATOR_RECOVERY_TRIED" == "1" ]] && return 1
+  emulator_alive && return 1
+  EMULATOR_RECOVERY_TRIED=1
+  record "emulator-recovery" WARN \
+    "emulator unreachable at $1 (get-state/boot_completed); one reconnect attempt (infra)"
+  adb_t 15 reconnect >/dev/null 2>&1 || true
+  adb_t 120 wait-for-device >/dev/null 2>&1 || true
+  local waited=0
+  while [[ "$waited" -lt 120 ]] && ! emulator_alive; do
+    sleep 5
+    waited=$((waited + 5))
+  done
+  if emulator_alive; then
+    SCREEN_SIZE_CACHE=""
+    screen_size >/dev/null
+    launch_app
+    record "emulator-recovery" WARN \
+      "emulator back after reconnect at $1; app relaunched, earlier records stand"
+    return 0
+  fi
+  record "emulator-dead" FAIL \
+    "emulator unreachable at $1 and did not recover (infra); remaining checks cannot pass"
+  return 1
+}
+
+# list_gallery_images: every Euristic image the gallery knows about,
+# one path per line. MediaStore query first (API 29 scoped storage:
+# RELATIVE_PATH=Pictures/Euristic rows are the truth even while shell
+# ls of the FUSE path races indexing), then filesystem globs across
+# Pictures/DCIM/Download. Callers diff before/after an export and
+# verify size + magic on the pulled file, so a stale file can never
+# pass as a fresh export.
+list_gallery_images() {
+  adb_t 15 shell content query \
+    --uri content://media/external/images/media \
+    --projection _data:_size --sort "'_id DESC'" 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*_data=\([^,]*\), _size=.*/\1/p' \
+    | grep -i 'euristic' || true
+  adb shell 'ls -t /sdcard/Pictures/Euristic/* /sdcard/DCIM/Euristic/* /sdcard/Download/Euristic/* /sdcard/Pictures/euristic_* /sdcard/DCIM/euristic_* /sdcard/Download/euristic_* 2>/dev/null' \
+    | tr -d '\r' || true
+}
+
+# remote_file_size <path>: bytes via toybox stat, 0 when unreadable.
+remote_file_size() {
+  local size
+  size="$(adb_t 10 shell stat -c %s "$1" 2>/dev/null | tr -d '\r')"
+  [[ "$size" =~ ^[0-9]+$ ]] && echo "$size" || echo 0
+}
+
 # dump_match_onscreen <dump> <regex>: a matching node whose center is
 # inside the display (so the screenshot actually shows the target, not
 # just a below-the-fold node in a scrollable Column's semantics tree).
@@ -506,8 +585,19 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
     attempt=$((attempt + 1))
   done
   if ! app_alive; then
-    record "process:$name" FAIL "process died on screen $name"
-    launch_app
+    # Process gone + emulator provably unreachable = infra death, not
+    # an app crash: recover once and say so. Emulator answering means
+    # the app really died and the FAIL stands.
+    if recover_emulator_once "process:$name"; then
+      record "process:$name" WARN \
+        "process gone because the emulator died on screen $name; recovered + relaunched (infra)"
+    elif emulator_alive; then
+      record "process:$name" FAIL "process died on screen $name"
+      launch_app
+    else
+      record "process:$name" FAIL \
+        "process died on screen $name and emulator is unreachable (infra, see emulator-dead)"
+    fi
   fi
 }
 
@@ -854,14 +944,19 @@ run_locale() {
   if [[ "$depth" == "full" ]]; then
     fixture_screen "${tag}_31b_settings_playback_top" "settings-playback" \
       'settings_quality_card|Kualitas|Quality|音质' 0 notap
+    # Bottom band must actually show Download quality above the navbar
+    # (31c used to stop at the stop-group with the last item cut off).
     fixture_screen "${tag}_31c_settings_playback_bottom" "settings-playback-bottom" \
-      'section_stop|Musik berhenti|Music stops|音乐停止' 0 notap
+      'settings_download_quality|Download quality|Kualitas unduhan' 0 notap
+    # Dropdown proof = menu resource-id or an option BODY that only
+    # exists inside the open glass menu (the row label alone also
+    # matches with the menu closed/off-screen, as 31d did on API29).
     fixture_screen "${tag}_31d_settings_dropdown" "settings-dropdown" \
-      'settings_precision_menu|32-bit float' 0 notap
+      'settings_precision_menu|Standard, most power-efficient|Standar, paling hemat daya' 0 notap
     fixture_screen "${tag}_31e_settings_between" "settings-between" \
       'between_sheet|Di antara lagu|Between songs|歌曲之间' 0 notap
     fixture_screen "${tag}_31f_settings_quality_wifi" "settings-quality" \
-      'settings_quality_wifi_menu|Hemat data|Data saver|省流量' 0 notap
+      'settings_quality_wifi_menu|About 50 kbps|Sekitar 50 kbps' 0 notap
     fixture_screen "${tag}_31g_settings_toggle_on" "settings-toggle-on" \
       'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
     fixture_screen "${tag}_31h_settings_toggle_off" "settings-toggle-off" \
@@ -1479,6 +1574,9 @@ if budget_guard exports 540; then
 # --- poster export fixture: verify produced image file ---------------------
 fixture_screen "80_poster_export" "poster-export" \
   'poster_screen|poster_canvas|Editor poster|Poster editor|海报编辑器'
+# Snapshot existing gallery images BEFORE exporting: only a NEW file
+# counts (a stale export from an earlier phase must not pass).
+poster_before="$(list_gallery_images | sort -u)"
 # Actually export: poster_save is at the bottom of the editor scroll
 # column, so scroll until it is on screen, then tap it.
 poster_saved=0
@@ -1496,7 +1594,31 @@ else
 fi
 sleep 2
 shot "80b_poster_exported"
-poster_remote="$(adb shell 'ls -t /sdcard/Pictures/Euristic/* /sdcard/DCIM/Euristic/* 2>/dev/null | head -n 1' | tr -d '\r' || true)"
+# Wait for the NEW gallery file instead of one ls after a fixed 2 s:
+# render + PNG compress + MediaStore publish on the API29 emulator
+# takes longer than that, and scoped-storage visibility lags too --
+# run 52182170807 FAILed here while EuristicExport proved the image
+# was saved and later exports landed. Poll MediaStore + Pictures/
+# DCIM/Download (list_gallery_images) up to 60 s for a new >10 KB
+# file; size + magic + dimensions are still verified on the pull.
+poster_remote=""
+poster_waited=0
+while [[ "$poster_waited" -lt 60 ]]; do
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    if ! grep -qxF "$candidate" <<<"$poster_before" \
+        && [[ "$(remote_file_size "$candidate")" -gt 10000 ]]; then
+      poster_remote="$candidate"
+      break
+    fi
+  done <<<"$(list_gallery_images | sort -u)"
+  [[ -n "$poster_remote" ]] && break
+  adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 || break
+  sleep 3
+  poster_waited=$((poster_waited + 3))
+done
+adb_t 15 logcat -d -s EuristicExport \
+  >"$OUT_DIR/logs/poster-export-logcat.txt" 2>&1 || true
 if [[ -n "$poster_remote" ]]; then
   adb_t 60 pull "$poster_remote" "$OUT_DIR/poster-export.bin" >/dev/null 2>&1 || true
   poster_info="$(python3 - "$OUT_DIR/poster-export.bin" <<'PY'
@@ -1527,14 +1649,16 @@ PY
   case "$poster_info" in
     PNG*|JPEG*)
       if [[ "$poster_bytes" -gt 10000 ]]; then
-        record "poster-export-file" PASS "$poster_remote -> $poster_info"
+        record "poster-export-file" PASS \
+          "$poster_remote -> $poster_info (new file after ${poster_waited}s)"
       else
         record "poster-export-file" FAIL "poster file too small: $poster_info"
       fi ;;
     *) record "poster-export-file" FAIL "exported file not a PNG/JPEG: $poster_info" ;;
   esac
 else
-  record "poster-export-file" FAIL "no exported poster in Pictures/Euristic (export failed)"
+  record "poster-export-file" FAIL \
+    "no NEW >10KB poster in MediaStore/Pictures/DCIM/Download within 60s (see logs/poster-export-logcat.txt)"
 fi
 
 
@@ -1647,7 +1771,13 @@ save_ready_to_gallery() {
 }
 
 newest_gallery_file() { # Movies|Pictures
-  adb shell "ls -t /sdcard/$1/Euristic/* 2>/dev/null | head -n 1" | tr -d '\r'
+  if [[ "$1" == "Pictures" ]]; then
+    # Same MediaStore + Pictures/DCIM/Download search as the poster
+    # check: one ls of Pictures/Euristic races scoped storage on API29.
+    list_gallery_images | head -n 1
+    return
+  fi
+  adb shell "ls -t /sdcard/$1/Euristic/* /sdcard/Download/Euristic/*.mp4 2>/dev/null | head -n 1" | tr -d '\r'
 }
 
 # wait_new_gallery_file <Movies|Pictures> <previous-path>: echo the
@@ -2100,6 +2230,13 @@ PYEOF
 )"
 if [[ -n "$crash_hits" ]]; then
   record "logcat-crash-anr" FAIL "$(echo "$crash_hits" | head -n 3 | tr '\n' ';')"
+elif [[ "$(stat -c%s "$OUT_DIR/logs/logcat.txt" 2>/dev/null || echo 0)" -lt 100 ]] \
+    && ! emulator_alive; then
+  # Empty logcat + dead emulator (API35 tail 52182170807) proves
+  # nothing about crashes: the gate must not PASS on missing evidence.
+  recover_emulator_once "logcat-gate" || true
+  record "logcat-crash-anr" FAIL \
+    "logcat empty and emulator unreachable (infra); crash gate has no evidence"
 else
   record "logcat-crash-anr" PASS "no FATAL/ANR/process-death lines for $PACKAGE"
 fi

@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -675,8 +678,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
     }
 
+    // Chrome height = navigationBars inset + 8dp pad + navbar 64dp
+    // (+ mini-player ~62dp + 11dp gap). The old fixed 128/200dp assumed
+    // a gesture-nav inset; on 3-button devices (API29 emulator) the
+    // taller inset ate the margin and settings content (Download
+    // quality) sat under the navbar. Base values keep the old totals
+    // at a 24dp gesture inset and grow with the real inset.
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding()
     val bottomPadding = PaddingValues(
-        bottom = if (current != null && !showNowPlaying) 200.dp else 128.dp,
+        bottom = navBarInset +
+            if (current != null && !showNowPlaying) 176.dp else 104.dp,
     )
     // One glass surface at a time: while a menu/sheet/dialog overlay is
     // open, navbar + mini-player + island drop their backdrop blur/lens

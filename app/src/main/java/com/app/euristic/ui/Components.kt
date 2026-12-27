@@ -1315,11 +1315,14 @@ fun LiquidGlassNavbar(
         BoxWithConstraints(Modifier.weight(1f)) {
             val barWidth = maxWidth
             val itemWidth = barWidth / tabs.size
-            val lensWidth = itemWidth * 0.98f
-            // Raised oval: protrudes 6dp above and below the bar at rest,
+            // Rest lens stays inside its own tab (API29 settings
+            // screenshot: the old 0.98-width/+12dp oval, especially with
+            // press scale, read as a giant oval covering neighbours).
+            val lensWidth = itemWidth * 0.92f
+            // Raised oval: protrudes 3dp above and below the bar at rest,
             // more while dragged (scaleY below). Overflow draws because no
             // ancestor clips; the column padding/gap absorb the overhang.
-            val lensHeight = barHeight + 12.dp
+            val lensHeight = barHeight + 6.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1357,96 +1360,114 @@ fun LiquidGlassNavbar(
                             var lastX = downPos.x
                             var cancelled = false
                             var released = false
-                            while (!released) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes
-                                    .firstOrNull { it.id == down.id } ?: continue
-                                if (!change.pressed) {
-                                    cancelled = false /* no cancel flag in this Compose version; release path handles it */
-                                    released = true
-                                    break
-                                }
-                                val dx = change.position.x - downPos.x
-                                val dy = change.position.y - downPos.y
-                                if (!dragStarted && !verticalTakeover) {
-                                    when {
-                                        abs(dx) > viewConfiguration.touchSlop &&
-                                            abs(dx) >= abs(dy) -> {
-                                            dragStarted = true
-                                            dragging = true
+                            try {
+                                while (!released) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes
+                                        .firstOrNull { it.id == down.id } ?: continue
+                                    if (!change.pressed) {
+                                        cancelled = false /* no cancel flag in this Compose version; release path handles it */
+                                        released = true
+                                        break
+                                    }
+                                    val dx = change.position.x - downPos.x
+                                    val dy = change.position.y - downPos.y
+                                    if (!dragStarted && !verticalTakeover) {
+                                        when {
+                                            abs(dx) > viewConfiguration.touchSlop &&
+                                                abs(dx) >= abs(dy) -> {
+                                                dragStarted = true
+                                                dragging = true
+                                            }
+                                            abs(dy) > viewConfiguration.touchSlop * 2f &&
+                                                abs(dy) > abs(dx) -> verticalTakeover = true
                                         }
-                                        abs(dy) > viewConfiguration.touchSlop * 2f &&
-                                            abs(dy) > abs(dx) -> verticalTakeover = true
                                     }
-                                }
-                                if (dragStarted) {
-                                    change.consume()
-                                    val pos = (tabPositionForX(
-                                        change.position.x,
-                                        size.width.toFloat(),
-                                        tabs.size,
-                                        rtl,
-                                    ) + grabOffset)
-                                        .coerceIn(0f, tabs.lastIndex.toFloat())
-                                    val stretch = ((change.position.x - lastX) / 120f)
-                                        .coerceIn(-0.16f, 0.16f)
-                                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
-                                    }
-                                    val nearest = nearestTab(pos, tabs.size)
-                                    if (nearest != dragNearest) {
-                                        dragNearest = nearest
-                                        haptics.performHapticFeedback(
-                                            HapticFeedbackType.SegmentTick,
-                                        )
-                                    }
-                                    // Direct snap in the gesture coroutine: launching a
-                                    // coroutine per move event lagged the lens
-                                    // behind the finger (not 1:1).
-                                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        lens.snapTo(pos)
-                                    }
-                                }
-                                lastX = change.position.x
-                            }
-                            pressing = false
-                            scope.launch {
-                                if (reduceMotion) squash.snapTo(0f)
-                                else squash.animateTo(0f, spring(0.45f, 300f))
-                            }
-                            scope.launch {
-                                if (reduceMotion) press.snapTo(0f)
-                                else press.animateTo(0f, spring(0.6f, 260f))
-                            }
-                            if (dragStarted) {
-                                dragging = false
-                                if (cancelled) {
-                                    scope.launch { lens.animateTo(currentPager()) }
-                                } else {
-                                    val target = dragNearest
-                                        .coerceIn(0, tabs.lastIndex)
-                                    haptics.performHapticFeedback(
-                                        HapticFeedbackType.Confirm,
-                                    )
-                                    currentOnSelect(target)
-                                    scope.launch {
-                                        if (reduceMotion) {
-                                            lens.snapTo(target.toFloat())
-                                        } else {
-                                            lens.animateTo(
-                                                target.toFloat(),
-                                                spring(
-                                                    Spring.DampingRatioMediumBouncy,
-                                                    Spring.StiffnessMediumLow,
-                                                ),
+                                    if (dragStarted) {
+                                        change.consume()
+                                        val pos = (tabPositionForX(
+                                            change.position.x,
+                                            size.width.toFloat(),
+                                            tabs.size,
+                                            rtl,
+                                        ) + grabOffset)
+                                            .coerceIn(0f, tabs.lastIndex.toFloat())
+                                        val stretch = ((change.position.x - lastX) / 120f)
+                                            .coerceIn(-0.16f, 0.16f)
+                                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                            squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
+                                        }
+                                        val nearest = nearestTab(pos, tabs.size)
+                                        if (nearest != dragNearest) {
+                                            dragNearest = nearest
+                                            haptics.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick,
                                             )
                                         }
+                                        // Direct snap in the gesture coroutine: launching a
+                                        // coroutine per move event lagged the lens
+                                        // behind the finger (not 1:1).
+                                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                            lens.snapTo(pos)
+                                        }
+                                    }
+                                    lastX = change.position.x
+                                }
+                                pressing = false
+                                scope.launch {
+                                    if (reduceMotion) squash.snapTo(0f)
+                                    else squash.animateTo(0f, spring(0.45f, 300f))
+                                }
+                                scope.launch {
+                                    if (reduceMotion) press.snapTo(0f)
+                                    else press.animateTo(0f, spring(0.6f, 260f))
+                                }
+                                if (dragStarted) {
+                                    dragging = false
+                                    if (cancelled) {
+                                        scope.launch { lens.animateTo(currentPager()) }
+                                    } else {
+                                        val target = dragNearest
+                                            .coerceIn(0, tabs.lastIndex)
+                                        haptics.performHapticFeedback(
+                                            HapticFeedbackType.Confirm,
+                                        )
+                                        currentOnSelect(target)
+                                        scope.launch {
+                                            if (reduceMotion) {
+                                                lens.snapTo(target.toFloat())
+                                            } else {
+                                                lens.animateTo(
+                                                    target.toFloat(),
+                                                    spring(
+                                                        Spring.DampingRatioMediumBouncy,
+                                                        Spring.StiffnessMediumLow,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                // Tap / vertical takeover: the tab clickable (or
+                                // nothing) already handled it; the pager sync
+                                // moves the lens.
+                            } finally {
+                                // Gesture cancelled (navigation / pager takeover): the
+                                // release path above never runs, press stayed at 1 and
+                                // the lens stayed giant over the neighbouring tabs.
+                                pressing = false
+                                dragging = false
+                                if (fixturePosition == null) {
+                                    scope.launch {
+                                        if (reduceMotion) {
+                                            press.snapTo(0f)
+                                            squash.snapTo(0f)
+                                        } else {
+                                            press.animateTo(0f, spring(0.6f, 260f))
+                                        }
                                     }
                                 }
                             }
-                            // Tap / vertical takeover: the tab clickable (or
-                            // nothing) already handled it; the pager sync
-                            // moves the lens.
                         }
                     },
             ) {
@@ -1508,8 +1529,8 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.30f * p) * (1f + squash.value)
-                                    scaleY = (1f + 0.16f * p) * (1f - squash.value * 0.55f)
+                                    scaleX = (1f + 0.16f * p) * (1f + squash.value)
+                                    scaleY = (1f + 0.10f * p) * (1f - squash.value * 0.55f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
@@ -1531,8 +1552,8 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                scaleX = (1f + 0.30f * press.value) * (1f + squash.value)
-                                scaleY = (1f + 0.16f * press.value) *
+                                scaleX = (1f + 0.16f * press.value) * (1f + squash.value)
+                                scaleY = (1f + 0.10f * press.value) *
                                     (1f - squash.value * 0.55f)
                             }
                             .shadow(12.dp, LensShape)

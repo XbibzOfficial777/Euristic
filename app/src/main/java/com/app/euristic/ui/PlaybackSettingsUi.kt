@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -193,6 +195,9 @@ fun <T> GlassDropdownRow(
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val windowHeightPx = with(density) {
+        LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
     var open by remember { mutableStateOf(autoOpen) }
     var highlighted by remember { mutableIntStateOf(-1) }
     var rowTopInWindow by remember { mutableStateOf(0f) }
@@ -333,9 +338,19 @@ fun <T> GlassDropdownRow(
                         exit = fadeOut() + scaleOut(targetScale = 0.94f),
                         modifier = Modifier.align(Alignment.TopEnd)
                             .offset {
+                                // Clamp inside the window: a row near the
+                                // bottom (or a fixture scroll landing) must
+                                // not push the menu off-screen.
+                                val menuHeightPx = with(density) {
+                                    (MenuItemHeight * options.size + 12.dp).toPx()
+                                }
+                                val maxY = (windowHeightPx - menuHeightPx -
+                                    with(density) { 16.dp.toPx() })
+                                    .coerceAtLeast(with(density) { 16.dp.toPx() })
                                 IntOffset(
                                     x = with(density) { (-8).dp.roundToPx() },
-                                    y = (rowTopInWindow + rowHeightPx).roundToInt(),
+                                    y = (rowTopInWindow + rowHeightPx)
+                                        .coerceIn(0f, maxY).roundToInt(),
                                 )
                             },
                     ) {
@@ -352,6 +367,11 @@ fun <T> GlassDropdownRow(
                                     RoundedRectangle(24.dp),
                                 )
                                 .padding(vertical = 6.dp)
+                                // Popup is a separate window: the root
+                                // testTagsAsResourceId never reaches it
+                                // (same lesson as the bottom sheets), so
+                                // KVM dumps saw no *_menu resource-id.
+                                .semantics { testTagsAsResourceId = true }
                                 .testTag("${testTag}_menu"),
                         ) {
                             options.forEachIndexed { index, option ->
