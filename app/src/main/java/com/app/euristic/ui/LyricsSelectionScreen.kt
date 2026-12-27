@@ -46,7 +46,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -800,7 +799,7 @@ private fun ShapePanel(config: LyricShareConfig, onChange: (LyricShareConfig) ->
 @Composable
 private fun TextPanel(config: LyricShareConfig, onChange: (LyricShareConfig) -> Unit) {
     Text(stringResource(R.string.share_text_size), fontWeight = FontWeight.SemiBold)
-    Slider(
+    EuristicSlider(
         value = config.textScale,
         onValueChange = { onChange(config.copy(textScale = it)) },
         valueRange = 0.8f..1.4f,
@@ -906,7 +905,7 @@ private fun ClipPanel(
             stringResource(R.string.share_seconds, (config.clipStartMs / 1000L).toInt()),
         fontWeight = FontWeight.SemiBold,
     )
-    Slider(
+    EuristicSlider(
         value = (config.clipStartMs / 1000L).toFloat().coerceAtMost(maxStartSec),
         onValueChange = { onChange(config.copy(clipStartMs = (it * 1000L).toLong())) },
         valueRange = 0f..maxStartSec.coerceAtLeast(1f),
@@ -917,7 +916,7 @@ private fun ClipPanel(
             stringResource(R.string.share_seconds, (config.durationMs / 1000L).toInt()),
         fontWeight = FontWeight.SemiBold,
     )
-    Slider(
+    EuristicSlider(
         value = (config.durationMs / 1000L).toFloat(),
         onValueChange = { onChange(config.copy(durationMs = (it * 1000L).toLong())) },
         valueRange = 3f..30f,

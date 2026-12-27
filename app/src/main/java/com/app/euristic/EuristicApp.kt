@@ -33,7 +33,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         // Re-apply the persisted per-app language before any activity shows.
-        CoroutineScope(Dispatchers.IO).launch { runCatching { CacheManager.enforceOnStartup(applicationContext) } }
+        CoroutineScope(Dispatchers.IO).launch { val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) } }
         CoroutineScope(Dispatchers.Main).launch {
             val _ = runCatching {
                 val settings = graph.settingsStore().settings.first()

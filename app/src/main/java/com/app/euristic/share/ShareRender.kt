@@ -1068,7 +1068,6 @@ object ShareRender {
                     muxer.start()
                     state.started = true
                 }
-                MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                 else -> {
                     if (index < 0) return false
                     val buffer = codec.getOutputBuffer(index)
@@ -1493,7 +1492,6 @@ object ShareRender {
                                 )
                             }
                         }
-                        MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                         else -> if (outputIndex >= 0) {
                             val pcm = decoder.getOutputBuffer(outputIndex)
                             val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
@@ -1557,7 +1555,6 @@ object ShareRender {
                                 samplesWritten++
                             }
                         }
-                        MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                         else -> if (outputIndex >= 0) {
                             val encoded = activeEncoder.getOutputBuffer(outputIndex)
                             val isConfig =

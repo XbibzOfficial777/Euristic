@@ -34,8 +34,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -351,7 +351,7 @@ private fun VolumeTile(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
         )
         Icon(
-            if (fraction <= 0.01f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+            if (fraction <= 0.01f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
             contentDescription = null,
             tint = if (fill > 0.16f) Color.Black else Color.White,
             modifier = Modifier.align(Alignment.BottomCenter)

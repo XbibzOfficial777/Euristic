@@ -879,7 +879,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel) {
         },
         label = "npLyricLine",
     ) { line ->
-        if (line != null) {
+        run {
             NpLyricLine(
                 line = line,
                 positionMs = position,
