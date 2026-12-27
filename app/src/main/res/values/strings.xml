@@ -863,9 +863,15 @@
     <string name="sync_syncing">Syncing account playlists…</string>
     <string name="sync_never">Account playlists have not synced yet.</string>
     <string name="sync_last">Last synced %1$s</string>
-    <string name="sync_result">Synced %1$d playlists · %2$d songs</string>
+    <plurals name="sync_result">
+        <item quantity="one">Synced %1$d playlist · %2$d songs</item>
+        <item quantity="other">Synced %1$d playlists · %2$d songs</item>
+    </plurals>
     <string name="sync_empty_account">No playlists found on this account yet.</string>
-    <string name="sync_partial_failed">%1$d playlists could not sync. Tap Sync to retry.</string>
+    <plurals name="sync_partial_failed">
+        <item quantity="one">%1$d playlist could not sync. Tap Sync to retry.</item>
+        <item quantity="other">%1$d playlists could not sync. Tap Sync to retry.</item>
+    </plurals>
     <string name="sync_error_login_expired">Session expired. Sign in again, then sync.</string>
     <string name="sync_error_offline">No connection. Check your network, then try again.</string>
     <string name="sync_error_rate_limited">Too many requests. Wait a moment, then try again.</string>
@@ -944,10 +950,19 @@
         <item quantity="other">%1$d albums</item>
     </plurals>
     <string name="info_opus_probe">Opus check</string>
-    <string name="info_opus_probe_valid">Playable · %1$d channels</string>
-    <string name="menu_download_playlist_sub">%1$d songs not downloaded yet</string>
+    <plurals name="info_opus_probe_valid">
+        <item quantity="one">Playable · %1$d channel</item>
+        <item quantity="other">Playable · %1$d channels</item>
+    </plurals>
+    <plurals name="menu_download_playlist_sub">
+        <item quantity="one">%1$d song not downloaded yet</item>
+        <item quantity="other">%1$d songs not downloaded yet</item>
+    </plurals>
     <string name="menu_remove_playlist_downloads">Remove playlist downloads</string>
-    <string name="menu_remove_playlist_downloads_sub">%1$d downloaded songs</string>
+    <plurals name="menu_remove_playlist_downloads_sub">
+        <item quantity="one">%1$d downloaded song</item>
+        <item quantity="other">%1$d downloaded songs</item>
+    </plurals>
     <string name="msg_playlist_all_downloaded">Every song in this playlist is already downloaded</string>
     <string name="msg_playlist_downloads_removed">Removed downloads: %1$d</string>
     <string name="search_history">Recent searches</string>
@@ -1049,7 +1064,10 @@
     <string name="pb_stop_music">Stop the music</string>
     <string name="pb_sleep_timer">Sleep timer</string>
     <string name="pb_sleep_off">Off</string>
-    <string name="pb_sleep_minutes">%1$d minutes</string>
+    <plurals name="pb_sleep_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
     <string name="pb_speed">Speed</string>
     <string name="pb_video">Video</string>
     <string name="settings_no_results">No results for that search</string>

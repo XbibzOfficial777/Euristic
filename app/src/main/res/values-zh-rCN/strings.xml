@@ -857,9 +857,13 @@
     <string name="sync_syncing">正在同步账号歌单…</string>
     <string name="sync_never">账号歌单尚未同步。</string>
     <string name="sync_last">上次同步 %1$s</string>
-    <string name="sync_result">已同步 %1$d 个歌单 · %2$d 首歌</string>
+    <plurals name="sync_result">
+        <item quantity="other">已同步 %1$d 个歌单 · %2$d 首歌</item>
+    </plurals>
     <string name="sync_empty_account">此账号还没有歌单。</string>
-    <string name="sync_partial_failed">%1$d 个歌单同步失败。点按同步重试。</string>
+    <plurals name="sync_partial_failed">
+        <item quantity="other">%1$d 个歌单同步失败。点按同步重试。</item>
+    </plurals>
     <string name="sync_error_login_expired">登录已过期，请重新登录后再同步。</string>
     <string name="sync_error_offline">无网络连接，请检查网络后重试。</string>
     <string name="sync_error_rate_limited">请求过多，请稍等片刻后重试。</string>
@@ -938,10 +942,16 @@
         <item quantity="other">%1$d 张专辑</item>
     </plurals>
     <string name="info_opus_probe">Opus 校验</string>
-    <string name="info_opus_probe_valid">可播放 · %1$d 声道</string>
-    <string name="menu_download_playlist_sub">%1$d 首尚未下载</string>
+    <plurals name="info_opus_probe_valid">
+        <item quantity="other">可播放 · %1$d 声道</item>
+    </plurals>
+    <plurals name="menu_download_playlist_sub">
+        <item quantity="other">%1$d 首尚未下载</item>
+    </plurals>
     <string name="menu_remove_playlist_downloads">删除歌单下载</string>
-    <string name="menu_remove_playlist_downloads_sub">%1$d 首已下载</string>
+    <plurals name="menu_remove_playlist_downloads_sub">
+        <item quantity="other">%1$d 首已下载</item>
+    </plurals>
     <string name="msg_playlist_all_downloaded">此歌单中的歌曲均已下载</string>
     <string name="msg_playlist_downloads_removed">已删除下载：%1$d</string>
     <string name="search_history">最近搜索</string>
@@ -1043,7 +1053,9 @@
     <string name="pb_stop_music">停止音乐</string>
     <string name="pb_sleep_timer">睡眠定时</string>
     <string name="pb_sleep_off">关</string>
-    <string name="pb_sleep_minutes">%1$d 分钟</string>
+    <plurals name="pb_sleep_minutes">
+        <item quantity="other">%1$d 分钟</item>
+    </plurals>
     <string name="pb_speed">速度</string>
     <string name="pb_video">视频</string>
     <string name="settings_no_results">没有匹配的搜索结果</string>

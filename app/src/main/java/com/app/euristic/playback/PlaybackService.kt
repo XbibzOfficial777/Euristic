@@ -448,8 +448,8 @@ class EuristicPlaybackService : MediaLibraryService() {
                     }
                     val bluetoothAdded = addedDevices.any {
                         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                            it.type == 26 || // TYPE_BLE_HEADSET (API 31)
+                            it.type == 27 // TYPE_BLE_SPEAKER (API 31)
                     }
                     if (bluetoothAdded &&
                         settings.bluetoothAction ==

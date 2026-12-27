@@ -414,8 +414,9 @@ fun PlaylistContextMenu(
                         ContextRow(
                             LucideIcons.Download, stringResource(R.string.download),
                             "playlist_context_download",
-                            subtitle = stringResource(
-                                R.string.menu_download_playlist_sub,
+                            subtitle = pluralStringResource(
+                                R.plurals.menu_download_playlist_sub,
+                                missingDownloads.size,
                                 missingDownloads.size,
                             ),
                             enabled = songs.isNotEmpty(),
@@ -431,8 +432,9 @@ fun PlaylistContextMenu(
                             LucideIcons.Trash2,
                             stringResource(R.string.menu_remove_playlist_downloads),
                             "playlist_context_remove_download",
-                            subtitle = stringResource(
-                                R.string.menu_remove_playlist_downloads_sub,
+                            subtitle = pluralStringResource(
+                                R.plurals.menu_remove_playlist_downloads_sub,
+                                downloadedInPlaylist.size,
                                 downloadedInPlaylist.size,
                             ),
                             destructive = true,

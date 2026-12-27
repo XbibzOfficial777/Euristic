@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -203,7 +204,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                 if (opusProbeValid) {
                     InfoRow(
                         stringResource(R.string.info_opus_probe),
-                        stringResource(R.string.info_opus_probe_valid, opusChannels),
+                        pluralStringResource(R.plurals.info_opus_probe_valid, opusChannels, opusChannels),
                         "info_opus_probe",
                     )
                 }

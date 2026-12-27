@@ -51,10 +51,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
@@ -1134,7 +1136,7 @@ fun SettingsScreen(
                             Intent(
                                 android.provider.Settings
                                     .ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}"),
+                                "package:${context.packageName}".toUri(),
                             ),
                         )
                     }
@@ -1151,7 +1153,7 @@ fun SettingsScreen(
                             Intent(
                                 android.provider.Settings
                                     .ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}"),
+                                "package:${context.packageName}".toUri(),
                             ),
                         )
                     }
@@ -1183,7 +1185,7 @@ fun SettingsScreen(
                             if (minutes == 0) {
                                 stringResource(R.string.pb_sleep_off)
                             } else {
-                                stringResource(R.string.pb_sleep_minutes, minutes)
+                                pluralStringResource(R.plurals.pb_sleep_minutes, minutes, minutes)
                             },
                         )
                     },
@@ -1767,7 +1769,7 @@ private fun outputDeviceLabel(
                 } -> "usb"
                 devices.any {
                     it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                        it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                        it.type == 26 // TYPE_BLE_HEADSET (API 31 constant, minSdk 26)
                 } -> "bluetooth"
                 devices.any {
                     it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||

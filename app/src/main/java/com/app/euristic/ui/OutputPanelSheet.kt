@@ -186,8 +186,8 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                         icon = when {
                             external == null -> Icons.Rounded.Smartphone
                             external.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                                external.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                                external.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ->
+                                external.type == 26 || // TYPE_BLE_HEADSET (API 31)
+                                external.type == 27 -> // TYPE_BLE_SPEAKER (API 31)
                                 Icons.Rounded.Bluetooth
                             else -> Icons.Rounded.Headphones
                         },

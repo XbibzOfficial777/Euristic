@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -268,8 +269,9 @@ internal fun ProviderSyncRow(
                     if ((state?.playlistCount ?: 0) == 0) {
                         stringResource(R.string.sync_empty_account)
                     } else {
-                        stringResource(
-                            R.string.sync_result,
+                        pluralStringResource(
+                            R.plurals.sync_result,
+                            state?.playlistCount ?: 0,
                             state?.playlistCount ?: 0,
                             state?.songCount ?: 0,
                         )
@@ -286,8 +288,9 @@ internal fun ProviderSyncRow(
                 }
                 if ((state?.failedPlaylists ?: 0) > 0) {
                     Text(
-                        stringResource(
-                            R.string.sync_partial_failed,
+                        pluralStringResource(
+                            R.plurals.sync_partial_failed,
+                            state?.failedPlaylists ?: 0,
                             state?.failedPlaylists ?: 0,
                         ),
                         style = MaterialTheme.typography.bodySmall,

@@ -857,9 +857,13 @@
     <string name="sync_syncing">Menyinkronkan playlist akun…</string>
     <string name="sync_never">Playlist akun belum pernah disinkronkan.</string>
     <string name="sync_last">Terakhir sinkron %1$s</string>
-    <string name="sync_result">Tersinkron %1$d playlist · %2$d lagu</string>
+    <plurals name="sync_result">
+        <item quantity="other">Tersinkron %1$d playlist · %2$d lagu</item>
+    </plurals>
     <string name="sync_empty_account">Belum ada playlist di akun ini.</string>
-    <string name="sync_partial_failed">%1$d playlist gagal disinkron. Ketuk Sinkronkan untuk coba lagi.</string>
+    <plurals name="sync_partial_failed">
+        <item quantity="other">%1$d playlist gagal disinkron. Ketuk Sinkronkan untuk coba lagi.</item>
+    </plurals>
     <string name="sync_error_login_expired">Sesi kedaluwarsa. Masuk lagi, lalu sinkronkan.</string>
     <string name="sync_error_offline">Tidak ada koneksi. Cek jaringanmu, lalu coba lagi.</string>
     <string name="sync_error_rate_limited">Terlalu banyak permintaan. Tunggu sebentar, lalu coba lagi.</string>
@@ -938,10 +942,16 @@
         <item quantity="other">%1$d album</item>
     </plurals>
     <string name="info_opus_probe">Cek Opus</string>
-    <string name="info_opus_probe_valid">Bisa diputar · %1$d kanal</string>
-    <string name="menu_download_playlist_sub">%1$d lagu belum terunduh</string>
+    <plurals name="info_opus_probe_valid">
+        <item quantity="other">Bisa diputar · %1$d kanal</item>
+    </plurals>
+    <plurals name="menu_download_playlist_sub">
+        <item quantity="other">%1$d lagu belum terunduh</item>
+    </plurals>
     <string name="menu_remove_playlist_downloads">Hapus unduhan playlist</string>
-    <string name="menu_remove_playlist_downloads_sub">%1$d lagu terunduh</string>
+    <plurals name="menu_remove_playlist_downloads_sub">
+        <item quantity="other">%1$d lagu terunduh</item>
+    </plurals>
     <string name="msg_playlist_all_downloaded">Semua lagu di playlist ini sudah terunduh</string>
     <string name="msg_playlist_downloads_removed">Unduhan dihapus: %1$d</string>
     <string name="search_history">Riwayat pencarian</string>
@@ -1043,7 +1053,9 @@
     <string name="pb_stop_music">Hentikan musik</string>
     <string name="pb_sleep_timer">Jam tidur</string>
     <string name="pb_sleep_off">Mati</string>
-    <string name="pb_sleep_minutes">%1$d menit</string>
+    <plurals name="pb_sleep_minutes">
+        <item quantity="other">%1$d menit</item>
+    </plurals>
     <string name="pb_speed">Kecepatan</string>
     <string name="pb_video">Video</string>
     <string name="settings_no_results">Tidak ada hasil untuk pencarian itu</string>
