@@ -1,6 +1,6 @@
 package com.app.euristic.ui
 
-import StreakLevel
+import com.app.euristic.shared.StreakLevel
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.max
