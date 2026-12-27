@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import StreakLevel
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.max
@@ -40,22 +41,23 @@ data class StreakStats(
     val musicDays: Int = 0,
     val recoveryLeft: Int = 4,
     val listenedToday: Boolean = false,
+    /** Whole days since the last listen; null = never listened. */
+    val daysSinceLastListen: Int? = null,
 ) {
-    /** Level thresholds: Torch < 30 <= Campfire < 100 <= Bonfire. */
-    val level: Int get() = when {
-        current >= 100 -> 2
-        current >= 30 -> 1
-        else -> 0
-    }
-    val nextLevelAt: Int get() = when (level) {
-        0 -> 30
-        1 -> 100
-        else -> current
-    }
+    /** Flame level 0..6 (Cold, Torch, Warm, Fresh, Blue, Mythic, Prism). */
+    val level: Int get() = StreakLevel.forStreak(current).ordinal
+
+    /** Lit / at-risk / grey-extinguished, from real listening dates. */
+    val flameState: StreakFlameState
+        get() = streakFlameState(current, listenedToday, daysSinceLastListen)
+
+    val nextLevelAt: Int
+        get() = StreakLevel.entries
+            .getOrNull(level + 1)?.minStreak ?: current
     val daysToNextLevel: Int get() = (nextLevelAt - current).coerceAtLeast(0)
     val levelProgress: Float
         get() {
-            val floor = when (level) { 0 -> 0; 1 -> 30; else -> 100 }
+            val floor = StreakLevel.entries[level].minStreak
             val ceil = nextLevelAt
             if (ceil <= floor) return 1f
             return ((current - floor).toFloat() / (ceil - floor)).coerceIn(0f, 1f)
@@ -121,6 +123,7 @@ fun streakStats(playedAtMillis: List<Long>, nowMillis: Long = System.currentTime
         musicDays = days.size,
         recoveryLeft = recoveryLeft,
         listenedToday = listenedToday,
+        daysSinceLastListen = gapToToday.coerceAtLeast(0),
     )
 }
 

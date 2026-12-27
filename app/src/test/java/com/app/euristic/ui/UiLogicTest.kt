@@ -43,7 +43,8 @@ class UiLogicTest {
         val now = 1_700_000_000_000L
         val stats = streakStats((0 until 16).map { now - it * day }, now)
         assertEquals(16, stats.current)
-        assertEquals(0, stats.level)
+        // 16 days = Fresh Beat (level 3); Blue Heat starts at 30.
+        assertEquals(3, stats.level)
         assertEquals(14, stats.daysToNextLevel)
     }
 

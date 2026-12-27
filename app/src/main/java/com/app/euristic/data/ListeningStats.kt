@@ -180,6 +180,9 @@ data class StreakSummary(
     val musicDays: Int,
     val recoveryTokens: Int,
     val listenedToday: Boolean,
+    /** Whole days since the last listen; null = never listened. Drives
+     *  the flame state (lit / at-risk / grey extinguished). */
+    val daysSinceLastListen: Int? = null,
 )
 
 object ListeningStats {
@@ -289,6 +292,7 @@ object ListeningStats {
             musicDays = merged.totalMusicDays,
             recoveryTokens = merged.recoveryTokens,
             listenedToday = todayEpoch in merged.days,
+            daysSinceLastListen = merged.days.maxOrNull()?.let { (todayEpoch - it).toInt() },
         )
     }
 

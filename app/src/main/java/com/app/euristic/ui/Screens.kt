@@ -96,6 +96,10 @@ fun HomeScreen(
     onSongMenu: (Song) -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     fixtureStreakSheet: Boolean = false,
+    // Debug fixture only (flame-<days> / flame-padam / flame-risk):
+    // overrides the displayed streak so each flame level/state is
+    // screenshot-able. Null in normal use; never writes real data.
+    fixtureStreak: StreakStats? = null,
 ) {
     val sections by vm.homeSections.collectAsStateWithLifecycle()
     val loading by vm.homeLoading.collectAsStateWithLifecycle()
@@ -107,9 +111,11 @@ fun HomeScreen(
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var showStreakSheet by rememberSaveable { mutableStateOf(fixtureStreakSheet) }
+    var showStreakSheet by rememberSaveable(fixtureStreakSheet, fixtureStreak) {
+        mutableStateOf(fixtureStreakSheet || fixtureStreak != null)
+    }
     val streakState by vm.library.streak.collectAsStateWithLifecycle()
-    val streak = remember(history, streakState) {
+    val realStreak = remember(history, streakState) {
         val summary = ListeningStats.streakSummary(
             history, streakState, ZoneId.systemDefault(), LocalDate.now(),
         )
@@ -119,8 +125,10 @@ fun HomeScreen(
             musicDays = summary.musicDays,
             recoveryLeft = summary.recoveryTokens,
             listenedToday = summary.listenedToday,
+            daysSinceLastListen = summary.daysSinceLastListen,
         )
     }
+    val streak = fixtureStreak ?: realStreak
     val locale = LocalConfiguration.current.locales[0]
     val dateText = remember(locale) {
         DateFormat.getDateInstance(DateFormat.FULL, locale).format(Date())
@@ -390,7 +398,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
             .testTag("streak_card"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StreakFlame(lit = streak.listenedToday, animate = animate)
+        StreakFlame(days = streak.current, state = streak.flameState, animate = animate)
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -403,9 +411,18 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                stringResource(R.string.streak_level_torch),
+                stringResource(
+                    when (streak.flameState) {
+                        StreakFlameState.EXTINGUISHED -> R.string.streak_flame_extinguished
+                        StreakFlameState.AT_RISK -> R.string.streak_flame_at_risk
+                        else -> streakFlameNameRes(
+                            com.app.euristic.shared.StreakLevel.forStreak(streak.current),
+                        )
+                    },
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("streak_level_name"),
             )
         }
         Icon(
@@ -421,18 +438,16 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
 @Composable
 private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val level = com.app.euristic.shared.StreakLevel.forStreak(streak.current)
+    val extinguished = streak.flameState == StreakFlameState.EXTINGUISHED
     val levelName = stringResource(
-        when (streak.level) {
-            2 -> R.string.streak_level_bonfire
-            1 -> R.string.streak_level_campfire
-            else -> R.string.streak_level_torch
-        },
+        if (extinguished) R.string.streak_flame_extinguished else streakFlameNameRes(level),
     )
     val nextLevelName = stringResource(
-        when (streak.level) {
-            0 -> R.string.streak_level_campfire
-            else -> R.string.streak_level_bonfire
-        },
+        streakFlameNameRes(
+            com.app.euristic.shared.StreakLevel.entries
+                .getOrElse(streak.level + 1) { level },
+        ),
     )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -444,7 +459,10 @@ private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> 
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StreakFlame(lit = streak.listenedToday, animate = settings.streakAnimation)
+                StreakFlame(
+                    days = streak.current, state = streak.flameState,
+                    animate = settings.streakAnimation, size = 88.dp,
+                )
                 Spacer(Modifier.width(18.dp))
                 Column {
                     Text(levelName, style = MaterialTheme.typography.titleMedium,
@@ -457,10 +475,30 @@ private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> 
                 }
             }
             Text(
-                stringResource(if (streak.listenedToday) R.string.streak_done_today else R.string.streak_keep),
+                stringResource(
+                    if (extinguished) {
+                        R.string.streak_flame_extinguished_desc
+                    } else {
+                        streakFlameDescRes(level)
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("streak_level_desc"),
+            )
+            Text(
+                stringResource(
+                    when {
+                        extinguished && streak.recoveryLeft > 0 ->
+                            R.string.streak_flame_extinguished_recovery
+                        extinguished -> R.string.streak_flame_extinguished_action
+                        streak.listenedToday -> R.string.streak_done_today
+                        else -> R.string.streak_keep
+                    },
+                ),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (streak.level < 2) {
+            if (!extinguished && streak.level < 6) {
                 Text(
                     stringResource(R.string.streak_next_level, streak.daysToNextLevel, nextLevelName),
                     style = MaterialTheme.typography.titleMedium,
@@ -469,7 +507,7 @@ private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> 
                     progress = { streak.levelProgress },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(Capsule())
                         .testTag("streak_progress"),
-                    color = EmberOrange,
+                    color = streakFlameAccent(level, streak.flameState),
                 )
             }
             Row(

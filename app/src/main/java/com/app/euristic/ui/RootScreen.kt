@@ -255,6 +255,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureQueue by rememberSaveable { mutableStateOf<String?>(null) }
     var fixtureNavbar by rememberSaveable { mutableStateOf<Float?>(null) }
     var fixtureStreak by rememberSaveable { mutableStateOf(false) }
+    // Debug flame fixture: displayed-streak override + gallery overlay.
+    var fixtureFlameStreak by remember { mutableStateOf<StreakStats?>(null) }
+    var fixtureFlameGallery by remember { mutableStateOf(false) }
     var fixtureIsland by rememberSaveable { mutableStateOf(false) }
     var fixtureBlend by rememberSaveable { mutableStateOf(false) }
 
@@ -340,6 +343,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureQueue = null
                 fixtureNavbar = null
                 fixtureStreak = false
+                fixtureFlameStreak = null
+                fixtureFlameGallery = false
                 fixtureBlend = false
                 fixtureIsland = false
                 fixtureLyrics = false
@@ -347,7 +352,39 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureVideo = false
                 backStack = emptyList()
                 navForward = true
-                when (request.fixture.lowercase()) {
+                val fixtureName = request.fixture.lowercase()
+                val flameDays = fixtureName.removePrefix("flame-").toIntOrNull()
+                when {
+                    fixtureName == "flame" -> { goTab(0); fixtureFlameGallery = true }
+                    // Grey extinguished: had a 45-day streak, last listen
+                    // 3 days ago, one recovery token left.
+                    fixtureName == "flame-padam" -> {
+                        fixtureFlameStreak = StreakStats(
+                            current = 0, longest = 45, musicDays = 45,
+                            recoveryLeft = 1, listenedToday = false,
+                            daysSinceLastListen = 3,
+                        )
+                        goTab(0)
+                    }
+                    // At risk: 45-day streak, listened yesterday only.
+                    fixtureName == "flame-risk" -> {
+                        fixtureFlameStreak = StreakStats(
+                            current = 45, longest = 45, musicDays = 45,
+                            recoveryLeft = 1, listenedToday = false,
+                            daysSinceLastListen = 1,
+                        )
+                        goTab(0)
+                    }
+                    flameDays != null && fixtureName.startsWith("flame-") -> {
+                        val d = flameDays.coerceAtLeast(0)
+                        fixtureFlameStreak = StreakStats(
+                            current = d, longest = d, musicDays = d,
+                            recoveryLeft = 1, listenedToday = d > 0,
+                            daysSinceLastListen = if (d > 0) 0 else null,
+                        )
+                        goTab(0)
+                    }
+                    else -> when (fixtureName) {
                     "home" -> goTab(0)
                     "library", "local" -> goTab(1)
                     "playlist-badges", "imported-playlists" -> {
@@ -515,6 +552,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "island", "dynamic-island" -> { goTab(0); fixtureIsland = true }
                     "widget", "background" -> goTab(0)
                     else -> goTab(0)
+                    }
                 }
             }
             request.importLink.isNotBlank() ->
@@ -620,6 +658,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
                             fixtureStreakSheet = fixtureStreak,
+                            fixtureStreak = fixtureFlameStreak,
                         )
                         1 -> LibraryScreen(
                             vm = vm,
@@ -772,6 +811,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     )
                 }
             }
+            }
+
+            if (fixtureFlameGallery) {
+                StreakFlameFixtureScreen()
             }
 
             AnimatedVisibility(

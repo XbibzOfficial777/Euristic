@@ -23,14 +23,16 @@ fun StreakFlame(
     size: Dp = 24.dp,
 ) {
     val outer = when {
-        !active -> Color(0xFF9E9E9E)
-        level == StreakLevel.API_UNGGUN -> Color(0xFFD84315)
-        level == StreakLevel.API_BESAR -> Color(0xFFF4511E)
-        level == StreakLevel.API_SEDANG -> Color(0xFFFB8C00)
-        else -> Color(0xFFFFA726)
+        !active || level == StreakLevel.COLD -> Color(0xFF7A8288)
+        level == StreakLevel.PRISM_LEGEND -> Color(0xFFFF2970)
+        level == StreakLevel.MYTHIC_VIBE -> Color(0xFFA855F7)
+        level == StreakLevel.BLUE_HEAT -> Color(0xFF006BFF)
+        level == StreakLevel.FRESH_BEAT -> Color(0xFF00B84D)
+        level == StreakLevel.WARM_VIBE -> Color(0xFFF59E0B)
+        else -> Color(0xFFFF3B0A)
     }
-    val inner = if (active) Color(0xFFFFECB3) else Color(0xFFE0E0E0)
-    val scale = 0.72f + 0.07f * level.ordinal
+    val inner = if (active && level != StreakLevel.COLD) Color(0xFFFFECB3) else Color(0xFFE0E0E0)
+    val scale = 0.66f + 0.05f * level.ordinal
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height

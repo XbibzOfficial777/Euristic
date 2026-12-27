@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1123,18 +1124,47 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         null -> ""
                     }
                 }
+                // The ONE source label (the old duplicate "Sumber: …"
+                // button under the lyrics is gone; its attribution link
+                // lives here). weight(1f) + ellipsis: a long label
+                // truncates instead of squeezing the Aa button into
+                // wrapping "A" over "a" (KVM 52111707487).
                 Text(
                     resultForLabel.attribution.substringBefore(" ·") + " · " + syncLabel +
                         if (translationLabel.isBlank()) "" else " · " + translationLabel,
                     color = Color.White.copy(alpha = 0.55f),
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 20.dp).testTag("lyrics_source_label"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 20.dp)
+                        .then(
+                            if (resultForLabel.attributionUrl.isBlank()) Modifier
+                            else Modifier.clickable {
+                                runCatching {
+                                    uriHandler.openUri(resultForLabel.attributionUrl)
+                                }
+                            },
+                        )
+                        .testTag("lyrics_source_label"),
                 )
+            } else {
+                // No label: keep Aa pinned to the end as before.
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
             Box {
-                TextButton(onClick = { providerMenu = true }, modifier = Modifier.liquidStretch().testTag("lyrics_source")) {
-                    Text("Aa", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                TextButton(
+                    onClick = { providerMenu = true },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.widthIn(min = 56.dp).liquidStretch()
+                        .testTag("lyrics_source"),
+                ) {
+                    Text(
+                        "Aa",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
                     DropdownMenuItem(
@@ -1393,21 +1423,6 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 modifier = Modifier.padding(horizontal = 10.dp).testTag("lyrics_pause_dots"),
                             )
                         }
-                    }
-                }
-                if (result.attribution.isNotBlank()) {
-                    TextButton(
-                        onClick = {
-                            if (result.attributionUrl.isNotBlank()) {
-                                val _ = runCatching { uriHandler.openUri(result.attributionUrl) }
-                            }
-                        }, modifier = Modifier.liquidStretch()
-                    ) {
-                        Text(
-                            stringResource(R.string.lyrics_source, result.attribution),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.55f),
-                        )
                     }
                 }
             }

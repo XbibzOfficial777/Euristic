@@ -86,7 +86,6 @@ import com.app.euristic.data.RecapPeriod
 import com.app.euristic.data.Song
 import com.app.euristic.data.YouLocalStore
 import com.app.euristic.share.ShareRender
-import com.app.euristic.shared.StreakLevel
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
@@ -119,7 +118,12 @@ internal fun StatCard(testTag: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun StatChip(text: String, testTag: String, icon: ImageVector? = null) {
+internal fun StatChip(
+    text: String,
+    testTag: String,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+) {
     Surface(
         shape = Capsule(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -130,7 +134,9 @@ internal fun StatChip(text: String, testTag: String, icon: ImageVector? = null) 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (icon != null) {
+            if (leading != null) {
+                leading()
+            } else if (icon != null) {
                 Icon(icon, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(18.dp))
             }
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -181,14 +187,6 @@ internal fun hourText(hour: Int, locale: Locale): String =
 
 internal fun dateText(date: LocalDate, locale: Locale): String =
     date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
-
-internal fun streakLevelRes(level: StreakLevel): Int = when (level) {
-    StreakLevel.OBOR -> R.string.streak_level_torch
-    StreakLevel.API_KECIL -> R.string.streak_level_small
-    StreakLevel.API_SEDANG -> R.string.streak_level_medium
-    StreakLevel.API_BESAR -> R.string.streak_level_bonfire
-    StreakLevel.API_UNGGUN -> R.string.streak_level_campfire
-}
 
 private data class BlendResult(
     val name: String,
@@ -381,12 +379,27 @@ fun YouScreen(
                     }
                     StatChip(
                         stringResource(R.string.streak_days, streak.current),
-                        "you_streak_chip", Icons.Rounded.LocalFireDepartment,
+                        "you_streak_chip",
+                        leading = {
+                            StreakFlame(
+                                days = streak.current,
+                                state = streakFlameState(
+                                    streak.current, streak.listenedToday,
+                                    streak.daysSinceLastListen,
+                                ),
+                                animate = settings.streakAnimation,
+                                size = 22.dp,
+                            )
+                        },
                     )
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     StreakFlame(
-                        lit = streak.listenedToday,
+                        days = streak.current,
+                        state = streakFlameState(
+                            streak.current, streak.listenedToday,
+                            streak.daysSinceLastListen,
+                        ),
                         animate = settings.streakAnimation,
                     )
                     Spacer(Modifier.width(14.dp))

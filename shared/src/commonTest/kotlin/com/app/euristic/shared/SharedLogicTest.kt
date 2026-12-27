@@ -33,10 +33,16 @@ class SharedLogicTest {
     }
 
     @Test
-    fun streakLevelsGrowToBonfire() {
-        assertEquals(StreakLevel.OBOR, StreakLevel.forStreak(1))
-        assertEquals(StreakLevel.API_SEDANG, StreakLevel.forStreak(7))
-        assertEquals(StreakLevel.API_UNGGUN, StreakLevel.forStreak(45))
+    fun streakLevelsFollowFlameSpec() {
+        assertEquals(StreakLevel.COLD, StreakLevel.forStreak(0))
+        assertEquals(StreakLevel.TORCH, StreakLevel.forStreak(1))
+        assertEquals(StreakLevel.TORCH, StreakLevel.forStreak(7))
+        assertEquals(StreakLevel.WARM_VIBE, StreakLevel.forStreak(8))
+        assertEquals(StreakLevel.FRESH_BEAT, StreakLevel.forStreak(15))
+        assertEquals(StreakLevel.BLUE_HEAT, StreakLevel.forStreak(30))
+        assertEquals(StreakLevel.BLUE_HEAT, StreakLevel.forStreak(45))
+        assertEquals(StreakLevel.MYTHIC_VIBE, StreakLevel.forStreak(60))
+        assertEquals(StreakLevel.PRISM_LEGEND, StreakLevel.forStreak(100))
     }
 
     @Test

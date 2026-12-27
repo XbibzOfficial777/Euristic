@@ -203,9 +203,11 @@ private fun bump(p: Float, centre: Float, width: Float): Float {
 }
 
 /**
- * Frame at [progress]. At 0 this is black with the emblem/play at the
- * system-splash centre (scene, halo, particles and loading still at zero
- * alpha), which is what makes the handoff seamless; the crescents then
+ * Frame at [progress]. At 0 the emblem/play sit at the system-splash
+ * centre on black with the scene already at a dim floor (aura/satin
+ * visible under the 200ms system-splash crossfade, never a bare black
+ * frame — KVM run 52111707487 caught exactly that and the scene read as
+ * missing); the crescents then
  * sweep in from -55 degrees, the play pops at p=0.16 and heartbeats twice,
  * the note pops and grooves, a sheen crosses the play, and from p=0.80 the
  * whole overlay crossfades into Beranda with everything settled.
@@ -213,7 +215,9 @@ private fun bump(p: Float, centre: Float, width: Float): Float {
 internal fun splashFrameAt(progress: Float): SplashFrame {
     val p = progress.coerceIn(0f, 1f)
     val fade = smoothstep((p - 0.80f) / 0.20f)
-    val scene = smoothstep(p / 0.28f)
+    // Dim floor from frame 0 + fast ramp: aura/satin/halo are clearly
+    // visible by p=0.18 (~260ms), not still fading in at p=0.28.
+    val scene = 0.32f + 0.68f * smoothstep(p / 0.18f)
     val breath = sin(PI * min(p / 0.90f, 1f)).toFloat()
 
     // Emblem: rotational sweep + scale-in with a small overshoot, then a
@@ -257,12 +261,14 @@ internal fun splashFrameAt(progress: Float): SplashFrame {
     val noteOffsetY = (4.0 * cos(groovePhase) * grooveDecay).toFloat()
     val noteAlpha = 0.85f + 0.15f * smoothstep((p - 0.28f) / 0.12f)
 
-    val loadingAlpha = smoothstep((p - 0.30f) / 0.16f) *
+    // Loader arrives early (full by p=0.24) so any mid-intro frame or
+    // screenshot shows the equalizer + progress pill, not just emblem.
+    val loadingAlpha = smoothstep((p - 0.10f) / 0.14f) *
         (1f - smoothstep((p - 0.86f) / 0.12f))
 
     return SplashFrame(
         sceneAlpha = scene,
-        auraAlpha = (0.62f + 0.38f * breath) * scene,
+        auraAlpha = (0.72f + 0.28f * breath) * scene,
         auraScale = 1f + 0.025f * breath,
         emblemRotationDeg = emblemRotation,
         emblemScale = emblemScale,
@@ -280,9 +286,9 @@ internal fun splashFrameAt(progress: Float): SplashFrame {
         noteOffsetY = noteOffsetY,
         noteAlpha = noteAlpha,
         sheenProgress = smoothstep((p - 0.48f) / 0.30f),
-        particleAlpha = smoothstep(p / 0.20f) * (1f - fade),
+        particleAlpha = smoothstep(p / 0.12f) * (1f - fade),
         loadingAlpha = loadingAlpha,
-        progressFill = easeInOutCubic((p - 0.14f) / 0.74f),
+        progressFill = easeInOutCubic((p - 0.06f) / 0.82f),
         overlayAlpha = 1f - fade,
         logoScale = 1f + 0.05f * fade,
         // Starts at the system splash icon centre (0.50) and glides up
@@ -456,8 +462,8 @@ private class SplashLayers {
         val red = RadialGradient(
             w * 0.10f, h * 0.08f, maxDim * 0.78f,
             intArrayOf(
-                AndroidColor.argb(168, 255, 42, 0),
-                AndroidColor.argb(72, 200, 30, 0),
+                AndroidColor.argb(200, 255, 42, 0),
+                AndroidColor.argb(108, 200, 30, 0),
                 AndroidColor.argb(0, 160, 20, 0),
             ),
             floatArrayOf(0f, 0.45f, 1f),
@@ -467,8 +473,8 @@ private class SplashLayers {
         val gold = RadialGradient(
             w * 0.94f, h * 0.96f, maxDim * 0.78f,
             intArrayOf(
-                AndroidColor.argb(150, 255, 176, 0),
-                AndroidColor.argb(64, 220, 130, 0),
+                AndroidColor.argb(184, 255, 176, 0),
+                AndroidColor.argb(96, 220, 130, 0),
                 AndroidColor.argb(0, 180, 100, 0),
             ),
             floatArrayOf(0f, 0.45f, 1f),
@@ -498,10 +504,10 @@ private class SplashLayers {
         // Two overlapping satin sheets per corner, plum then blue-grey,
         // each fading into the black so the edge reads as folded fabric.
         val sheets = listOf(
-            Triple(false, AndroidColor.argb(128, 42, 22, 38), 1f),
-            Triple(false, AndroidColor.argb(96, 24, 28, 52), 0.72f),
-            Triple(true, AndroidColor.argb(118, 48, 34, 14), 1f),
-            Triple(true, AndroidColor.argb(88, 30, 26, 48), 0.72f),
+            Triple(false, AndroidColor.argb(160, 42, 22, 38), 1f),
+            Triple(false, AndroidColor.argb(124, 24, 28, 52), 0.72f),
+            Triple(true, AndroidColor.argb(150, 48, 34, 14), 1f),
+            Triple(true, AndroidColor.argb(116, 30, 26, 48), 0.72f),
         )
         for ((mirror, color, scale) in sheets) {
             canvas.withScale(scale, scale, if (mirror) wf else 0f, if (mirror) hf else 0f) {
@@ -534,11 +540,11 @@ private class SplashLayers {
         for (path in listOf(sheenTop, sheenBottom)) {
             canvas.drawPath(
                 path,
-                strokePaint(color = AndroidColor.argb(255, 255, 235, 220), alpha = 34, widthPx = wf * 0.014f),
+                strokePaint(color = AndroidColor.argb(255, 255, 235, 220), alpha = 52, widthPx = wf * 0.014f),
             )
             canvas.drawPath(
                 path,
-                strokePaint(color = AndroidColor.argb(255, 255, 255, 255), alpha = 20, widthPx = wf * 0.04f),
+                strokePaint(color = AndroidColor.argb(255, 255, 255, 255), alpha = 30, widthPx = wf * 0.04f),
             )
         }
 
@@ -567,7 +573,7 @@ private class SplashLayers {
                     Shader.TileMode.CLAMP,
                 )
             }
-            for ((widthFrac, alpha) in listOf(0.05f to 52, 0.024f to 104, 0.009f to 226)) {
+            for ((widthFrac, alpha) in listOf(0.05f to 76, 0.024f to 136, 0.009f to 242)) {
                 canvas.drawPath(
                     path,
                     strokePaint(shader = gradient, alpha = alpha, widthPx = wf * widthFrac),
@@ -626,7 +632,7 @@ private class SplashLayers {
         )
 
         // Glow: scaled translucent copies under the solid crescents.
-        for ((scale, alpha) in listOf(1.055f to 44, 1.028f to 78)) {
+        for ((scale, alpha) in listOf(1.07f to 26, 1.045f to 46, 1.02f to 70)) {
             canvas.withScale(scale, scale, 216f, 216f) {
                 val paint = fillPaint(shader = gradient, alpha = alpha)
                 drawPath(crescentA, paint)
@@ -846,7 +852,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
                     ),
                     dstSize = IntSize(ringPx, ringPx),
                     alpha = alpha * pulseAlpha,
-                    filterQuality = FilterQuality.Low,
+                    filterQuality = FilterQuality.Medium,
                 )
             }
         }
@@ -891,7 +897,9 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
                     ),
                     dstSize = IntSize(emblemDrawPx, emblemDrawPx),
                     alpha = alpha * frame.emblemAlpha,
-                    filterQuality = FilterQuality.Low,
+                    // Medium (not Low): rotated cached bitmap, Low aliases
+                    // the crescent edges into visible steps.
+                    filterQuality = FilterQuality.Medium,
                 )
             }
         }

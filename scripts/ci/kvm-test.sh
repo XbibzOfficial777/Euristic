@@ -311,10 +311,28 @@ run_locale() {
   tag="$(echo "$locale" | tr '-' '_')"
   set_locale "$locale"
 
-  # Splash: relaunch and capture immediately, then settled home.
+  # Splash: relaunch and capture immediately (this catches the SYSTEM
+  # splash — segmented ring on black — by design), then settled home.
   adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
   adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
   shot "${tag}_00_splash"
+  # Splash overlay evidence (id-ID only): freeze the Compose intro at
+  # 0.35/0.65/0.9 via the debug hold extra. These shots MUST show the
+  # red/gold aura, satin corner waves + ribbons, crescents, equalizer
+  # and progress pill — an emblem-only black frame is a regression
+  # (KVM 52111707487). No fixture deep link here: fixture screens
+  # suppress the splash; the hold extra alone keeps it.
+  if [ "$locale" = "id-ID" ]; then
+    for splash_hold in 0.35 0.65 0.9; do
+      adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+      adb shell am start -n "$ACTIVITY" \
+        --ef euristic_splash_hold "$splash_hold" >/dev/null 2>&1 || true
+      sleep 2
+      shot "${tag}_00b_splash_hold_${splash_hold/./_}"
+    done
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
+  fi
   sleep 3
   if app_alive; then
     record "launch:$locale" PASS "process alive, $(foreground_package)"
@@ -334,6 +352,34 @@ run_locale() {
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
   fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap
+  # Streak flame levels/states (debug fixture): one screenshot per level
+  # sheet (0/3/10/20/45/75/120 days), at-risk, grey extinguished, and
+  # the all-levels gallery. id-ID only; other locales share the layout.
+  if [ "$locale" = "id-ID" ]; then
+    for flame_days in 0 3 10 20 45 75 120; do
+      fixture_screen "${tag}_03d_flame_${flame_days}" "flame-${flame_days}" \
+        'streak_sheet|streak_level_name|streak_flame' 0 notap
+    done
+    fixture_screen "${tag}_03d_flame_risk" "flame-risk" \
+      'streak_sheet|streak_level_name' 0 notap
+    fixture_screen "${tag}_03d_flame_padam" "flame-padam" \
+      'streak_sheet|Api padam|streak_level_name' 0 notap
+    fixture_screen "${tag}_03d_flame_gallery" "flame" 'flame_fixture' 0 notap
+    # Frame cost of the heaviest flame (Max, 24 embers) on the sheet.
+    adb shell am start -a android.intent.action.VIEW \
+      -d "euristic://fixture/flame-120" -n "$ACTIVITY" >/dev/null 2>&1 || true
+    sleep 2
+    adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
+    sleep 4
+    adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-flame-max.txt" 2>&1 || true
+    flame_frames="$(grep -E 'Total frames|Janky frames|90th percentile|99th percentile' \
+      "$OUT_DIR/logs/gfxinfo-flame-max.txt" 2>/dev/null | tr '\n' ';' || true)"
+    if [ -n "$flame_frames" ]; then
+      record "gfxinfo:flame-max" PASS "$flame_frames"
+    else
+      record "gfxinfo:flame-max" WARN "no gfxinfo summary (see logs/gfxinfo-flame-max.txt)"
+    fi
+  fi
   adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
   for _ in 1 2 3; do swipe_rel 0.5 0.8 0.5 0.35 300; swipe_rel 0.5 0.35 0.5 0.8 300; done
   adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-library.txt" 2>&1 || true

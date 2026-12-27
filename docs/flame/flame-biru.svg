@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Animasi Api Biru">
+  <defs>
+    <linearGradient id="flame-biru-outer" x1="60" y1="104" x2="60" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B24B8"/>
+      <stop offset="32%" stop-color="#006BFF"/>
+      <stop offset="72%" stop-color="#00C2FF"/>
+      <stop offset="100%" stop-color="#5CEFFF"/>
+    </linearGradient>
+    <linearGradient id="flame-biru-mid" x1="60" y1="102" x2="60" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0095FF"/>
+      <stop offset="52%" stop-color="#38E0FF"/>
+      <stop offset="100%" stop-color="#A8F8FF"/>
+    </linearGradient>
+    <linearGradient id="flame-biru-core" x1="60" y1="99" x2="60" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D8FCFF"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <radialGradient id="flame-biru-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#009DFF" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#009DFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#009DFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style><![CDATA[
+    .flame-biru-halo {
+      transform-origin: 60px 74px;
+      animation: flame-biru-pulse 2.60s ease-in-out infinite;
+    }
+    .flame-biru-body {
+      transform-origin: 60px 104px;
+      animation: flame-biru-sway 2.40s ease-in-out infinite;
+    }
+    .flame-biru-core {
+      transform-origin: 60px 99px;
+      animation: flame-biru-breathe 1.45s ease-in-out infinite;
+    }
+    .flame-biru-wisp-l {
+      transform-origin: 40px 70px;
+      animation: flame-biru-wispL 1.75s ease-in-out infinite;
+    }
+    .flame-biru-wisp-r {
+      transform-origin: 80px 72px;
+      animation: flame-biru-wispR 1.95s ease-in-out infinite;
+    }
+    .flame-biru-s1 { transform-origin: 52px 30px; animation: flame-biru-rise1 1.90s ease-out infinite; }
+    .flame-biru-s2 { transform-origin: 70px 33px; animation: flame-biru-rise2 2.30s ease-out infinite -0.7s; }
+    .flame-biru-s3 { transform-origin: 60px 24px; animation: flame-biru-rise1 1.70s ease-out infinite -1.2s; }
+    .flame-biru-s4 { transform-origin: 45px 40px; animation: flame-biru-rise2 2.10s ease-out infinite -0.4s; }
+
+    @keyframes flame-biru-pulse {
+      0%, 100% { transform: scale(0.95); opacity: 0.78; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+    @keyframes flame-biru-sway {
+      0%, 100% { transform: scaleY(1) skewX(0deg); }
+      25% { transform: scaleY(1.03) skewX(-1.6deg); }
+      55% { transform: scaleY(0.98) skewX(1.4deg); }
+      80% { transform: scaleY(1.02) skewX(-0.8deg); }
+    }
+    @keyframes flame-biru-breathe {
+      0%, 100% { transform: scale(1, 1) translateY(0px); }
+      50% { transform: scale(0.95, 1.07) translateY(-1.5px); }
+    }
+    @keyframes flame-biru-wispL {
+      0%, 100% { transform: rotate(0deg) translateY(0px) scale(0.92); opacity: 0.65; }
+      50% { transform: rotate(-7deg) translateY(-5px) scale(1.08); opacity: 0.98; }
+    }
+    @keyframes flame-biru-wispR {
+      0%, 100% { transform: rotate(0deg) translateY(0px) scale(0.95); opacity: 0.62; }
+      50% { transform: rotate(6deg) translateY(-6px) scale(1.06); opacity: 0.95; }
+    }
+    @keyframes flame-biru-rise1 {
+      0% { transform: translate(0px, 6px) scale(0.5); opacity: 0; }
+      20% { opacity: 0.95; }
+      75% { opacity: 0.6; }
+      100% { transform: translate(-5px, -24px) scale(0.25); opacity: 0; }
+    }
+    @keyframes flame-biru-rise2 {
+      0% { transform: translate(0px, 8px) scale(0.45); opacity: 0; }
+      22% { opacity: 0.92; }
+      78% { opacity: 0.5; }
+      100% { transform: translate(6px, -28px) scale(0.2); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; }
+    }
+  ]]></style>
+  <circle class="flame-biru-halo" cx="60" cy="74" r="48" fill="url(#flame-biru-halo)"/>
+  <g class="flame-biru-body">
+  <path class="flame-biru-wisp-l" d="M 38 72 C 30 62 29 50 35 38 C 38 46 44 50 45 60 C 46 66 43 72 38 72 Z" fill="url(#flame-biru-outer)" opacity="0.9"/>
+  <path class="flame-biru-wisp-r" d="M 82 74 C 90 64 90 52 84 42 C 81 50 75 54 74 63 C 73 69 77 74 82 74 Z" fill="url(#flame-biru-outer)" opacity="0.9"/>
+    <!-- Outer Flame Body -->
+    <path fill="url(#flame-biru-outer)" d="M 60 104 C 39 104 25 89 25 69 C 25 50 38 38 46 27 C 51 20 53 15 58 8 C 63 17 69 24 75 34 C 84 48 95 55 95 69 C 95 89 81 104 60 104 Z">
+      <animate attributeName="d" dur="1.90s" repeatCount="indefinite" values="M 60 104 C 39 104 25 89 25 69 C 25 50 38 38 46 27 C 51 20 53 15 58 8 C 63 17 69 24 75 34 C 84 48 95 55 95 69 C 95 89 81 104 60 104 Z;M 60 104 C 40 104 26 90 26 70 C 26 51 40 39 49 26 C 56 17 59 13 65 7 C 68 17 71 25 76 36 C 84 49 94 56 94 70 C 94 90 80 104 60 104 Z;M 60 104 C 38 104 24 89 24 68 C 24 49 36 37 44 26 C 48 19 49 14 54 9 C 60 17 67 23 73 33 C 83 47 96 54 96 68 C 96 89 82 104 60 104 Z;M 60 104 C 40 104 25 90 25 70 C 25 51 39 38 47 26 C 52 19 56 14 61 6 C 65 16 70 24 75 35 C 83 48 95 56 95 70 C 95 90 81 104 60 104 Z;M 60 104 C 39 104 25 89 25 69 C 25 50 38 38 46 27 C 51 20 53 15 58 8 C 63 17 69 24 75 34 C 84 48 95 55 95 69 C 95 89 81 104 60 104 Z"/>
+    </path>
+    <!-- Mid Nested Flame Layer -->
+    <path fill="url(#flame-biru-mid)" d="M 60 102 C 46 102 36 91 36 76 C 36 61 45 50 51 41 C 54 36 56 32 60 28 C 64 34 68 41 72 48 C 78 57 84 65 84 76 C 84 91 74 102 60 102 Z">
+      <animate attributeName="d" dur="2.18s" repeatCount="indefinite" values="M 60 102 C 46 102 36 91 36 76 C 36 61 45 50 51 41 C 54 36 56 32 60 28 C 64 34 68 41 72 48 C 78 57 84 65 84 76 C 84 91 74 102 60 102 Z;M 60 102 C 47 102 37 92 37 77 C 37 62 47 51 53 41 C 57 35 60 31 64 26 C 67 34 69 41 73 49 C 78 58 83 66 83 77 C 83 92 73 102 60 102 Z;M 60 102 C 45 102 35 90 35 75 C 35 60 44 49 49 40 C 52 35 53 31 57 27 C 62 34 67 40 71 47 C 77 56 85 64 85 75 C 85 90 75 102 60 102 Z;M 60 102 C 46 102 36 91 36 76 C 36 61 46 50 52 41 C 55 36 58 32 62 27 C 65 34 69 41 73 49 C 78 58 84 65 84 76 C 84 91 74 102 60 102 Z;M 60 102 C 46 102 36 91 36 76 C 36 61 45 50 51 41 C 54 36 56 32 60 28 C 64 34 68 41 72 48 C 78 57 84 65 84 76 C 84 91 74 102 60 102 Z"/>
+    </path>
+    <!-- Inner Hot Core -->
+    <path class="flame-biru-core" fill="url(#flame-biru-core)" d="M 60 99 C 51 99 46 92 46 82 C 46 72 54 63 60 56 C 66 63 74 72 74 82 C 74 92 69 99 60 99 Z"/>
+  </g>
+  <g>
+    <path class="flame-biru-s1" d="M 50 30 L 52.2 26 L 54.4 30 L 52.2 34 Z" fill="#5CEFFF"/>
+    <path class="flame-biru-s2" d="M 68 33 L 70 29.5 L 72 33 L 70 36.5 Z" fill="#00B4FF"/>
+    <path class="flame-biru-s3" d="M 58 24 L 59.8 20.5 L 61.6 24 L 59.8 27.5 Z" fill="#B8FAFF"/>
+    <path class="flame-biru-s4" d="M 43 40 L 44.8 36.8 L 46.6 40 L 44.8 43.2 Z" fill="#2979FF"/>
+  </g>
+</svg>

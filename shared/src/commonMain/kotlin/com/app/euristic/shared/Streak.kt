@@ -82,17 +82,23 @@ data class StreakState(
     }
 }
 
-/** Flame levels, from a single spark to a bonfire. */
+/**
+ * Flame levels (user spec 2026-12-27): colour follows the active streak.
+ * COLD is the not-yet-started grey; the grey "extinguished" state after a
+ * full day without music is a UI state on top of this, not a level.
+ */
 enum class StreakLevel(val minStreak: Int, val labelId: String) {
-    OBOR(1, "Obor"),
-    API_KECIL(3, "Api kecil"),
-    API_SEDANG(7, "Api sedang"),
-    API_BESAR(14, "Api besar"),
-    API_UNGGUN(30, "Api unggun"),
+    COLD(0, "Cold"),
+    TORCH(1, "Torch"),
+    WARM_VIBE(8, "Warm Vibe"),
+    FRESH_BEAT(15, "Fresh Beat"),
+    BLUE_HEAT(30, "Blue Heat"),
+    MYTHIC_VIBE(60, "Mythic Vibe"),
+    PRISM_LEGEND(100, "Prism Legend"),
     ;
 
     companion object {
         fun forStreak(streak: Int): StreakLevel =
-            entries.lastOrNull { streak >= it.minStreak } ?: OBOR
+            entries.lastOrNull { streak >= it.minStreak } ?: COLD
     }
 }

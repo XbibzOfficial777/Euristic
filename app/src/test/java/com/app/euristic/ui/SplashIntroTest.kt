@@ -8,14 +8,15 @@ import org.junit.Test
 class SplashIntroTest {
 
     @Test fun firstFrameContinuesSystemSplash() {
-        // Black + emblem/play at the system-splash centre, scene elements
-        // still invisible: the crossfade morphs ring -> crescents in place
-        // instead of jumping.
+        // Emblem/play at the system-splash centre; the scene starts at a
+        // dim floor (not zero) so the crossfade reveals aura/satin
+        // already present instead of a bare black frame with only the
+        // emblem (KVM 52111707487), while still morphing in place.
         val frame = splashFrameAt(0f)
         assertEquals(1f, frame.overlayAlpha, 0.001f)
         assertEquals(1f, frame.emblemAlpha, 0.001f)
-        assertEquals(0f, frame.sceneAlpha, 0.001f)
-        assertEquals(0f, frame.auraAlpha, 0.001f)
+        assertTrue("scene floor visible", frame.sceneAlpha in 0.25f..0.45f)
+        assertTrue("aura floor visible", frame.auraAlpha > 0.15f)
         assertEquals(0f, frame.haloAlpha, 0.001f)
         assertEquals(0f, frame.particleAlpha, 0.001f)
         assertEquals(0f, frame.loadingAlpha, 0.001f)
@@ -127,6 +128,28 @@ class SplashIntroTest {
             previous = fill
         }
         assertEquals(1f, splashFrameAt(0.88f).progressFill, 0.001f)
+    }
+
+    @Test fun midIntroSceneAndLoaderFullyVisible() {
+        // The KVM splash-hold frames (0.35 / 0.65) must show the whole
+        // scene — aura, satin, halo, equalizer/progress — at full
+        // strength, and 0.9 must still show it while crossfading out.
+        for (hold in listOf(0.35f, 0.65f)) {
+            val frame = splashFrameAt(hold)
+            assertEquals("scene @$hold", 1f, frame.sceneAlpha, 0.001f)
+            assertTrue("aura @$hold", frame.auraAlpha > 0.65f)
+            assertEquals("loader @$hold", 1f, frame.loadingAlpha, 0.001f)
+            assertTrue("halo @$hold", frame.haloAlpha > 0.2f)
+            assertTrue("particles @$hold", frame.particleAlpha > 0.9f)
+            assertEquals("overlay @$hold", 1f, frame.overlayAlpha, 0.001f)
+        }
+        val late = splashFrameAt(0.9f)
+        assertEquals(1f, late.sceneAlpha, 0.001f)
+        assertTrue("loader still visible @0.9", late.loadingAlpha > 0.5f)
+        assertTrue("overlay mid-fade @0.9", late.overlayAlpha in 0.3f..0.7f)
+        // Loader is already up early: no emblem-only stretch.
+        assertTrue(splashFrameAt(0.24f).loadingAlpha > 0.99f)
+        assertTrue(splashFrameAt(0.18f).sceneAlpha > 0.99f)
     }
 
     @Test fun fadeIsMonotonicAndOnlyAtTheEnd() {
