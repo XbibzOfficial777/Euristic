@@ -37,8 +37,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -361,10 +360,9 @@ fun StreakFlame(
     // Visibility gate: bounds inside the window + lifecycle RESUMED.
     // Pager neighbours and scrolled-off LazyColumn items stop the clock.
     var onScreen by remember { mutableStateOf(true) }
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    val windowW = with(density) { configuration.screenWidthDp.dp.toPx() }
-    val windowH = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val windowW = windowSize.width.toFloat()
+    val windowH = windowSize.height.toFloat()
     var resumed by remember { mutableStateOf(true) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

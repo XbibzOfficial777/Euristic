@@ -791,7 +791,7 @@ object ShareRender {
             val dir = shareDir(context)
             val file = File(dir, name)
             try {
-                if (dir.usableSpace in 1 until bitmap.byteCount.toLong()) {
+                if (dir.freeSpace in 1 until bitmap.byteCount.toLong()) {
                     throw IOException("not enough free storage for image export")
                 }
                 file.outputStream().buffered().use { out ->
@@ -1393,20 +1393,20 @@ object ShareRender {
                         val width = format.getInteger(MediaFormat.KEY_WIDTH)
                         val height = format.getInteger(MediaFormat.KEY_HEIGHT)
                         val cropWidth = if (
-                            format.containsKey(MediaFormat.KEY_CROP_RIGHT) &&
-                            format.containsKey(MediaFormat.KEY_CROP_LEFT)
+                            format.containsKey("crop-right") &&
+                            format.containsKey("crop-left")
                         ) {
-                            format.getInteger(MediaFormat.KEY_CROP_RIGHT) -
-                                format.getInteger(MediaFormat.KEY_CROP_LEFT) + 1
+                            format.getInteger("crop-right") -
+                                format.getInteger("crop-left") + 1
                         } else {
                             null
                         }
                         val cropHeight = if (
-                            format.containsKey(MediaFormat.KEY_CROP_BOTTOM) &&
-                            format.containsKey(MediaFormat.KEY_CROP_TOP)
+                            format.containsKey("crop-bottom") &&
+                            format.containsKey("crop-top")
                         ) {
-                            format.getInteger(MediaFormat.KEY_CROP_BOTTOM) -
-                                format.getInteger(MediaFormat.KEY_CROP_TOP) + 1
+                            format.getInteger("crop-bottom") -
+                                format.getInteger("crop-top") + 1
                         } else {
                             null
                         }

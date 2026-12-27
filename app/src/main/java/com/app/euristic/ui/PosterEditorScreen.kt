@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import androidx.core.graphics.withTranslation
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -1327,12 +1329,11 @@ internal fun drawPosterFrame(
     }
     // Vertical Euristic watermark along the right edge.
     val watermarkPaint = ShareRender.textPaint(width * 0.032f, bold = true, alpha = 225)
-    canvas.save()
-    canvas.translate(width * 0.965f, height * 0.5f)
-    canvas.rotate(-90f)
-    val label = "E u r i s t i c"
-    canvas.drawText(label, -watermarkPaint.measureText(label) / 2f, 0f, watermarkPaint)
-    canvas.restore()
+    canvas.withTranslation(width * 0.965f, height * 0.5f) {
+        rotate(-90f)
+        val label = "E u r i s t i c"
+        drawText(label, -watermarkPaint.measureText(label) / 2f, 0f, watermarkPaint)
+    }
 }
 
 /** Four-point sparkle star. */
