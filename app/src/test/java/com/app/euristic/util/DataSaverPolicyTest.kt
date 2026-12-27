@@ -20,42 +20,54 @@ class DataSaverPolicyTest {
     }
 
     @Test
-    fun `active data saver caps bitrate regardless of quality preference`() {
+    fun `active data saver caps streaming at 96k but never raises hemat`() {
         for (quality in AudioQualityPref.entries) {
-            assertEquals(
-                96_000,
-                DataSaverPolicy.maxBitrateBps(DataSaverMode.ON, metered = false, quality = quality),
-            )
-            assertEquals(
-                96_000,
-                DataSaverPolicy.maxBitrateBps(DataSaverMode.AUTO, metered = true, quality = quality),
-            )
+            for ((mode, metered) in listOf(
+                DataSaverMode.ON to false,
+                DataSaverMode.ON to true,
+                DataSaverMode.AUTO to true, // metered engages AUTO saver
+            )) {
+                val request = DataSaverPolicy.streamingRequest(mode, metered, quality)
+                assertEquals(DataSaverPolicy.SAVER_CAP_BPS, request.capBps)
+                assertEquals(minOf(quality.targetBps, 96_000), request.targetBps)
+            }
+        }
+        // HEMAT stays 64k under data saver instead of rising to the cap.
+        assertEquals(
+            64_000,
+            DataSaverPolicy.streamingRequest(
+                DataSaverMode.AUTO, metered = true, quality = AudioQualityPref.HEMAT,
+            ).targetBps,
+        )
+    }
+
+    @Test
+    fun `inactive data saver streams at the tier target uncapped`() {
+        val expected = mapOf(
+            AudioQualityPref.HEMAT to 64_000,
+            AudioQualityPref.SEIMBANG to 128_000,
+            AudioQualityPref.JERNIH to 160_000,
+            AudioQualityPref.HI_FI to 256_000,
+        )
+        for ((quality, target) in expected) {
+            // OFF ignores metered; AUTO on unmetered Wi-Fi is inactive.
+            for ((mode, metered) in listOf(
+                DataSaverMode.OFF to true,
+                DataSaverMode.OFF to false,
+                DataSaverMode.AUTO to false,
+            )) {
+                val request = DataSaverPolicy.streamingRequest(mode, metered, quality)
+                assertEquals(target, request.targetBps)
+                assertEquals(0, request.capBps)
+            }
         }
     }
 
     @Test
-    fun `inactive data saver maps each quality preference to its cap`() {
-        assertEquals(
-            64_000,
-            DataSaverPolicy.maxBitrateBps(DataSaverMode.OFF, metered = true, quality = AudioQualityPref.LOW),
-        )
-        assertEquals(
-            128_000,
-            DataSaverPolicy.maxBitrateBps(DataSaverMode.OFF, metered = false, quality = AudioQualityPref.MEDIUM),
-        )
-        assertEquals(
-            320_000,
-            DataSaverPolicy.maxBitrateBps(DataSaverMode.AUTO, metered = false, quality = AudioQualityPref.HIGH),
-        )
-        // AUTO quality means unlimited (0) while data saver is inactive.
-        assertEquals(
-            0,
-            DataSaverPolicy.maxBitrateBps(DataSaverMode.AUTO, metered = false, quality = AudioQualityPref.AUTO),
-        )
-        assertEquals(
-            0,
-            DataSaverPolicy.maxBitrateBps(DataSaverMode.OFF, metered = true, quality = AudioQualityPref.AUTO),
-        )
+    fun `download target is its own tier uncapped by data saver`() {
+        for (quality in AudioQualityPref.entries) {
+            assertEquals(quality.targetBps, DataSaverPolicy.downloadTargetBps(quality))
+        }
     }
 
     @Test

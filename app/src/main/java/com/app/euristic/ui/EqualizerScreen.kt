@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.eq.AutoEqMapping
 import com.app.euristic.eq.AutoEqPreset
@@ -33,7 +35,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
-fun EqualizerScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun EqualizerScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val playerState by vm.playerState.collectAsState()
@@ -112,6 +117,7 @@ fun EqualizerScreen(vm: AppViewModel, onBack: () -> Unit) {
         title = stringResource(R.string.eq_title),
         testTag = "eq_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         SectionCard {
             ToggleRow(

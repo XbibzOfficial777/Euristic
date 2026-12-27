@@ -434,7 +434,13 @@ class InnerTube(
         val itag: Int = 0,
     ) {
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
-        val qualityLabel: String get() = StreamQuality.label(mimeType, bitrate, sampleRateHz)
+        // Label from the audio codec, not the container mime: a muxed
+        // fallback is video/mp4 but its audio is AAC, and its bitrate
+        // field stays 0 (unknown) instead of claiming the video total.
+        val qualityLabel: String
+            get() = StreamQuality.label(
+                if (codec.isBlank()) mimeType else "audio/$codec", bitrate, sampleRateHz,
+            )
         fun isFresh(nowMs: Long = System.currentTimeMillis()): Boolean =
             expiresAtMs <= 0L || nowMs < expiresAtMs - EXPIRY_SAFETY_MS
     }
@@ -466,12 +472,13 @@ class InnerTube(
      */
     suspend fun resolveStream(
         videoId: String,
-        maxBitrateBps: Int,
+        targetBitrateBps: Int,
+        capBitrateBps: Int = 0,
         wantVideo: Boolean = false,
         excludedClients: Set<String> = emptySet(),
     ): StreamInfo {
         if (excludedClients.isEmpty()) {
-            cachedStream(videoId, maxBitrateBps, wantVideo)?.let { return it }
+            cachedStream(videoId, targetBitrateBps, capBitrateBps, wantVideo)?.let { return it }
         }
         val _ = runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
@@ -496,7 +503,7 @@ class InnerTube(
                         )
                         throw InnerTubeException(code)
                     }
-                    val stream = pickStream(json, maxBitrateBps, wantVideo, client)
+                    val stream = pickStream(json, targetBitrateBps, capBitrateBps, wantVideo, client)
                     if (stream == null) {
                         recordAttempt(
                             StreamAttempt(
@@ -528,7 +535,7 @@ class InnerTube(
                     )
                     Log.i(TAG, "stream resolved client=${client.name} itag=${stream.itag} " +
                         "mime=${stream.mimeType} bitrate=${stream.bitrate}")
-                    cacheStream(videoId, maxBitrateBps, wantVideo, stream)
+                    cacheStream(videoId, targetBitrateBps, capBitrateBps, wantVideo, stream)
                     return stream
                 } catch (e: Exception) {
                     val code = (e as? InnerTubeException)?.code ?: "stream_unavailable"
@@ -603,7 +610,7 @@ class InnerTube(
             try {
                 val json = playerResponse(videoId, client)
                 val details = json.optJSONObject("videoDetails")
-                val stream = pickStream(json, maxBitrateBps = 0, wantVideo = false, client)
+                val stream = pickStream(json, targetBitrateBps = 0, capBitrateBps = 0, wantVideo = false, client)
                 return SongAudioInfo(
                     codec = stream?.codec.orEmpty(),
                     mimeType = stream?.mimeType.orEmpty(),
@@ -615,12 +622,46 @@ class InnerTube(
                     views = details?.optString("viewCount")?.toLongOrNull() ?: -1L,
                     description = details?.optString("shortDescription").orEmpty(),
                     isVideoAvailable = stream?.isVideoAvailable ?: false,
+                    itag = stream?.itag ?: 0,
                 )
             } catch (e: Exception) {
                 lastError = e
             }
         }
         throw lastError ?: InnerTubeException("stream_unavailable")
+    }
+
+    /**
+     * Caption tracks for [videoId] from the player response, or null when
+     * no client could answer. Most official-audio uploads have no captions
+     * section at all; that is a normal empty result, not an error, and the
+     * first client that answers decides it (no per-client retry storm).
+     * Clients that error (login/age gates) fall through to the next.
+     * Signed baseUrls are returned for immediate use only, never stored.
+     */
+    suspend fun captionTracklist(videoId: String): CaptionTracklist? {
+        var answered = false
+        // Caption-bearing personas first: the stream-first order leads with
+        // VISIONOS, whose player response may omit captions entirely.
+        val captionClients = PLAYER_CLIENTS.sortedBy { client ->
+            when (client.name) {
+                "ANDROID" -> 0
+                "WEB_REMIX" -> 1
+                "IOS" -> 2
+                "ANDROID_MUSIC" -> 3
+                else -> 4
+            }
+        }
+        for (client in captionClients) {
+            val json = runCatching { playerResponse(videoId, client) }.getOrNull()
+                ?: continue
+            answered = true
+            Captions.parseTracklist(json)?.let { return it }
+            // Answered without a captions section: other personas would
+            // see the same upload, so do not burn more player requests.
+            break
+        }
+        return if (answered) CaptionTracklist(emptyList(), emptyList()) else null
     }
 
     private suspend fun playerResponse(videoId: String, client: PlayerClient): JSONObject {
@@ -643,7 +684,8 @@ class InnerTube(
 
     internal fun pickStream(
         json: JSONObject,
-        maxBitrateBps: Int,
+        targetBitrateBps: Int,
+        capBitrateBps: Int,
         wantVideo: Boolean,
         client: PlayerClient,
     ): StreamInfo? {
@@ -669,10 +711,18 @@ class InnerTube(
             }
         }
 
+        // averageBitrate is the format's real mean rate when present;
+        // the nominal bitrate field overstates VBR audio.
+        fun effectiveBitrate(format: JSONObject): Int =
+            format.optInt("averageBitrate").takeIf { it > 0 } ?: format.optInt("bitrate")
+
         val adaptive = formatsOf("adaptiveFormats")
         val progressive = formatsOf("formats")
         val audio = adaptive.filter { it.optString("mimeType").startsWith("audio/") }
-            .sortedBy { it.optInt("bitrate") }
+            .sortedWith(
+                compareBy<JSONObject> { effectiveBitrate(it) }
+                    .thenBy { if (StreamQuality.codecOf(it.optString("mimeType")) == "opus") 0 else 1 },
+            )
         val videoOnly = adaptive.filter { it.optString("mimeType").startsWith("video/") }
             .sortedBy { it.optInt("height") }
         val muxed = progressive.filter { it.optString("mimeType").startsWith("video/") }
@@ -712,7 +762,9 @@ class InnerTube(
             return StreamInfo(
                 url = muxedAudio.optString("url"),
                 mimeType = muxedMime,
-                bitrate = muxedAudio.optInt("bitrate"),
+                // Total muxed bitrate includes video; the audio rate is
+                // unknown, so the badge must not claim it.
+                bitrate = 0,
                 durationMs = durationSec * 1000,
                 codec = "aac",
                 sampleRateHz = muxedAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
@@ -728,17 +780,17 @@ class InnerTube(
                 itag = muxedAudio.optInt("itag"),
             )
         }
-        val chosenAudio = if (maxBitrateBps > 0) {
-            audio.lastOrNull { it.optInt("bitrate") in 1..maxBitrateBps } ?: audio.first()
-        } else {
-            audio.last()
-        }
+        val chosenAudio = audio[
+            StreamQuality.pickIndex(
+                audio.map { effectiveBitrate(it) }, targetBitrateBps, capBitrateBps,
+            )
+        ]
         val mime = chosenAudio.optString("mimeType")
         val bestVideo = videoOnly.lastOrNull { it.optInt("height") in 1..720 } ?: videoOnly.firstOrNull()
         return StreamInfo(
             url = chosenAudio.optString("url"),
             mimeType = mime,
-            bitrate = chosenAudio.optInt("bitrate"),
+            bitrate = effectiveBitrate(chosenAudio),
             durationMs = durationSec * 1000,
             codec = StreamQuality.codecOf(mime),
             sampleRateHz = chosenAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
@@ -945,11 +997,22 @@ class InnerTube(
             streamAttempts.value = (listOf(attempt) + streamAttempts.value).take(60)
         }
 
-        private fun cacheKey(videoId: String, maxBitrateBps: Int, wantVideo: Boolean): String =
-            "$videoId|${if (maxBitrateBps > 0) maxBitrateBps else 0}|${if (wantVideo) "v" else "a"}"
+        private fun cacheKey(
+            videoId: String,
+            targetBitrateBps: Int,
+            capBitrateBps: Int,
+            wantVideo: Boolean,
+        ): String =
+            "$videoId|${targetBitrateBps.coerceAtLeast(0)}|${capBitrateBps.coerceAtLeast(0)}" +
+                "|${if (wantVideo) "v" else "a"}"
 
-        fun cachedStream(videoId: String, maxBitrateBps: Int, wantVideo: Boolean = false): StreamInfo? {
-            val key = cacheKey(videoId, maxBitrateBps, wantVideo)
+        fun cachedStream(
+            videoId: String,
+            targetBitrateBps: Int,
+            capBitrateBps: Int = 0,
+            wantVideo: Boolean = false,
+        ): StreamInfo? {
+            val key = cacheKey(videoId, targetBitrateBps, capBitrateBps, wantVideo)
             val hit = streamCache[key] ?: return null
             if (!hit.isFresh()) {
                 streamCache.remove(key, hit)
@@ -958,10 +1021,23 @@ class InnerTube(
             return hit
         }
 
-        private fun cacheStream(videoId: String, maxBitrateBps: Int, wantVideo: Boolean, info: StreamInfo) {
+        private fun cacheStream(
+            videoId: String,
+            targetBitrateBps: Int,
+            capBitrateBps: Int,
+            wantVideo: Boolean,
+            info: StreamInfo,
+        ) {
             if (streamCache.size > 256) streamCache.clear()
-            streamCache[cacheKey(videoId, maxBitrateBps, wantVideo)] = info
+            streamCache[cacheKey(videoId, targetBitrateBps, capBitrateBps, wantVideo)] = info
         }
+
+        /** Any fresh cached audio stream for [videoId], whatever tier
+         *  resolved it (live quality switch same-format check). */
+        fun cachedStreamAny(videoId: String): StreamInfo? =
+            streamCache.entries.firstOrNull { (key, info) ->
+                key.startsWith("$videoId|") && key.endsWith("|a") && info.isFresh()
+            }?.value
 
         /** Drop every cached stream for [videoId] (expiry/403 recovery path). */
         fun invalidateStream(videoId: String) {
@@ -1000,6 +1076,7 @@ data class SongAudioInfo(
     val description: String = "",
     val fileSizeBytes: Long = -1L,
     val isVideoAvailable: Boolean = false,
+    val itag: Int = 0,
 )
 
 /** Pure quality labelling from mime/bitrate. Unit-tested. */
@@ -1048,6 +1125,34 @@ object StreamQuality {
     fun localLabel(codec: String, bitrateBps: Int, sampleRateHz: Int): String =
         label("audio/$codec", bitrateBps, sampleRateHz)
             .ifBlank { codec.uppercase(Locale.ROOT) }
+
+    /**
+     * Index of the format nearest to [targetBps] among [bitratesBps]
+     * (parallel to the caller's format list, pre-sorted so earlier wins
+     * exact ties -- opus before AAC at equal bitrate). Rules:
+     * - [capBps] > 0 is a hard ceiling (data saver): formats above it are
+     *   excluded unless every format is above it, in which case the
+     *   nearest (lowest) still plays rather than failing.
+     * - [targetBps] <= 0 means best available (song-info probing).
+     * - Unknown (<=0) bitrates are ignored unless all are unknown.
+     * - Distance ties pick the higher bitrate.
+     */
+    fun pickIndex(bitratesBps: List<Int>, targetBps: Int, capBps: Int = 0): Int {
+        if (bitratesBps.isEmpty()) return -1
+        val known = bitratesBps.indices.filter { bitratesBps[it] > 0 }
+        if (known.isEmpty()) return 0
+        val pool = if (capBps > 0) {
+            known.filter { bitratesBps[it] <= capBps }.ifEmpty { known }
+        } else {
+            known
+        }
+        if (targetBps <= 0) return pool.maxByOrNull { bitratesBps[it] } ?: pool.first()
+        return pool.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(bitratesBps[it] - targetBps) }
+                .thenByDescending { bitratesBps[it] }
+                .thenBy { it },
+        ) ?: pool.first()
+    }
 
     /** Video may auto-enable only off metered networks; explicit user toggle always wins. */
     fun videoAllowed(metered: Boolean, userInitiated: Boolean): Boolean = userInitiated || !metered

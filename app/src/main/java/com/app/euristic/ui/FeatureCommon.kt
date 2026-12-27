@@ -3,10 +3,13 @@ package com.app.euristic.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +64,11 @@ internal fun FeatureScaffold(
     title: String,
     testTag: String,
     onBack: () -> Unit,
+    // Clearance for the floating mini-player + navbar RootScreen draws
+    // above every feature screen (176dp with a song, 104dp without).
+    // Default assumes the taller chrome so no caller can hide its last
+    // row under the search circle again (verdict 18:46).
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
     content: @Composable ColumnScopeContent.() -> Unit,
 ) {
     Column(
@@ -96,7 +104,7 @@ internal fun FeatureScaffold(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ColumnScopeContent().content()
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(bottomPadding.calculateBottomPadding() + 24.dp))
         }
     }
 }
@@ -202,11 +210,14 @@ internal fun EuristicSlider(
         onValueChangeFinished = onValueChangeFinished,
         colors = sliderColors,
         // Reference seek bar: thin line + small round thumb, not the
-        // thick M3 track with a vertical pill thumb.
+        // thick M3 track with a vertical pill thumb. The thumb carries
+        // a dark ring so a white thumb/track stays visible on bright
+        // artwork (screenshot verdict: seekbar not visible).
         thumb = {
             Box(
-                Modifier.size(14.dp).clip(CircleShape)
-                    .background(sliderColors.thumbColor),
+                Modifier.size(12.dp).clip(CircleShape)
+                    .background(sliderColors.thumbColor)
+                    .border(1.5.dp, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f), CircleShape),
             )
         },
         track = { sliderState ->
@@ -217,12 +228,12 @@ internal fun EuristicSlider(
                 0f
             }
             Box(
-                Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                     .background(sliderColors.inactiveTrackColor),
             ) {
                 Box(
-                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
                         .background(sliderColors.activeTrackColor),
                 )
             }

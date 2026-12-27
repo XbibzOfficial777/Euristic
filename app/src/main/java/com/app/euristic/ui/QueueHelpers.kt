@@ -76,8 +76,9 @@ fun QueueSwipeLike(
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                // Icon = action the swipe performs (outline = unlike).
                 Icon(
-                    if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    if (liked) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite,
                     contentDescription = stringResource(
                         if (liked) R.string.unfavorite else R.string.favorite,
                     ),

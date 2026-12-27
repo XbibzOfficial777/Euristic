@@ -2,6 +2,16 @@ package com.app.euristic.lyrics
 
 enum class LyricsSync { WORD, LINE, PLAIN }
 
+/** User-chosen lyric highlight: sweep word by word, or light the whole sentence. */
+enum class LyricsHighlightMode { WORD, LINE }
+
+fun lyricsHighlightModeOf(raw: String): LyricsHighlightMode =
+    if (raw.equals("line", ignoreCase = true) || raw.equals("sentence", ignoreCase = true)) {
+        LyricsHighlightMode.LINE
+    } else {
+        LyricsHighlightMode.WORD
+    }
+
 data class LyricWord(
     val text: String,
     val startMs: Long,
@@ -45,29 +55,28 @@ data class LyricLine(
     }
 
     /**
-     * Words to sweep: the provider's word timings when present, otherwise
-     * synthetic timings split across the line span proportionally to word
-     * length so line-synced lyrics still fill smoothly instead of flipping
-     * colour in one jump. Background words keep their own timings.
+     * True only when the provider supplied real word timings covering the
+     * line. Line-synced lyrics have none, and inventing timings split by
+     * word length would claim a precision the source never gave, so the
+     * highlight honestly falls back to the whole sentence instead.
      */
-    fun effectiveWords(): List<LyricWord> {
-        val main = words.filter { !it.isBackground }
-        if (main.size > 1) return words.sortedBy { it.startMs }
-        val parts = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (parts.isEmpty()) return words
-        val span = (endMs - startMs).coerceAtLeast(parts.size.toLong())
-        val totalChars = parts.sumOf { it.length }.coerceAtLeast(1)
-        var cursor = startMs
-        val synthetic = parts.mapIndexed { index, part ->
-            val dur = if (index == parts.lastIndex) {
-                (startMs + span - cursor).coerceAtLeast(1)
-            } else {
-                (span * part.length / totalChars).coerceAtLeast(1)
-            }
-            LyricWord(part, cursor, cursor + dur).also { cursor += dur }
+    val hasProviderWordTiming: Boolean
+        get() {
+            val main = words.count { !it.isBackground }
+            return main > 1 || (main == 1 && text.trim().split(Regex("\\s+")).size <= 1)
         }
-        return (synthetic + words.filter { it.isBackground }).sortedBy { it.startMs }
-    }
+
+    /** The provider's own word timings, sorted; empty when line-synced. */
+    fun providerWords(): List<LyricWord> =
+        if (hasProviderWordTiming) words.sortedBy { it.startMs } else emptyList()
+
+    /** Effective highlight for this line: WORD only with real word timings. */
+    fun effectiveHighlight(requested: LyricsHighlightMode): LyricsHighlightMode =
+        if (requested == LyricsHighlightMode.WORD && hasProviderWordTiming) {
+            LyricsHighlightMode.WORD
+        } else {
+            LyricsHighlightMode.LINE
+        }
 
     /** Sung fraction of the whole line at [positionMs], 0..1. */
     fun progressAt(positionMs: Long): Float = when {
@@ -83,6 +92,16 @@ data class LyricsResult(
     val provider: String,
     val attribution: String = "",
     val attributionUrl: String = "",
+    /**
+     * Translation provenance when [LyricLine.translation] was filled by the
+     * translation chain: a [LyricsTranslationSource] storage value, the
+     * target language, and the caption track's language when known. Empty
+     * means no translation is attached; the UI labels the source honestly
+     * (real caption track vs YouTube/MyMemory machine translation).
+     */
+    val translationSource: String = "",
+    val translationLanguage: String = "",
+    val translationSourceLanguage: String = "",
 ) {
     val plainText: String get() = lines.joinToString("\n") { it.text }
 
@@ -104,6 +123,14 @@ data class LyricsResult(
         if (sync == LyricsSync.PLAIN) return -1
         return lines.indexOfLast { it.startMs <= positionMs }
     }
+
+    /**
+     * True when the user asked for per-word highlight but this result only
+     * carries line timings, so the UI must say it fell back to per-sentence
+     * instead of silently faking word timings.
+     */
+    fun highlightFellBack(requested: LyricsHighlightMode): Boolean =
+        requested == LyricsHighlightMode.WORD && sync != LyricsSync.WORD
 
     /**
      * Instrumental-gap dots at [positionMs]: null when no long gap is being
@@ -581,8 +608,16 @@ object LyricsFixture {
     }
 
     fun result(kind: Kind): LyricsResult = when (kind) {
-        Kind.WORD -> LyricsResult(timedLines(withWords = true), LyricsSync.WORD, PROVIDER, PROVIDER)
-        Kind.LINE -> LyricsResult(timedLines(withWords = false), LyricsSync.LINE, PROVIDER, PROVIDER)
+        Kind.WORD -> LyricsResult(
+            timedLines(withWords = true), LyricsSync.WORD, PROVIDER, PROVIDER,
+            translationSource = LyricsTranslationSource.EMBEDDED.storageValue,
+            translationLanguage = "en", translationSourceLanguage = "id",
+        )
+        Kind.LINE -> LyricsResult(
+            timedLines(withWords = false), LyricsSync.LINE, PROVIDER, PROVIDER,
+            translationSource = LyricsTranslationSource.EMBEDDED.storageValue,
+            translationLanguage = "en", translationSourceLanguage = "id",
+        )
         Kind.PLAIN -> LyricsResult(
             TEXTS.map { LyricLine(0L, 0L, it) },
             LyricsSync.PLAIN, PROVIDER, PROVIDER,
@@ -604,6 +639,18 @@ object LyricsFixture {
         "Bintang muncul satu per satu",
         "Kita pulang membawa rindu",
         "Esok pagi mulai lagi",
+    )
+
+    /** Fixture translations (English) so BOTH/TRANSLATED preview + KVM render. */
+    private val TRANSLATIONS = listOf(
+        "Morning comes bringing light",
+        "We walk without hesitation",
+        "The city sounds begin to be heard",
+        "Small steps become a story",
+        "Night falls very slowly",
+        "Stars appear one by one",
+        "We go home carrying longing",
+        "Tomorrow morning starts again",
     )
 
     /**
@@ -640,6 +687,7 @@ object LyricsFixture {
                 endMs = lineEnd,
                 text = text,
                 words = words.sortedBy { it.startMs },
+                translation = TRANSLATIONS.getOrElse(index) { "" },
                 backgroundText = if (index == 1) "oh" else "",
                 agent = if (index % 2 == 0) "v1" else "v2",
             )

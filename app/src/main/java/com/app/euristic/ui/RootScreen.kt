@@ -1,9 +1,10 @@
 package com.app.euristic.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -81,6 +82,7 @@ import compose.icons.lucideicons.Sparkles
 import compose.icons.lucideicons.Trash2
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** One-shot navigation request from MainActivity intents / deep links. */
@@ -128,53 +130,72 @@ private sealed interface Route {
  * not restored after process death (returns to Main) rather than storing
  * whole Song objects in saved state.
  */
+private fun routeToSaved(route: Route): String = when (route) {
+    Route.Main -> "main"
+    is Route.Search -> "search\u001F${route.initialQuery}"
+    Route.Settings -> "settings"
+    is Route.Feature ->
+        "feature\u001F${route.entry.name}\u001F${route.initialLink}\u001F${route.fixturePreview}\u001F${route.fixtureProgress}"
+    is Route.SongList -> "songlist\u001F${route.kind}"
+    is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
+    is Route.Poster -> "main"
+    Route.LyricsSettings -> "lyrics-settings"
+    Route.LyricsSelection -> "lyrics-selection"
+    Route.ListenTogether -> "listen-together"
+    Route.Recap -> "recap"
+    Route.Ask -> "ask"
+    is Route.Guess -> "guess\u001F${route.daily}"
+    Route.Ambient -> "ambient"
+    Route.About -> "about"
+}
+
+private fun routeFromSaved(saved: String): Route {
+    val parts = saved.split("\u001F")
+    return when (parts[0]) {
+        "search" -> Route.Search(parts.getOrElse(1) { "" })
+        "settings" -> Route.Settings
+        "feature" -> Route.Feature(
+            runCatching { SettingsEntry.valueOf(parts[1]) }
+                .getOrDefault(SettingsEntry.CACHE),
+            parts.getOrElse(2) { "" },
+            parts.getOrElse(3) { "false" }.toBoolean(),
+            parts.getOrElse(4) { "false" }.toBoolean(),
+        )
+        "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
+        "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
+        "ask" -> Route.Ask
+        "lyrics-settings" -> Route.LyricsSettings
+        "lyrics-selection" -> Route.LyricsSelection
+        "listen-together" -> Route.ListenTogether
+        "recap" -> Route.Recap
+        "guess" -> Route.Guess(parts.getOrElse(1) { "false" }.toBoolean())
+        "ambient" -> Route.Ambient
+        "about" -> Route.About
+        else -> Route.Main
+    }
+}
+
 private val RouteSaver: Saver<Route, String> = Saver(
-    save = { route ->
-        when (route) {
-            Route.Main -> "main"
-            is Route.Search -> "search\u001F${route.initialQuery}"
-            Route.Settings -> "settings"
-            is Route.Feature ->
-                "feature\u001F${route.entry.name}\u001F${route.initialLink}\u001F${route.fixturePreview}\u001F${route.fixtureProgress}"
-            is Route.SongList -> "songlist\u001F${route.kind}"
-            is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
-            is Route.Poster -> "main"
-            Route.LyricsSettings -> "lyrics-settings"
-            Route.LyricsSelection -> "lyrics-selection"
-            Route.ListenTogether -> "listen-together"
-            Route.Recap -> "recap"
-            Route.Ask -> "ask"
-            is Route.Guess -> "guess\u001F${route.daily}"
-            Route.Ambient -> "ambient"
-            Route.About -> "about"
-        }
-    },
+    save = { routeToSaved(it) },
+    restore = { routeFromSaved(it) },
+)
+
+/** Back stack survives process death with the route (Poster -> Main). */
+private val RouteStackSaver: Saver<List<Route>, String> = Saver(
+    save = { stack -> stack.joinToString("\u001E") { routeToSaved(it) } },
     restore = { saved ->
-        val parts = saved.split("\u001F")
-        when (parts[0]) {
-            "search" -> Route.Search(parts.getOrElse(1) { "" })
-            "settings" -> Route.Settings
-            "feature" -> Route.Feature(
-                runCatching { SettingsEntry.valueOf(parts[1]) }
-                    .getOrDefault(SettingsEntry.CACHE),
-                parts.getOrElse(2) { "" },
-                parts.getOrElse(3) { "false" }.toBoolean(),
-                parts.getOrElse(4) { "false" }.toBoolean(),
-            )
-            "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
-            "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
-            "ask" -> Route.Ask
-            "lyrics-settings" -> Route.LyricsSettings
-            "lyrics-selection" -> Route.LyricsSelection
-            "listen-together" -> Route.ListenTogether
-            "recap" -> Route.Recap
-            "guess" -> Route.Guess(parts.getOrElse(1) { "false" }.toBoolean())
-            "ambient" -> Route.Ambient
-            "about" -> Route.About
-            else -> Route.Main
-        }
+        if (saved.isEmpty()) emptyList()
+        else saved.split("\u001E").map { routeFromSaved(it) }
     },
 )
+
+/** Navigation depth for push/pop direction (see AnimatedDetailNav). */
+private fun routeDepth(route: Route): Int = when (route) {
+    Route.Main -> 0
+    is Route.Feature, Route.LyricsSettings, Route.LyricsSelection,
+    is Route.Poster -> 2
+    else -> 1
+}
 
 @Composable
 fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
@@ -199,6 +220,30 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
 
     var route by rememberSaveable(stateSaver = RouteSaver) { mutableStateOf<Route>(Route.Main) }
+    // Explicit back stack (verdict 18:52 audit): before this, every detail
+    // screen's back jumped straight to Main -- Settings -> Equalizer ->
+    // back landed on Beranda, not Pengaturan. navigate() pushes, goBack()
+    // pops with a pop transition; fixtures/deep links reset the stack.
+    var backStack by rememberSaveable(stateSaver = RouteStackSaver) {
+        mutableStateOf<List<Route>>(emptyList())
+    }
+    var navForward by remember { mutableStateOf(true) }
+    fun navigate(next: Route) {
+        if (next == route) return
+        navForward = true
+        backStack = (backStack + route).takeLast(12)
+        route = next
+    }
+    fun goBack() {
+        navForward = false
+        route = backStack.lastOrNull() ?: Route.Main
+        backStack = backStack.dropLast(1)
+    }
+    fun resetRoute(next: Route) {
+        navForward = routeDepth(next) >= routeDepth(route)
+        backStack = emptyList()
+        route = next
+    }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var fixtureDiagnostics by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
@@ -216,7 +261,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
 
     fun goTab(index: Int) {
-        route = Route.Main
+        resetRoute(Route.Main)
         scope.launch {
             if (settings.reduceMotion) pagerState.scrollToPage(index)
             else pagerState.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.spring(0.85f, 380f))
@@ -300,6 +345,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureLyrics = false
                 fixtureDiagnostics = false
                 fixtureVideo = false
+                backStack = emptyList()
+                navForward = true
                 when (request.fixture.lowercase()) {
                     "home" -> goTab(0)
                     "library", "local" -> goTab(1)
@@ -393,7 +440,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "lyrics-settings" -> route = Route.LyricsSettings
                     "lyrics-selection", "selection" -> route = Route.LyricsSelection
                     "listen-together" -> route = Route.ListenTogether
-                    "ambient", "oled", "lockscreen" -> route = Route.Ambient
+                    "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
                         if (vm.playerState.value.queue.size < 4) {
@@ -471,8 +518,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 }
             }
             request.importLink.isNotBlank() ->
-                route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = request.importLink)
-            request.openSearch -> route = Route.Search(request.searchQuery)
+                navigate(Route.Feature(SettingsEntry.ACCOUNTS, initialLink = request.importLink))
+            request.openSearch -> navigate(Route.Search(request.searchQuery))
             request.openNowPlaying -> showNowPlaying = true
             request.tab != null -> goTab(request.tab)
         }
@@ -484,7 +531,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     LaunchedEffect(messageText) {
         if (messageText != null) {
-            snackbar.showSnackbar(messageText)
+            // Replace, never queue: a new message dismisses the current
+            // snackbar instead of stacking seconds of toasts over the
+            // lyrics/content. Same-message repeats are already deduped
+            // in AppViewModel.
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(
+                messageText,
+                duration = androidx.compose.material3.SnackbarDuration.Short,
+            )
             vm.clearMessage()
         }
     }
@@ -503,13 +558,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         showOutput || fixtureQueue != null
     val chromeBackdrop = if (overlayOpen) null else backdrop
 
-    BackHandler(enabled = showNowPlaying || route != Route.Main) {
-        when {
-            showNowPlaying -> showNowPlaying = false
-            route is Route.Feature && (route as Route.Feature).entry == SettingsEntry.LICENSES ->
-                route = Route.Settings
-            else -> route = Route.Main
-        }
+    // Predictive back: screen follows the gesture, commit pops the stack
+    // (or closes Now Playing), cancel springs back. Inner surfaces
+    // (settings section, font picker, QR scanner, editors) register
+    // their own handler later in composition and win the gesture.
+    val predictiveBack = predictiveBackModifier(
+        enabled = showNowPlaying || route != Route.Main,
+    ) {
+        if (showNowPlaying) showNowPlaying = false else goBack()
     }
 
     // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
@@ -532,8 +588,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-            when (val currentRoute = route) {
+        Box(Modifier.fillMaxSize().then(predictiveBack).layerBackdrop(backdrop)) {
+            AnimatedDetailNav(
+                targetState = route,
+                depth = ::routeDepth,
+                forward = navForward,
+                modifier = Modifier.fillMaxSize(),
+                label = "rootNav",
+            ) { currentRoute ->
+            when (currentRoute) {
                 Route.Main -> HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("main_pager"),
@@ -553,37 +616,39 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     when (page) {
                         0 -> HomeScreen(
                             vm = vm,
-                            onOpenPlaylist = { route = Route.PlaylistDetail(it.id) },
+                            onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
                             fixtureStreakSheet = fixtureStreak,
                         )
                         1 -> LibraryScreen(
                             vm = vm,
-                            onOpenPlaylist = { route = Route.PlaylistDetail(it.id) },
-                            onOpenSongs = { kind, _ -> route = Route.SongList(kind) },
+                            onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
+                            onOpenSongs = { kind, _ -> navigate(Route.SongList(kind)) },
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
                             onOpenAccounts = {
-                                route = Route.Feature(SettingsEntry.ACCOUNTS)
+                                navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
                         )
                         else -> YouScreen(
                             vm = vm,
                             onNavigate = { entry ->
-                                route = when (entry) {
-                                    SettingsEntry.ABOUT -> Route.About
-                                    SettingsEntry.AMBIENT -> Route.Ambient
-                                    SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
-                                    SettingsEntry.LYRICS -> Route.LyricsSettings
-                                    else -> Route.Feature(entry)
-                                }
+                                navigate(
+                                    when (entry) {
+                                        SettingsEntry.ABOUT -> Route.About
+                                        SettingsEntry.AMBIENT -> Route.Ambient
+                                        SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                        SettingsEntry.LYRICS -> Route.LyricsSettings
+                                        else -> Route.Feature(entry)
+                                    },
+                                )
                             },
-                            onOpenSettings = { route = Route.Settings },
-                            onOpenRecap = { route = Route.Recap },
-                            onOpenGuess = { daily -> route = Route.Guess(daily) },
-                            onOpenListenTogether = { route = Route.ListenTogether },
-                            onOpenAsk = { route = Route.Ask },
+                            onOpenSettings = { navigate(Route.Settings) },
+                            onOpenRecap = { navigate(Route.Recap) },
+                            onOpenGuess = { daily -> navigate(Route.Guess(daily)) },
+                            onOpenListenTogether = { navigate(Route.ListenTogether) },
+                            onOpenAsk = { navigate(Route.Ask) },
                             bottomPadding = bottomPadding,
                             fixtureBlend = fixtureBlend,
                         )
@@ -594,8 +659,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     SearchScreen(
                         vm = vm,
                         onSongMenu = { menuSong = it },
-                        onBack = { route = Route.Main },
-                        onOpenAsk = { route = Route.Ask },
+                        onBack = { goBack() },
+                        onOpenAsk = { navigate(Route.Ask) },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -603,19 +668,23 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 Route.Settings -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     SettingsScreen(
                         vm = vm,
-                        onBack = { route = Route.Main },
+                        onBack = { goBack() },
                         onNavigate = { entry ->
-                            route = when (entry) {
-                                SettingsEntry.ABOUT -> Route.About
-                                SettingsEntry.LYRICS -> Route.LyricsSettings
-                                SettingsEntry.AMBIENT -> Route.Ambient
-                                SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
-                                else -> Route.Feature(entry)
-                            }
+                            navigate(
+                                when (entry) {
+                                    SettingsEntry.ABOUT -> Route.About
+                                    SettingsEntry.LYRICS -> Route.LyricsSettings
+                                    SettingsEntry.AMBIENT -> Route.Ambient
+                                    SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                    else -> Route.Feature(entry)
+                                },
+                            )
                         },
                         onConnectService = { service ->
-                            route = Route.Feature(
-                                SettingsEntry.ACCOUNTS, initialLogin = service.name,
+                            navigate(
+                                Route.Feature(
+                                    SettingsEntry.ACCOUNTS, initialLogin = service.name,
+                                ),
                             )
                         },
                         bottomPadding = bottomPadding,
@@ -629,77 +698,106 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixturePreview = currentRoute.fixturePreview,
                         fixtureProgress = currentRoute.fixtureProgress,
                         initialLogin = currentRoute.initialLogin,
-                        onBack = { route = Route.Main },
+                        bottomPadding = bottomPadding,
+                        onBack = { goBack() },
                         onQrResult = { link ->
-                            route = Route.Feature(SettingsEntry.ACCOUNTS, initialLink = link)
+                            navigate(Route.Feature(SettingsEntry.ACCOUNTS, initialLink = link))
                         },
                     )
                 }
                 is Route.SongList -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     SongListRoute(vm, currentRoute.kind, bottomPadding,
-                        onBack = { route = Route.Main }, onSongMenu = { menuSong = it })
+                        onBack = { goBack() }, onSongMenu = { menuSong = it })
                 }
                 is Route.PlaylistDetail -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     PlaylistRoute(vm, currentRoute.playlistId, bottomPadding,
-                        onBack = { route = Route.Main }, onSongMenu = { menuSong = it })
+                        onBack = { goBack() }, onSongMenu = { menuSong = it })
                 }
                 is Route.Poster -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     PosterEditorScreen(
                         vm = vm, initialSongs = currentRoute.songs,
-                        onBack = { route = Route.Main },
+                        onBack = { goBack() },
+                        bottomPadding = bottomPadding,
                     )
                 }
                 Route.LyricsSettings -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    LyricsSettingsScreen(vm = vm, onBack = { route = Route.Settings })
+                    LyricsSettingsScreen(
+                        vm = vm, onBack = { goBack() },
+                        bottomPadding = bottomPadding,
+                    )
                 }
                 Route.LyricsSelection -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    LyricsSelectionScreen(vm = vm, onBack = { route = Route.Main })
+                    LyricsSelectionScreen(
+                        vm = vm, onBack = { goBack() },
+                        bottomPadding = bottomPadding,
+                    )
                 }
                 Route.ListenTogether -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    ListenTogetherScreen(vm = vm, onBack = { route = Route.Main })
+                    ListenTogetherScreen(
+                        vm = vm, onBack = { goBack() },
+                        bottomPadding = bottomPadding,
+                    )
                 }
                 Route.Ask -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     AskScreen(
                         vm = vm,
-                        onBack = { route = Route.Main },
+                        onBack = { goBack() },
                         onOpenLyrics = { showNowPlaying = true },
-                        onNavigate = { entry -> route = Route.Feature(entry) },
-                        onOpenSettings = { route = Route.Settings },
+                        onNavigate = { entry -> navigate(Route.Feature(entry)) },
+                        onOpenSettings = { navigate(Route.Settings) },
                         onOpenLibrary = { goTab(1) },
                     )
                 }
                 Route.Recap -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     RecapScreen(
                         vm = vm,
-                        onBack = { route = Route.Main },
+                        onBack = { goBack() },
                         bottomPadding = bottomPadding,
                     )
                 }
                 is Route.Guess -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     GuessSongScreen(
                         vm = vm,
-                        onBack = { route = Route.Main },
+                        onBack = { goBack() },
                         initialDaily = currentRoute.daily,
                         bottomPadding = bottomPadding,
                     )
                 }
-                Route.Ambient -> AmbientScreen(vm = vm, onClose = { route = Route.Main })
+                Route.Ambient -> AmbientScreen(vm = vm, onClose = { goBack() })
                 Route.About -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     AboutScreen(
-                        onBack = { route = Route.Main },
-                        onOpenLicenses = { route = Route.Feature(SettingsEntry.LICENSES) },
+                        onBack = { goBack() },
+                        onOpenLicenses = { navigate(Route.Feature(SettingsEntry.LICENSES)) },
+                        bottomPadding = bottomPadding,
                     )
                 }
+            }
             }
 
             AnimatedVisibility(
                 visible = showNowPlaying && current != null,
-                enter = slideInVertically(
-                    animationSpec = androidx.compose.animation.core.spring(0.85f, 320f),
-                ) { it } + fadeIn(androidx.compose.animation.core.tween(180)),
-                exit = slideOutVertically(
-                    animationSpec = androidx.compose.animation.core.spring(0.9f, 380f),
-                ) { it } + fadeOut(androidx.compose.animation.core.tween(140)),
+                enter = if (settings.reduceMotion) {
+                    fadeIn(androidx.compose.animation.core.tween(0))
+                } else {
+                    slideInVertically(
+                        animationSpec = androidx.compose.animation.core.spring(0.88f, 340f),
+                    ) { it } + fadeIn(androidx.compose.animation.core.tween(180)) +
+                        scaleIn(
+                            androidx.compose.animation.core.spring(0.88f, 340f),
+                            initialScale = 0.96f,
+                        )
+                },
+                exit = if (settings.reduceMotion) {
+                    fadeOut(androidx.compose.animation.core.tween(0))
+                } else {
+                    slideOutVertically(
+                        animationSpec = androidx.compose.animation.core.spring(0.92f, 400f),
+                    ) { it } + fadeOut(androidx.compose.animation.core.tween(150)) +
+                        scaleOut(
+                            androidx.compose.animation.core.spring(0.92f, 400f),
+                            targetScale = 0.96f,
+                        )
+                },
             ) {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     NowPlayingScreen(
@@ -707,14 +805,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onClose = { showNowPlaying = false },
                         onOpenEqualizer = {
                             showNowPlaying = false
-                            route = Route.Feature(SettingsEntry.EQUALIZER)
+                            navigate(Route.Feature(SettingsEntry.EQUALIZER))
                         },
                         onShare = { shareSong = it },
                         backdrop = backdrop,
                         onOpenOutput = { showOutput = true },
                         onOpenAmbient = {
                             showNowPlaying = false
-                            route = Route.Ambient
+                            navigate(Route.Ambient)
                         },
                         onSongMenu = { menuSong = it },
                         fixtureLyrics = fixtureLyrics,
@@ -748,11 +846,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     .padding(horizontal = 15.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(11.dp),
             ) {
-                if (current != null) {
+                current?.let { currentSong ->
                     MiniPlayerLeaf(
                         vm = vm,
                         backdrop = chromeBackdrop,
-                        song = current,
+                        song = currentSong,
                         onOpen = { showNowPlaying = true },
                     )
                 }
@@ -761,7 +859,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     selectedIndex = pagerState.currentPage,
                     onSelect = { goTab(it) },
-                    onSearch = { route = Route.Search() },
+                    onSearch = { navigate(Route.Search()) },
                     reduceMotion = settings.reduceMotion,
                     fixturePosition = fixtureNavbar,
                     modifier = Modifier.padding(horizontal = 3.dp),
@@ -771,7 +869,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
 
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 190.dp),
+            Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = 16.dp,
+                    // Now Playing open: sit at the very bottom, below the
+                    // lyrics area, not floating over it at 190dp. Else
+                    // clear the mini-player + navbar (or navbar alone).
+                    bottom = when {
+                        showNowPlaying -> 14.dp
+                        current != null -> 190.dp
+                        else -> 118.dp
+                    },
+                )
+                .testTag("app_snackbar"),
         )
     }
 
@@ -784,15 +895,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             onOpenEqualizer = {
                 menuSong = null
                 showNowPlaying = false
-                route = Route.Feature(SettingsEntry.EQUALIZER)
+                navigate(Route.Feature(SettingsEntry.EQUALIZER))
             },
             onOpenAmbient = {
                 menuSong = null
                 showNowPlaying = false
-                route = Route.Ambient
+                navigate(Route.Ambient)
             },
             onShare = { menuSong = null; shareSong = song },
-            onPoster = { menuSong = null; route = Route.Poster(listOf(song)) },
+            onPoster = { menuSong = null; navigate(Route.Poster(listOf(song))) },
             onInfo = { menuSong = null; infoSong = song },
         )
     }
@@ -809,7 +920,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         QueueSheet(
             vm = vm, backdrop = backdrop,
             onDismiss = { fixtureQueue = null },
-            onOpenAmbient = { fixtureQueue = null; route = Route.Ambient },
+            onOpenAmbient = { fixtureQueue = null; navigate(Route.Ambient) },
             onSongMenu = { menuSong = it },
             initialEditMode = mode == "edit",
             initialClearConfirm = mode == "confirm",
@@ -825,24 +936,26 @@ private fun FeatureRoute(
     fixturePreview: Boolean = false,
     fixtureProgress: Boolean = false,
     initialLogin: String = "",
+    bottomPadding: PaddingValues,
     onBack: () -> Unit,
     onQrResult: (String) -> Unit,
 ) {
     when (entry) {
-        SettingsEntry.CACHE -> CacheScreen(vm = vm, onBack = onBack)
+        SettingsEntry.CACHE -> CacheScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
         SettingsEntry.ACCOUNTS -> AccountsImportScreen(
             vm = vm, onBack = onBack, initialLink = initialLink,
             fixturePreview = fixturePreview,
             fixtureProgress = fixtureProgress,
             initialLogin = initialLogin,
+            bottomPadding = bottomPadding,
         )
-        SettingsEntry.EQUALIZER -> EqualizerScreen(vm = vm, onBack = onBack)
-        SettingsEntry.FONT -> FontPickerScreen(vm = vm, onBack = onBack)
-        SettingsEntry.ARTWORK -> ArtworkEnhanceScreen(vm = vm, onBack = onBack)
-        SettingsEntry.JAPANESE -> JapaneseLyricsScreen(vm = vm, onBack = onBack)
-        SettingsEntry.LICENSES -> LicensesScreen(onBack = onBack)
-        SettingsEntry.QR -> QrScannerScreen(onResult = onQrResult, onBack = onBack)
-        else -> CacheScreen(vm = vm, onBack = onBack)
+        SettingsEntry.EQUALIZER -> EqualizerScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
+        SettingsEntry.FONT -> FontPickerScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
+        SettingsEntry.ARTWORK -> ArtworkEnhanceScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
+        SettingsEntry.JAPANESE -> JapaneseLyricsScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
+        SettingsEntry.LICENSES -> LicensesScreen(onBack = onBack, bottomPadding = bottomPadding)
+        SettingsEntry.QR -> QrScannerScreen(onResult = onQrResult, onBack = onBack, bottomPadding = bottomPadding)
+        else -> CacheScreen(vm = vm, onBack = onBack, bottomPadding = bottomPadding)
     }
 }
 
@@ -1014,13 +1127,28 @@ fun SongContextMenu(
             playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
     }
     var appeared by remember { mutableStateOf(reduceMotion) }
+    var closing by remember { mutableStateOf(false) }
+    val menuScope = rememberCoroutineScope()
+    // Exit mirrors enter (140-160 ms); actions that open another surface
+    // still dismiss instantly so the next transition starts immediately.
+    fun requestClose() {
+        if (reduceMotion || closing) {
+            onDismiss()
+            return
+        }
+        closing = true
+        menuScope.launch {
+            delay(150)
+            onDismiss()
+        }
+    }
     LaunchedEffect(Unit) { appeared = true }
     // 160ms fade+scale (reference menu timing 100-200ms). Both values are
     // State read ONLY inside graphicsLayer below: the old .alpha(panelAlpha)
     // modifier read alpha in composition, recomposing the whole menu panel
     // every animation frame on top of the backdrop blur.
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.94f,
+        targetValue = if (appeared && !closing) 1f else 0.94f,
         animationSpec = androidx.compose.animation.core.tween(
             if (reduceMotion) 0 else 160,
             easing = androidx.compose.animation.core.FastOutSlowInEasing,
@@ -1028,13 +1156,13 @@ fun SongContextMenu(
         label = "contextMenuScale",
     )
     val panelAlpha = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
+        targetValue = if (appeared && !closing) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 140),
         label = "contextMenuAlpha",
     )
 
     androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestClose() },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -1042,7 +1170,7 @@ fun SongContextMenu(
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
-                ) { onDismiss() }
+                ) { requestClose() }
                 .padding(12.dp),
             contentAlignment = Alignment.CenterEnd,
         ) {

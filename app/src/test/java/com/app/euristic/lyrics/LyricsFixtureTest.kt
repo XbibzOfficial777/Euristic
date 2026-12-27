@@ -50,14 +50,35 @@ class LyricsFixtureTest {
     }
 
     @Test
-    fun `line fixture synthesizes word timings proportional to length`() {
-        val line = LyricsFixture.result(LyricsFixture.Kind.LINE).lines.first()
+    fun `line fixture has no invented word timings and falls back per sentence`() {
+        val result = LyricsFixture.result(LyricsFixture.Kind.LINE)
+        val line = result.lines.first()
         assertTrue(line.words.isEmpty())
-        val words = line.effectiveWords()
-        assertEquals(line.text.split(" ").size, words.size)
-        assertEquals(line.startMs, words.first().startMs)
-        assertEquals(line.endMs, words.last().endMs)
-        assertTrue(words.zipWithNext().all { (a, b) -> a.endMs == b.startMs })
+        assertTrue(line.providerWords().isEmpty())
+        assertEquals(
+            LyricsHighlightMode.LINE,
+            line.effectiveHighlight(LyricsHighlightMode.WORD),
+        )
+        assertTrue(result.highlightFellBack(LyricsHighlightMode.WORD))
+    }
+
+    @Test
+    fun `word fixture highlights per word only when requested`() {
+        val result = LyricsFixture.result(LyricsFixture.Kind.WORD)
+        val line = result.lines.first()
+        assertTrue(line.hasProviderWordTiming)
+        assertEquals(
+            LyricsHighlightMode.WORD,
+            line.effectiveHighlight(LyricsHighlightMode.WORD),
+        )
+        assertEquals(
+            LyricsHighlightMode.LINE,
+            line.effectiveHighlight(LyricsHighlightMode.LINE),
+        )
+        assertTrue(!result.highlightFellBack(LyricsHighlightMode.WORD))
+        assertEquals(LyricsHighlightMode.WORD, lyricsHighlightModeOf("word"))
+        assertEquals(LyricsHighlightMode.LINE, lyricsHighlightModeOf("line"))
+        assertEquals(LyricsHighlightMode.WORD, lyricsHighlightModeOf(""))
     }
 
     @Test

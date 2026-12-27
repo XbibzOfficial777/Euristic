@@ -113,4 +113,9 @@ message SettingsProto {
   bool dynamic_island = 40;
   bool video_enabled = 41;
   bool share_volume = 42;
+  string lyrics_highlight_mode = 43;
+  string download_audio_quality = 44;
+  string lyrics_translation_mode = 45;
+  string lyrics_translation_language = 46;
+  bool autoplay_recommendations = 47;
 }

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -324,6 +324,7 @@ fun AccountsImportScreen(
     fixturePreview: Boolean = false,
     fixtureProgress: Boolean = false,
     initialLogin: String = "",
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
@@ -464,7 +465,18 @@ fun AccountsImportScreen(
         }
     }
 
-    if (scanning) {
+    // QR scanner push/pop animated; camera leaves composition on exit.
+    val predictiveBack = predictiveBackModifier(enabled = scanning) {
+        scanning = false
+    }
+    AnimatedDetailNav(
+        targetState = scanning,
+        depth = { if (it) 1 else 0 },
+        forward = scanning,
+        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        label = "importQrNav",
+    ) { shownScanning ->
+    if (shownScanning) {
         QrScannerScreen(
             onResult = { scanned ->
                 scanning = false
@@ -472,14 +484,15 @@ fun AccountsImportScreen(
                 startImport()
             },
             onBack = { scanning = false },
+            bottomPadding = bottomPadding,
         )
-        return
-    }
+    } else {
 
     FeatureScaffold(
         title = stringResource(R.string.settings_accounts),
         testTag = "accounts_import_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         MusicService.entries.forEach { service ->
             val status = remember(statusVersion, verified) {
@@ -875,11 +888,6 @@ fun AccountsImportScreen(
         if (settings.cacheWifiOnly) {
             BodyText(stringResource(R.string.settings_wifi_only))
         }
-        // Navbar + mini-player float above this screen (RootScreen
-        // reserves 176dp with a song playing, 104dp without;
-        // FeatureScaffold already adds 28dp). Without this the save
-        // button ends up hidden under them (verdict HP 18:28).
-        Spacer(Modifier.height(148.dp))
     }
 
     loginService?.let { service ->
@@ -932,6 +940,8 @@ fun AccountsImportScreen(
                 },
             )
         }
+    }
+    }
     }
 }
 
@@ -1214,13 +1224,21 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
             ?.filter { it.isNotBlank() }?.take(4).orEmpty()
     }
     if (artworks.isEmpty()) return
-    val transition = rememberInfiniteTransition(label = "spotify_canvas")
-    val scale by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
-        label = "canvas_scale",
-    )
+    // Slow Ken Burns drift, read in graphicsLayer only: the old
+    // .scale(scale) read the phase in composition and recomposed the
+    // row + all images every frame forever. Reduce-motion: static.
+    val reduceMotion = LocalReduceMotion.current
+    val scaleState = if (reduceMotion) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "spotify_canvas")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
+            label = "canvas_scale",
+        )
+    }
     Row(
         Modifier.fillMaxWidth().height(96.dp).testTag("spotify_canvas"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1230,7 +1248,11 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
                 model = url,
                 contentDescription = null,
                 modifier = Modifier.weight(1f).height(96.dp)
-                    .clip(RoundedCornerShape(16.dp)).scale(scale),
+                    .clip(RoundedCornerShape(16.dp))
+                    .androidx.compose.ui.graphics.graphicsLayer {
+                        scaleX = scaleState.value
+                        scaleY = scaleState.value
+                    },
             )
         }
     }

@@ -55,6 +55,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -293,7 +295,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(history.take(12), key = { it.song.id }) { entry ->
-                        SongCard(entry.song, isCurrent = currentSongId == entry.song.id) {
+                        SongCard(entry.song, isCurrent = currentSongId == entry.song.id,
+                            modifier = detailAnimateItem(settings.reduceMotion)) {
                             vm.play(history.map { it.song }, history.indexOf(entry))
                         }
                     }
@@ -306,7 +309,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(favorites.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = currentSongId == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id,
+                            modifier = detailAnimateItem(settings.reduceMotion)) {
                             vm.play(favorites, favorites.indexOf(song))
                         }
                     }
@@ -319,7 +323,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(local.take(12), key = { it.id }) { song ->
-                        SongCard(song, isCurrent = currentSongId == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id,
+                            modifier = detailAnimateItem(settings.reduceMotion)) {
                             vm.play(local, local.indexOf(song))
                         }
                     }
@@ -358,7 +363,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(section.songs, key = { _, song -> song.id }) { index, song ->
-                        SongCard(song, isCurrent = currentSongId == song.id) {
+                        SongCard(song, isCurrent = currentSongId == song.id,
+                            modifier = detailAnimateItem(settings.reduceMotion)) {
                             vm.play(section.songs, index)
                         }
                     }
@@ -520,9 +526,9 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun SongCard(song: Song, isCurrent: Boolean = false, onClick: () -> Unit) {
+fun SongCard(song: Song, isCurrent: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier = Modifier.liquidStretch()
+        modifier = modifier.liquidStretch()
             .width(148.dp)
             .clip(RoundedRectangle(16.dp))
             .glassTap { onClick() }
@@ -565,6 +571,7 @@ fun SearchScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    val reduceMotion = LocalReduceMotion.current
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val localResults by vm.searchLocal.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
@@ -708,6 +715,7 @@ fun SearchScreen(
                     item { SectionTitle(stringResource(R.string.search_local_section)) }
                     itemsIndexed(localResults, key = { _, s -> s.id }) { index, song ->
                         SongRow(
+                            modifier = detailAnimateItem(reduceMotion),
                             song = song,
                             isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
@@ -720,6 +728,7 @@ fun SearchScreen(
                     item { SectionTitle(stringResource(R.string.search_online_section)) }
                     itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
                         SongRow(
+                            modifier = detailAnimateItem(reduceMotion),
                             song = song,
                             isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
@@ -750,6 +759,7 @@ fun LibraryScreen(
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val history by vm.library.history.collectAsStateWithLifecycle()
     val local by vm.localSongs.collectAsStateWithLifecycle()
+    val reduceMotion = LocalReduceMotion.current
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var newName by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("") }
@@ -862,14 +872,20 @@ fun LibraryScreen(
             Column {
                 SectionTitle(stringResource(R.string.library_pinned))
                 Spacer(Modifier.height(10.dp))
+                val pinnedLabel = stringResource(R.string.library_favorites)
+                val pinnedCount = pluralStringResource(
+                    R.plurals.songs_count_plurals, favorites.size, favorites.size,
+                )
                 Column(
-                    Modifier.liquidStretch().width(132.dp).glassTap { onOpenSongs("favorites", favorites) }
+                    Modifier.liquidStretch().width(132.dp)
+                        .semantics { contentDescription = "$pinnedLabel, $pinnedCount" }
+                        .glassTap { onOpenSongs("favorites", favorites) }
                         .testTag("library_pinned_favorites"),
                 ) {
                     Box(Modifier.size(132.dp).clip(RoundedRectangle(18.dp))) {
                         val covers = favorites.take(4)
-                        if (covers.isEmpty()) {
-                            Box(
+                        when {
+                            covers.isEmpty() -> Box(
                                 Modifier.fillMaxSize()
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center,
@@ -877,27 +893,70 @@ fun LibraryScreen(
                                 Icon(Ionicons.Outline.Heart, contentDescription = null,
                                     tint = Color(0xFFFF453A), modifier = Modifier.size(40.dp))
                             }
-                        } else {
-                            Column(Modifier.fillMaxSize()) {
-                                Row(Modifier.weight(1f)) {
-                                    covers.getOrNull(0)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
-                                    covers.getOrNull(1)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
+                            covers.size == 1 ->
+                                Artwork(covers[0], Modifier.fillMaxSize(), corner = 0)
+                            else -> Column(Modifier.fillMaxSize()) {
+                                for (rowIndex in 0..1) {
+                                    Row(Modifier.weight(1f)) {
+                                        for (colIndex in 0..1) {
+                                            val cover = covers.getOrNull(rowIndex * 2 + colIndex)
+                                            if (cover != null) {
+                                                Artwork(
+                                                    cover,
+                                                    Modifier.weight(1f).fillMaxSize(),
+                                                    corner = 0,
+                                                )
+                                            } else {
+                                                Box(
+                                                    Modifier.weight(1f).fillMaxSize()
+                                                        .background(
+                                                            MaterialTheme.colorScheme
+                                                                .surfaceContainerHigh,
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Ionicons.Outline.Heart,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFFFF453A)
+                                                            .copy(alpha = 0.55f),
+                                                        modifier = Modifier.size(22.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                Row(Modifier.weight(1f)) {
-                                    covers.getOrNull(2)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
-                                    covers.getOrNull(3)?.let { Artwork(it, Modifier.weight(1f).fillMaxSize(), corner = 0) }
-                                }
+                            }
+                        }
+                        if (covers.isNotEmpty()) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                                    .size(28.dp).clip(CircleShape)
+                                    .background(Color(0xFFFF453A)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Ionicons.Outline.Heart, contentDescription = null,
+                                    tint = Color.White, modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.library_favorites),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     Text(
-                        pluralStringResource(R.plurals.songs_count_plurals, favorites.size, favorites.size),
+                        pinnedLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        pinnedCount,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -997,7 +1056,7 @@ fun LibraryScreen(
         }
         items(visiblePlaylists, key = { it.id }) { playlist ->
             Row(
-                modifier = Modifier.liquidStretch()
+                modifier = detailAnimateItem(reduceMotion).liquidStretch()
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
                     .glassTap { onOpenPlaylist(playlist) }
@@ -1122,6 +1181,7 @@ fun SongListScreen(
     val currentSongId by remember(vm) {
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
+    val reduceMotion = LocalReduceMotion.current
     var sort by rememberSaveable { mutableStateOf("recent") }
     var showRename by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
@@ -1189,6 +1249,7 @@ fun SongListScreen(
             ) {
                 itemsIndexed(sorted, key = { _, s -> s.id }) { index, song ->
                     SongRow(
+                        modifier = detailAnimateItem(reduceMotion),
                         song = song,
                         isCurrent = currentSongId == song.id,
                         isFavorite = favorites.any { it.id == song.id },

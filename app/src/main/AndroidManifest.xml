@@ -37,6 +37,7 @@
         android:theme="@style/Theme.Euristic"
         android:localeConfig="@xml/locales_config"
         android:usesCleartextTraffic="false"
+        android:enableOnBackInvokedCallback="true"
         tools:targetApi="37">
 
         <meta-data android:name="com.google.android.gms.car.application"

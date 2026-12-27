@@ -3,6 +3,7 @@ package com.app.euristic.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -39,7 +40,10 @@ import com.app.euristic.data.formatBytes
 import kotlinx.coroutines.launch
 
 @Composable
-fun ArtworkEnhanceScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun ArtworkEnhanceScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val playerState by vm.playerState.collectAsState()
@@ -59,6 +63,7 @@ fun ArtworkEnhanceScreen(vm: AppViewModel, onBack: () -> Unit) {
         title = stringResource(R.string.settings_artwork),
         testTag = "artwork_enhance_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.settings_artwork_body) + " · ONNX Runtime · MODNet · Real-ESRGAN")
         ToggleRow(

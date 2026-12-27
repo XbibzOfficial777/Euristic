@@ -672,7 +672,7 @@ object ShareRender {
         positionMs: Long,
         config: LyricShareConfig,
     ): Float {
-        val words = line.effectiveWords().filter { !it.isBackground }
+        val words = line.providerWords().filter { !it.isBackground }
         if (words.isEmpty()) {
             return drawAligned(canvas, line.text, x, y, maxWidth, paint, config.alignCenter, 3)
         }

@@ -55,10 +55,6 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     var posterOpen by remember { mutableStateOf(false) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-    if (posterOpen) {
-        PosterEditorScreen(vm = vm, initialSongs = listOf(song), onBack = { posterOpen = false })
-        return
-    }
 
     fun volumePercent(): Int? {
         if (!settings.shareVolume) return null
@@ -203,5 +199,12 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                 testTag = "share_poster",
             ) { posterOpen = true }
         }
+    }
+    // Poster editor slides over the sheet; sheet stays alive underneath.
+    AnimatedDetailDialog(
+        visible = posterOpen,
+        onCloseRequest = { posterOpen = false },
+    ) { close ->
+        PosterEditorScreen(vm = vm, initialSongs = listOf(song), onBack = close)
     }
 }

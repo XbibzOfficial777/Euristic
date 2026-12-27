@@ -11,6 +11,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +43,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
-fun QrScannerScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
+fun QrScannerScreen(
+    onResult: (String) -> Unit, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember {
@@ -66,6 +70,7 @@ fun QrScannerScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
         title = stringResource(R.string.settings_qr),
         testTag = "qr_scanner_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.settings_qr_body))
         if (!granted) {

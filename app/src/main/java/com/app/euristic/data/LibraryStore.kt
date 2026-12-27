@@ -475,9 +475,30 @@ class LibraryStore private constructor(context: Context) {
 
     fun isFavorite(songId: String): Boolean = _favorites.value.any { it.id == songId }
 
+    // Last accepted like/unlike per song, for the rapid-tap gate. Only
+    // touched under [lock]; entries are tiny and bounded by songs the
+    // user actually toggles in this process.
+    private val lastFavoriteToggleMs = HashMap<String, Long>()
+
+    /**
+     * Toggle favorite, returning the resulting liked state. A repeat
+     * toggle of the same song inside [LIKE_TOGGLE_GATE_MS] is ignored
+     * (returns the current state unchanged) so a fast double-tap on any
+     * surface -- Now Playing, mini-player, queue, lockscreen -- cannot
+     * like and instantly unlike. Callers compare the result with the
+     * state they showed to know whether the tap was accepted (haptic /
+     * burst only fire then; the heart animation itself is driven by the
+     * favorites flow, so a rejected tap animates nothing).
+     */
     fun toggleFavorite(song: Song): Boolean {
         val now = System.currentTimeMillis()
+        var accepted = false
         val exists = synchronized(lock) {
+            if (!likeToggleAccepted(lastFavoriteToggleMs[song.id] ?: 0L, now)) {
+                return isFavorite(song.id)
+            }
+            accepted = true
+            lastFavoriteToggleMs[song.id] = now
             val found = isFavorite(song.id)
             _favorites.value = if (found) {
                 _favorites.value.filterNot { it.id == song.id }
@@ -493,7 +514,7 @@ class LibraryStore private constructor(context: Context) {
             )
             found
         }
-        save()
+        if (accepted) save()
         return !exists
     }
 

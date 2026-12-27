@@ -26,6 +26,10 @@ data class Song(
     val isrc: String = "",
     val description: String = "",
     val views: Long = 0L,
+    /** True only for autoplay recommendations appended to the queue. */
+    val isRecommended: Boolean = false,
+    /** Seed song title for the "because you played …" reason. */
+    val recommendationSeed: String = "",
 ) {
     val isLocal: Boolean get() = source != SongSource.YOUTUBE
     fun toJson(): JSONObject = JSONObject()
@@ -33,6 +37,7 @@ data class Song(
         .put("durationMs", durationMs).put("artworkUrl", artworkUrl)
         .put("source", source.name).put("localUri", localUri).put("isrc", isrc)
         .put("description", description).put("views", views)
+        .put("isRecommended", isRecommended).put("recommendationSeed", recommendationSeed)
 
     companion object {
         fun fromJson(o: JSONObject): Song = Song(
@@ -48,6 +53,8 @@ data class Song(
             isrc = o.optString("isrc"),
             description = o.optString("description"),
             views = o.optLong("views"),
+            isRecommended = o.optBoolean("isRecommended"),
+            recommendationSeed = o.optString("recommendationSeed"),
         )
     }
 }

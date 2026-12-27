@@ -26,7 +26,12 @@ import com.app.euristic.data.Song
 import com.app.euristic.eq.EqState
 import com.app.euristic.eq.applyState
 import com.app.euristic.eq.EqualizerManager
+import com.app.euristic.lyrics.LyricsFixture
 import com.app.euristic.lyrics.LyricsRepository
+import com.app.euristic.lyrics.LyricsTranslationLanguages
+import com.app.euristic.lyrics.LyricsTranslationMode
+import com.app.euristic.lyrics.LyricsTranslationRepository
+import com.app.euristic.lyrics.lyricsTranslationModeOf
 import com.app.euristic.lyrics.LyricsResult
 import com.app.euristic.playback.PlayerController
 import com.app.euristic.playback.PlayerState
@@ -67,6 +72,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         cookieProvider = { secureStore.get("ytm_cookie") },
         visitorDataProvider = { secureStore.get("ytm_visitor") },
     )
+    /** Caption/embedded/MyMemory translation chain, cached per song+language. */
+    val lyricsTranslationRepository = LyricsTranslationRepository(appContext, innerTube)
     private val importer = PlaylistImporter(innerTube)
     val downloads = DownloadManager(appContext, innerTube, library)
 
@@ -84,7 +91,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val player = PlayerController(appContext, innerTube) {
-        DataSaverPolicy.maxBitrateBps(
+        DataSaverPolicy.streamingRequest(
             settings.value.dataSaver,
             appContext.isMeteredNetwork(),
             settings.value.audioQuality,
@@ -118,6 +125,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lyricsLoading = MutableStateFlow(false)
     val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
+
+    /** Translation fetch in flight for the current song (label only). */
+    private val _lyricsTranslationLoading = MutableStateFlow(false)
+    val lyricsTranslationLoading: StateFlow<Boolean> =
+        _lyricsTranslationLoading.asStateFlow()
+
+    /**
+     * True when the chain honestly found no translation for the current
+     * song+language, so the UI labels it instead of silently showing the
+     * original as if it were translated.
+     */
+    private val _lyricsTranslationUnavailable = MutableStateFlow(false)
+    val lyricsTranslationUnavailable: StateFlow<Boolean> =
+        _lyricsTranslationUnavailable.asStateFlow()
 
     private val _importPreview = MutableStateFlow<ImportPreview?>(null)
     val importPreview: StateFlow<ImportPreview?> = _importPreview.asStateFlow()
@@ -161,7 +182,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
+    private var lyricsTranslationJob: Job? = null
     private var lastLyricsSongId: String = ""
+    /** Provider result without any translation overlay, per current song. */
+    private var baseLyrics: LyricsResult? = null
+    private var baseLyricsSongId: String = ""
+    private var baseLyricsLoaded: Boolean = false
+    /** songId|language|provider already resolved (applied or unavailable). */
+    private var translationResolvedKey: String = ""
 
     init {
         // EQ must attach whenever the audio session changes (process
@@ -293,20 +321,103 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {
         lyricsJob?.cancel()
+        lyricsTranslationJob?.cancel()
+        _lyricsTranslationLoading.value = false
+        _lyricsTranslationUnavailable.value = false
+        translationResolvedKey = ""
+        baseLyricsSongId = song.id
+        baseLyricsLoaded = false
         _lyricsLoading.value = true
         if (forceProvider == null) {
-            _lyrics.value = lyricsRepository.cached(song)
+            baseLyrics = lyricsRepository.cached(song)
+            _lyrics.value = baseLyrics
+        } else {
+            baseLyrics = null
         }
         lyricsJob = viewModelScope.launch {
             try {
                 val result = lyricsRepository.fetch(song, forceProvider)
                 if (playerState.value.current?.id == song.id) {
+                    baseLyrics = result
+                    baseLyricsLoaded = true
                     _lyrics.value = result
                 }
             } catch (e: Exception) {
+                if (playerState.value.current?.id == song.id) {
+                    baseLyricsLoaded = true
+                }
                 _message.value = UiMessage(R.string.lyrics_none)
             } finally {
                 _lyricsLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Lazily resolve the translation for the current song. Called when the
+     * lyrics view (or lyrics settings) is actually open, so songs never
+     * burn caption/MyMemory requests nobody looks at. Mode ORIGINAL with
+     * provider lyrics needs nothing; with no provider lyrics at all, a
+     * caption track may still serve as the labelled lyric source.
+     */
+    fun ensureLyricsTranslation() {
+        val song = playerState.value.current ?: return
+        if (baseLyricsSongId != song.id || !baseLyricsLoaded) return
+        val currentSettings = settings.value
+        val mode = lyricsTranslationModeOf(
+            currentSettings.lyricsTranslationMode,
+            currentSettings.lyricsOtherLanguage,
+        )
+        val original = baseLyrics
+        if (mode == LyricsTranslationMode.ORIGINAL && original != null) {
+            if (_lyrics.value !== original) _lyrics.value = original
+            _lyricsTranslationUnavailable.value = false
+            // Re-resolve (from cache) if the user switches back to a
+            // translation mode; the overlay was just removed above.
+            translationResolvedKey = ""
+            return
+        }
+        // Debug fixture already carries its labelled sample translation;
+        // never send fixture ids to caption/MyMemory endpoints.
+        if (original?.provider == LyricsFixture.PROVIDER) return
+        val language = LyricsTranslationLanguages.normalize(
+            currentSettings.lyricsTranslationLanguage,
+        )
+        val key = song.id + "|" + language + "|" + (original?.provider ?: "none")
+        if (key == translationResolvedKey) return
+        if (lyricsTranslationJob?.isActive == true) return
+        _lyricsTranslationLoading.value = true
+        lyricsTranslationJob = viewModelScope.launch {
+            try {
+                val result = lyricsTranslationRepository.fetch(song, original, language)
+                if (playerState.value.current?.id != song.id) return@launch
+                // Settings may have moved on while fetching; the view's
+                // effect re-runs ensure for the new choice.
+                val latest = settings.value
+                if (LyricsTranslationLanguages.normalize(
+                        latest.lyricsTranslationLanguage,
+                    ) != language
+                ) {
+                    return@launch
+                }
+                translationResolvedKey = key
+                if (result != null) {
+                    _lyrics.value = result
+                    _lyricsTranslationUnavailable.value =
+                        mode != LyricsTranslationMode.ORIGINAL &&
+                            result.translationSource.isBlank()
+                } else {
+                    _lyricsTranslationUnavailable.value =
+                        mode != LyricsTranslationMode.ORIGINAL
+                }
+            } catch (e: Exception) {
+                if (playerState.value.current?.id == song.id) {
+                    translationResolvedKey = key
+                    _lyricsTranslationUnavailable.value =
+                        mode != LyricsTranslationMode.ORIGINAL
+                }
+            } finally {
+                _lyricsTranslationLoading.value = false
             }
         }
     }
@@ -361,7 +472,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = downloads.download(
                 song,
-                DataSaverPolicy.maxBitrateBps(current.dataSaver, appContext.isMeteredNetwork(), current.audioQuality),
+                // Separate download tier, not the streaming tier.
+                DataSaverPolicy.downloadTargetBps(current.downloadQuality),
             )
             result.onSuccess { _message.value = UiMessage(R.string.msg_downloaded, listOf(song.title)) }
                 .onFailure { _message.value = UiMessage(R.string.msg_download_failed) }
@@ -377,9 +489,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun showMessage(text: String) { _message.value = UiMessage(R.string.error_generic, raw = text) }
+    // Anti-spam: the same message repeated inside MESSAGE_DEDUPE_MS is
+    // dropped instead of queueing toast after toast over the content
+    // (screenshot verdict: repeated "Video is off..." over the lyrics).
+    private var lastMessageKey: String = ""
+    private var lastMessageMs: Long = 0L
+
+    private fun acceptMessage(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (key == lastMessageKey && !messageAccepted(lastMessageMs, now)) return false
+        lastMessageKey = key
+        lastMessageMs = now
+        return true
+    }
+
+    fun showMessage(text: String) {
+        if (acceptMessage("raw:$text")) {
+            _message.value = UiMessage(R.string.error_generic, raw = text)
+        }
+    }
+
     fun showMessageRes(@StringRes resId: Int, vararg args: Any) {
-        _message.value = UiMessage(resId, args.toList())
+        if (acceptMessage("res:$resId:${args.joinToString()}")) {
+            _message.value = UiMessage(resId, args.toList())
+        }
     }
     fun clearMessage() { _message.value = null }
 

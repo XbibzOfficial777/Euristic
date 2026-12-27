@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +45,10 @@ import kotlin.math.roundToInt
  * song and all, delete downloaded songs with confirmation).
  */
 @Composable
-fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun CacheScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val tasks by vm.downloads.tasks.collectAsState()
@@ -100,6 +104,7 @@ fun CacheScreen(vm: AppViewModel, onBack: () -> Unit) {
         title = stringResource(R.string.settings_cache),
         testTag = "cache_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         val current = report
         SectionCard {

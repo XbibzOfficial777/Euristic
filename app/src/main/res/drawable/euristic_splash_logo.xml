@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Euristic splash logo, drawn from scratch as a vector (no bitmap decode on
+  the startup path). Same composition as the app icon: white play shape,
+  black music note, red/orange/yellow glow ring on black.
+
+  Canvas is 432x432 per the Android 12+ splash spec: the system shows the
+  inner 288x288, so all artwork stays inside x/y 72..360. The ring is 16
+  segmented solid colours instead of a gradient stroke: gradient strokes
+  are not rendered by every OEM splash implementation, segments are.
+  Keep geometry/colours in sync with ui/SplashIntro.kt, which continues
+  this exact frame as a Compose Canvas overlay so the handoff to Beranda
+  does not jump. Deliberately NOT an AnimatedVectorDrawable: the system
+  splash runs before app code and cannot honour the in-app reduce-motion
+  setting, so motion lives in the overlay where that setting is known.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="432"
+    android:viewportHeight="432">
+    <!-- Glow: two wide translucent passes under the main ring. -->
+    <group android:name="ringGlowOuter">
+        <path android:pathData="M94.5,205.4 A122,122 0 0 1 103.3,169.3"
+            android:strokeColor="#12FF3800" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M103.3,169.3 A122,122 0 0 1 122.5,137.6"
+            android:strokeColor="#12FF4F00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M122.5,137.6 A122,122 0 0 1 150.4,113.1"
+            android:strokeColor="#12FF6600" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M150.4,113.1 A122,122 0 0 1 184.4,98.2"
+            android:strokeColor="#12FF7A00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,98.2 A122,122 0 0 1 221.3,94.1"
+            android:strokeColor="#12FF8C00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M221.3,94.1 A122,122 0 0 1 257.7,101.4"
+            android:strokeColor="#12FF9E00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M257.7,101.4 A122,122 0 0 1 290.3,119.2"
+            android:strokeColor="#12FFB404" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M290.3,119.2 A122,122 0 0 1 315.9,146.0"
+            android:strokeColor="#12FFCB08" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M333.8,184.4 A122,122 0 0 1 337.5,226.6"
+            android:strokeColor="#12FFCB08" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M337.5,226.6 A122,122 0 0 1 326.6,267.6"
+            android:strokeColor="#12FFB404" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M326.6,267.6 A122,122 0 0 1 302.3,302.3"
+            android:strokeColor="#12FF9E00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M302.3,302.3 A122,122 0 0 1 267.6,326.6"
+            android:strokeColor="#12FF8C00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M267.6,326.6 A122,122 0 0 1 226.6,337.5"
+            android:strokeColor="#12FF7A00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M226.6,337.5 A122,122 0 0 1 184.4,333.8"
+            android:strokeColor="#12FF6600" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,333.8 A122,122 0 0 1 146.0,315.9"
+            android:strokeColor="#12FF4F00" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+        <path android:pathData="M146.0,315.9 A122,122 0 0 1 116.1,286.0"
+            android:strokeColor="#12FF3800" android:strokeWidth="52"
+            android:fillColor="#00000000" />
+    </group>
+    <group android:name="ringGlow">
+        <path android:pathData="M94.5,205.4 A122,122 0 0 1 103.3,169.3"
+            android:strokeColor="#24FF3800" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M103.3,169.3 A122,122 0 0 1 122.5,137.6"
+            android:strokeColor="#24FF4F00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M122.5,137.6 A122,122 0 0 1 150.4,113.1"
+            android:strokeColor="#24FF6600" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M150.4,113.1 A122,122 0 0 1 184.4,98.2"
+            android:strokeColor="#24FF7A00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,98.2 A122,122 0 0 1 221.3,94.1"
+            android:strokeColor="#24FF8C00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M221.3,94.1 A122,122 0 0 1 257.7,101.4"
+            android:strokeColor="#24FF9E00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M257.7,101.4 A122,122 0 0 1 290.3,119.2"
+            android:strokeColor="#24FFB404" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M290.3,119.2 A122,122 0 0 1 315.9,146.0"
+            android:strokeColor="#24FFCB08" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M333.8,184.4 A122,122 0 0 1 337.5,226.6"
+            android:strokeColor="#24FFCB08" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M337.5,226.6 A122,122 0 0 1 326.6,267.6"
+            android:strokeColor="#24FFB404" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M326.6,267.6 A122,122 0 0 1 302.3,302.3"
+            android:strokeColor="#24FF9E00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M302.3,302.3 A122,122 0 0 1 267.6,326.6"
+            android:strokeColor="#24FF8C00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M267.6,326.6 A122,122 0 0 1 226.6,337.5"
+            android:strokeColor="#24FF7A00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M226.6,337.5 A122,122 0 0 1 184.4,333.8"
+            android:strokeColor="#24FF6600" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,333.8 A122,122 0 0 1 146.0,315.9"
+            android:strokeColor="#24FF4F00" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+        <path android:pathData="M146.0,315.9 A122,122 0 0 1 116.1,286.0"
+            android:strokeColor="#24FF3800" android:strokeWidth="34"
+            android:fillColor="#00000000" />
+    </group>
+    <group android:name="ring">
+        <path android:pathData="M94.5,205.4 A122,122 0 0 1 103.3,169.3"
+            android:strokeColor="#FFFF3800" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M103.3,169.3 A122,122 0 0 1 122.5,137.6"
+            android:strokeColor="#FFFF4F00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M122.5,137.6 A122,122 0 0 1 150.4,113.1"
+            android:strokeColor="#FFFF6600" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M150.4,113.1 A122,122 0 0 1 184.4,98.2"
+            android:strokeColor="#FFFF7A00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,98.2 A122,122 0 0 1 221.3,94.1"
+            android:strokeColor="#FFFF8C00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M221.3,94.1 A122,122 0 0 1 257.7,101.4"
+            android:strokeColor="#FFFF9E00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M257.7,101.4 A122,122 0 0 1 290.3,119.2"
+            android:strokeColor="#FFFFB404" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M290.3,119.2 A122,122 0 0 1 315.9,146.0"
+            android:strokeColor="#FFFFCB08" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M333.8,184.4 A122,122 0 0 1 337.5,226.6"
+            android:strokeColor="#FFFFCB08" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M337.5,226.6 A122,122 0 0 1 326.6,267.6"
+            android:strokeColor="#FFFFB404" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M326.6,267.6 A122,122 0 0 1 302.3,302.3"
+            android:strokeColor="#FFFF9E00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M302.3,302.3 A122,122 0 0 1 267.6,326.6"
+            android:strokeColor="#FFFF8C00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M267.6,326.6 A122,122 0 0 1 226.6,337.5"
+            android:strokeColor="#FFFF7A00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M226.6,337.5 A122,122 0 0 1 184.4,333.8"
+            android:strokeColor="#FFFF6600" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M184.4,333.8 A122,122 0 0 1 146.0,315.9"
+            android:strokeColor="#FFFF4F00" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+        <path android:pathData="M146.0,315.9 A122,122 0 0 1 116.1,286.0"
+            android:strokeColor="#FFFF3800" android:strokeWidth="17"
+            android:fillColor="#00000000" />
+    </group>
+    <!-- Play + note, scaled to sit inside the ring like the app icon. -->
+    <group android:name="play"
+        android:pivotX="216" android:pivotY="216"
+        android:scaleX="0.58" android:scaleY="0.58">
+        <group android:translateY="7">
+            <path android:fillColor="#38424DFF"
+                android:pathData="M136,104 Q136,76 164,90 L316,184 Q344,200 316,218 L164,314 Q136,328 136,300 Z" />
+        </group>
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M136,104 Q136,76 164,90 L316,184 Q344,200 316,218 L164,314 Q136,328 136,300 Z" />
+        <group android:translateY="-24">
+            <path android:fillColor="#FF000000"
+                android:pathData="M230,272 L230,164 L284,154 L284,188 L244,196 L244,272 Z" />
+            <path android:fillColor="#FF000000"
+                android:pathData="M180,272 a28,24 0 1,0 56,0 a28,24 0 1,0 -56,0" />
+        </group>
+    </group>
+</vector>

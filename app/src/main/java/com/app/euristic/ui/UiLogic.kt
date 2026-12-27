@@ -144,3 +144,9 @@ fun chorusSeekMs(durationMs: Long, positionMs: Long): Long {
     val target = (durationMs * 0.38f).toLong()
     return if (positionMs < target) target else (durationMs * 0.68f).toLong()
 }
+
+/** Same-message toast/snackbar anti-spam window (see AppViewModel). */
+const val MESSAGE_DEDUPE_MS = 4_000L
+
+fun messageAccepted(lastShownMs: Long, nowMs: Long, windowMs: Long = MESSAGE_DEDUPE_MS): Boolean =
+    lastShownMs <= 0L || nowMs - lastShownMs >= windowMs

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.app.euristic.data.AudioQualityPref
 import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.StreamBitrateRequest
 import kotlinx.coroutines.ensureActive
 import okhttp3.Cache
 import okhttp3.CacheControl
@@ -82,16 +83,35 @@ object DataSaverPolicy {
         DataSaverMode.AUTO -> metered
     }
 
-    /** Max audio bitrate (bps) allowed; 0 = unlimited. */
-    fun maxBitrateBps(mode: DataSaverMode, metered: Boolean, quality: AudioQualityPref): Int {
-        if (isActive(mode, metered)) return 96_000
-        return when (quality) {
-            AudioQualityPref.LOW -> 64_000
-            AudioQualityPref.MEDIUM -> 128_000
-            AudioQualityPref.HIGH -> 320_000
-            AudioQualityPref.AUTO -> 0
+    /** Hard streaming cap while data saver is active (metered in AUTO). */
+    const val SAVER_CAP_BPS = 96_000
+
+    /**
+     * Effective streaming request for [quality]: the tier target, with a
+     * hard [SAVER_CAP_BPS] cap while data saver is active. The cap only
+     * ever lowers the target -- a HEMAT user stays at 64 kbps instead of
+     * being raised to the saver cap.
+     */
+    fun streamingRequest(
+        mode: DataSaverMode,
+        metered: Boolean,
+        quality: AudioQualityPref,
+    ): StreamBitrateRequest =
+        if (isActive(mode, metered)) {
+            StreamBitrateRequest(
+                targetBps = minOf(quality.targetBps, SAVER_CAP_BPS),
+                capBps = SAVER_CAP_BPS,
+            )
+        } else {
+            StreamBitrateRequest(targetBps = quality.targetBps)
         }
-    }
+
+    /**
+     * Download target: the separate download tier, uncapped by data
+     * saver. Metered data-saver downloads are already blocked outright
+     * by [canDownload]; on unmetered Wi-Fi the chosen tier wins.
+     */
+    fun downloadTargetBps(quality: AudioQualityPref): Int = quality.targetBps
 
     fun artworkSizePx(mode: DataSaverMode, metered: Boolean): Int =
         if (isActive(mode, metered)) 256 else 720

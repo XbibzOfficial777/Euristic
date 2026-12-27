@@ -36,6 +36,8 @@ import androidx.media3.session.SessionResult
 import com.app.euristic.MainActivity
 import com.app.euristic.R
 import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.EuristicSettings
+import com.app.euristic.data.StreamBitrateRequest
 import com.app.euristic.data.InnerTube
 import com.app.euristic.data.LibraryStore
 import com.app.euristic.data.LocalLibrary
@@ -200,7 +202,9 @@ class EuristicPlaybackService : MediaLibraryService() {
     private lateinit var innerTube: InnerTube
     private lateinit var lyricsRepository: LyricsRepository
 
-    @Volatile private var maxBitrateBps: Int = 0
+    @Volatile private var streamRequest: StreamBitrateRequest =
+        StreamBitrateRequest(targetBps = 160_000)
+    @Volatile private var lastSettings: EuristicSettings? = null
     @Volatile private var artworkSizePx: Int = 720
     @Volatile private var lockscreenLyricsSetting: Boolean = false
 
@@ -298,18 +302,27 @@ class EuristicPlaybackService : MediaLibraryService() {
         scope.launch {
             val _ = runCatching {
                 SettingsStore(this@EuristicPlaybackService).settings.collect { settings ->
-                    val metered = isMeteredNetwork()
-                    maxBitrateBps = DataSaverPolicy.maxBitrateBps(
-                        settings.dataSaver,
-                        metered,
-                        settings.audioQuality,
-                    )
-                    artworkSizePx = DataSaverPolicy.artworkSizePx(settings.dataSaver, metered)
-                    if (settings.dataSaver == DataSaverMode.ON) artworkSizePx = 256
+                    lastSettings = settings
+                    applyNetworkPolicy(settings)
                     lockscreenLyricsSetting = settings.lyricsLockscreen
                 }
             }
         }
+    }
+
+    /**
+     * Recompute the effective bitrate request/artwork size from the
+     * current network. Called on settings changes AND network changes,
+     * so moving Wi-Fi -> metered mobile engages the data-saver cap for
+     * the next resolve without waiting for a settings edit.
+     */
+    private fun applyNetworkPolicy(settings: EuristicSettings) {
+        val metered = isMeteredNetwork()
+        streamRequest = DataSaverPolicy.streamingRequest(
+            settings.dataSaver, metered, settings.audioQuality,
+        )
+        artworkSizePx = DataSaverPolicy.artworkSizePx(settings.dataSaver, metered)
+        if (settings.dataSaver == DataSaverMode.ON) artworkSizePx = 256
     }
 
     private fun publishSessionExtras(audioSessionId: Int) {
@@ -342,7 +355,12 @@ class EuristicPlaybackService : MediaLibraryService() {
         val stream = try {
             runBlocking {
                 withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
-                    innerTube.resolveStream(videoId, maxBitrateBps, excludedClients = excluded)
+                    innerTube.resolveStream(
+                        videoId,
+                        streamRequest.targetBps,
+                        streamRequest.capBps,
+                        excludedClients = excluded,
+                    )
                 }
             }
         } catch (e: Exception) {
@@ -352,7 +370,13 @@ class EuristicPlaybackService : MediaLibraryService() {
         lastClientByVideo[videoId] = stream.clientName
         val builder = dataSpec.buildUpon()
             .setUri((stream.url).toUri())
-            .setKey("euristic:yt:$videoId")
+            // Cache identity includes the actual format: a quality switch
+            // must never be served the previous format's cached spans
+            // (different codec/bitrate), while switching back reuses them.
+            .setKey(
+                if (stream.itag != 0) "euristic:yt:$videoId:${stream.itag}"
+                else "euristic:yt:$videoId:${streamRequest.targetBps}",
+            )
         if (stream.userAgent.isNotBlank()) {
             // googlevideo URLs are minted per client persona; fetch with the
             // same user-agent that resolved them.
@@ -432,6 +456,19 @@ class EuristicPlaybackService : MediaLibraryService() {
     private fun registerNetworkCallback() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: android.net.NetworkCapabilities,
+            ) {
+                // Metered state may have flipped (Wi-Fi <-> mobile):
+                // refresh the data-saver cap for the next resolve.
+                lastSettings?.let { applyNetworkPolicy(it) }
+            }
+
+            override fun onLost(network: Network) {
+                lastSettings?.let { applyNetworkPolicy(it) }
+            }
+
             override fun onAvailable(network: Network) {
                 // Network returned: one retry if playback died while offline.
                 scope.launch {
@@ -767,7 +804,14 @@ class EuristicPlaybackService : MediaLibraryService() {
                     if (song == null) {
                         SessionResult(SessionError.ERROR_INVALID_STATE)
                     } else {
-                        scope.launch(Dispatchers.IO) { library.toggleFavorite(song) }
+                        // Direct, not IO-launched: toggleFavorite is
+                        // synchronized, persists async itself, and is
+                        // rapid-tap gated centrally -- launching on IO
+                        // could reorder fast lockscreen taps and delay
+                        // the heart refresh. Same singleton flow the UI
+                        // collects, so app hearts animate in sync.
+                        library.toggleFavorite(song)
+                        refreshMediaButtons()
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
                 }
@@ -1136,6 +1180,8 @@ object SongMediaItem {
     const val EXTRA_TITLE = "euristic_title"
     const val EXTRA_DURATION = "euristic_duration"
     const val EXTRA_ISRC = "euristic_isrc"
+    const val EXTRA_RECOMMENDED = "euristic_recommended"
+    const val EXTRA_RECOMMENDATION_SEED = "euristic_recommendation_seed"
 
     fun placeholderUri(songId: String): String = "$PLACEHOLDER_SCHEME://stream/$songId"
 
@@ -1162,6 +1208,8 @@ object SongMediaItem {
             putString(EXTRA_TITLE, song.title)
             putLong(EXTRA_DURATION, song.durationMs)
             putString(EXTRA_ISRC, song.isrc)
+            putBoolean(EXTRA_RECOMMENDED, song.isRecommended)
+            putString(EXTRA_RECOMMENDATION_SEED, song.recommendationSeed)
         }
         val builder = MediaItem.Builder()
             .setMediaId(song.id)
@@ -1204,6 +1252,8 @@ object SongMediaItem {
             }.getOrDefault(SongSource.YOUTUBE),
             localUri = extras?.getString(EXTRA_LOCAL_URI).orEmpty(),
             isrc = extras?.getString(EXTRA_ISRC).orEmpty(),
+            isRecommended = extras?.getBoolean(EXTRA_RECOMMENDED) ?: false,
+            recommendationSeed = extras?.getString(EXTRA_RECOMMENDATION_SEED).orEmpty(),
         )
     }
 }

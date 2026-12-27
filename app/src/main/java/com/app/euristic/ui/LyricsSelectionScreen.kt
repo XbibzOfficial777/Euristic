@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,7 +108,10 @@ private enum class EditorMode { IMAGE, VIDEO }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LyricsSelectionScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun LyricsSelectionScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -120,36 +124,53 @@ fun LyricsSelectionScreen(vm: AppViewModel, onBack: () -> Unit) {
     var sendSheetOpen by remember { mutableStateOf(false) }
     var editorMode by remember { mutableStateOf<EditorMode?>(null) }
 
-    if (fontPickerOpen) {
-        FontPickerScreen(vm = vm, onBack = { fontPickerOpen = false })
-        return
-    }
-
     val lines = lyrics?.lines?.filter { it.text.isNotBlank() }.orEmpty()
     val selectedLines = lines.filterIndexed { index, _ -> index in selected }
     val lyricsFamily = remember(settings.lyricsFontId) {
         FontCatalog.fontFamily(context, settings.lyricsFontId)
     }
-
     val mode = editorMode
-    if (mode != null && song != null && selectedLines.isNotEmpty()) {
-        LyricShareEditor(
-            vm = vm,
-            song = song,
-            lines = selectedLines,
-            artwork = artwork,
-            seedColor = seed.toArgb(),
-            video = mode == EditorMode.VIDEO,
-            onBack = { editorMode = null },
-        )
-        return
+    // Select -> font picker / share editor push-pop animated (verdict
+    // 18:52); back closes the inner surface first.
+    val shownSurface = when {
+        fontPickerOpen -> "font"
+        mode != null && song != null && selectedLines.isNotEmpty() -> "editor"
+        else -> "select"
     }
+    val predictiveBack = predictiveBackModifier(enabled = shownSurface != "select") {
+        if (fontPickerOpen) fontPickerOpen = false else editorMode = null
+    }
+    AnimatedDetailNav(
+        targetState = shownSurface,
+        depth = { if (it == "select") 0 else 1 },
+        forward = shownSurface != "select",
+        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        label = "lyricsSelectionNav",
+    ) { surface ->
+    when (surface) {
+        "font" -> FontPickerScreen(
+            vm = vm, onBack = { fontPickerOpen = false },
+            bottomPadding = bottomPadding, initialTarget = "lyrics",
+        )
+        "editor" -> if (mode != null && song != null && selectedLines.isNotEmpty()) {
+            LyricShareEditor(
+                vm = vm,
+                song = song,
+                lines = selectedLines,
+                artwork = artwork,
+                seedColor = seed.toArgb(),
+                video = mode == EditorMode.VIDEO,
+                onBack = { editorMode = null },
+            )
+        }
+        else -> {
 
     Box(Modifier.fillMaxSize()) {
         FeatureScaffold(
             title = stringResource(R.string.lyrics),
             testTag = "lyrics_selection_screen",
             onBack = onBack,
+            bottomPadding = bottomPadding,
         ) {
             Text(
                 (song?.title ?: "Euristic") + " · " + selected.size,
@@ -348,6 +369,9 @@ fun LyricsSelectionScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+        }
+    }
     }
 }
 

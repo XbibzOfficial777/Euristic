@@ -2,6 +2,7 @@ package com.app.euristic.ui
 
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.data.OnDemandAssets
 import com.app.euristic.fonts.FontCatalog
@@ -71,11 +73,15 @@ private val REFERENCES = listOf(
     LicenseEntry("lrc.red", "lyrics API", "https://lrc.red"),
     LicenseEntry("LyricsPlus (Ibra Al Tabian)", "lyrics API", "https://github.com/ibratabian17/LyricsPlus"),
     LicenseEntry("Better Lyrics / Unison (Boidushya)", "lyrics API", "https://betterlyrics.org"),
+    LicenseEntry("MyMemory (Translated)", "translation API", "https://mymemory.translated.net"),
     LicenseEntry("AutoEq (Jaakko Pasanen)", "MIT", "https://github.com/jaakkopasanen/AutoEq"),
 )
 
 @Composable
-fun LicensesScreen(onBack: () -> Unit) {
+fun LicensesScreen(
+    onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     var category by remember { mutableStateOf("libraries") }
     val fontEntries = remember {
@@ -110,6 +116,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         title = stringResource(R.string.settings_licenses),
         testTag = "licenses_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.about_body))
         ChoiceChips(

@@ -197,7 +197,7 @@ class DownloadManager(
         return removed
     }
 
-    suspend fun download(song: Song, maxBitrateBps: Int): Result<Song> {
+    suspend fun download(song: Song, targetBitrateBps: Int): Result<Song> {
         downloadedSong(song)?.let { existing ->
             library.addDownload(existing)
             removeTask(song.id)
@@ -207,7 +207,7 @@ class DownloadManager(
         jobs[song.id]?.takeIf { it.isActive }?.let { running ->
             return runCatching { running.await() }
         }
-        requests[song.id] = song to maxBitrateBps
+        requests[song.id] = song to targetBitrateBps
         pauseRequests.remove(song.id)
         cancelRequests.remove(song.id)
         val partBytes = partFileFor(song).takeIf { it.exists() }?.length() ?: 0L
@@ -220,7 +220,7 @@ class DownloadManager(
             ),
         )
         ensureReceiver()
-        val deferred = scope.async { downloadInternal(song, maxBitrateBps) }
+        val deferred = scope.async { downloadInternal(song, targetBitrateBps) }
         jobs[song.id] = deferred
         return try {
             val result = deferred.await()
@@ -348,9 +348,9 @@ class DownloadManager(
         }
     }
 
-    private fun CoroutineScope.launchDownload(song: Song, maxBitrateBps: Int) {
+    private fun CoroutineScope.launchDownload(song: Song, targetBitrateBps: Int) {
         // Fire-and-forget wrapper for resume/retry; state lives in [tasks].
-        launch { download(song, maxBitrateBps) }
+        launch { download(song, targetBitrateBps) }
     }
 
     private fun updateTask(task: DownloadTask) {
@@ -370,7 +370,7 @@ class DownloadManager(
         updateNotification()
     }
 
-    private suspend fun downloadInternal(song: Song, maxBitrateBps: Int): Song =
+    private suspend fun downloadInternal(song: Song, targetBitrateBps: Int): Song =
         gate.withPermit {
             checkNetworkPolicy()
             val target = fileFor(song)
@@ -384,7 +384,7 @@ class DownloadManager(
                 while (true) {
                     attempt++
                     try {
-                        transferOnce(song, maxBitrateBps, target, part)
+                        transferOnce(song, targetBitrateBps, target, part)
                         break
                     } catch (e: DownloadException) {
                         // A 416-complete or a corrupt part gets one clean retry.
@@ -422,10 +422,10 @@ class DownloadManager(
         }
     }
 
-    private suspend fun transferOnce(song: Song, maxBitrateBps: Int, target: File, part: File) {
+    private suspend fun transferOnce(song: Song, targetBitrateBps: Int, target: File, part: File) {
         val existing = if (part.exists()) part.length() else 0L
         // Fresh resolve every attempt: stream URLs expire, resume needs a new one.
-        val stream = innerTube.resolveStream(song.id, maxBitrateBps)
+        val stream = innerTube.resolveStream(song.id, targetBitrateBps)
         val requestBuilder = Request.Builder()
             .url(stream.url)
             .header("User-Agent", stream.userAgent.ifBlank { Http.USER_AGENT })

@@ -527,7 +527,15 @@ fun RecapScreen(
             }
         }
 
-        if (storyOpen && !summary.isEmpty) {
+        // Story slides up over the recap and back down on close;
+        // predictive back closes the story first.
+        val storyPredictiveBack = predictiveBackModifier(
+            enabled = storyOpen && !summary.isEmpty,
+        ) { storyOpen = false }
+        AnimatedDetailOverlay(
+            visible = storyOpen && !summary.isEmpty,
+            modifier = Modifier.fillMaxSize().then(storyPredictiveBack),
+        ) {
             RecapStory(
                 summary = summary,
                 periodLabel = periodLabel,

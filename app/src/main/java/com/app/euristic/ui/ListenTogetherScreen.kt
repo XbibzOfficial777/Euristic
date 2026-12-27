@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +43,10 @@ import kotlinx.coroutines.launch
  * a periodic re-share. This is honest manual sync, not realtime streaming.
  */
 @Composable
-fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun ListenTogetherScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val playerState by vm.playerState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -95,7 +100,18 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
 
     val qrUnrecognized = stringResource(R.string.msg_qr_unrecognized)
     val linkUnrecognized = stringResource(R.string.msg_link_unrecognized)
-    if (scanning) {
+    // QR scanner push/pop animated; camera leaves composition on exit.
+    val predictiveBack = predictiveBackModifier(enabled = scanning) {
+        scanning = false
+    }
+    AnimatedDetailNav(
+        targetState = scanning,
+        depth = { if (it) 1 else 0 },
+        forward = scanning,
+        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        label = "listenQrNav",
+    ) { shownScanning ->
+    if (shownScanning) {
         QrScannerScreen(
             onResult = { scanned ->
                 scanning = false
@@ -104,14 +120,15 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
                     ?: run { status = qrUnrecognized }
             },
             onBack = { scanning = false },
+            bottomPadding = bottomPadding,
         )
-        return
-    }
+    } else {
 
     FeatureScaffold(
         title = stringResource(R.string.settings_listen_together),
         testTag = "listen_together_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.settings_listen_together_body))
         SectionCard {
@@ -219,4 +236,7 @@ fun ListenTogetherScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
         }
     }
+    }
+    }
 }
+

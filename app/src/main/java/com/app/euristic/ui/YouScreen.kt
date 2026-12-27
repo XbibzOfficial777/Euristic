@@ -390,9 +390,14 @@ fun YouScreen(
                         animate = settings.streakAnimation,
                     )
                     Spacer(Modifier.width(14.dp))
+                    val reduceMotion = LocalReduceMotion.current
                     val animatedMinutes by androidx.compose.animation.core.animateIntAsState(
                         targetValue = todaySummary.minutes.toInt(),
-                        animationSpec = androidx.compose.animation.core.tween(500),
+                        animationSpec = if (reduceMotion) {
+                            androidx.compose.animation.core.tween(0)
+                        } else {
+                            androidx.compose.animation.core.tween(500)
+                        },
                         label = "todayMinutes",
                     )
                     Text(

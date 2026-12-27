@@ -119,10 +119,6 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         }
     }
 
-    if (listenOpen) {
-        ListenTogetherScreen(vm = vm, onBack = { listenOpen = false })
-        return
-    }
 
     // Prefer a connected external output for the card title; otherwise the
     // phone speaker, exactly like the reference card.
@@ -281,6 +277,13 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+    // Listen Together slides over the panel; panel stays alive underneath.
+    AnimatedDetailDialog(
+        visible = listenOpen,
+        onCloseRequest = { listenOpen = false },
+    ) { close ->
+        ListenTogetherScreen(vm = vm, onBack = close)
     }
 }
 

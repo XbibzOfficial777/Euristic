@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -134,8 +135,10 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Backdrop AGSL effects need API 31+ (lens refraction API 33+); below that
@@ -811,6 +814,29 @@ val CupertinoMoreIcon: ImageVector = cupertinoIcon("cupertino_more") {
     circle(5f, 12f, 1.7f)
     circle(12f, 12f, 1.7f)
     circle(19f, 12f, 1.7f)
+}
+
+/**
+ * Output/cast outline (screen + arcs from the bottom-left corner),
+ * drawn in the same Cupertino stroke style as share/more so the three
+ * Now Playing pill glyphs read as three different actions. The filled
+ * Material cast glyph next to the outline share box read as two
+ * identical cast icons at pill size (screenshot verdict 18:47).
+ */
+val CupertinoCastIcon: ImageVector = cupertinoIcon("cupertino_cast") {
+    // Screen outline.
+    moveTo(6.2f, 5.2f)
+    lineTo(17.8f, 5.2f)
+    curveTo(19.4f, 5.2f, 20.8f, 6.6f, 20.8f, 8.2f)
+    lineTo(20.8f, 15.8f)
+    curveTo(20.8f, 17.4f, 19.4f, 18.8f, 17.8f, 18.8f)
+    lineTo(10.4f, 18.8f)
+    // Broadcast arcs + dot, bottom-left.
+    moveTo(3.4f, 14.6f)
+    arcTo(4.2f, 4.2f, 0f, false, true, 7.6f, 18.8f)
+    moveTo(3.4f, 11f)
+    arcTo(7.8f, 7.8f, 0f, false, true, 11.2f, 18.8f)
+    circle(4.1f, 18.1f, 0.8f)
 }
 
 val CupertinoSendIcon: ImageVector = cupertinoIcon("cupertino_send") {
@@ -1499,6 +1525,194 @@ fun LiquidGlassSwitch(
     }
 }
 
+
+/**
+ * Animated heart shared by Now Playing, mini-player and the queue row,
+ * so like/unlike feel identical (and stay in sync through the one
+ * LibraryStore favorites flow) on every surface.
+ *
+ * Motion, both directions:
+ * - like: squash to 0.62, spring overshoot to 1.28, settle to 1, plus
+ *   an 8-particle burst flying outward (Now Playing only).
+ * - unlike: shrink to 0.70 with a counter-tilt, rebound past 1.08,
+ *   settle, plus the same particles converging back inward -- the
+ *   reverse is clearly felt, not a silent icon swap.
+ *
+ * Cost (resource verdict): the burst Canvas is composed only while the
+ * ~420ms burst runs and removed right after (zero idle cost, no
+ * infinite transition); scale/rotation are read in graphicsLayer and
+ * particle progress in the Canvas draw phase, so animation frames
+ * never recompose the heart, let alone the screen. No blur, shadow or
+ * backdrop. Reduce-motion = instant state, no particles. First
+ * composition and song changes (keyed by [songId]) never animate.
+ * Frame-cost target for the coordinator's KVM pass: p90 frame
+ * <= 16.7ms during the burst, no jank frame > 32ms, idle PSS delta 0
+ * after the burst leaves composition. Not yet measured -- do not claim
+ * "light" until those numbers exist.
+ */
+@Composable
+fun AnimatedLikeHeart(
+    liked: Boolean,
+    modifier: Modifier = Modifier,
+    songId: String = "",
+    iconSize: Dp = 24.dp,
+    burst: Boolean = false,
+    hideWhenUnliked: Boolean = false,
+    likedTint: Color = Color(0xFFFF453A),
+    unlikedTint: Color = Color.White,
+) {
+    key(songId) {
+        AnimatedLikeHeartInner(
+            liked, modifier, iconSize, burst, hideWhenUnliked, likedTint, unlikedTint,
+        )
+    }
+}
+
+@Composable
+private fun AnimatedLikeHeartInner(
+    liked: Boolean,
+    modifier: Modifier,
+    iconSize: Dp,
+    burst: Boolean,
+    hideWhenUnliked: Boolean,
+    likedTint: Color,
+    unlikedTint: Color,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val scale = remember { Animatable(1f) }
+    val rotation = remember { Animatable(0f) }
+    val burstProgress = remember { Animatable(0f) }
+    var burstActive by remember { mutableStateOf(false) }
+    var burstOutward by remember { mutableStateOf(true) }
+    var present by remember { mutableStateOf(liked || !hideWhenUnliked) }
+    var seen by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(liked, reduceMotion) {
+        if (seen == null) {
+            // First show / new song: render the state, never animate it.
+            seen = liked
+            present = liked || !hideWhenUnliked
+            return@LaunchedEffect
+        }
+        if (seen == liked) return@LaunchedEffect
+        seen = liked
+        if (reduceMotion) {
+            scale.snapTo(1f)
+            rotation.snapTo(0f)
+            burstActive = false
+            present = liked || !hideWhenUnliked
+            return@LaunchedEffect
+        }
+        present = true
+        burstOutward = liked
+        coroutineScope {
+            launch {
+                if (burst) {
+                    burstActive = true
+                    burstProgress.snapTo(0f)
+                    burstProgress.animateTo(1f, tween(420))
+                    burstActive = false
+                }
+            }
+            launch {
+                if (liked) {
+                    rotation.snapTo(-10f)
+                    scale.animateTo(0.62f, tween(70))
+                    launch { rotation.animateTo(0f, spring(0.5f, 420f)) }
+                    scale.animateTo(1.28f, spring(0.42f, 520f))
+                    scale.animateTo(1f, spring(0.62f, 420f))
+                } else {
+                    rotation.snapTo(12f)
+                    scale.animateTo(0.70f, spring(0.72f, 650f))
+                    launch { rotation.animateTo(0f, spring(0.55f, 460f)) }
+                    scale.animateTo(1.10f, spring(0.5f, 500f))
+                    scale.animateTo(1f, spring(0.65f, 440f))
+                }
+            }
+        }
+        if (!liked && hideWhenUnliked) present = false
+    }
+
+    if (!present) {
+        // Reserved slot so queue rows do not shift when the heart leaves.
+        Box(modifier.size(iconSize))
+        return
+    }
+    Box(modifier.size(iconSize), contentAlignment = Alignment.Center) {
+        if (burstActive) {
+            Canvas(Modifier.size(iconSize * 2.4f).testTag("like_burst")) {
+                val p = burstProgress.value
+                if (p <= 0f || p >= 1f) return@Canvas
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val travel = if (burstOutward) p else 1f - p
+                val distance = size.minDimension * (0.16f + 0.30f * travel)
+                val alpha = if (burstOutward) 1f - p else p * (1f - p) * 3.2f
+                repeat(8) { i ->
+                    val angle = (i / 8f) * Math.PI.toFloat() * 2f + 0.4f
+                    drawCircle(
+                        color = if (i % 3 == 0) Color.White else likedTint,
+                        radius = (1f - travel) * 3.6f + 1.4f,
+                        center = Offset(
+                            center.x + cos(angle) * distance,
+                            center.y + sin(angle) * distance,
+                        ),
+                        alpha = alpha.coerceIn(0f, 1f),
+                    )
+                }
+            }
+        }
+        Icon(
+            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = stringResource(
+                if (liked) R.string.unfavorite else R.string.favorite,
+            ),
+            tint = if (liked) likedTint else unlikedTint,
+            modifier = Modifier.size(iconSize).graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = rotation.value
+            },
+        )
+    }
+}
+
+/**
+ * Heart button (Now Playing / mini-player). [onToggle] returns the
+ * resulting liked state from LibraryStore; haptic fires only when the
+ * tap was accepted, so a rapid double-tap rejected by the central gate
+ * neither toggles back nor buzzes/bursts a second time.
+ */
+@Composable
+fun LikeHeartButton(
+    liked: Boolean,
+    songId: String,
+    onToggle: () -> Boolean,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 24.dp,
+    burst: Boolean = false,
+    testTag: String = "like_button",
+    background: Color = Color.Transparent,
+) {
+    val haptics = LocalHapticFeedback.current
+    IconButton(
+        onClick = {
+            val after = onToggle()
+            if (after != liked) {
+                haptics.performHapticFeedback(
+                    if (after) HapticFeedbackType.Confirm
+                    else HapticFeedbackType.SegmentTick,
+                )
+            }
+        },
+        modifier = modifier.liquidStretch().clip(CircleShape)
+            .background(background).testTag(testTag),
+    ) {
+        AnimatedLikeHeart(
+            liked = liked, songId = songId, iconSize = iconSize, burst = burst,
+        )
+    }
+}
+
 @Composable
 fun MiniPlayer(
     backdrop: Backdrop?,
@@ -1511,7 +1725,7 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {},
+    onToggleFavorite: () -> Boolean = { false },
 ) {
     Column(
         modifier = modifier.liquidStretch()
@@ -1535,16 +1749,14 @@ fun MiniPlayer(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.liquidStretch().testTag("mini_player_favorite")) {
-                Icon(
-                    if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = stringResource(
-                        if (isFavorite) R.string.unfavorite else R.string.favorite,
-                    ),
-                    tint = if (isFavorite) Color(0xFFFF453A) else Color.White,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            LikeHeartButton(
+                liked = isFavorite,
+                songId = song.id,
+                onToggle = onToggleFavorite,
+                iconSize = 24.dp,
+                burst = false,
+                testTag = "mini_player_favorite",
+            )
             if (resolving) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
@@ -1582,16 +1794,18 @@ fun MiniPlayer(
 @Composable
 fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = EmberOrange) {
     val reduceMotion = LocalReduceMotion.current
-    val phase = if (isPlaying && !reduceMotion) {
+    // Phase is a State read only in the draw phase below: reading it in
+    // composition recomposed this Canvas every frame while playing.
+    val phaseState = if (isPlaying && !reduceMotion) {
         val transition = rememberInfiniteTransition(label = "eqBars")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
             label = "eqPhase",
         )
-        value
-    } else 0f
+    } else remember { mutableFloatStateOf(0f) }
     Canvas(modifier.size(width = 22.dp, height = 16.dp).testTag("eq_bars")) {
+        val phase = phaseState.value
         val barWidth = size.width / 5f
         for (i in 0 until 4) {
             val level = if (isPlaying) 0.35f + 0.6f * abs(sin(phase + i * 1.3f)) else 0.25f
@@ -1654,18 +1868,20 @@ fun StreakFlame(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val flicker = if (animate && lit && !reduceMotion) {
+    // Flicker State read only inside graphicsLayer (layer phase), never
+    // in composition, so the flame path is not redrawn per frame.
+    val flickerState = if (animate && lit && !reduceMotion) {
         val transition = rememberInfiniteTransition(label = "flame")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.97f, targetValue = 1.04f,
             animationSpec = infiniteRepeatable(tween(1150), RepeatMode.Reverse),
             label = "flameScale",
         )
-        value
-    } else 1f
+    } else remember { mutableFloatStateOf(1f) }
     Canvas(
         modifier.size(72.dp)
             .graphicsLayer {
+                val flicker = flickerState.value
                 scaleX = 2f - flicker
                 scaleY = flicker
                 rotationZ = (flicker - 1f) * 36f
@@ -1765,8 +1981,26 @@ fun StreakFlame(
 
 @Composable
 fun EmptyState(title: String, body: String) {
+    // Empty/error states fade+rise in once (200 ms, layer-phase only);
+    // reduce-motion shows them instantly. No loop, nothing idle.
+    val reduceMotion = LocalReduceMotion.current
+    var appeared by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { appeared = true }
+    val enter = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.92f, stiffness = 380f)
+        },
+        label = "emptyStateEnter",
+    )
     Column(
-        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        modifier = Modifier.fillMaxWidth().padding(32.dp)
+            .graphicsLayer {
+                alpha = enter.value
+                translationY = (1f - enter.value) * 24f
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

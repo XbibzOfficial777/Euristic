@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import com.app.euristic.data.likeToggleAccepted
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +45,23 @@ class UiLogicTest {
         assertEquals(16, stats.current)
         assertEquals(0, stats.level)
         assertEquals(14, stats.daysToNextLevel)
+    }
+
+    @Test fun likeToggleGateRejectsRapidDoubleTap() {
+        // First tap always accepted; a repeat inside 350ms is ignored so a
+        // fast double-tap cannot like then instantly unlike.
+        assertTrue(likeToggleAccepted(0L, 1_000L))
+        assertTrue(!likeToggleAccepted(1_000L, 1_100L))
+        assertTrue(!likeToggleAccepted(1_000L, 1_349L))
+        // A deliberate unlike after the window still works.
+        assertTrue(likeToggleAccepted(1_000L, 1_350L))
+        assertTrue(likeToggleAccepted(1_000L, 5_000L))
+    }
+
+    @Test fun messageDedupeWindow() {
+        assertTrue(messageAccepted(0L, 1_000L))
+        assertTrue(!messageAccepted(1_000L, 2_000L))
+        assertTrue(messageAccepted(1_000L, 5_000L))
     }
 
     @Test fun queueOffsetsAndChorus() {

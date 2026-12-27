@@ -204,7 +204,8 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                     when {
                         song.source == SongSource.LOCAL -> stringResource(R.string.np_quality_local)
                         isDownloaded -> stringResource(R.string.downloaded)
-                        else -> settings.audioQuality.name
+                        else -> stringResource(audioQualityLabelRes(settings.audioQuality)) +
+                            " · ${settings.audioQuality.targetKbps} kbps"
                     },
                     "info_quality",
                 )

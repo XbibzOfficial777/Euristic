@@ -46,8 +46,6 @@ import com.app.euristic.ask.AskIntentModel
 import com.app.euristic.data.ListeningStats
 import com.app.euristic.data.OnDemandAssets
 import com.app.euristic.data.formatBytes
-import com.app.euristic.util.DataSaverPolicy
-import com.app.euristic.util.isMeteredNetwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -186,15 +184,9 @@ fun AskScreen(
             AskIntent.DOWNLOAD_CURRENT -> {
                 if (current == null) reply(noSong) else {
                     reply(resources.getString(R.string.ask_done_download))
-                    val bitrate = DataSaverPolicy.maxBitrateBps(
-                        settings.dataSaver,
-                        context.isMeteredNetwork(),
-                        settings.audioQuality,
-                    )
-                    val result2 = vm.downloads.download(current, bitrate)
-                    if (result2.isFailure) {
-                        reply(resources.getString(R.string.ask_download_failed))
-                    }
+                    // Through the view model so the Wi-Fi-only/data-saver
+                    // gate and the separate download tier apply here too.
+                    vm.download(current)
                 }
             }
             AskIntent.OPEN_LYRICS -> onOpenLyrics()

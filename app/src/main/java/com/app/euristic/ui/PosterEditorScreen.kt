@@ -17,8 +17,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -88,6 +90,7 @@ fun PosterEditorScreen(
     vm: AppViewModel,
     initialSongs: List<Song>,
     onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
@@ -119,10 +122,21 @@ fun PosterEditorScreen(
     var busy by remember { mutableStateOf(false) }
     var fontPickerOpen by remember { mutableStateOf(false) }
 
-    if (fontPickerOpen) {
-        FontPickerScreen(vm = vm, onBack = { fontPickerOpen = false })
-        return
+    // Font picker push/pop animated; editor state above survives, the
+    // float animation below leaves composition while the picker is open.
+    val predictiveBack = predictiveBackModifier(enabled = fontPickerOpen) {
+        fontPickerOpen = false
     }
+    AnimatedDetailNav(
+        targetState = fontPickerOpen,
+        depth = { if (it) 1 else 0 },
+        forward = fontPickerOpen,
+        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        label = "posterFontNav",
+    ) { shownFontPicker ->
+    if (shownFontPicker) {
+        FontPickerScreen(vm = vm, onBack = { fontPickerOpen = false }, bottomPadding = bottomPadding)
+    } else {
 
     fun edit(next: PosterState) {
         historyStack.push(state)
@@ -149,6 +163,7 @@ fun PosterEditorScreen(
         title = stringResource(R.string.poster_title),
         testTag = "poster_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         // Canvas
         BoxWithConstraints(
@@ -566,6 +581,8 @@ fun PosterEditorScreen(
                 }
             }
         }
+    }
+    }
     }
 }
 

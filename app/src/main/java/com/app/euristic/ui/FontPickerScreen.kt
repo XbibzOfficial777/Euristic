@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +32,15 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun FontPickerScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun FontPickerScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+    initialTarget: String = "ui",
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf("ui") }
+    var target by remember(initialTarget) { mutableStateOf(initialTarget) }
     var downloading by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var version by remember { mutableIntStateOf(0) }
     var errorId by remember { mutableStateOf<String?>(null) }
@@ -44,6 +49,7 @@ fun FontPickerScreen(vm: AppViewModel, onBack: () -> Unit) {
         title = stringResource(R.string.settings_font),
         testTag = "font_picker_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.settings_font_body) + " · OFL-1.1 · " +
             formatBytes(FontCatalog.sizeBytes(context)))

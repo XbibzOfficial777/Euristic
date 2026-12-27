@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,10 @@ import com.app.euristic.ui.EuristicTheme
 import com.app.euristic.ui.LiquidGlassSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
+import com.app.euristic.ui.SplashIntroOverlay
+import com.app.euristic.ui.cacheSplashReduceMotion
+import com.app.euristic.ui.cachedSplashReduceMotion
+import com.app.euristic.ui.systemAnimatorDisabled
 import com.app.euristic.ui.applyLanguageTag
 import com.app.euristic.ui.liquidStretch
 import com.google.android.material.color.DynamicColors
@@ -81,25 +86,61 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Splash first, before super.onCreate as the API requires. No
+        // keep-on-screen condition: the system splash leaves at the first
+        // frame and never delays startup; the motion continues in the
+        // Compose overlay (ui/SplashIntro.kt) over a Beranda that is
+        // already composing underneath.
+        val splashScreen = installSplashScreen()
+        super.onCreate(savedInstanceState)
         // Material Components DynamicColors: wallpaper-based dynamic color
         // for platform views/dialogs, complementing the Compose seed theme.
         DynamicColors.applyToActivityIfAvailable(this)
-        val splashScreen = installSplashScreen()
-        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Reduce-motion must be decided synchronously here, before DataStore
+        // loads: cached mirror of the in-app setting + system animator scale.
+        val reduceMotionAtLaunch =
+            cachedSplashReduceMotion(this) || systemAnimatorDisabled(this)
         splashScreen.setOnExitAnimationListener { provider ->
-            val icon = provider.iconView
-            icon.animate()
-                .scaleX(1.18f).scaleY(1.18f).alpha(0f)
-                .setDuration(320L)
-                .withEndAction { provider.remove() }
-                .start()
+            if (reduceMotionAtLaunch) {
+                provider.remove()
+            } else {
+                // Crossfade the WHOLE splash view (background + icon) into
+                // the identical first overlay frame. Fading only the icon
+                // and then removing the black background was the visible
+                // jump into Beranda.
+                val removed = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun removeOnce() {
+                    if (removed.compareAndSet(false, true)) provider.remove()
+                }
+                provider.iconView.animate()
+                    .scaleX(1.03f).scaleY(1.03f)
+                    .setDuration(200L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+                provider.view.animate()
+                    .alpha(0f)
+                    .setDuration(200L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withEndAction { removeOnce() }
+                    .start()
+            }
         }
         rootIntent = parseIntent(intent)
+        // Intro only on a fresh launch: not on recreate (language change,
+        // process-death restore) and not on KVM fixture screens, whose
+        // screenshots must be deterministic.
+        val showSplashIntro = savedInstanceState == null &&
+            rootIntent?.fixture.isNullOrBlank()
         requestRuntimePermissions()
         setContent {
             val vm: AppViewModel = viewModel()
-            EuristicRoot(vm = vm, intent = rootIntent)
+            EuristicRoot(
+                vm = vm,
+                intent = rootIntent,
+                showSplashIntro = showSplashIntro,
+                reduceMotionAtLaunch = reduceMotionAtLaunch,
+            )
         }
     }
 
@@ -192,7 +233,12 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
+private fun EuristicRoot(
+    vm: AppViewModel,
+    intent: RootIntent?,
+    showSplashIntro: Boolean,
+    reduceMotionAtLaunch: Boolean,
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -218,6 +264,12 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
         }
     }
 
+    // Keep the synchronous splash mirror in step with the authoritative
+    // DataStore value for the next cold start.
+    LaunchedEffect(settingsLoaded, settings.reduceMotion) {
+        if (settingsLoaded) cacheSplashReduceMotion(context, settings.reduceMotion)
+    }
+
     val uiFont = remember(settings.uiFontId) {
         runCatching { FontCatalog.fontFamily(context, settings.uiFontId) }.getOrNull()
             ?: EuristicFontFamily
@@ -236,8 +288,19 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.semantics { testTagsAsResourceId = true },
         ) {
-            RootScreen(vm = vm, intent = intent)
-            BatteryPrompt(vm = vm)
+            Box {
+                RootScreen(vm = vm, intent = intent)
+                BatteryPrompt(vm = vm)
+                if (showSplashIntro) {
+                    SplashIntroOverlay(
+                        // The launch-time decision wins for this launch; a
+                        // loaded setting that turns reduce-motion on stops
+                        // the intro immediately instead of finishing it.
+                        reduceMotion = reduceMotionAtLaunch ||
+                            (settingsLoaded && settings.reduceMotion),
+                    )
+                }
+            }
         }
     }
 }

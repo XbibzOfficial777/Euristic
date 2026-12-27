@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -296,9 +299,14 @@ fun SettingsScreen(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val configLanguage = LocalConfiguration.current.locales[0].language
     // v1.1.0 UI parity: settings opens on the grouped index list (like the
     // reference); each row opens its detail section. Null = index.
     var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
+    // Index and detail keep separate scroll positions across the
+    // push/pop transition instead of sharing one list offset.
+    val indexListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -325,7 +333,21 @@ fun SettingsScreen(
         }
     }
 
+    // Sub-section push/pop (verdict 18:52): animated like every detail
+    // screen; system/predictive back returns to the index first instead
+    // of leaving Settings entirely.
+    val predictiveBack = predictiveBackModifier(enabled = section != null) {
+        section = null
+    }
+    AnimatedDetailNav(
+        targetState = section,
+        depth = { if (it == null) 0 else 1 },
+        forward = section != null,
+        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        label = "settingsSectionNav",
+    ) { shownSection ->
     LazyColumn(
+        state = if (shownSection == null) indexListState else sectionListState,
         modifier = Modifier.fillMaxSize().testTag("settings_screen"),
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = 12.dp,
@@ -338,7 +360,7 @@ fun SettingsScreen(
                 Box(
                     Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .glassTap { if (section != null) section = null else onBack() }
+                        .glassTap { if (shownSection != null) section = null else onBack() }
                         .testTag("settings_back"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -347,7 +369,7 @@ fun SettingsScreen(
                         modifier = Modifier.size(22.dp))
                 }
                 Text(
-                    when (section) {
+                    when (shownSection) {
                         "playback" -> stringResource(R.string.sec_playback)
                         "lyrics" -> stringResource(R.string.sec_lyrics)
                         "appearance" -> stringResource(R.string.sec_appearance)
@@ -358,13 +380,13 @@ fun SettingsScreen(
                         "diagnostics" -> stringResource(R.string.sec_diagnostics)
                         else -> stringResource(R.string.settings_title)
                     },
-                    style = if (section == null) {
+                    style = if (shownSection == null) {
                         MaterialTheme.typography.displayMedium
                     } else {
                         MaterialTheme.typography.titleMedium
                     },
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    modifier = if (section == null) {
+                    modifier = if (shownSection == null) {
                         Modifier.align(Alignment.CenterStart).padding(start = 56.dp)
                     } else {
                         Modifier.align(Alignment.Center)
@@ -373,7 +395,7 @@ fun SettingsScreen(
                 )
             }
         }
-        if (section == null) {
+        if (shownSection == null) {
             item {
                 var settingsQuery by rememberSaveable { mutableStateOf("") }
                 val sectionNames = listOf(
@@ -513,7 +535,7 @@ fun SettingsScreen(
         }
 
         // ---- Playback ----
-        if (section == "playback") {
+        if (shownSection == "playback") {
         item {
             SettingsRow(
                 LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
@@ -521,17 +543,33 @@ fun SettingsScreen(
             ) { onNavigate(SettingsEntry.EQUALIZER) }
         }
         item {
+            val tierLabels = audioQualityTierLabels()
             ChoiceRow(
-                title = stringResource(R.string.settings_audio_quality),
-                options = listOf(
-                    AudioQualityPref.AUTO to R.string.quality_auto,
-                    AudioQualityPref.LOW to R.string.quality_low,
-                    AudioQualityPref.MEDIUM to R.string.quality_medium,
-                    AudioQualityPref.HIGH to R.string.quality_high,
-                ),
+                title = stringResource(R.string.settings_streaming_quality),
+                options = AudioQualityPref.entries.map { it to null },
                 selected = settings.audioQuality,
                 testTag = "settings_quality",
+                labelFor = { tierLabels.getValue(it) },
             ) { value -> vm.updateSettings { it.copy(audioQuality = value) } }
+        }
+        item {
+            val tierLabels = audioQualityTierLabels()
+            ChoiceRow(
+                title = stringResource(R.string.settings_download_quality),
+                options = AudioQualityPref.entries.map { it to null },
+                selected = settings.downloadQuality,
+                testTag = "settings_download_quality",
+                labelFor = { tierLabels.getValue(it) },
+            ) { value -> vm.updateSettings { it.copy(downloadQuality = value) } }
+        }
+        item {
+            Text(
+                stringResource(R.string.settings_quality_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+                    .testTag("settings_quality_note"),
+            )
         }
         item {
             ChoiceRow(
@@ -599,10 +637,18 @@ fun SettingsScreen(
                 checked = settings.videoEnabled, testTag = "switch_video",
             ) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
         }
+        item {
+            SettingsSwitchRow(
+                LucideIcons.Sparkles, stringResource(R.string.settings_autoplay),
+                stringResource(R.string.settings_autoplay_body),
+                checked = settings.autoplayRecommendations,
+                testTag = "switch_autoplay_recommendations",
+            ) { v -> vm.updateSettings { it.copy(autoplayRecommendations = v) } }
+        }
 
         }
         // ---- Lyrics ----
-        if (section == "lyrics") {
+        if (shownSection == "lyrics") {
         item {
             SettingsRow(
                 LucideIcons.Music, stringResource(R.string.settings_lyrics_open),
@@ -618,7 +664,7 @@ fun SettingsScreen(
 
         }
         // ---- Appearance ----
-        if (section == "appearance") {
+        if (shownSection == "appearance") {
         item {
             ChoiceRow(
                 title = stringResource(R.string.settings_theme),
@@ -675,7 +721,7 @@ fun SettingsScreen(
 
         }
         // ---- Dynamic Island & widget ----
-        if (section == "island") {
+        if (shownSection == "island") {
         item {
             SettingsSwitchRow(
                 LucideIcons.Sparkles, stringResource(R.string.settings_dynamic_island),
@@ -692,7 +738,7 @@ fun SettingsScreen(
 
         }
         // ---- Performance ----
-        if (section == "performance") {
+        if (shownSection == "performance") {
         item {
             SettingsRow(
                 LucideIcons.Gauge, stringResource(R.string.settings_battery),
@@ -708,7 +754,7 @@ fun SettingsScreen(
 
         }
         // ---- General ----
-        if (section == "general") {
+        if (shownSection == "general") {
         item {
             ChoiceRow(
                 title = stringResource(R.string.settings_language),
@@ -726,7 +772,7 @@ fun SettingsScreen(
                 // ComponentActivity does not pick up per-app locales by
                 // itself on every API level; recreate so resources (via
                 // attachBaseContext wrap) switch immediately.
-                val current = LocalConfiguration.current.locales[0].language
+                val current = configLanguage
                 if (!com.app.euristic.util.AppLocale.isApplied(
                         listOf(current), effective,
                     )
@@ -744,7 +790,7 @@ fun SettingsScreen(
 
         }
         // ---- Data & cache ----
-        if (section == "data") {
+        if (shownSection == "data") {
         item { SettingsSectionTitle(stringResource(R.string.sec_data), "section_data") }
         item {
             SettingsRow(
@@ -786,7 +832,7 @@ fun SettingsScreen(
 
         }
         // ---- Diagnostics ----
-        if (section == "diagnostics") {
+        if (shownSection == "diagnostics") {
         item {
             val attempts by InnerTube.streamAttempts.collectAsStateWithLifecycle()
             val context = LocalContext.current
@@ -844,7 +890,7 @@ fun SettingsScreen(
 
         }
         // ---- Music sources ----
-        if (section == null) {
+        if (shownSection == null) {
         item { SettingsSectionTitle(stringResource(R.string.sec_sources), "section_sources") }
         item {
             val ytmName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
@@ -926,8 +972,8 @@ fun SettingsScreen(
         }
         }
     }
+    }
 }
-
 
 private data class SettingsIndexEntry(
     val icon: ImageVector,
@@ -972,6 +1018,34 @@ private fun SettingsIndexGroup(entries: List<SettingsIndexEntry>) {
                 )
             }
         }
+    }
+}
+
+/** Localized tier name resource (Hemat/Seimbang/Jernih/Hi-Fi). */
+internal fun audioQualityLabelRes(pref: AudioQualityPref): Int = when (pref) {
+    AudioQualityPref.HEMAT -> R.string.quality_hemat
+    AudioQualityPref.SEIMBANG -> R.string.quality_seimbang
+    AudioQualityPref.JERNIH -> R.string.quality_jernih
+    AudioQualityPref.HI_FI -> R.string.quality_hifi
+}
+
+/** "Jernih · 160 kbps · ±72 MB/jam" per tier, in the UI locale. */
+@Composable
+private fun audioQualityTierLabels(): Map<AudioQualityPref, String> {
+    val locale = LocalConfiguration.current.locales[0]
+    return AudioQualityPref.entries.associateWith { pref ->
+        val mb = pref.mbPerHour
+        val mbText = if (mb % 1.0 == 0.0) {
+            "%.0f".format(locale, mb)
+        } else {
+            "%.1f".format(locale, mb)
+        }
+        stringResource(
+            R.string.quality_tier_label,
+            stringResource(audioQualityLabelRes(pref)),
+            pref.targetKbps,
+            mbText,
+        )
     }
 }
 
@@ -1024,14 +1098,18 @@ private fun <T> ChoiceRow(
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
+fun AboutScreen(
+    onBack: () -> Unit, onOpenLicenses: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     // Accompanist Drawable Painter renders the adaptive launcher icon.
     val iconDrawable = remember(context) {
         runCatching { ContextCompat.getDrawable(context, R.mipmap.ic_launcher) }.getOrNull()
     }
     Column(
-        Modifier.fillMaxSize().padding(24.dp).testTag("about_screen"),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(24.dp).testTag("about_screen"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1068,5 +1146,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
         Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
             Text(stringResource(R.string.settings_licenses))
         }
+        // Scroll clear of the floating mini-player + navbar.
+        Spacer(Modifier.height(bottomPadding.calculateBottomPadding() + 24.dp))
     }
 }

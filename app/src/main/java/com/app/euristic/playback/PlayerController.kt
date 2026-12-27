@@ -5,6 +5,9 @@ import android.content.Context
 import android.util.Log
 import android.content.Intent
 import android.media.MediaRouter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -19,11 +22,14 @@ import com.app.euristic.data.InnerTube
 import com.app.euristic.data.LocalLibrary
 import com.app.euristic.data.SettingsStore
 import com.app.euristic.data.Song
+import com.app.euristic.data.StreamBitrateRequest
 import com.app.euristic.data.StreamQuality
 import com.app.euristic.data.downloadFileName
 import com.app.euristic.lyrics.ChorusFallback
 import com.app.euristic.lyrics.LyricLine
+import com.app.euristic.util.DataSaverPolicy
 import com.app.euristic.util.isMeteredNetwork
+import com.app.euristic.util.isOnline
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +63,9 @@ data class PlayerState(
     val buffering: Boolean = false,
     val streamQualityLabel: String = "",
     val streamQualityCode: String = "",
+    /** Actual resolved format facts for the badge/live quality switch. */
+    val streamBitrateBps: Int = 0,
+    val streamItag: Int = 0,
     /** Duration reported by the resolved stream, before the player knows it. */
     val streamDurationMs: Long = 0L,
     val isVideoAvailable: Boolean = false,
@@ -375,7 +384,7 @@ object PlaybackFlags {
 class PlayerController(
     private val context: Context,
     private val innerTube: InnerTube,
-    private val maxBitrateProvider: () -> Int,
+    private val streamRequestProvider: () -> StreamBitrateRequest,
 ) {
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
@@ -399,6 +408,17 @@ class PlayerController(
     private var settingsJob: Job? = null
     private var lastPersistedSpeed: Float? = null
     private var latestSettings: com.app.euristic.data.EuristicSettings? = null
+    private var lastStreamRequest: StreamBitrateRequest? = null
+    private var pendingStreamRequest: StreamBitrateRequest? = null
+    private var qualitySwitchJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var autoplayJob: Job? = null
+    private var autoplayPlayOnAppend = false
+    private var autoplayFailedKey: String = ""
+    private var autoplayEndRetryKey: String = ""
+    private var lastAutoplayEnabled: Boolean? = null
+    /** Recently played song ids, oldest first; feeds autoplay exclusion. */
+    private val recentPlayedIds = ArrayDeque<String>()
 
     private data class RemovedSnapshot(
         val items: List<Pair<Int, Song>>,
@@ -411,6 +431,13 @@ class PlayerController(
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED) &&
+                player.repeatMode != Player.REPEAT_MODE_OFF
+            ) {
+                // Repeat takes over: unplayed recommendations would break
+                // the loop the user just asked for.
+                scope.launch { pruneRecommendations() }
+            }
             refresh(player, structural = events.containsAny(
                 Player.EVENT_MEDIA_ITEM_TRANSITION,
                 Player.EVENT_TIMELINE_CHANGED,
@@ -433,6 +460,8 @@ class PlayerController(
                 _state.value = _state.value.copy(resolving = false, buffering = false, error = null)
             } else if (playbackState == Player.STATE_BUFFERING) {
                 _state.value = _state.value.copy(buffering = true)
+            } else if (playbackState == Player.STATE_ENDED) {
+                onQueueEnded()
             }
         }
 
@@ -442,17 +471,28 @@ class PlayerController(
             applyEffectiveVolume()
             mediaItem?.let { item ->
                 val song = SongMediaItem.toSong(item)
+                recordRecent(song.id)
                 refreshQuality(song)
                 if (_state.value.isVideoEnabled && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
                 }
             }
             controller?.let { saveQueueState(it, force = true) }
+            maybeAutoplayPrefetch()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             controller?.let { saveQueueState(it, force = !isPlaying) }
-            if (isPlaying) _state.value.current?.let(::refreshQuality)
+            if (isPlaying) {
+                _state.value.current?.let(::refreshQuality)
+                // A quality change made while paused applies on resume,
+                // so a paused song never buffers a new format needlessly.
+                pendingStreamRequest?.let { pending ->
+                    pendingStreamRequest = null
+                    switchCurrentQuality(pending)
+                }
+                maybeAutoplayPrefetch()
+            }
         }
     }
 
@@ -534,6 +574,15 @@ class PlayerController(
         controller?.let { saveQueueState(it, force = true) }
         crossfadeJob?.cancel()
         settingsJob?.cancel()
+        qualitySwitchJob?.cancel()
+        autoplayJob?.cancel()
+        networkCallback?.let { callback ->
+            val _ = runCatching {
+                context.getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
         controller?.removeListener(listener)
         controller?.release()
         controller = null
@@ -544,11 +593,32 @@ class PlayerController(
 
     private fun observeSettings() {
         if (settingsJob?.isActive == true) return
+        registerNetworkCallback()
         settingsJob = scope.launch {
             val _ = runCatching {
                 SettingsStore(context).settings.collect { settings ->
                     latestSettings = settings
+                    onStreamRequestChanged(
+                        DataSaverPolicy.streamingRequest(
+                            settings.dataSaver,
+                            context.isMeteredNetwork(),
+                            settings.audioQuality,
+                        ),
+                    )
                     crossfadeSeconds = settings.crossfadeSeconds.coerceIn(0, 12)
+                    val autoplayWas = lastAutoplayEnabled
+                    lastAutoplayEnabled = settings.autoplayRecommendations
+                    if (autoplayWas == false && settings.autoplayRecommendations) {
+                        // Explicitly switched on at the end of the queue:
+                        // fill it now, even while paused.
+                        maybeAutoplayPrefetch(force = true)
+                    } else if (autoplayWas == true && !settings.autoplayRecommendations) {
+                        autoplayJob?.cancel()
+                        autoplayPlayOnAppend = false
+                        pruneRecommendations(force = true)
+                    } else if (settings.autoplayRecommendations) {
+                        maybeAutoplayPrefetch()
+                    }
                     // Apply persisted speed once, without fighting setSpeed().
                     val player = controller
                     if (player != null && lastPersistedSpeed == null &&
@@ -568,6 +638,113 @@ class PlayerController(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Metered-state flips (Wi-Fi <-> mobile) re-derive the effective
+     * request so AUTO data saver engages/releases live, not only on the
+     * next settings edit.
+     */
+    private fun registerNetworkCallback() {
+        if (networkCallback != null) return
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                recomputeStreamRequest()
+            }
+
+            override fun onLost(network: Network) {
+                recomputeStreamRequest()
+            }
+        }
+        networkCallback = callback
+        val _ = runCatching { cm.registerDefaultNetworkCallback(callback) }
+    }
+
+    private fun recomputeStreamRequest() {
+        val settings = latestSettings ?: return
+        scope.launch {
+            onStreamRequestChanged(
+                DataSaverPolicy.streamingRequest(
+                    settings.dataSaver,
+                    context.isMeteredNetwork(),
+                    settings.audioQuality,
+                ),
+            )
+        }
+    }
+
+    private fun onStreamRequestChanged(request: StreamBitrateRequest) {
+        val previous = lastStreamRequest
+        lastStreamRequest = request
+        if (previous == null || previous == request) return
+        switchCurrentQuality(request)
+    }
+
+    /**
+     * Apply a new bitrate tier/cap to the song already playing without a
+     * harsh restart: resolve the new format first (the service then hits
+     * the InnerTube cache), swap only when it is genuinely a different
+     * format, and keep the exact position/play state. Progressive
+     * formats cannot ABR-switch mid-stream, so a brief rebuffer at the
+     * same position is the floor; a failed resolve keeps the old stream
+     * playing untouched. Local/downloaded/video items are left alone.
+     */
+    private fun switchCurrentQuality(request: StreamBitrateRequest) {
+        val song = _state.value.current ?: return
+        if (song.isLocal || downloadedFile(song) != null || _state.value.isVideoEnabled) return
+        val player = controller
+        if (player == null || !player.isConnected || player.currentMediaItem?.mediaId != song.id) {
+            return
+        }
+        if (!player.playWhenReady) {
+            pendingStreamRequest = request
+            return
+        }
+        // Capture before resolving: the resolve caches the new format,
+        // after which a cache scan could mistake it for the current one.
+        val currentItag = _state.value.streamItag.takeIf { it != 0 }
+            ?: InnerTube.cachedStreamAny(song.id)?.itag ?: 0
+        qualitySwitchJob?.cancel()
+        qualitySwitchJob = scope.launch {
+            val stream = withContext(Dispatchers.IO) {
+                runCatching {
+                    innerTube.resolveStream(song.id, request.targetBps, request.capBps)
+                }.getOrNull()
+            } ?: return@launch
+            if (request != lastStreamRequest) return@launch // superseded
+            val exo = controller ?: return@launch
+            if (!exo.isConnected || exo.currentMediaItem?.mediaId != song.id) return@launch
+            val sameFormat = (stream.itag != 0 && stream.itag == currentItag) ||
+                (stream.itag == 0 && stream.bitrate > 0 &&
+                    stream.bitrate == _state.value.streamBitrateBps)
+            if (sameFormat) {
+                _state.value = _state.value.copy(
+                    streamQualityLabel = stream.qualityLabel,
+                    streamQualityCode = stream.qualityCode,
+                    streamBitrateBps = stream.bitrate,
+                    streamItag = stream.itag,
+                )
+                return@launch
+            }
+            val index = exo.currentMediaItemIndex
+            val position = exo.currentPosition.coerceAtLeast(0)
+            val wasPlaying = exo.playWhenReady
+            exo.replaceMediaItem(index, SongMediaItem.fromSong(song))
+            exo.seekTo(index, position)
+            if (wasPlaying) exo.play()
+            lastQualitySongId = song.id
+            _state.value = _state.value.copy(
+                streamQualityLabel = stream.qualityLabel,
+                streamQualityCode = stream.qualityCode,
+                streamBitrateBps = stream.bitrate,
+                streamItag = stream.itag,
+                isVideoAvailable = stream.isVideoAvailable,
+            )
+            Log.i("EuristicPlayback", "quality switch song=${song.id} " +
+                "target=${request.targetBps} cap=${request.capBps} " +
+                "itag=${stream.itag} bitrate=${stream.bitrate} at=$position")
         }
     }
 
@@ -629,6 +806,7 @@ class PlayerController(
         )
         maybeUpdateRoute()
         saveQueueState(player, force = false)
+        maybeAutoplayPrefetch()
     }
 
     /** Cheap position tick; structural refresh happens via listener events. */
@@ -699,6 +877,195 @@ class PlayerController(
         scope.launch(Dispatchers.IO) { QueueStateStore.save(context, persisted) }
     }
 
+
+    // ------------------------------------------------------------------ autoplay
+
+    /** Explicitly queued songs are the user's, never "recommendations". */
+    private fun unmark(song: Song): Song =
+        if (song.isRecommended) {
+            song.copy(isRecommended = false, recommendationSeed = "")
+        } else {
+            song
+        }
+
+    private fun recordRecent(id: String) {
+        if (id.isBlank()) return
+        recentPlayedIds.remove(id)
+        recentPlayedIds.addLast(id)
+        while (recentPlayedIds.size > 50) recentPlayedIds.removeFirst()
+    }
+
+    /** Drop not-yet-played recommendations (repeat on / toggle off). */
+    private fun pruneRecommendations(force: Boolean = false) {
+        val player = controller ?: return
+        if (!player.isConnected || player.mediaItemCount == 0) return
+        val queue = (0 until player.mediaItemCount).map {
+            SongMediaItem.toSong(player.getMediaItemAt(it))
+        }
+        val indices = if (force) {
+            queue.indices.filter {
+                it > player.currentMediaItemIndex && queue[it].isRecommended
+            }
+        } else {
+            AutoplayPolicy.pruneIndices(queue, player.currentMediaItemIndex, player.repeatMode)
+        }
+        if (indices.isEmpty()) return
+        indices.sortedDescending().forEach { player.removeMediaItem(it) }
+        refresh(player, structural = true)
+        saveQueueState(player, force = true)
+    }
+
+    /**
+     * At the last queue item (repeat off, autoplay on), fetch similar
+     * songs ahead of time and append them marked as recommendations, so
+     * playback continues without a gap and the up-next bar already shows
+     * what is coming. [force] is for explicit moments (toggle switched
+     * on, next pressed at the end, queue already ended, retry).
+     */
+    private fun maybeAutoplayPrefetch(force: Boolean = false, playOnAppend: Boolean = false) {
+        val player = controller ?: return
+        if (!player.isConnected) return
+        val settings = latestSettings ?: return
+        // Listen-together queues are driven by the room, not autoplay.
+        if (queueSource == "listen_together") return
+        if (!AutoplayPolicy.shouldPrefetch(
+                enabled = settings.autoplayRecommendations,
+                repeatMode = player.repeatMode,
+                hasNext = player.hasNextMediaItem(),
+                playWhenReady = player.playWhenReady || force,
+                queueSize = player.mediaItemCount,
+            )
+        ) {
+            return
+        }
+        val seed = player.currentMediaItem?.let { SongMediaItem.toSong(it) } ?: return
+        val seedKey = "${seed.id}:${player.mediaItemCount}"
+        if (!force && seedKey == autoplayFailedKey) return
+        if (autoplayJob?.isActive == true) {
+            if (playOnAppend) autoplayPlayOnAppend = true
+            return
+        }
+        if (playOnAppend) autoplayPlayOnAppend = true
+        val generation = playGeneration
+        val queue = (0 until player.mediaItemCount).map {
+            SongMediaItem.toSong(player.getMediaItemAt(it))
+        }
+        val currentIndex = player.currentMediaItemIndex
+        val recent = recentPlayedIds.toList()
+        val source = queueSource
+        autoplayJob = scope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                fetchRecommendations(seed, queue, currentIndex, recent, source)
+            }
+            kotlinx.coroutines.currentCoroutineContext()
+                .let { if (it[Job]?.isActive != true) return@launch }
+            autoplayJob = null
+            val exo = controller ?: return@launch
+            if (generation != playGeneration ||
+                latestSettings?.autoplayRecommendations != true ||
+                exo.repeatMode != Player.REPEAT_MODE_OFF
+            ) {
+                autoplayPlayOnAppend = false
+                return@launch
+            }
+            if (picked.isEmpty()) {
+                onAutoplayFailed(exo, seedKey)
+                return@launch
+            }
+            autoplayFailedKey = ""
+            autoplayEndRetryKey = ""
+            exo.addMediaItems(picked.map { SongMediaItem.fromSong(it) })
+            Log.i("EuristicPlayback", "autoplay appended count=${picked.size} seed=${seed.id}")
+            refresh(exo, structural = true)
+            saveQueueState(exo, force = true)
+            val shouldAdvance = autoplayPlayOnAppend ||
+                (exo.playbackState == Player.STATE_ENDED && exo.playWhenReady)
+            autoplayPlayOnAppend = false
+            if (shouldAdvance && exo.hasNextMediaItem()) {
+                exo.seekToNextMediaItem()
+                exo.prepare()
+                exo.play()
+            }
+        }
+    }
+
+    /**
+     * Radio of the seed song first (theme/genre/mood matching); artist /
+     * theme / dominant-artist searches only when the radio yields nothing
+     * (e.g. a local seed). Empty result = failure, surfaced at queue end.
+     */
+    private suspend fun fetchRecommendations(
+        seed: Song,
+        queue: List<Song>,
+        currentIndex: Int,
+        recent: List<String>,
+        source: String,
+    ): List<Song> {
+        if (!context.isOnline()) return emptyList()
+        var candidates: List<Song> = emptyList()
+        if (!seed.isLocal) {
+            candidates = runCatching { innerTube.similarSongs(seed.id, 25) }
+                .getOrDefault(emptyList())
+        }
+        if (candidates.isEmpty()) {
+            for (query in AutoplayPolicy.fallbackQueries(seed, source, queue)) {
+                candidates = runCatching { innerTube.search(query) }
+                    .getOrDefault(emptyList())
+                if (candidates.isNotEmpty()) break
+            }
+        }
+        return AutoplayPolicy.pick(candidates, seed, queue, currentIndex, recent, source)
+            .map {
+                it.copy(
+                    isRecommended = true,
+                    recommendationSeed = AutoplayPolicy.reasonSeed(seed),
+                )
+            }
+    }
+
+    private fun onAutoplayFailed(player: MediaController, seedKey: String) {
+        autoplayFailedKey = seedKey
+        val atEnd = player.playbackState == Player.STATE_ENDED || autoplayPlayOnAppend
+        autoplayPlayOnAppend = false
+        Log.w("EuristicPlayback", "autoplay recommendations failed seedKey=$seedKey atEnd=$atEnd")
+        // A prefetch failure mid-song stays silent; onQueueEnded retries
+        // once, then stops with the clear message.
+        if (atEnd) showAutoplayFailure(player)
+    }
+
+    private fun showAutoplayFailure(player: MediaController) {
+        player.pause()
+        _state.value = _state.value.copy(
+            error = AutoplayPolicy.ERROR_CODE,
+            resolving = false,
+            buffering = false,
+            isPlaying = false,
+        )
+    }
+
+    /** Queue exhausted: continue with recommendations or stop clearly. */
+    private fun onQueueEnded() {
+        val player = controller ?: return
+        if (latestSettings?.autoplayRecommendations != true) return
+        if (player.repeatMode != Player.REPEAT_MODE_OFF || player.hasNextMediaItem()) return
+        if (autoplayJob?.isActive == true) {
+            autoplayPlayOnAppend = true
+            return
+        }
+        val current = player.currentMediaItem?.let { SongMediaItem.toSong(it) } ?: return
+        val key = "${current.id}:${player.mediaItemCount}"
+        when {
+            autoplayFailedKey == key && autoplayEndRetryKey != key -> {
+                // Prefetch failed earlier; one last try at the real end.
+                autoplayEndRetryKey = key
+                autoplayFailedKey = ""
+                maybeAutoplayPrefetch(force = true, playOnAppend = true)
+            }
+            autoplayFailedKey == key -> showAutoplayFailure(player)
+            else -> maybeAutoplayPrefetch(force = true, playOnAppend = true)
+        }
+    }
+
     // ------------------------------------------------------------------ play
 
     /** Play [songs] starting at [startIndex]; streams resolve just-in-time in the service. */
@@ -709,16 +1076,21 @@ class PlayerController(
             "first=${songs.getOrNull(startIndex)?.id} local=${songs.getOrNull(startIndex)?.isLocal}")
         queueSource = source
         undoSnapshot = null
+        autoplayJob?.cancel()
+        autoplayPlayOnAppend = false
+        autoplayFailedKey = ""
+        autoplayEndRetryKey = ""
+        val queued = songs.map(::unmark)
         _state.value = _state.value.copy(resolving = true, error = null, queueSource = source)
         withPlayer { player ->
             if (generation != playGeneration) return@withPlayer // superseded by a newer play()
-            val items = songs.map { SongMediaItem.fromSong(it) }
+            val items = queued.map { SongMediaItem.fromSong(it) }
             player.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
             player.prepare()
             player.play()
             refresh(player, structural = true)
             saveQueueState(player, force = true)
-            songs.getOrNull(startIndex.coerceIn(0, songs.lastIndex))?.let(::refreshQuality)
+            queued.getOrNull(startIndex.coerceIn(0, queued.lastIndex))?.let(::refreshQuality)
         }
     }
 
@@ -726,7 +1098,7 @@ class PlayerController(
 
     fun addToQueue(song: Song) {
         withPlayer { player ->
-            val item = SongMediaItem.fromSong(song)
+            val item = SongMediaItem.fromSong(unmark(song))
             if (player.mediaItemCount == 0) {
                 player.setMediaItem(item)
                 player.prepare()
@@ -740,7 +1112,7 @@ class PlayerController(
 
     fun playNext(song: Song) {
         withPlayer { player ->
-            val item = SongMediaItem.fromSong(song)
+            val item = SongMediaItem.fromSong(unmark(song))
             if (player.mediaItemCount == 0) {
                 player.setMediaItem(item)
                 player.prepare()
@@ -863,6 +1235,15 @@ class PlayerController(
     /** Retry the current song from scratch (error banner action). */
     fun retryPlayback() {
         val song = _state.value.current ?: return
+        if (_state.value.error == AutoplayPolicy.ERROR_CODE &&
+            latestSettings?.autoplayRecommendations == true
+        ) {
+            _state.value = _state.value.copy(error = null, resolving = true)
+            autoplayFailedKey = ""
+            autoplayEndRetryKey = ""
+            maybeAutoplayPrefetch(force = true, playOnAppend = true)
+            return
+        }
         InnerTube.invalidateStream(song.id)
         lastQualitySongId = ""
         _state.value = _state.value.copy(error = null, resolving = true)
@@ -879,7 +1260,13 @@ class PlayerController(
         refreshQuality(song)
     }
 
-    fun next() = withPlayer { it.seekToNextMediaItem() }
+    fun next() = withPlayer { player ->
+        if (player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+        } else {
+            maybeAutoplayPrefetch(force = true, playOnAppend = true)
+        }
+    }
     fun previous() = withPlayer { it.seekToPreviousMediaItem() }
     fun seekTo(positionMs: Long) = withPlayer { it.seekTo(positionMs.coerceAtLeast(0)) }
 
@@ -1038,8 +1425,16 @@ class PlayerController(
     /** Quality label from the actual stream/file, refreshed per song. */
     private fun refreshQuality(song: Song) {
         if (song.id == lastQualitySongId && _state.value.streamQualityLabel.isNotBlank()) return
+        if (song.id != lastQualitySongId) {
+            // Never show the previous song's bitrate on this one.
+            _state.value = _state.value.copy(
+                streamQualityLabel = "", streamQualityCode = "",
+                streamBitrateBps = 0, streamItag = 0,
+            )
+        }
+        val request = streamRequestProvider()
         if (!song.isLocal && downloadedFile(song) == null &&
-            InnerTube.cachedStream(song.id, maxBitrateProvider()) == null &&
+            InnerTube.cachedStream(song.id, request.targetBps, request.capBps) == null &&
             !_state.value.isPlaying && !_state.value.resolving
         ) {
             // Paused/restored queue: label fills in once playback resolves.
@@ -1062,8 +1457,9 @@ class PlayerController(
                     if (local != null) {
                         LocalLibrary.audioInfo(context, local)
                     } else {
-                        val stream = InnerTube.cachedStream(song.id, maxBitrateProvider())
-                            ?: innerTube.resolveStream(song.id, maxBitrateProvider())
+                        val stream = InnerTube.cachedStream(
+                            song.id, request.targetBps, request.capBps,
+                        ) ?: innerTube.resolveStream(song.id, request.targetBps, request.capBps)
                         com.app.euristic.data.SongAudioInfo(
                             codec = stream.codec,
                             mimeType = stream.mimeType,
@@ -1073,6 +1469,7 @@ class PlayerController(
                             qualityLabel = stream.qualityLabel,
                             durationMs = stream.durationMs,
                             isVideoAvailable = stream.isVideoAvailable,
+                            itag = stream.itag,
                         )
                     }
                 }.getOrNull()
@@ -1082,6 +1479,8 @@ class PlayerController(
                     _state.value = _state.value.copy(
                         streamQualityLabel = info.qualityLabel,
                         streamQualityCode = info.qualityCode,
+                        streamBitrateBps = info.bitrateBps,
+                        streamItag = info.itag,
                         isVideoAvailable = info.isVideoAvailable,
                         streamDurationMs = info.durationMs,
                         durationMs = _state.value.durationMs.takeIf { it > 0 }
@@ -1190,7 +1589,10 @@ class PlayerController(
         scope.launch {
             val stream = runCatching {
                 withContext(Dispatchers.IO) {
-                    innerTube.resolveStream(song.id, maxBitrateProvider(), wantVideo = true)
+                    val request = streamRequestProvider()
+                    innerTube.resolveStream(
+                        song.id, request.targetBps, request.capBps, wantVideo = true,
+                    )
                 }
             }.getOrNull()
             if (stream == null) {
@@ -1219,6 +1621,8 @@ class PlayerController(
                         isVideoEnabled = true,
                         streamQualityLabel = stream.qualityLabel,
                         streamQualityCode = stream.qualityCode,
+                        streamBitrateBps = stream.bitrate,
+                        streamItag = stream.itag,
                     )
                 }
             }

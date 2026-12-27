@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +28,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun JapaneseLyricsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun JapaneseLyricsScreen(
+    vm: AppViewModel, onBack: () -> Unit,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -56,6 +60,7 @@ fun JapaneseLyricsScreen(vm: AppViewModel, onBack: () -> Unit) {
         title = stringResource(R.string.settings_japanese),
         testTag = "japanese_lyrics_screen",
         onBack = onBack,
+        bottomPadding = bottomPadding,
     ) {
         BodyText(stringResource(R.string.settings_japanese_body) + " · Kuromoji · IPADIC")
         ToggleRow(
