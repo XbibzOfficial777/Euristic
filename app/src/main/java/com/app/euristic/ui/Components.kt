@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -147,30 +148,48 @@ val glassEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSIO
 val lensEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 /**
- * Thick chromatic rim + specular highlight for the navbar lens. [press] is
+ * Faint chromatic fringe brush: two opposing, heavily desaturated arcs
+ * (cool vs warm, ~80% toward white) fading through near-transparent white,
+ * the way a real lens edge splits light. NEVER a saturated full-spectrum
+ * ring (verdict KVM id_ID_30_settings: "kok ada pelangi pelanginya sih?").
+ * When [tint] (artwork/content colour behind the glass) is known, the warm
+ * arc follows it instead of a fixed hue, so the fringe belongs to the
+ * content behind the surface. Colour/alpha only -- no extra blur pass.
+ */
+private fun fringeBrush(center: Offset, alpha: Float, tint: Color? = null): Brush {
+    val cool = lerp(Color.White, Color(0xFF0A84FF), 0.20f).copy(alpha = alpha)
+    val warmBase = if (tint != null && tint != Color.Unspecified) tint else Color(0xFFFF6482)
+    val warm = lerp(Color.White, warmBase, 0.22f).copy(alpha = alpha)
+    val clear = Color.White.copy(alpha = alpha * 0.30f)
+    return Brush.sweepGradient(
+        0f to cool,
+        0.25f to clear,
+        0.5f to warm,
+        0.75f to clear,
+        1f to cool,
+        center = center,
+    )
+}
+
+/**
+ * Specular rim + faint chromatic fringe for the navbar lens. [press] is
  * read inside the draw phase so press/drag frames never recompose the bar.
- * The rim is inset by half its stroke so the full band stays inside the
- * backdrop layer bounds while still reading as a raised glass edge.
+ * Idle the rim is a near-white hairline highlight (fringe alpha 0.04,
+ * 1dp); the fringe only becomes visible while dragging (alpha 0.28,
+ * 1.8dp) and settles back with the press spring. The rim is inset by half
+ * its stroke so the full band stays inside the backdrop layer bounds.
  */
 private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     drawContent()
     val p = press().coerceIn(0f, 1f)
-    val rimWidth = (2.4f + 1.8f * p).dp.toPx()
+    val rimWidth = (1.0f + 0.8f * p).dp.toPx()
     val inset = rimWidth / 2f
     val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
     val radius = rimSize.minDimension / 2f
-    val alpha = 0.62f + 0.38f * p
     drawRoundRect(
-        brush = Brush.sweepGradient(
-            listOf(
-                Color(0xFFFF3B30).copy(alpha = alpha),
-                Color(0xFFFFCC00).copy(alpha = alpha),
-                Color(0xFF34C759).copy(alpha = alpha),
-                Color(0xFF0A84FF).copy(alpha = alpha),
-                Color(0xFFBF5AF2).copy(alpha = alpha),
-                Color(0xFFFF3B30).copy(alpha = alpha),
-            ),
+        brush = fringeBrush(
             center = Offset(size.width / 2f, size.height / 2f),
+            alpha = 0.04f + 0.24f * p,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
@@ -179,69 +198,72 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     )
     val hairInset = rimWidth + 0.8.dp.toPx()
     drawRoundRect(
-        color = Color.White.copy(alpha = 0.38f + 0.34f * p),
+        color = Color.White.copy(alpha = 0.10f + 0.14f * p),
         topLeft = Offset(hairInset, hairInset),
         size = Size(size.width - hairInset * 2f, size.height - hairInset * 2f),
         cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.1.dp.toPx()),
+        style = Stroke(width = 1.dp.toPx()),
     )
     // Specular highlight sweeping the top edge, faint refraction at bottom.
     drawRoundRect(
         brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.85f), Color.Transparent),
+            listOf(Color.White.copy(alpha = 0.38f + 0.30f * p), Color.Transparent),
             startY = 0f, endY = size.height * 0.5f,
-        ),
-        topLeft = Offset(inset, inset),
-        size = rimSize,
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.6.dp.toPx()),
-    )
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.30f)),
-            startY = size.height * 0.55f, endY = size.height,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
         cornerRadius = CornerRadius(radius, radius),
         style = Stroke(width = 1.4.dp.toPx()),
     )
-}
-
-/** Thin rainbow chromatic-aberration edge, as in the reference lens. */
-fun Modifier.chromaticEdge(shape: Shape, alpha: Float = 0.55f): Modifier = this.drawWithContent {
-    drawContent()
-    val radius = size.minDimension / 2f
-    drawRoundRect(
-        brush = Brush.sweepGradient(
-            listOf(
-                Color(0xFFFF3B30).copy(alpha = alpha),
-                Color(0xFFFFCC00).copy(alpha = alpha),
-                Color(0xFF34C759).copy(alpha = alpha),
-                Color(0xFF0A84FF).copy(alpha = alpha),
-                Color(0xFFBF5AF2).copy(alpha = alpha),
-                Color(0xFFFF3B30).copy(alpha = alpha),
-            ),
-            center = Offset(size.width / 2f, size.height / 2f),
-        ),
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.6.dp.toPx()),
-    )
-    // Specular highlight along the top edge.
     drawRoundRect(
         brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
-            startY = 0f, endY = size.height * 0.45f,
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.14f + 0.10f * p)),
+            startY = size.height * 0.55f, endY = size.height,
         ),
+        topLeft = Offset(inset, inset),
+        size = rimSize,
         cornerRadius = CornerRadius(radius, radius),
         style = Stroke(width = 1.2.dp.toPx()),
     )
 }
 
 /**
+ * Near-white glass edge with a barely-there chromatic fringe for static
+ * surfaces (pills, sheets, dialogs without a backdrop). [alpha] caps the
+ * fringe only; the defining edge is the white specular hairline.
+ * [fringeTint] lets the fringe follow the artwork/content behind.
+ */
+fun Modifier.chromaticEdge(
+    shape: Shape,
+    alpha: Float = 0.10f,
+    fringeTint: Color? = null,
+): Modifier = this.drawWithContent {
+    drawContent()
+    val radius = size.minDimension / 2f
+    drawRoundRect(
+        brush = fringeBrush(
+            center = Offset(size.width / 2f, size.height / 2f),
+            alpha = alpha,
+            tint = fringeTint,
+        ),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.2.dp.toPx()),
+    )
+    // Specular highlight along the top edge.
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
+            startY = 0f, endY = size.height * 0.45f,
+        ),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(width = 1.1.dp.toPx()),
+    )
+}
+
+/**
  * Liquid-glass surface. With a [backdrop] on API 31+ this is real Kyant0
  * blur/vibrancy/lens refraction of the content behind; otherwise a dark
- * translucent capsule with chromatic edge (readable in light and dark).
+ * translucent capsule with a near-white edge (readable in light and dark).
  *
  * The glass surface must be a sibling ABOVE the `layerBackdrop` content,
  * never inside it: drawing a backdrop from within its own recorded layer
@@ -256,6 +278,7 @@ fun Modifier.liquidGlass(
     tint: Color = Color.Unspecified,
     lensAmountDp: Float = 18f,
     chromatic: Boolean = true,
+    fringeTint: Color? = null,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
@@ -276,7 +299,7 @@ fun Modifier.liquidGlass(
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default.copy(alpha = 0.55f) },
+            highlight = { Highlight.Default.copy(alpha = 0.38f) },
             shadow = { Shadow(radius = 14.dp, color = Color.Black.copy(alpha = 0.35f)) },
             innerShadow = { InnerShadow(radius = 5.dp) },
             onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
@@ -292,7 +315,9 @@ fun Modifier.liquidGlass(
                 ),
             )
     }
-    if (chromatic && !(backdrop != null && lensEffectsSupported)) result = result.chromaticEdge(shape, alpha = 0.22f)
+    if (chromatic && !(backdrop != null && lensEffectsSupported)) {
+        result = result.chromaticEdge(shape, alpha = 0.10f, fringeTint = fringeTint)
+    }
     return result
 }
 
@@ -622,7 +647,7 @@ fun Modifier.glassButtonSurface(
         return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
-    val borderColor = if (dark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.14f)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
     return this
         .shadow(8.dp, shape)
         .clip(shape)
@@ -958,7 +983,7 @@ enum class Tab(val labelRes: Int, val icon: ImageVector, val testTag: String, va
 /**
  * Liquid-glass navbar per the user reference: floating dark translucent
  * capsule, an oversized oval lens (taller than the bar, protruding above and
- * below) with chromatic edge + specular highlight that magnifies the icon and
+ * below) with a near-white specular rim that magnifies the icon and
  * label beneath it, plus a separate circular glass search button.
  *
  * [pagerPosition] reads currentPage + pageOffsetFraction from the
@@ -1196,12 +1221,12 @@ fun LiquidGlassNavbar(
                                             14.dp.toPx() * eff,
                                             22.dp.toPx() * eff,
                                             depthEffect = false,
-                                            chromaticAberration = true,
+                                            chromaticAberration = press.value > 0.02f,
                                         )
                                     }
                                 },
                                 highlight = {
-                                    Highlight.Default.copy(alpha = 0.4f + 0.6f * press.value)
+                                    Highlight.Default.copy(alpha = 0.30f + 0.35f * press.value)
                                 },
                                 shadow = {
                                     Shadow(
@@ -1509,7 +1534,7 @@ fun LiquidGlassSwitch(
                         ),
                     ),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.55f), Capsule()),
+                .border(1.dp, Color.White.copy(alpha = 0.42f), Capsule()),
             contentAlignment = Alignment.TopCenter,
         ) {
             // Specular highlight along the top of the glass.
@@ -1519,7 +1544,7 @@ fun LiquidGlassSwitch(
                     .width(24.dp)
                     .height(7.dp)
                     .clip(Capsule())
-                    .background(Color.White.copy(alpha = 0.35f)),
+                    .background(Color.White.copy(alpha = 0.28f)),
             )
         }
     }
@@ -1833,7 +1858,7 @@ fun DynamicIslandPill(
         modifier = modifier.liquidStretch()
             .liquidGlass(
                 backdrop, shape = LensShape, lensAmountDp = 14f,
-                tint = Color.Black.copy(alpha = 0.88f),
+                tint = Color.Black.copy(alpha = 0.88f), chromatic = false,
             )
             .clip(Capsule())
             .glassTap { onOpen() }

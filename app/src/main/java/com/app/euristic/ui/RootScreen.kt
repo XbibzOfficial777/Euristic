@@ -1138,7 +1138,7 @@ private fun Modifier.cheapPanelGlass(backdrop: com.kyant.backdrop.Backdrop?): Mo
                 lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = false)
             }
         },
-        highlight = { Highlight.Default.copy(alpha = 0.4f) },
+        highlight = { Highlight.Default.copy(alpha = 0.32f) },
         shadow = { Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.3f)) },
         onDrawSurface = { drawRect(Color(0xFF101214).copy(alpha = 0.42f)) },
     )

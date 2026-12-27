@@ -325,7 +325,7 @@ fun NowPlayingScreen(
             // one size -- the old filled cast next to the share box read
             // as two identical cast icons.
             Row(
-                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f)
+                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f, fringeTint = bgTint)
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -617,7 +617,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
-                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f)
+                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = bgTint)
                     .clip(RoundedRectangle(24.dp))
                     .glassTap { showQueue = true }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1818,7 +1818,7 @@ fun QueueSheet(
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .liquidGlass(backdrop = null, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f)
+                        .liquidGlass(backdrop = null, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f, fringeTint = sheetTint)
                         .clip(RoundedRectangle(26.dp))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                         .testTag("queue_edit_bar"),

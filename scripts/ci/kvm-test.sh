@@ -343,12 +343,14 @@ run_locale() {
   shot "${tag}_01_home_streak"
   dump_ui "${tag}_01_home" >/dev/null
 
+  # Navbar lens at rest (rim must read near-white, no rainbow ring).
+  shot "${tag}_01b_navbar_idle"
   # Navbar: drag the liquid-glass lens across the bottom bar, both ways.
   swipe_rel 0.18 0.94 0.82 0.94 700
   shot "${tag}_02_navbar_drag_right"
   swipe_rel 0.82 0.94 0.18 0.94 700
   shot "${tag}_03_navbar_drag_left"
-  # Frozen mid-drag lens pose (protruding chromatic lens evidence).
+  # Frozen mid-drag lens pose (fringe may show faintly while dragging).
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
   fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap

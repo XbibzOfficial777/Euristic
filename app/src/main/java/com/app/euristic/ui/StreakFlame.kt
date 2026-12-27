@@ -57,7 +57,7 @@ import kotlin.math.sin
 
 /**
  * Streak flame, native Compose/Canvas port of the user's SVG reference
- * set (docs/flame/*.svg, viewBox 120x120): halo pulse 2.60s, body sway
+ * set (docs/flame SVG set, viewBox 120x120): halo pulse 2.60s, body sway
  * 2.40s, core breathe 1.45s, side wisps 1.75/1.95s, outer/mid path morph
  * 1.90/2.18s, diamond embers rising 1.7-2.3s. Geometry and gradients are
  * identical across the five SVGs; only the palette changes. Grey (Cold /
