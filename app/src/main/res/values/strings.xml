@@ -628,7 +628,7 @@
     <string name="home_resume_title">Unfinished</string>
     <string name="home_resume_from">Continue from %1$s</string>
     <string name="home_resume_last">Last played by you</string>
-    <string name="home_mine_eyebrow_account">From %1$s's account</string>
+    <string name="home_mine_eyebrow_account">From %1$s\'s account</string>
     <string name="home_mine_eyebrow_local">Playlists on this device</string>
     <string name="home_mine_title">Yours</string>
     <string name="home_kenalan_eyebrow">Changes every day</string>
