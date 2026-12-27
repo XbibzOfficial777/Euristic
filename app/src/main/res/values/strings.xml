@@ -523,4 +523,6 @@
     <string name="guess_empty_body">Play or like at least 2 songs, then come back to guess from your own collection.</string>
     <string name="guess_snippet_failed">The snippet could not be played. Try again.</string>
     <string name="percent_value">%1$d%%</string>
+    <string name="error_stream_login">YouTube Music asked for sign-in before streaming this song. Sign in under Settings → Music sources, or try again.</string>
+    <string name="error_stream_unplayable">This song is not available for streaming right now.</string>
 </resources>

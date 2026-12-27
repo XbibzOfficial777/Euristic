@@ -117,7 +117,6 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.app.euristic.R
-import com.app.euristic.data.AudioQualityPref
 import com.app.euristic.data.Song
 import com.app.euristic.data.formatDuration
 import com.app.euristic.fonts.FontCatalog
@@ -167,7 +166,8 @@ fun NowPlayingScreen(
         mutableStateOf(fixtureVideo)
     }
     var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
-    val duration = state.durationMs.takeIf { it > 0 } ?: song.durationMs
+    val duration = state.durationMs.takeIf { it > 0 }
+        ?: state.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
     val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
     val progress = when {
         sliderPosition >= 0f -> sliderPosition
@@ -344,6 +344,38 @@ fun NowPlayingScreen(
             }
         }
 
+        state.error?.let { errorCode ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("np_error_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(
+                        when {
+                            errorCode.contains("login") -> R.string.error_stream_login
+                            errorCode.contains("unplayable") -> R.string.error_stream_unplayable
+                            errorCode.contains("network") || errorCode.contains("offline") ->
+                                R.string.error_offline
+                            else -> R.string.error_stream
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { vm.player.retryPlayback() },
+                    modifier = Modifier.testTag("np_error_retry"),
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        }
+
         EuristicSlider(
             value = progress.coerceIn(0f, 1f),
             onValueChange = { sliderPosition = it },
@@ -501,26 +533,20 @@ fun NowPlayingScreen(
 
 @Composable
 private fun QualityBadge(vm: AppViewModel, song: Song) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val locale = LocalConfiguration.current.locales[0]
+    val state by vm.playerState.collectAsStateWithLifecycle()
     val label = when {
         song.localUri.endsWith(".flac", ignoreCase = true) ||
-            song.title.endsWith(".flac", ignoreCase = true) -> stringResource(R.string.np_quality_flac)
+            song.title.endsWith(".flac", ignoreCase = true) ->
+            stringResource(R.string.np_quality_flac)
         song.isLocal -> stringResource(R.string.np_quality_local)
-        else -> {
-            val kbps = when (settings.audioQuality) {
-                AudioQualityPref.LOW -> 64
-                AudioQualityPref.MEDIUM -> 128
-                AudioQualityPref.HIGH -> 256
-                AudioQualityPref.AUTO -> 160
-            }
-            stringResource(
-                R.string.quality_badge, "AAC",
-                NumberFormat.getIntegerInstance(locale).format(kbps).toIntOrNull() ?: kbps,
-            )
-        }
+        // Only the actually resolved stream may claim a codec/bitrate.
+        // v1.0.0 hard-coded "AAC · 160 kbps" from the quality setting even
+        // when no stream had resolved at all.
+        else -> state.streamQualityLabel
     }
-    Badge(label, Modifier.testTag("np_quality"))
+    if (label.isNotBlank()) {
+        Badge(label, Modifier.testTag("np_quality"))
+    }
 }
 
 /** Frame-interpolated playback position so word highlight is smooth,

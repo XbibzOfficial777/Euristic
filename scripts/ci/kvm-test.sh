@@ -578,6 +578,25 @@ fi
 # indexed, fixture song otherwise) and opens Now Playing, so verify the
 # media session right away instead of tapping around first.
 dismiss_dialogs
+# Real-network stream playback attempt: resolve -> probe -> Media3.
+# Datacenter IPs may get LOGIN_REQUIRED from every client; then the error
+# banner (not silent --:--) is the expected, recorded outcome.
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/stream-playback" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 25
+dismiss_dialogs
+shot "80_stream_playback"
+STREAM_DUMP="$(dump_ui 80_stream_playback)"
+adb logcat -d -s EuristicStream EuristicPlayback >"$OUT_DIR/logs/stream-playback-logcat.txt" 2>&1 || true
+if grep -q "stream resolved" "$OUT_DIR/logs/stream-playback-logcat.txt" && \
+   ! grep -q "np_error_banner" "$STREAM_DUMP" 2>/dev/null; then
+  record "stream-playback" PASS "real stream resolved and playing (see logcat)"
+elif grep -q "np_error_banner" "$STREAM_DUMP" 2>/dev/null; then
+  record "stream-playback" WARN "stream blocked on this network; error banner shown (see stream-playback-logcat.txt)"
+else
+  record "stream-playback" WARN "stream state unconfirmed in dump (see screenshot/logcat)"
+fi
+
 fixture_screen "81_local_playback" "local-playback" 'now_playing|EuristicFixture'
 shot "82_local_playing"
 adb shell dumpsys media_session >"$OUT_DIR/logs/dumpsys-media-session.txt" 2>&1 || true

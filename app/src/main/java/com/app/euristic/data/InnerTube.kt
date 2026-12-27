@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -419,6 +420,9 @@ class InnerTube(
         val width: Int = 0,
         val height: Int = 0,
         val clientName: String = "",
+        /** Persona user-agent the stream URL was minted for. */
+        val userAgent: String = "",
+        val contentLength: Long = 0L,
     ) {
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         val qualityLabel: String get() = StreamQuality.label(mimeType, bitrate, sampleRateHz)
@@ -443,14 +447,23 @@ class InnerTube(
         videoId: String,
         maxBitrateBps: Int,
         wantVideo: Boolean = false,
+        excludedClients: Set<String> = emptySet(),
     ): StreamInfo {
-        cachedStream(videoId, maxBitrateBps, wantVideo)?.let { return it }
-        var lastError: Exception? = null
+        if (excludedClients.isEmpty()) {
+            cachedStream(videoId, maxBitrateBps, wantVideo)?.let { return it }
+        }
+        val errors = mutableListOf<InnerTubeException>()
         for (client in PLAYER_CLIENTS) {
+            if (client.name in excludedClients) continue
             try {
                 val json = playerResponse(videoId, client)
                 val status = json.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
                 if (status != "OK") {
+                    // Per-client verdict, never definitive: ANDROID_MUSIC
+                    // routinely answers LOGIN_REQUIRED (bot/PO-token gate)
+                    // while IOS/ANDROID_VR serve the same song fine. The
+                    // v1.0.0 code broke out of the loop here, so playback
+                    // silently never started on real phones.
                     throw InnerTubeException(
                         when (status) {
                             "LOGIN_REQUIRED" -> "stream_login_required"
@@ -459,19 +472,26 @@ class InnerTube(
                         },
                     )
                 }
-                val stream = pickStream(json, maxBitrateBps, wantVideo, client.name)
+                val stream = pickStream(json, maxBitrateBps, wantVideo, client)
                     ?: throw InnerTubeException("stream_unavailable")
-                if (!probe(stream.url)) {
+                if (!probe(stream)) {
                     throw InnerTubeException("stream_probe_failed")
                 }
+                Log.i(TAG, "stream resolved client=${client.name} mime=${stream.mimeType} " +
+                    "bitrate=${stream.bitrate} durationMs=${stream.durationMs}")
                 cacheStream(videoId, maxBitrateBps, wantVideo, stream)
                 return stream
             } catch (e: Exception) {
-                lastError = e
-                if (e is InnerTubeException && e.code == "stream_login_required") break
+                val code = (e as? InnerTubeException)?.code ?: "stream_unavailable"
+                Log.w(TAG, "stream client=${client.name} failed code=$code")
+                errors += (e as? InnerTubeException) ?: InnerTubeException(code)
             }
         }
-        throw lastError ?: InnerTubeException("stream_unavailable")
+        // Prefer a concrete failure over a login gate when both happened;
+        // only report login-required when every client demanded it.
+        throw errors.firstOrNull { it.code != "stream_login_required" }
+            ?: errors.firstOrNull()
+            ?: InnerTubeException("stream_unavailable")
     }
 
     /** Song info sheet data: views/description plus best audio format facts. */
@@ -481,7 +501,7 @@ class InnerTube(
             try {
                 val json = playerResponse(videoId, client)
                 val details = json.optJSONObject("videoDetails")
-                val stream = pickStream(json, maxBitrateBps = 0, wantVideo = false, client.name)
+                val stream = pickStream(json, maxBitrateBps = 0, wantVideo = false, client)
                 return SongAudioInfo(
                     codec = stream?.codec.orEmpty(),
                     mimeType = stream?.mimeType.orEmpty(),
@@ -519,11 +539,11 @@ class InnerTube(
         )
     }
 
-    private fun pickStream(
+    internal fun pickStream(
         json: JSONObject,
         maxBitrateBps: Int,
         wantVideo: Boolean,
-        clientName: String,
+        client: PlayerClient,
     ): StreamInfo? {
         val streaming = json.optJSONObject("streamingData") ?: return null
         val durationSec = json.optJSONObject("videoDetails")
@@ -574,7 +594,9 @@ class InnerTube(
                 dashManifestUrl = dash,
                 width = chosen.optInt("width"),
                 height = chosen.optInt("height"),
-                clientName = clientName,
+                clientName = client.name,
+                userAgent = client.userAgent,
+                contentLength = chosen.optString("contentLength").toLongOrNull() ?: 0L,
             )
         }
 
@@ -600,28 +622,46 @@ class InnerTube(
             dashManifestUrl = dash,
             width = bestVideo?.optInt("width") ?: 0,
             height = bestVideo?.optInt("height") ?: 0,
-            clientName = clientName,
+            clientName = client.name,
+            userAgent = client.userAgent,
+            contentLength = chosenAudio.optString("contentLength").toLongOrNull() ?: 0L,
         )
     }
 
-    /** Small Range probe: a stream URL that 403s here would fail in ExoPlayer too. */
-    private suspend fun probe(url: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", Http.USER_AGENT)
-                .header("Range", "bytes=0-65535")
-                .build()
-            Http.fastClient.newCall(request).execute().use { response ->
-                if (response.code != 200 && response.code != 206) return@use false
-                val type = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
-                type.startsWith("audio/") || type.startsWith("video/") ||
-                    type.contains("octet-stream") || type.isBlank()
-            }
-        }.getOrDefault(false)
+    /**
+     * Range probes the way ExoPlayer will read: the head (container header)
+     * and, for larger files, the tail (MP4 moov often lives there). A URL
+     * that 403s on either would stall playback with unknown duration, so it
+     * falls through to the next client instead. Persona user-agent, because
+     * googlevideo URLs are minted per client.
+     */
+    private suspend fun probe(stream: StreamInfo): Boolean = withContext(Dispatchers.IO) {
+        val ranges = probeRanges(stream.contentLength)
+        ranges.all { (start, end) ->
+            runCatching {
+                val request = Request.Builder()
+                    .url(stream.url)
+                    .header("User-Agent", stream.userAgent.ifBlank { Http.USER_AGENT })
+                    .header("Range", "bytes=$start-$end")
+                    .build()
+                Http.fastClient.newCall(request).execute().use { response ->
+                    if (response.code != 200 && response.code != 206) return@use false
+                    val type = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+                    type.startsWith("audio/") || type.startsWith("video/") ||
+                        type.contains("octet-stream") || type.isBlank()
+                }
+            }.getOrDefault(false)
+        }
     }
 
-    private data class PlayerClient(
+    internal fun probeRanges(contentLength: Long): List<Pair<Long, Long>> =
+        if (contentLength > 1_048_576L) {
+            listOf(0L to 65_535L, (contentLength - 65_536L) to (contentLength - 1L))
+        } else {
+            listOf(0L to 65_535L)
+        }
+
+    internal data class PlayerClient(
         val name: String,
         val version: String,
         val userAgent: String,
@@ -630,6 +670,7 @@ class InnerTube(
 
     companion object {
         // Public web-client key shipped in music.youtube.com page config.
+        private const val TAG = "EuristicStream"
         private const val API_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
         private const val WEB_REMIX_FALLBACK_VERSION = "1.20250101.01.00"
         private const val WEB_USER_AGENT =
@@ -645,15 +686,20 @@ class InnerTube(
 
         // Pinned native personas, tried in order. Name, version, user-agent and
         // device fields must stay consistent with each other per client.
-        private val PLAYER_CLIENTS = listOf(
+        internal val PLAYER_CLIENTS = listOf(
+            // ANDROID_VR / IOS first: in practice they serve direct audio
+            // without the login/PO-token gate ANDROID_MUSIC now applies to
+            // unauthenticated requests. Music-only tracks that VR cannot
+            // serve fall through to the next client.
             PlayerClient(
-                name = "ANDROID_MUSIC",
-                version = "8.39.42",
-                userAgent = "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 14) gzip",
+                name = "ANDROID_VR",
+                version = "1.65.10",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip",
                 extra = mapOf(
-                    "androidSdkVersion" to 34,
+                    "androidSdkVersion" to 32,
+                    "deviceModel" to "Quest 3",
                     "osName" to "Android",
-                    "osVersion" to "14",
+                    "osVersion" to "12L",
                 ),
             ),
             PlayerClient(
@@ -667,14 +713,13 @@ class InnerTube(
                 ),
             ),
             PlayerClient(
-                name = "ANDROID_VR",
-                version = "1.65.10",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip",
+                name = "ANDROID_MUSIC",
+                version = "8.39.42",
+                userAgent = "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 14) gzip",
                 extra = mapOf(
-                    "androidSdkVersion" to 32,
-                    "deviceModel" to "Quest 3",
+                    "androidSdkVersion" to 34,
                     "osName" to "Android",
-                    "osVersion" to "12L",
+                    "osVersion" to "14",
                 ),
             ),
             PlayerClient(

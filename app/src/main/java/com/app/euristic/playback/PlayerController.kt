@@ -56,6 +56,8 @@ data class PlayerState(
     val buffering: Boolean = false,
     val streamQualityLabel: String = "",
     val streamQualityCode: String = "",
+    /** Duration reported by the resolved stream, before the player knows it. */
+    val streamDurationMs: Long = 0L,
     val isVideoAvailable: Boolean = false,
     val isVideoEnabled: Boolean = false,
     /** User volume level (0..1), independent of sleep/crossfade fades. */
@@ -837,13 +839,38 @@ class PlayerController(
             if (player.isPlaying) {
                 player.pause()
             } else {
-                if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+                if (player.mediaItemCount > 0 &&
+                    (player.playbackState == Player.STATE_IDLE || player.playerError != null)
+                ) {
+                    // After an error the player sits IDLE; play() alone does
+                    // nothing, which read as a dead play button in v1.0.0.
+                    _state.value.current?.let { InnerTube.invalidateStream(it.id) }
+                    _state.value = _state.value.copy(error = null, resolving = true)
                     player.prepare()
                 }
                 player.play()
             }
             refresh(player)
         }
+    }
+
+    /** Retry the current song from scratch (error banner action). */
+    fun retryPlayback() {
+        val song = _state.value.current ?: return
+        InnerTube.invalidateStream(song.id)
+        lastQualitySongId = ""
+        _state.value = _state.value.copy(error = null, resolving = true)
+        withPlayer { player ->
+            if (player.mediaItemCount == 0) {
+                play(listOf(song), 0, queueSource)
+            } else {
+                player.seekTo(player.currentMediaItemIndex, 0L)
+                player.prepare()
+                player.play()
+                refresh(player, structural = true)
+            }
+        }
+        refreshQuality(song)
     }
 
     fun next() = withPlayer { it.seekToNextMediaItem() }
@@ -1040,12 +1067,24 @@ class PlayerController(
                     }
                 }.getOrNull()
             }
-            if (info != null && _state.value.current?.id == song.id) {
-                _state.value = _state.value.copy(
-                    streamQualityLabel = info.qualityLabel,
-                    streamQualityCode = info.qualityCode,
-                    isVideoAvailable = info.isVideoAvailable,
-                )
+            if (_state.value.current?.id == song.id) {
+                if (info != null) {
+                    _state.value = _state.value.copy(
+                        streamQualityLabel = info.qualityLabel,
+                        streamQualityCode = info.qualityCode,
+                        isVideoAvailable = info.isVideoAvailable,
+                        streamDurationMs = info.durationMs,
+                        durationMs = _state.value.durationMs.takeIf { it > 0 }
+                            ?: info.durationMs,
+                    )
+                } else if (!song.isLocal && !_state.value.isPlaying) {
+                    // Resolve failed while the player also is not playing:
+                    // say so instead of sitting on --:-- forever.
+                    _state.value = _state.value.copy(
+                        error = _state.value.error ?: "stream_unavailable",
+                        resolving = false,
+                    )
+                }
             }
         }
     }

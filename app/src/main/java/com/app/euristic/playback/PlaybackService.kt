@@ -9,6 +9,7 @@ import android.net.Network
 import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -155,7 +156,9 @@ class EuristicPlaybackService : MediaLibraryService() {
     private var sleepTimerEndMs: Long = 0L
     private var lyricsJob: Job? = null
     private var lastLyricLine: String = ""
-    private var retriedItemKey: String = ""
+    private var retryCount: Int = 0
+    private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
+    private val lastClientByVideo = ConcurrentHashMap<String, String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val searchCache = ConcurrentHashMap<String, List<Song>>()
 
@@ -278,19 +281,27 @@ class EuristicPlaybackService : MediaLibraryService() {
                 .setKey("euristic:download:$videoId")
                 .build()
         }
+        val excluded = failedClients[videoId]?.toSet().orEmpty()
         val stream = try {
             runBlocking {
                 withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
-                    innerTube.resolveStream(videoId, maxBitrateBps)
+                    innerTube.resolveStream(videoId, maxBitrateBps, excludedClients = excluded)
                 }
             }
         } catch (e: Exception) {
+            Log.w(TAG, "resolve failed video=$videoId excluded=$excluded code=${e.message}")
             throw IOException(e.message ?: "stream_unavailable", e)
         } ?: throw IOException("stream_resolve_timeout")
-        return dataSpec.buildUpon()
+        lastClientByVideo[videoId] = stream.clientName
+        val builder = dataSpec.buildUpon()
             .setUri((stream.url).toUri())
             .setKey("euristic:yt:$videoId")
-            .build()
+        if (stream.userAgent.isNotBlank()) {
+            // googlevideo URLs are minted per client persona; fetch with the
+            // same user-agent that resolved them.
+            builder.setHttpRequestHeaders(mapOf("User-Agent" to stream.userAgent))
+        }
+        return builder.build()
     }
 
     private val playerListener = object : Player.Listener {
@@ -300,7 +311,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            retriedItemKey = ""
+            retryCount = 0
             lastLyricLine = ""
             scheduleRecordPlay(mediaItem, reason)
             updateWidget()
@@ -319,17 +330,25 @@ class EuristicPlaybackService : MediaLibraryService() {
     }
 
     /**
-     * One re-resolve retry per item instance: drop the cached stream URL
-     * (likely expired/403), seek back to the same position and re-prepare.
+     * Re-resolve retries with client escalation: each failure drops the
+     * cached URL and excludes the client that minted it, so the next attempt
+     * resolves through a different InnerTube client instead of replaying the
+     * same broken URL. Gives up after [MAX_STREAM_RETRIES] so the UI error
+     * surface (with its own retry button) takes over.
      */
     private fun retryAfterError(error: PlaybackException) {
         val exo = player ?: return
         val item = exo.currentMediaItem ?: return
-        val key = "${exo.currentMediaItemIndex}:${item.mediaId}"
-        if (retriedItemKey == key) return
         val song = SongMediaItem.toSong(item)
-        if (song.isLocal) return
-        retriedItemKey = key
+        Log.w(TAG, "player error code=${error.errorCode} video=${song.id} " +
+            "client=${lastClientByVideo[song.id]} retry=$retryCount")
+        if (song.isLocal || retryCount >= MAX_STREAM_RETRIES) return
+        retryCount++
+        lastClientByVideo[song.id]?.let { client ->
+            failedClients.getOrPut(song.id) {
+                java.util.Collections.newSetFromMap(ConcurrentHashMap())
+            }.add(client)
+        }
         InnerTube.invalidateStream(song.id)
         val position = exo.currentPosition.coerceAtLeast(0)
         val wasPlaying = exo.playWhenReady
@@ -350,7 +369,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                 scope.launch {
                     val exo = player ?: return@launch
                     if (exo.playerError != null && exo.playWhenReady) {
-                        retriedItemKey = ""
+                        retryCount = 0
                         exo.currentMediaItem?.let {
                             InnerTube.invalidateStream(it.mediaId)
                         }
@@ -877,6 +896,8 @@ class EuristicPlaybackService : MediaLibraryService() {
         private const val PLAYLISTS_ID = "playlists"
         private const val LOCAL_ID = "local"
         private const val RESOLVE_TIMEOUT_MS = 20_000L
+        private const val TAG = "EuristicPlayback"
+        private const val MAX_STREAM_RETRIES = 3
         private const val SEARCH_TIMEOUT_MS = 8_000L
 
         private val TRUSTED_PACKAGES = setOf(

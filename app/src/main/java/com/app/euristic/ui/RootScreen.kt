@@ -341,6 +341,25 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         vm.play(listOf(localFixture ?: fixtureSong()), 0)
                         showNowPlaying = true
                     }
+                    "stream-playback" -> {
+                        // Real-network stream attempt (KVM): a real YouTube
+                        // Music song through the full resolve -> Media3 path.
+                        // On datacenter IPs YouTube may answer
+                        // LOGIN_REQUIRED for every client; the error banner
+                        // must then be visible instead of silent --:--.
+                        vm.play(
+                            listOf(
+                                Song(
+                                    id = "_e9xhF69kFs",
+                                    title = "Negoro Angin",
+                                    artist = "Silvy Kumalasari",
+                                    source = SongSource.YOUTUBE,
+                                ),
+                            ),
+                            0,
+                        )
+                        showNowPlaying = true
+                    }
                     "queue", "queue-edit", "queue-confirm", "queue-clear" -> {
                         if (playerState.current == null) vm.play(listOf(fixtureSong()), 0)
                         fixtureQueue = when (request.fixture.lowercase()) {

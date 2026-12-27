@@ -517,4 +517,6 @@
     <string name="guess_empty_body">Putar atau sukai minimal 2 lagu, lalu kembali menebak dari koleksimu sendiri.</string>
     <string name="guess_snippet_failed">Cuplikan tidak bisa diputar. Coba lagi.</string>
     <string name="percent_value">%1$d%%</string>
+    <string name="error_stream_login">YouTube Music meminta login sebelum memutar lagu ini. Masuk di Pengaturan → Asal musik, atau coba lagi.</string>
+    <string name="error_stream_unplayable">Lagu ini tidak tersedia untuk di-stream saat ini.</string>
 </resources>

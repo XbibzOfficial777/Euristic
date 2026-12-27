@@ -517,4 +517,6 @@
     <string name="guess_empty_body">至少播放或喜欢 2 首歌曲，然后回来从你的收藏中猜歌。</string>
     <string name="guess_snippet_failed">片段无法播放。请重试。</string>
     <string name="percent_value">%1$d%%</string>
+    <string name="error_stream_login">YouTube Music 要求先登录才能播放这首歌。请在“设置 → 音乐来源”中登录，或重试。</string>
+    <string name="error_stream_unplayable">这首歌暂时无法串流播放。</string>
 </resources>
