@@ -141,7 +141,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     // Prefetch the next queue song's lyrics automatically.
                     state.queue.getOrNull(state.queueIndex + 1)?.let { next ->
                         viewModelScope.launch {
-                            runCatching { lyricsRepository.fetch(next) }
+                            val _ = runCatching { lyricsRepository.fetch(next) }
                         }
                     }
                     refreshArtworkSeed(song)
