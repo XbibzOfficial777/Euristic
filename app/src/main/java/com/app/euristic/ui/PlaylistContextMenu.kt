@@ -197,7 +197,7 @@ fun PlaylistContextMenu(
     // the finger and grow from the touch side.
     val dragAnchor = LocalContextDrag.current?.anchor
     val screenHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx()
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
     }
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },

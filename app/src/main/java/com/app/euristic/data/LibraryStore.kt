@@ -1,5 +1,7 @@
 package com.app.euristic.data
 
+import androidx.core.content.edit
+
 import android.content.Context
 import com.app.euristic.shared.AtomicCounter
 import com.app.euristic.shared.StreakState
@@ -69,9 +71,9 @@ class LibraryStore private constructor(context: Context) {
             _playlists.value = sortPinnedFirst(_playlists.value, next)
             id in next
         }
-        pinPrefs.edit()
-            .putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
-            .apply()
+        pinPrefs.edit {
+            putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
+        }
         save()
         return pinned
     }
@@ -456,9 +458,9 @@ class LibraryStore private constructor(context: Context) {
                 _playlists.value = current.filterNot { it.id == id }
                 if (id in _pinnedPlaylistIds.value) {
                     _pinnedPlaylistIds.value = _pinnedPlaylistIds.value - id
-                    pinPrefs.edit()
-                        .putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
-                        .apply()
+                    pinPrefs.edit {
+                        putStringSet(KEY_PINNED_PLAYLISTS, _pinnedPlaylistIds.value.toSet())
+                    }
                 }
                 true
             }

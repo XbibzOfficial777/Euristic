@@ -241,8 +241,9 @@ private fun ArtistTopBar(
                             .testTag("artist_menu_similar"),
                     )
                 }
+                val shareTitle = stringResource(R.string.artist_share)
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.artist_share)) },
+                    text = { Text(shareTitle) },
                     onClick = {
                         menuOpen = false
                         val url = "https://music.youtube.com/channel/$browseId"
@@ -254,7 +255,7 @@ private fun ArtistTopBar(
                             context.startActivity(
                                 Intent.createChooser(
                                     send,
-                                    context.getString(R.string.artist_share),
+                                    shareTitle,
                                 ),
                             )
                         } catch (_: Exception) {

@@ -2003,8 +2003,8 @@ private fun QueueRow(
     onClick: () -> Unit,
     onRemoved: (Song) -> Unit,
     onMore: () -> Unit,
-    onOpenArtist: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenArtist: () -> Unit = {},
     swipeEnabled: Boolean = true,
     trailing: String? = null,
 ) {

@@ -309,7 +309,7 @@
     <string name="menu_export_done">Playlist exported</string>
     <string name="menu_export_failed">Playlist could not be exported</string>
     <string name="menu_playlist_empty">This playlist is empty</string>
-    <string name="menu_download_started">%1$d songs downloading</string>
+    <string name="menu_download_started">Downloading songs: %1$d</string>
     <string name="msg_playlist_pinned">Pinned to the top of Library</string>
     <string name="msg_playlist_unpinned">Unpinned</string>
     <string name="playlist_options">Playlist options</string>
@@ -650,7 +650,7 @@
     <string name="home_taste_mix_list">Familiar and new, alternating</string>
     <string name="home_taste_familiar_list">Your most played</string>
     <string name="home_taste_new_list">You have not played these yet</string>
-    <string name="home_see_all_songs">See all %1$d songs</string>
+    <string name="home_see_all_songs">See all songs (%1$d)</string>
     <string name="home_see_less">Show less</string>
     <string name="home_section_empty">Nothing here yet. Play a few songs and this section will fill up.</string>
     <string name="home_offline_note">You are offline. Showing what is saved on this device.</string>

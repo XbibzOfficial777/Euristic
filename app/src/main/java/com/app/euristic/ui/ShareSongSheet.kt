@@ -49,7 +49,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -194,7 +195,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(
-                    max = (LocalConfiguration.current.screenHeightDp * 0.92f).dp,
+                    max = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.92f).toDp() },
                 )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
