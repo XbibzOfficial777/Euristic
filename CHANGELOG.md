@@ -13,8 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [1.1.0] - 2026-12-27
 
 ### Changed
-- UI parity redesign matching the user's reference screenshots: dark
-  near-black theme with maroon top gradient by default (dynamic color off
+- UI parity redesign matching the user's reference video/screenshots:
+  near-black blue-gray #0D1114 theme with dynamic artwork tint by
+  default (dynamic color off
   for chrome, one-time migration for existing installs), grouped settings
   index (Playback/Lyrics, Appearance/Dynamic Island & widget/Performance,
   General/Data, Music sources, Euristic info), grouped library list,
@@ -22,6 +23,20 @@ versions follow [Semantic Versioning](https://semver.org/).
   black Dynamic Island pill that no longer covers screen titles, bare
   white Now Playing transport, left-aligned large lyrics by default, and
   no broken chip wrapping. See docs/UI-PARITY.md.
+
+### Fixed
+- Playback: every song failed to play. ANDROID_MUSIC answers
+  LOGIN_REQUIRED for unauthenticated requests and the resolver broke out
+  of the client loop on that verdict, never trying IOS/ANDROID_VR; the
+  error was also swallowed (silent --:--, dead play button) and the
+  quality badge was hard-coded. Now all clients are tried (VR/IOS
+  first, signed-in WEB_REMIX last), head+tail probe with persona
+  user-agent, service retries exclude the failing client, Now Playing
+  shows an error banner with retry, and the badge/duration come from
+  the actually resolved stream.
+- Login: Connect opens the provider sign-in page directly (Google
+  ServiceLogin for YouTube Music, accounts.spotify.com, Apple login);
+  connected rows show the real profile photo and account name.
 
 ## [Unreleased]
 

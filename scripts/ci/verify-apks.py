@@ -2,15 +2,15 @@
 """Verify Euristic release APKs: identity, ABI splits, signing, alignment.
 
 Expected (app/build.gradle.kts): package com.app.euristic, label Euristic,
-versionName 1.0.0, base versionCode 100 stored as 100*10+offset:
-  universal 1000, armeabi-v7a 1001, arm64-v8a 1002, x86 1003, x86_64 1004.
+versionName matches --version; base versionCode = major*100+minor*10+patch
+  (1.1.0 -> 110) stored as base*10+ABI offset.
 A split must contain native libs only for its own ABI (when it has any);
 the universal APK may contain all ABIs. Native .so entries must be
 16 KB page aligned (zipalign -P 16). Signed builds must verify with
 apksigner v2+v3+v4 (with .idsig sidecar); unsigned fork builds must have no signature block.
 
 Usage:
-  verify-apks.py --mode signed|unsigned|auto [--version 1.0.0]
+  verify-apks.py --mode signed|unsigned|auto [--version 1.1.0]
                  [--require-all] [--report FILE] APK_DIR_OR_FILE...
 """
 from __future__ import annotations
@@ -32,7 +32,12 @@ ABI_OFFSETS = {
     "x86": 3,
     "x86_64": 4,
 }
-BASE_VERSION_CODE = 100
+def base_version_code(version: str) -> int:
+    parts = [int(p) for p in version.split(".")]
+    while len(parts) < 3:
+        parts.append(0)
+    return parts[0] * 100 + parts[1] * 10 + parts[2]
+
 # Universal APK size guard: warn (not fail) above this; native libs for
 # 4 ABIs (ONNX/libyuv) make it legitimately larger than splits.
 UNIVERSAL_WARN_BYTES = 120 * 1024 * 1024
@@ -83,7 +88,8 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     min_sdk = field(r"(?:sdkVersion|minSdkVersion):'(\d+)'")
     target_sdk = field(r"targetSdkVersion:'(\d+)'")
     abi = abi_of(path, badging)
-    expected_code = BASE_VERSION_CODE * 10 + ABI_OFFSETS[abi]
+    base = base_version_code(version)
+    expected_code = base * 10 + ABI_OFFSETS[abi]
 
     if package != PACKAGE:
         errors.append(f"{path.name}: package {package!r} != {PACKAGE}")
@@ -94,7 +100,7 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     if version_code != str(expected_code):
         errors.append(
             f"{path.name}: versionCode {version_code} != {expected_code} "
-            f"(base {BASE_VERSION_CODE} + ABI offset {ABI_OFFSETS[abi]} for {abi})"
+            f"(base {base} + ABI offset {ABI_OFFSETS[abi]} for {abi})"
         )
     if min_sdk != "26":
         errors.append(f"{path.name}: minSdk {min_sdk} != 26")
@@ -154,7 +160,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--mode", choices=["signed", "unsigned", "auto"], default="auto")
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.1.0")
     parser.add_argument("--require-all", action="store_true",
                         help="require exactly the 5 expected ABI APKs")
     parser.add_argument("--report", type=Path)

@@ -20,7 +20,7 @@ ABI_ROWS = [
 
 
 def main() -> int:
-    version = sys.argv[1] if len(sys.argv) > 1 else "1.0.0"
+    version = sys.argv[1] if len(sys.argv) > 1 else "1.1.0"
     ci_url = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "TBD"
     kvm_url = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else "TBD"
     lines: list[str] = []
