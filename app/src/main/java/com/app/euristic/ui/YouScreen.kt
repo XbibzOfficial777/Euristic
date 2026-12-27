@@ -229,6 +229,7 @@ fun YouScreen(
     onOpenRecap: () -> Unit = {},
     onOpenGuess: (daily: Boolean) -> Unit = {},
     onOpenListenTogether: () -> Unit = {},
+    onOpenAsk: () -> Unit = {},
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     fixtureBlend: Boolean = false,
 ) {
@@ -300,7 +301,7 @@ fun YouScreen(
                 GlassIconButton(
                     Icons.AutoMirrored.Rounded.Help,
                     stringResource(R.string.you_help), "you_help",
-                ) { showHelp = true }
+                ) { onOpenAsk() }
                 Spacer(Modifier.width(10.dp))
                 GlassIconButton(
                     Icons.Rounded.Settings,

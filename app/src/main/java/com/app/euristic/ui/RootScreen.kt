@@ -112,6 +112,7 @@ private sealed interface Route {
     data object LyricsSelection : Route
     data object ListenTogether : Route
     data object Recap : Route
+    data object Ask : Route
     data class Guess(val daily: Boolean = false) : Route
     data object Ambient : Route
     data object About : Route
@@ -138,6 +139,7 @@ private val RouteSaver: Saver<Route, String> = Saver(
             Route.LyricsSelection -> "lyrics-selection"
             Route.ListenTogether -> "listen-together"
             Route.Recap -> "recap"
+            Route.Ask -> "ask"
             is Route.Guess -> "guess\u001F${route.daily}"
             Route.Ambient -> "ambient"
             Route.About -> "about"
@@ -157,6 +159,7 @@ private val RouteSaver: Saver<Route, String> = Saver(
             )
             "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
             "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
+            "ask" -> Route.Ask
             "lyrics-settings" -> Route.LyricsSettings
             "lyrics-selection" -> Route.LyricsSelection
             "listen-together" -> Route.ListenTogether
@@ -270,6 +273,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "you", "profile" -> goTab(2)
                     "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
                     "recap", "kilas-balik", "stats" -> route = Route.Recap
+                    "ask", "tanya" -> route = Route.Ask
                     "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
                     "guess-daily", "tantangan-harian" -> route = Route.Guess(daily = true)
                     "navbar", "navbar-drag" -> { goTab(0); fixtureNavbar = 0.5f }
@@ -510,6 +514,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onOpenRecap = { route = Route.Recap },
                             onOpenGuess = { daily -> route = Route.Guess(daily) },
                             onOpenListenTogether = { route = Route.ListenTogether },
+                            onOpenAsk = { route = Route.Ask },
                             bottomPadding = bottomPadding,
                             fixtureBlend = fixtureBlend,
                         )
@@ -580,6 +585,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 }
                 Route.ListenTogether -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     ListenTogetherScreen(vm = vm, onBack = { route = Route.Main })
+                }
+                Route.Ask -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    AskScreen(
+                        vm = vm,
+                        onBack = { route = Route.Main },
+                        onOpenLyrics = { showNowPlaying = true },
+                        onNavigate = { entry -> route = Route.Feature(entry) },
+                        onOpenSettings = { route = Route.Settings },
+                        onOpenLibrary = { goTab(1) },
+                    )
                 }
                 Route.Recap -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     RecapScreen(

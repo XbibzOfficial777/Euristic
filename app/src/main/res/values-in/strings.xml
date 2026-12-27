@@ -527,4 +527,24 @@
     <string name="explore_new">Rilis baru</string>
     <string name="explore_heard">Yang sudah kamu dengar</string>
     <string name="ask_euristic">Tanya Euristic</string>
+    <string name="ask_title">Tanya Euristic</string>
+    <string name="ask_greeting">Halo! Ada yang bisa aku bantu?</string>
+    <string name="ask_hint">Tanya atau suruh sesuatu</string>
+    <string name="ask_chip_what">Lagu apa ini?</string>
+    <string name="ask_chip_like">Suka lagu ini</string>
+    <string name="ask_chip_stats">Berapa menit hari ini</string>
+    <string name="ask_done_pause">Dijeda.</string>
+    <string name="ask_done_resume">Diputar.</string>
+    <string name="ask_done_next">Lagu berikutnya.</string>
+    <string name="ask_done_previous">Lagu sebelumnya.</string>
+    <string name="ask_done_like">Ditambah ke favorit.</string>
+    <string name="ask_done_download">Mengunduh lagu ini.</string>
+    <string name="ask_done_search">Mencari dan memutar: %1$s</string>
+    <string name="ask_no_song">Belum ada lagu yang diputar.</string>
+    <string name="ask_now_playing">Sedang diputar: %1$s</string>
+    <string name="ask_stats">Kamu dengar %1$d menit hari ini.</string>
+    <string name="ask_help">Coba: "putar <lagu>", "jeda", "berikutnya", "suka lagu ini", "lirik", "equalizer", "berapa menit hari ini".</string>
+    <string name="ask_about">Euristic adalah pemutar musikmu: streaming, lirik, equalizer, cache, dan statistik, semua di ponsel ini.</string>
+    <string name="ask_greeting_reply">Halo! Suruh aku memutar lagu atau mengontrol pemutaran.</string>
+    <string name="ask_unknown">Aku belum paham. Coba "bantuan".</string>
 </resources>

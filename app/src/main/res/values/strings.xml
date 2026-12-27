@@ -533,4 +533,24 @@
     <string name="explore_new">New releases</string>
     <string name="explore_heard">What you have heard</string>
     <string name="ask_euristic">Ask Euristic</string>
+    <string name="ask_title">Ask Euristic</string>
+    <string name="ask_greeting">Hi! What can I help with?</string>
+    <string name="ask_hint">Ask or tell me something</string>
+    <string name="ask_chip_what">What song is this?</string>
+    <string name="ask_chip_like">Like this song</string>
+    <string name="ask_chip_stats">Minutes listened today</string>
+    <string name="ask_done_pause">Paused.</string>
+    <string name="ask_done_resume">Playing.</string>
+    <string name="ask_done_next">Next song.</string>
+    <string name="ask_done_previous">Previous song.</string>
+    <string name="ask_done_like">Added to favorites.</string>
+    <string name="ask_done_download">Downloading this song.</string>
+    <string name="ask_done_search">Searching and playing: %1$s</string>
+    <string name="ask_no_song">No song is playing yet.</string>
+    <string name="ask_now_playing">Now playing: %1$s</string>
+    <string name="ask_stats">You listened %1$d minutes today.</string>
+    <string name="ask_help">Try: "play <song>", "pause", "next", "like this song", "lyrics", "equalizer", "minutes listened today".</string>
+    <string name="ask_about">Euristic is your music player: streaming, lyrics, equalizer, cache and stats, all on this phone.</string>
+    <string name="ask_greeting_reply">Hello! Ask me to play a song or control playback.</string>
+    <string name="ask_unknown">I did not get that. Try "help".</string>
 </resources>

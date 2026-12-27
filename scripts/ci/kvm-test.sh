@@ -484,6 +484,7 @@ run_locale() {
       record "sources-connected-avatar" WARN "account name not in dump (see screenshot)"
     fi
   fi
+  fixture_screen "${tag}_35l_ask" "ask" 'ask_screen|Tanya Euristic|Ask Euristic|ask_input'
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'

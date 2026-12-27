@@ -527,4 +527,24 @@
     <string name="explore_new">新发行</string>
     <string name="explore_heard">你听过的</string>
     <string name="ask_euristic">问 Euristic</string>
+    <string name="ask_title">问 Euristic</string>
+    <string name="ask_greeting">你好！有什么可以帮你？</string>
+    <string name="ask_hint">问或吩咐点什么</string>
+    <string name="ask_chip_what">这是什么歌？</string>
+    <string name="ask_chip_like">喜欢这首歌</string>
+    <string name="ask_chip_stats">今天听了多少分钟</string>
+    <string name="ask_done_pause">已暂停。</string>
+    <string name="ask_done_resume">播放中。</string>
+    <string name="ask_done_next">下一首。</string>
+    <string name="ask_done_previous">上一首。</string>
+    <string name="ask_done_like">已加入收藏。</string>
+    <string name="ask_done_download">正在下载这首歌。</string>
+    <string name="ask_done_search">搜索并播放：%1$s</string>
+    <string name="ask_no_song">还没有正在播放的歌曲。</string>
+    <string name="ask_now_playing">正在播放：%1$s</string>
+    <string name="ask_stats">你今天听了 %1$d 分钟。</string>
+    <string name="ask_help">试试：“播放 <歌曲>”、“暂停”、“下一首”、“喜欢这首歌”、“歌词”、“均衡器”、“今天听了多少分钟”。</string>
+    <string name="ask_about">Euristic 是你的音乐播放器：串流、歌词、均衡器、缓存和统计都在这台手机上。</string>
+    <string name="ask_greeting_reply">你好！让我播放歌曲或控制播放吧。</string>
+    <string name="ask_unknown">我没听懂，试试“帮助”。</string>
 </resources>
