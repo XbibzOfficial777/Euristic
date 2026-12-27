@@ -41,7 +41,7 @@ Fixture contract for the UI code: screens must be reachable in KVM via
 
 | ID | Check | Run ID | Screenshot | Status |
 |---|---|---|---|---|
-| KVM-01 | Install x86_64 release APK, launch, process alive, no FATAL/ANR/process-death in logcat | TBD | `*_00_splash`, `*_01_home_streak` | TBD |
+| KVM-01 | Install debug APK (fast test build, no R8), launch, process alive, no FATAL/ANR/process-death in logcat | TBD | `*_00_splash`, `*_01_home_streak` | TBD |
 | KVM-02 | Splash screen shown then home | TBD | `*_00_splash` | TBD |
 | KVM-03 | Navbar 3 tabs (Beranda/Pustaka/Kamu) + separate circular search button; drag lens left/right with magnification/chromatic edge | TBD | `*_02_navbar_drag_right`, `*_03_navbar_drag_left` | TBD |
 | KVM-04 | Each tab + search opens | TBD | `*_11_tab`…`*_20_search` | TBD |
@@ -157,3 +157,13 @@ KVM artifacts only (no local builds).
 | 5 | 2026-12-27 | KVM 52016257808 | Launch crash both APIs: "MutableState containing Main cannot be saved" (rememberSaveable Route sealed type; Set<Int> queue selection same class) | No Saver for Route/Set | 903804c (RouteSaver String encoding, listSaver) | KVM 52018080543 (launch PASS; new failures round 6) | Fixed |
 | 6 | 2026-12-27 | KVM 52018080543 | API35 219 PASS/55 WARN/6 FAIL; API29 64/14/2. EQ gate FAIL; lyrics SIGSEGV RenderThread stack overflow; circular sheets (extraLarge percent=50); lens hides selected tab; battery dialog first launch; fixture alias gaps | NowPlaying glass drew the layerBackdrop recording itself (cyclic RenderNode); theme shape; z-order; prompt timing | a06ed36 | KVM 52021036562 (231 PASS, crash gone) | Fixed |
 | 7 | 2026-12-27 | KVM 52021036562 → 52031171104 | EQ system-button/panel gate FAIL rounds; testTag keywords never matched dumps; cold-start ANR; MusicFX panel closes ~1s | testTagsAsResourceId missing; button buried below AutoEq; stale audio session; emulator MusicFX behavior | b740f18, 3a6cfd4, 6eae7d1, 6444ff5, f143f70 | CI 52033489789 ✅ + KVM 52033489704 ✅ (API35 285 PASS/4 WARN/0 FAIL, API29 82/3/0) | Fixed |
+
+
+## Build rule (2026-12-27)
+
+Test builds are DEBUG and fast: CI runs `testDebugUnitTest lintDebug
+assembleDebug`, KVM installs the debug APK — R8/minify/shrink/crunch are
+OFF for debug. Only the release workflow builds `assembleRelease` with
+R8 full mode + minify + shrinkResources + PNG crunch ON, per-ABI +
+universal, signing v2+v3+v4 + .idsig, verified by verify-apks.py.
+Release still gates on CI + KVM green first.

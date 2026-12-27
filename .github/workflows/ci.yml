@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   build:
-    name: Test, lint, assemble release (zero warnings)
+    name: Test, lint, assemble debug (fast, zero warnings)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -94,11 +94,14 @@ jobs:
       - name: Import fixture coverage gate
         run: python3 scripts/ci/import-fixture-gate.py
 
-      - name: Unit tests, lint, assemble release APKs
+      # Test build = DEBUG only, fast: no R8/minify/shrink/crunch.
+      # Release optimization lives exclusively in release.yml.
+      - name: Unit tests, lint, assemble debug APK
         run: |
           set -o pipefail
           ./gradlew --console=plain --warning-mode=summary --stacktrace \
-            test lint assembleRelease 2>&1 | tee ci-out/gradle.log
+            testDebugUnitTest lintDebug assembleDebug -PabiSplits=false \
+            2>&1 | tee ci-out/gradle.log
 
       - name: Zero-warning gate
         if: always()
@@ -107,24 +110,18 @@ jobs:
             --lint-xml 'app/build/reports/lint-results-*.xml' \
                        '**/build/reports/lint-results-*.xml'
 
-      - name: Verify APKs (package, ABI splits, versionCode, signing, 16 KB)
+      - name: Verify debug APK (package, versionCode, 16 KB)
         run: |
-          if [[ "${EURISTIC_SIGNED:-false}" == "true" ]]; then
-            MODE=signed
-          else
-            MODE=unsigned
-            echo "::notice::Unsigned fork build: signature check expects no signature"
-          fi
-          python3 scripts/ci/verify-apks.py --mode "$MODE" --require-all \
+          python3 scripts/ci/verify-apks.py --mode debug \
             --report ci-out/apk-verify.txt \
-            app/build/outputs/apk/release
+            app/build/outputs/apk/debug
 
       - name: Upload APKs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: euristic-apks-${{ github.run_id }}
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
           retention-days: 14
 
@@ -138,6 +135,5 @@ jobs:
             app/build/reports/
             build/reports/
             app/build/test-results/
-            app/build/outputs/mapping/release/
           if-no-files-found: warn
           retention-days: 14

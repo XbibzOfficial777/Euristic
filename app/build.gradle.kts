@@ -53,8 +53,10 @@ android {
 
     buildTypes {
         release {
+            // Release only: R8 full mode + minify + shrink + PNG crunch ON.
             isMinifyEnabled = true
             isShrinkResources = true
+            isCrunchPngs = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -62,6 +64,11 @@ android {
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
         }
         debug {
+            // Test builds are fast: no R8/minify/shrink/crunch (user rule
+            // 2026-12-27). Release keeps all optimizations on.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isCrunchPngs = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }

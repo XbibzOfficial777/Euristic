@@ -89,14 +89,17 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
     target_sdk = field(r"targetSdkVersion:'(\d+)'")
     abi = abi_of(path, badging)
     base = base_version_code(version)
-    expected_code = base * 10 + ABI_OFFSETS[abi]
+    # No ABI splits in the fast debug build: plain base versionCode.
+    expected_code = base if mode == "debug" else base * 10 + ABI_OFFSETS[abi]
 
-    if package != PACKAGE:
-        errors.append(f"{path.name}: package {package!r} != {PACKAGE}")
+    expected_package = PACKAGE + ".debug" if mode == "debug" else PACKAGE
+    if package != expected_package:
+        errors.append(f"{path.name}: package {package!r} != {expected_package}")
     if label != LABEL:
         errors.append(f"{path.name}: label {label!r} != {LABEL}")
-    if version_name != version:
-        errors.append(f"{path.name}: versionName {version_name!r} != {version}")
+    expected_version = version + "-debug" if mode == "debug" else version
+    if version_name != expected_version:
+        errors.append(f"{path.name}: versionName {version_name!r} != {expected_version}")
     if version_code != str(expected_code):
         errors.append(
             f"{path.name}: versionCode {version_code} != {expected_code} "
@@ -134,7 +137,7 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
         errors.append(f"{path.name}: expected signed APK, apksigner failed:\n{out[-2000:]}")
     if mode == "unsigned" and signed:
         errors.append(f"{path.name}: expected unsigned fork APK but it is signed")
-    if signed:
+    if signed and mode != "debug":
         for scheme in ("v2 scheme", "v3 scheme", "v4 scheme"):
             if not re.search(rf"Verified using {scheme}.*: true", out):
                 errors.append(f"{path.name}: signature {scheme} not verified true")
@@ -159,7 +162,7 @@ def verify(path: Path, tools: Path, mode: str, version: str) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
-    parser.add_argument("--mode", choices=["signed", "unsigned", "auto"], default="auto")
+    parser.add_argument("--mode", choices=["signed", "unsigned", "auto", "debug"], default="auto")
     parser.add_argument("--version", default="1.1.0")
     parser.add_argument("--require-all", action="store_true",
                         help="require exactly the 5 expected ABI APKs")

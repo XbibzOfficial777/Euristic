@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   build-x86_64:
-    name: Build x86_64 release APK
+    name: Build debug APK (fast, no R8)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -57,11 +57,14 @@ jobs:
         run: bash scripts/ci/setup-android-sdk.sh
       - name: Decode signing keystore (if secrets present)
         run: bash scripts/ci/decode-keystore.sh
-      - name: Assemble release APKs
+      # KVM tests the DEBUG build (fast, no R8/minify/shrink/crunch).
+      # Release R8 is proven in release.yml (assemble + verify-apks).
+      - name: Assemble debug APK
         run: |
           set -o pipefail
           mkdir -p ci-out
-          ./gradlew --console=plain --warning-mode=summary --stacktrace assembleRelease \
+          ./gradlew --console=plain --warning-mode=summary --stacktrace \
+            assembleDebug -PabiSplits=false \
             2>&1 | tee ci-out/gradle-kvm-build.log
       - name: Zero-warning gate
         if: always()
@@ -69,9 +72,9 @@ jobs:
       - name: Stage x86_64 APK
         run: |
           mkdir -p ci-out/kvm-apk
-          APK="$(find app/build/outputs/apk/release -name '*x86_64*.apk' | head -n 1)"
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
           if [[ -z "$APK" ]]; then
-            echo "::error::x86_64 APK not produced"
+            echo "::error::debug APK not produced"
             find app/build/outputs -name '*.apk' || true
             exit 1
           fi
@@ -126,6 +129,7 @@ jobs:
           OUT_DIR: ${{ github.workspace }}/ci-out/kvm-api${{ matrix.api-level }}
           MODE: ${{ matrix.mode }}
           LOCALES: ${{ matrix.locales }}
+          PACKAGE: com.app.euristic.debug
           STRICT_UI: ${{ inputs.strict_ui && '1' || '0' }}
         with:
           api-level: ${{ matrix.api-level }}
