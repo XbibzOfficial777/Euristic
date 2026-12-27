@@ -1,8 +1,6 @@
 package com.app.euristic.data
 
 import android.content.Context
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.Serializer
@@ -320,19 +318,8 @@ class SettingsStore(private val context: Context) {
         update(transform, EuristicSettings())
     }
 
-    companion object {
-        /**
-         * Apply the per-app language via AppCompat (empty tag = system).
-         * Persistence is our DataStore [EuristicSettings.languageTag]; call
-         * this on start and whenever the setting changes.
-         */
-        fun applyAppLanguage(languageTag: String) {
-            val locales = if (languageTag.isBlank()) {
-                LocaleListCompat.getEmptyLocaleList()
-            } else {
-                LocaleListCompat.forLanguageTags(languageTag)
-            }
-            AppCompatDelegate.setApplicationLocales(locales)
-        }
-    }
+    // Language application lives in util/AppLocale (blank = follow the
+    // true system language, stale per-app locale overwritten). The old
+    // applyAppLanguage here set an empty locale list for blank, which
+    // left a stale English per-app locale in charge (verdict 18:22).
 }

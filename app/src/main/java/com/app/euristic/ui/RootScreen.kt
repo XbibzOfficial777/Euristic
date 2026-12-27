@@ -291,7 +291,13 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 when (request.fixture.lowercase()) {
                     "home" -> goTab(0)
                     "library", "local" -> goTab(1)
-                    "playlist-badges", "imported-playlists" -> { vm.library.seedImportedPlaylistFixtures(); goTab(1) }
+                    "playlist-badges", "imported-playlists" -> {
+                        // Provider playlists + connected/synced sync state,
+                        // so the Pustaka sync card is screenshot-able too.
+                        vm.library.seedImportedPlaylistFixtures()
+                        vm.seedSyncFixture()
+                        goTab(1)
+                    }
                     "you", "profile" -> goTab(2)
                     "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
                     "recap", "kilas-balik", "stats" -> route = Route.Recap
@@ -540,6 +546,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onOpenSongs = { kind, _ -> route = Route.SongList(kind) },
                             onSongMenu = { menuSong = it },
                             bottomPadding = bottomPadding,
+                            onOpenAccounts = {
+                                route = Route.Feature(SettingsEntry.ACCOUNTS)
+                            },
                         )
                         else -> YouScreen(
                             vm = vm,

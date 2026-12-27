@@ -66,6 +66,8 @@ import com.app.euristic.data.ImportSource
 import com.app.euristic.data.ImportTrack
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.PlaylistImporter
+import com.app.euristic.data.ProviderSyncState
+import com.app.euristic.data.SyncStatus
 import com.app.euristic.data.ShareLinks
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
@@ -166,6 +168,127 @@ fun ImportedPlaylistSourceBadge(playlist: Playlist?, modifier: Modifier = Modifi
     }
 }
 
+/** Stable sync error code -> localized string (id/en/zh). */
+internal fun syncErrorMessageRes(code: String): Int = when (code) {
+    "login_expired" -> R.string.sync_error_login_expired
+    "offline" -> R.string.sync_error_offline
+    "rate_limited" -> R.string.sync_error_rate_limited
+    "forbidden" -> R.string.sync_error_forbidden
+    "not_connected" -> R.string.sync_unavailable_not_connected
+    "spotify_no_token" -> R.string.sync_unavailable_spotify_token
+    "apple_no_token" -> R.string.sync_unavailable_apple_token
+    "apple_needs_developer_token" -> R.string.sync_unavailable_apple_dev_token
+    else -> R.string.sync_error_generic
+}
+
+/**
+ * Auto-sync status + "Sinkronkan sekarang" for one provider, shown in
+ * Asal musik and reused by Pustaka. Error/unavailable states explain
+ * themselves in the current locale and offer Coba lagi where retrying
+ * can help.
+ */
+@Composable
+internal fun ProviderSyncRow(
+    state: ProviderSyncState?,
+    connected: Boolean,
+    testTagPrefix: String,
+    onSyncNow: () -> Unit,
+) {
+    val status = state?.status ?: SyncStatus.IDLE
+    Column(
+        Modifier.fillMaxWidth().testTag(testTagPrefix + "_sync_state"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        when {
+            status == SyncStatus.SYNCING -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp))
+                Text(
+                    stringResource(R.string.sync_syncing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            status == SyncStatus.ERROR || status == SyncStatus.UNAVAILABLE -> Text(
+                stringResource(syncErrorMessageRes(state?.errorCode.orEmpty())),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (status == SyncStatus.ERROR) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag(testTagPrefix + "_sync_error"),
+            )
+            status == SyncStatus.SUCCESS -> {
+                val syncedAt = state?.lastSyncAt ?: 0L
+                val timeLabel = remember(syncedAt) {
+                    if (syncedAt <= 0L) {
+                        ""
+                    } else {
+                        java.text.DateFormat.getDateTimeInstance(
+                            java.text.DateFormat.MEDIUM,
+                            java.text.DateFormat.SHORT,
+                            java.util.Locale.getDefault(),
+                        ).format(java.util.Date(syncedAt))
+                    }
+                }
+                Text(
+                    if ((state?.playlistCount ?: 0) == 0) {
+                        stringResource(R.string.sync_empty_account)
+                    } else {
+                        stringResource(
+                            R.string.sync_result,
+                            state?.playlistCount ?: 0,
+                            state?.songCount ?: 0,
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (timeLabel.isNotBlank()) {
+                    Text(
+                        stringResource(R.string.sync_last, timeLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if ((state?.failedPlaylists ?: 0) > 0) {
+                    Text(
+                        stringResource(
+                            R.string.sync_partial_failed,
+                            state?.failedPlaylists ?: 0,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            connected -> Text(
+                stringResource(R.string.sync_never),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> Unit
+        }
+        if (connected) {
+            OutlinedButton(
+                onClick = onSyncNow,
+                enabled = status != SyncStatus.SYNCING,
+                modifier = Modifier.testTag(testTagPrefix + "_sync_now"),
+            ) {
+                Text(
+                    stringResource(
+                        if (status == SyncStatus.ERROR) R.string.retry
+                        else R.string.sync_now,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AccountsImportScreen(
     vm: AppViewModel,
@@ -177,6 +300,8 @@ fun AccountsImportScreen(
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
+    val syncStates by vm.syncStates.collectAsState()
+    val connectedSources by vm.connectedSources.collectAsState()
     val scope = rememberCoroutineScope()
     var loginService by remember(initialLogin) {
         mutableStateOf(
@@ -219,6 +344,9 @@ fun AccountsImportScreen(
                     accountName = profile?.name, avatarUrl = profile?.avatarUrl,
                 )
                 statusVersion++
+                // Connected: auto-sync account playlists (6h gate inside;
+                // the connect path forces via onAccountConnected).
+                if (ok) vm.syncAccount(vm.sourceFor(service), force = false)
             }
             return
         }
@@ -228,6 +356,7 @@ fun AccountsImportScreen(
             )
             verified = verified + (service to ok)
             AccountState.recordVerification(vm.secureStore, service, ok)
+            if (ok) vm.syncAccount(vm.sourceFor(service), force = false)
             return
         }
         scope.launch {
@@ -246,6 +375,9 @@ fun AccountsImportScreen(
                 accountName = account?.name, avatarUrl = account?.avatarUrl,
             )
             statusVersion++
+            // Connected (verdict 18:22: profile showed but playlists were
+            // never fetched): auto-sync, 6h gate inside.
+            if (ok) vm.syncAccount(vm.sourceFor(service), force = false)
         }
     }
 
@@ -400,6 +532,17 @@ fun AccountsImportScreen(
                 if (service == MusicService.SPOTIFY && status == AccountStatus.CONNECTED) {
                     SpotifyCanvas(preview)
                 }
+                ProviderSyncRow(
+                    state = syncStates[vm.sourceFor(service)],
+                    connected = vm.sourceFor(service) in connectedSources ||
+                        status == AccountStatus.CONNECTED,
+                    testTagPrefix = "account_" + service.name.lowercase(),
+                    onSyncNow = {
+                        vm.syncAccount(
+                            vm.sourceFor(service), force = true, manual = true,
+                        )
+                    },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { loginService = service },
@@ -410,6 +553,7 @@ fun AccountsImportScreen(
                         OutlinedButton(
                             onClick = {
                                 AccountState.disconnect(context, vm.secureStore, service)
+                                vm.onAccountDisconnected(service)
                                 verified = verified + (service to null)
                                 accountNames = accountNames - service
                                 statusVersion++
@@ -555,6 +699,9 @@ fun AccountsImportScreen(
             onSessionCaptured = {
                 loginService = null
                 statusVersion++
+                // Fresh connect: pull the account's playlists right away,
+                // do not wait for the next app start.
+                vm.onAccountConnected(service)
                 verify(service)
             },
             capture = { AccountSessions.capture(context, vm.secureStore, service) },

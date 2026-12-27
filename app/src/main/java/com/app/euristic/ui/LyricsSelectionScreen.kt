@@ -46,7 +46,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -638,10 +637,10 @@ private fun LyricShareEditor(
                     modifier = Modifier.padding(start = 6.dp),
                 ) {
                     Text(stringResource(R.string.share_volume), fontWeight = FontWeight.SemiBold)
-                    Switch(
+                    LiquidGlassSwitch(
                         checked = config.volume,
                         onCheckedChange = { config = config.copy(volume = it) },
-                        modifier = Modifier.testTag("share_editor_volume"),
+                        testTag = "share_editor_volume",
                     )
                 }
             }

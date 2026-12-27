@@ -200,7 +200,7 @@ class LyricsRepository(context: Context) {
 
     /** tmp file in the same directory + rename: readers never see a torn file. */
     private fun writeAtomically(target: File, content: String) {
-        val tmp = File(target.parentFile, target.name + ".tmp-" + Thread.currentThread().threadId())
+        val tmp = File(target.parentFile, target.name + ".tmp-" + System.nanoTime())
         try {
             tmp.writeText(content)
             if (!tmp.renameTo(target)) {

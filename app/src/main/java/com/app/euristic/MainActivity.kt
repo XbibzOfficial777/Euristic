@@ -63,6 +63,22 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { /* Local library reloads on next resume; nothing blocking here. */ }
 
+    /**
+     * Wrap resources in the effective language before anything inflates.
+     * This is a ComponentActivity (not AppCompatActivity), so AppCompat
+     * per-app locales alone do not reliably switch resources; the cached
+     * setting + true system language (AppLocale) decide here, and the
+     * DataStore value re-applies with recreate if it disagrees.
+     */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(
+            com.app.euristic.util.AppLocale.wrap(
+                newBase,
+                com.app.euristic.util.AppLocale.cachedSettingTag(newBase),
+            ),
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Material Components DynamicColors: wallpaper-based dynamic color
         // for platform views/dialogs, complementing the Compose seed theme.
@@ -182,12 +198,22 @@ private fun EuristicRoot(vm: AppViewModel, intent: RootIntent?) {
     val systemDark = isSystemInDarkTheme()
     val darkTheme = settings.darkTheme ?: systemDark
 
-    // Apply persisted language once (AppCompat per-app locales + fallback).
-    var languageApplied by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.languageTag) {
-        if (!languageApplied) {
-            languageApplied = true
-            val _ = runCatching { applyLanguageTag(settings.languageTag) }
+    // Apply the persisted language once DataStore has actually loaded
+    // (the initial default is blank; applying that first and never again
+    // was the 18:22 English-everywhere bug), and on every later change.
+    // Blank follows the true system language and clears any stale
+    // per-app locale; recreate when the effective language differs from
+    // the running configuration.
+    val settingsLoaded by vm.settingsLoaded.collectAsStateWithLifecycle()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    LaunchedEffect(settingsLoaded, settings.languageTag) {
+        if (!settingsLoaded) return@LaunchedEffect
+        val effective = runCatching {
+            applyLanguageTag(context, settings.languageTag)
+        }.getOrNull() ?: return@LaunchedEffect
+        val current = configuration.locales[0].language
+        if (!com.app.euristic.util.AppLocale.isApplied(listOf(current), effective)) {
+            (context as? android.app.Activity)?.recreate()
         }
     }
 

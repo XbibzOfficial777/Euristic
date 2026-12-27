@@ -3,14 +3,23 @@ package com.app.euristic.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.app.euristic.auth.AccountSessions
+import com.app.euristic.auth.MusicService
+import com.app.euristic.data.AccountSyncEngine
 import com.app.euristic.data.BrowseSection
 import com.app.euristic.data.DownloadManager
 import com.app.euristic.data.EuristicSettings
 import com.app.euristic.data.ImportPreview
+import com.app.euristic.data.ImportSource
 import com.app.euristic.data.InnerTube
 import com.app.euristic.data.LibraryStore
 import com.app.euristic.data.LocalLibrary
 import com.app.euristic.data.PlaylistImporter
+import com.app.euristic.data.ProviderSyncState
+import com.app.euristic.data.SyncStatus
+import com.app.euristic.data.playlistOriginSource
+import com.app.euristic.data.shouldAutoSync
+import com.app.euristic.data.syncErrorCode
 import com.app.euristic.data.toOrigin
 import com.app.euristic.data.SettingsStore
 import com.app.euristic.data.Song
@@ -32,10 +41,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
+import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,6 +72,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<EuristicSettings> = settingsStore.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, EuristicSettings())
+
+    /**
+     * False until DataStore has emitted once. The initial [settings]
+     * value is a default (languageTag blank), so language application
+     * must wait for this or it would apply follow-system over a manual
+     * choice and then never re-apply (verdict 18:22 locale bug).
+     */
+    val settingsLoaded: StateFlow<Boolean> = settingsStore.settings
+        .map { true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val player = PlayerController(appContext, innerTube) {
         DataSaverPolicy.maxBitrateBps(
@@ -109,6 +131,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _artworkSeed = MutableStateFlow<Color?>(null)
     val artworkSeed: StateFlow<Color?> = _artworkSeed.asStateFlow()
 
+    // ---- account playlist auto-sync (TASK G, verdict 18:22) ----
+
+    private val syncEngine = AccountSyncEngine(
+        innerTube = innerTube,
+        importer = importer,
+        library = library,
+        secureStore = secureStore,
+        favoritesPlaylistName = { appContext.getString(R.string.library_favorites) },
+    )
+
+    private val _syncStates = MutableStateFlow<Map<ImportSource, ProviderSyncState>>(
+        ImportSource.entries.filter { it != ImportSource.UNKNOWN }
+            .associateWith { source ->
+                ProviderSyncState(
+                    source = source,
+                    lastSyncAt = secureStore.get(syncPersistKey(source))
+                        ?.toLongOrNull() ?: 0L,
+                )
+            },
+    )
+    val syncStates: StateFlow<Map<ImportSource, ProviderSyncState>> =
+        _syncStates.asStateFlow()
+
+    private val _connectedSources = MutableStateFlow<Set<ImportSource>>(emptySet())
+    val connectedSources: StateFlow<Set<ImportSource>> = _connectedSources.asStateFlow()
+
+    private val syncJobs = mutableMapOf<ImportSource, Job>()
+
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
     private var lastLyricsSongId: String = ""
@@ -145,6 +195,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             player.connect()
             loadHome()
             loadLocal()
+            // App start: pull account playlists for connected services
+            // when never synced or stale (>6h). First connect syncs
+            // immediately via onAccountConnected; this covers the
+            // already-connected case from the 18:22 verdict.
+            refreshConnectedSources()
+            syncAllAccounts(force = false)
+        }
+        viewModelScope.launch {
+            // Periodic refresh while the app lives: hourly check, the
+            // 6h staleness gate inside decides whether anything runs.
+            while (true) {
+                delay(60L * 60 * 1000)
+                refreshConnectedSources()
+                syncAllAccounts(force = false)
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -397,6 +462,187 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         songs.forEach { library.addToPlaylist(playlistId, it) }
         val name = library.playlists.value.firstOrNull { it.id == playlistId }?.name.orEmpty()
         showMessageRes(R.string.msg_added_playlist, name)
+    }
+
+    // ---- account playlist auto-sync ----
+
+    private fun syncPersistKey(source: ImportSource): String =
+        "sync_${source.name.lowercase()}_at"
+
+    private fun serviceFor(source: ImportSource): MusicService? = when (source) {
+        ImportSource.YOUTUBE -> MusicService.YOUTUBE_MUSIC
+        ImportSource.SPOTIFY -> MusicService.SPOTIFY
+        ImportSource.APPLE -> MusicService.APPLE_MUSIC
+        ImportSource.UNKNOWN -> null
+    }
+
+    fun sourceFor(service: MusicService): ImportSource = when (service) {
+        MusicService.YOUTUBE_MUSIC -> ImportSource.YOUTUBE
+        MusicService.SPOTIFY -> ImportSource.SPOTIFY
+        MusicService.APPLE_MUSIC -> ImportSource.APPLE
+    }
+
+    /** Re-read which providers currently hold a session cookie. */
+    fun refreshConnectedSources() {
+        _connectedSources.value = MusicService.entries
+            .filter { AccountSessions.hasSession(it, secureStore.get(it.secureKey)) }
+            .map { sourceFor(it) }
+            .toSet()
+    }
+
+    /** Called right after a login session is captured/verified. */
+    fun onAccountConnected(service: MusicService) {
+        refreshConnectedSources()
+        syncAccount(sourceFor(service), force = true, manual = false)
+    }
+
+    /** Disconnect keeps synced playlists (user data); only state resets. */
+    fun onAccountDisconnected(service: MusicService) {
+        refreshConnectedSources()
+        val source = sourceFor(service)
+        syncJobs.remove(source)?.cancel()
+        _syncStates.update { states ->
+            states + (source to ProviderSyncState(source = source))
+        }
+        secureStore.remove(syncPersistKey(source))
+    }
+
+    /** "Sinkronkan sekarang" for every connected provider. */
+    fun syncAllAccounts(force: Boolean, manual: Boolean = false) {
+        refreshConnectedSources()
+        _connectedSources.value.forEach { source ->
+            syncAccount(source, force = force, manual = manual)
+        }
+    }
+
+    /**
+     * Sync one provider. Automatic runs respect the 6h staleness gate
+     * (last success persisted across restarts, with the newest synced
+     * playlist row as fallback); [force] is the manual/connect path.
+     * State always lands in [syncStates] so Asal musik and Pustaka can
+     * show progress, result, or a localized error with Coba lagi.
+     */
+    fun syncAccount(source: ImportSource, force: Boolean, manual: Boolean = false) {
+        val service = serviceFor(source) ?: return
+        if (syncJobs[source]?.isActive == true) return
+        refreshConnectedSources()
+        val connected = source in _connectedSources.value
+        val persistedAt = secureStore.get(syncPersistKey(source))?.toLongOrNull() ?: 0L
+        val playlistAt = library.playlists.value
+            .filter { playlistOriginSource(it.origin) == source }
+            .maxOfOrNull { it.lastSyncedAt } ?: 0L
+        val lastSyncAt = maxOf(
+            persistedAt, playlistAt,
+            _syncStates.value[source]?.lastSyncAt ?: 0L,
+        )
+        if (!connected) {
+            if (force) {
+                _syncStates.update { states ->
+                    states + (source to ProviderSyncState(
+                        source = source,
+                        status = SyncStatus.UNAVAILABLE,
+                        lastSyncAt = lastSyncAt,
+                        errorCode = "not_connected",
+                    ))
+                }
+            }
+            return
+        }
+        if (!shouldAutoSync(connected = true, lastSyncAt, System.currentTimeMillis(), force)) {
+            return
+        }
+        if (!appContext.isOnline()) {
+            _syncStates.update { states ->
+                states + (source to ProviderSyncState(
+                    source = source,
+                    status = SyncStatus.ERROR,
+                    lastSyncAt = lastSyncAt,
+                    errorCode = "offline",
+                ))
+            }
+            if (manual) showMessageRes(R.string.sync_error_offline)
+            return
+        }
+        _syncStates.update { states ->
+            states + (source to ProviderSyncState(
+                source = source,
+                status = SyncStatus.SYNCING,
+                lastSyncAt = lastSyncAt,
+                playlistCount = states[source]?.playlistCount ?: 0,
+                songCount = states[source]?.songCount ?: 0,
+            ))
+        }
+        syncJobs[source] = viewModelScope.launch {
+            try {
+                val outcome = syncEngine.sync(source)
+                val now = System.currentTimeMillis()
+                secureStore.put(syncPersistKey(source), now.toString())
+                _syncStates.update { states ->
+                    states + (source to ProviderSyncState(
+                        source = source,
+                        status = SyncStatus.SUCCESS,
+                        lastSyncAt = now,
+                        playlistCount = outcome.playlists,
+                        songCount = outcome.songs,
+                        failedPlaylists = outcome.failedPlaylists,
+                    ))
+                }
+                if (manual) {
+                    showMessageRes(
+                        R.string.msg_sync_done,
+                        service.displayName, outcome.playlists, outcome.songs,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _syncStates.update { states ->
+                    states + (source to ProviderSyncState(
+                        source = source,
+                        status = SyncStatus.IDLE,
+                        lastSyncAt = lastSyncAt,
+                    ))
+                }
+                throw e
+            } catch (e: Exception) {
+                val code = syncErrorCode(e)
+                val unavailable = e is com.app.euristic.data.SyncUnavailableException
+                _syncStates.update { states ->
+                    states + (source to ProviderSyncState(
+                        source = source,
+                        status = if (unavailable) SyncStatus.UNAVAILABLE else SyncStatus.ERROR,
+                        lastSyncAt = lastSyncAt,
+                        errorCode = code,
+                    ))
+                }
+                if (manual) showMessageRes(syncErrorMessageRes(code))
+            }
+        }
+    }
+
+    /**
+     * Debug-only KVM fixture (euristic://fixture/playlist-badges): the
+     * sync card must show a connected, already-synced state next to the
+     * seeded provider playlists. No-op in release.
+     */
+    fun seedSyncFixture() {
+        if (!BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        _connectedSources.value = setOf(
+            ImportSource.YOUTUBE, ImportSource.SPOTIFY, ImportSource.APPLE,
+        )
+        _syncStates.value = _syncStates.value + mapOf(
+            ImportSource.YOUTUBE to ProviderSyncState(
+                ImportSource.YOUTUBE, SyncStatus.SUCCESS, now,
+                playlistCount = 1, songCount = 1,
+            ),
+            ImportSource.SPOTIFY to ProviderSyncState(
+                ImportSource.SPOTIFY, SyncStatus.SUCCESS, now,
+                playlistCount = 1, songCount = 1,
+            ),
+            ImportSource.APPLE to ProviderSyncState(
+                ImportSource.APPLE, SyncStatus.UNAVAILABLE, 0L,
+                errorCode = "apple_needs_developer_token",
+            ),
+        )
     }
 
     override fun onCleared() {

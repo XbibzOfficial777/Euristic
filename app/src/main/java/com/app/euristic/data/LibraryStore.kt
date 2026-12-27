@@ -497,6 +497,40 @@ class LibraryStore private constructor(context: Context) {
         return !exists
     }
 
+    /**
+     * Merge account liked songs into Favorit (auto-sync). Existing order
+     * is kept, only genuinely new songs are appended and counted, and
+     * nothing is ever removed — unliking on the provider does not delete
+     * a local favorite. Returns how many songs were added.
+     */
+    fun addFavorites(songs: List<Song>): Int {
+        if (songs.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val added = synchronized(lock) {
+            val merged = mergeFavorites(_favorites.value, songs)
+            val count = merged.size - _favorites.value.size
+            if (count > 0) {
+                _favorites.value = merged
+                merged.takeLast(count).forEach { song ->
+                    val stats = statsLocked(song.id)
+                    putStatsLocked(
+                        stats.copy(
+                            likedAt = if (stats.likedAt == 0L) now else stats.likedAt,
+                            addedToLibraryAt = if (stats.addedToLibraryAt == 0L) {
+                                now
+                            } else {
+                                stats.addedToLibraryAt
+                            },
+                        ),
+                    )
+                }
+            }
+            count
+        }
+        if (added > 0) save()
+        return added
+    }
+
     fun recordPlay(song: Song) {
         val now = System.currentTimeMillis()
         synchronized(lock) {

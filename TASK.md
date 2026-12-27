@@ -19,12 +19,13 @@ Status saat dicatat: v1.1.1 rilis, stream TERBUKTI bunyi di HP user (jalur VISIO
 - [ ] 60fps di Redmi Note 13, fallback reduce-motion/perangkat lemah, tidak drain baterai idle.
 - [ ] Screenshot sebelum (crop HP user 16:54) / sesudah berdampingan referensi.
 
-## B. Toggle switch (verdict: "button toggle nya kok gini sih?")
-- [ ] Thumb kapsul KACA menonjol keluar track, translusen, tepi refraksi. Bukan oval putih raksasa memenuhi track.
-- [ ] Track ON hijau terang, OFF abu; proporsi diukur dari frame streak sheet video referensi.
-- [ ] Drag + tap, spring squash 250–350ms, haptic.
-- [ ] Satu komponen global untuk semua switch di app.
-- [ ] Screenshot sebelum/sesudah (streak sheet + pengaturan).
+## B. Toggle switch (verdict: "button toggle nya kok gini sih?" + HP 18:23 toggle Dynamic Island thumb lingkaran hijau pucat raksasa, beda dari toggle lain, judul dobel eyebrow)
+- [x] Audit semua switch (2026-12-27): 21 ToggleRow + 7 SettingsSwitchRow + streak sheet 2 + dialog baterai 1 semuanya sudah LiquidGlassSwitch; SATU penyimpang = Switch Material bawaan di editor bagikan lirik (toggle Volume, LyricsSelectionScreen) → diganti LiquidGlassSwitch, import Material Switch dibuang. Tidak ada Checkbox/SegmentedButton; RadioButton editor = pilihan gaya (bukan toggle) tetap.
+- [x] Akar masalah thumb raksasa: thumb lama 38×36dp nyaris lingkaran + alpha putih 0,82 di atas track hijau = lingkaran hijau pucat. Ditulis ulang di Components.kt LiquidGlassSwitch: track 54×30 ON hijau terang #34C759/OFF abu #3A3A3C (warna lerp mengikuti posisi), thumb kapsul kaca 42×34 (jelas lebih lebar dari tinggi) MENONJOL 3dp keluar ujung track + 2dp atas/bawah, alpha kaca rendah 0,34→0,10→0,22 supaya warna track tembus, rim refraksi putih 0,55 + specular highlight + shadow.
+- [x] Drag + tap, spring settle ~300ms (damping 0,72/stiffness 420) + squash tekan/drag, haptic SegmentTick/Confirm, hormati reduce-motion, mirror RTL.
+- [x] Target sentuh 66×48dp (sebelumnya 62×40); TalkBack Role.Switch + toggleableState On/Off + aksi onClick semantik + disabled (sebelumnya cuma stateDescription "on"/"off" Inggris hardcoded, tidak bisa diaktifkan TalkBack).
+- [x] Judul dobel eyebrow: header section sudah menampilkan judul, eyebrow SettingsSectionTitle di bawahnya mengulang string sama → dibuang di 7 sub-layar (Pemutaran/Lirik/Tampilan/Dynamic Island dan widget/Performa/Umum/Diagnostik); Data dipertahankan (header "Data" vs eyebrow "Data & cache" beda). Layar Inggris = ranah worker locale (AppLocale), bukan toggle.
+- [ ] Screenshot sebelum/sesudah (streak sheet + pengaturan + Dynamic Island) di KVM, verdict HP user.
 
 ## C. Lirik (verdict: "lyric nya kok kaku banget, jelek bgt" + video referensi lirik)
 - [ ] Background tint artwork SANGAT GELAP + gradient; lirik terbaca di artwork terang/merah (kasus Bleachers). Bukan artwork blur terang full.
@@ -69,6 +70,9 @@ Proses wajib tiap layar: gambar berdampingan frame referensi | screenshot KVM sk
 - [ ] Komponen kaca konsisten: toggle, chip, sheet, dialog, menu, island (tidak menutupi judul), mini-player, navbar.
 - [ ] Ikon outline Cupertino konsisten seluruh app; tipografi/radius/spacing/token warna #0d1114 + kartu #171b1e–#1c2023 + tint artwork.
 - [ ] Audit i18n total: tidak ada teks Inggris bocor di locale id; id/en/zh lengkap, plurals/format benar, screenshot KVM 3 bahasa.
+- Verdict HP user 2026-12-27 18:22: UI Inggris semua di locale Indonesia. Diagnosis: follow-system membaca `Locale.getDefault()` yang sudah tercemar per-app locale Inggris lama (self-perpetuating), EuristicApp melewati setting blank, MainActivity menerapkan sekali dari nilai awal DataStore (blank) lalu tidak pernah lagi, dan MainActivity ComponentActivity bukan AppCompatActivity.
+- [x] Perbaikan locale (kode, belum bukti KVM/HP): `util/AppLocale` — bahasa sistem dari `Resources.getSystem().configuration.locales`, blank = ikuti sistem beneran + stale per-app locale ditimpa, pilihan manual id/en/zh tetap menang, `attachBaseContext` wrap resources, recreate bila efektif berubah, apply menunggu DataStore termuat. Unit test AppLocaleTest (keputusan murni).
+- [ ] Bukti KVM locale: install dengan per-app locale Inggris basi + sistem id + setting blank → UI Indonesia; manual en/zh tetap; screenshot 3 bahasa.
 
 ## F. Gerak / anti-kaku (verdict: "app nya masih kaku banget")
 Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, playlist slide 200–300ms, menu kaca 100–200ms, ambient ~500ms, toggle 250–350ms, count-up Kamu ~500ms.
@@ -85,6 +89,9 @@ Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, pla
 - [ ] Badge logo provider + label sumber di kartu/baris + header detail; lokal tanpa badge provider.
 - [ ] Database simpan source + sourcePlaylistId + lastSynced (migrasi Room aman); impor ulang memperbarui, tidak duplikat.
 - [ ] KVM fixture 3 impor + 1 lokal screenshot badge; unit test mapping+dedupe; label id/en/zh.
+- Verdict HP user 2026-12-27 18:22: YouTube Music TERHUBUNG (nama+foto profil tampil) tapi Favorit 0 lagu, playlist akun tidak diambil otomatis; Spotify/Apple belum connect; UI Inggris semua di locale Indonesia (lihat E).
+- [x] AUTO-SYNC playlist akun (kode, belum bukti KVM/HP): setelah connect + app start bila terhubung + berkala cek tiap jam dengan gerbang basi >6 jam + tombol Sinkronkan sekarang di Asal musik & Pustaka. YouTube: `InnerTube.libraryPlaylists()` (sebelumnya nol pemanggil) → `playlistSongs(id)` per playlist → `LibraryStore.upsertImportedPlaylist(name,songs,"YOUTUBE",sourcePlaylistId)` badge Pustaka; liked LM/VLLM → playlist Favorit badge YT + merge ke Favorit (tidak menghapus favorit lokal). Spotify: token sesi sp_dc → `/v1/me/playlists` + tracks + `/v1/me/tracks` (liked), matching matcher impor existing. Apple: token media-user-token dicoba ke amp-api; tanpa token developer MusicKit jujur tampil alasan + saran impor link. Error sync tampil id/en/zh + Coba lagi; Pustaka kosong menjelaskan + tombol sync/impor. Fixture `euristic://fixture/playlist-badges` kini juga seed state sync terhubung/tersinkron (debug-only). Unit test: AccountSyncTest (trigger basi, mapping id YT, merge favorit, parse Spotify/Apple, kode error).
+- [ ] Bukti KVM auto-sync: fixture playlist-badges screenshot kartu sync Pustaka + badge; akun asli YT/Spotify sync di HP user (Favorit terisi, playlist akun tampil) = ground truth berikutnya.
 
 ## H. Playback (sudah bunyi di HP user — jangan regresi)
 - [ ] Jalur client VISIONOS → IOS_PRODUCER → ANDROID_VR → WEB_REMIX auth → ANDROID_MUSIC → IOS → ANDROID + visitor koheren + rotasi sekali saat bot-wall tetap.

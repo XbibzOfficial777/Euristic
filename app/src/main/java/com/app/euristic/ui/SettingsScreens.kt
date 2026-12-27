@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +58,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
@@ -99,29 +97,17 @@ enum class SettingsEntry {
     QR, LISTEN_TOGETHER, AMBIENT, ABOUT,
 }
 
-private var lastAppliedLanguageTag: String? = null
-
 /**
- * Apply the in-app language; empty tag follows the system locale. Only call
- * AppCompat on an actual change: repeatedly setting an empty locale list on
- * every recomposition can reset OEM locale handling back to the default
- * (English) resources on some devices.
+ * Apply the in-app language; empty tag follows the system language for
+ * real. Resolution lives in [com.app.euristic.util.AppLocale]: the system
+ * language comes from Resources.getSystem(), never Locale.getDefault()
+ * (which a stale per-app English locale had already overwritten, making
+ * follow-system self-perpetuating English — verdict 18:22). Returns the
+ * effective tag; the caller recreates the activity when it differs from
+ * the current configuration language.
  */
-fun applyLanguageTag(tag: String) {
-    if (tag == lastAppliedLanguageTag) return
-    lastAppliedLanguageTag = tag
-    val effective = tag.ifBlank {
-        // Follow system explicitly: a stale per-app locale stored by an
-        // older build (English) must not survive a blank setting.
-        when (java.util.Locale.getDefault().language) {
-            "id", "in" -> "id"
-            "zh" -> "zh-CN"
-            else -> "en"
-        }
-    }
-    val locales = LocaleListCompat.forLanguageTags(effective)
-    AppCompatDelegate.setApplicationLocales(locales)
-}
+fun applyLanguageTag(context: android.content.Context, tag: String): String =
+    com.app.euristic.util.AppLocale.apply(context, tag)
 
 @Composable
 fun SettingsSectionTitle(text: String, testTag: String) {
@@ -526,7 +512,6 @@ fun SettingsScreen(
 
         // ---- Playback ----
         if (section == "playback") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_playback), "section_playback") }
         item {
             SettingsRow(
                 LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
@@ -616,7 +601,6 @@ fun SettingsScreen(
         }
         // ---- Lyrics ----
         if (section == "lyrics") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_lyrics), "section_lyrics") }
         item {
             SettingsRow(
                 LucideIcons.Music, stringResource(R.string.settings_lyrics_open),
@@ -633,7 +617,6 @@ fun SettingsScreen(
         }
         // ---- Appearance ----
         if (section == "appearance") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_appearance), "section_appearance") }
         item {
             ChoiceRow(
                 title = stringResource(R.string.settings_theme),
@@ -691,7 +674,6 @@ fun SettingsScreen(
         }
         // ---- Dynamic Island & widget ----
         if (section == "island") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_island_widget), "section_island") }
         item {
             SettingsSwitchRow(
                 LucideIcons.Sparkles, stringResource(R.string.settings_dynamic_island),
@@ -709,7 +691,6 @@ fun SettingsScreen(
         }
         // ---- Performance ----
         if (section == "performance") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_performance), "section_performance") }
         item {
             SettingsRow(
                 LucideIcons.Gauge, stringResource(R.string.settings_battery),
@@ -726,7 +707,6 @@ fun SettingsScreen(
         }
         // ---- General ----
         if (section == "general") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_general), "section_general") }
         item {
             ChoiceRow(
                 title = stringResource(R.string.settings_language),
@@ -740,7 +720,17 @@ fun SettingsScreen(
                 testTag = "settings_language",
             ) { tag ->
                 vm.updateSettings { it.copy(languageTag = tag) }
-                applyLanguageTag(tag)
+                val effective = applyLanguageTag(context, tag)
+                // ComponentActivity does not pick up per-app locales by
+                // itself on every API level; recreate so resources (via
+                // attachBaseContext wrap) switch immediately.
+                val current = context.resources.configuration.locales[0].language
+                if (!com.app.euristic.util.AppLocale.isApplied(
+                        listOf(current), effective,
+                    )
+                ) {
+                    (context as? android.app.Activity)?.recreate()
+                }
             }
         }
         item {
@@ -795,7 +785,6 @@ fun SettingsScreen(
         }
         // ---- Diagnostics ----
         if (section == "diagnostics") {
-        item { SettingsSectionTitle(stringResource(R.string.sec_diagnostics), "section_diagnostics") }
         item {
             val attempts by InnerTube.streamAttempts.collectAsStateWithLifecycle()
             val context = LocalContext.current

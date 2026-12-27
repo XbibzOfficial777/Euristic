@@ -10,7 +10,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.app.euristic.di.AppGraph
 import com.app.euristic.data.CacheManager
-import com.app.euristic.data.SettingsStore
 import com.app.euristic.di.DaggerAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,12 +36,14 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         CoroutineScope(Dispatchers.Main).launch {
             val _ = runCatching {
                 val settings = graph.settingsStore().settings.first()
-                // Blank = follow system: never touch AppCompat locales, an
-                // empty setApplicationLocales() at startup resets some OEMs
-                // to default (English) resources despite an id system locale.
-                if (settings.languageTag.isNotBlank()) {
-                    SettingsStore.applyAppLanguage(settings.languageTag)
-                }
+                // Blank = follow system for real: AppLocale resolves it
+                // from Resources.getSystem() and overwrites any stale
+                // per-app locale. Skipping blank here (the old code) let
+                // a stale English per-app locale survive forever on an
+                // Indonesian device (verdict 18:22).
+                com.app.euristic.util.AppLocale.apply(
+                    applicationContext, settings.languageTag,
+                )
             }
         }
     }

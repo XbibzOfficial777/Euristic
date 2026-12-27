@@ -91,10 +91,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -794,9 +797,15 @@ private fun NavSearchIcon(tint: Color) {
 }
 
 /**
- * Green liquid-glass switch used for every toggle in the app: oversized glass
- * capsule thumb protruding from the track, chromatic edge, spring squash on
- * tap and drag.
+ * The one global toggle for the whole app (streak sheet reference):
+ * bright-green track when ON / gray when OFF, and a translucent glass
+ * CAPSULE thumb (42x34, clearly wider than tall) protruding 3dp past the
+ * track ends and 2dp above/below it. The thumb glass stays low-alpha so
+ * the track colour reads through it; the capsule is defined by its bright
+ * refraction rim, specular highlight and shadow, never by a near-opaque
+ * white fill (that read as a giant pale-green circle on device).
+ * Tap or drag, spring settle ~300ms with squash, haptic on change,
+ * 66x48dp touch target, TalkBack Role.Switch + toggleable state + click.
  */
 @Composable
 fun LiquidGlassSwitch(
@@ -811,99 +820,149 @@ fun LiquidGlassSwitch(
     val scope = rememberCoroutineScope()
     val currentChecked by rememberUpdatedState(checked)
     val currentOnChange by rememberUpdatedState(onCheckedChange)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val fraction = remember { Animatable(if (checked) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
-    var squash by remember { mutableFloatStateOf(0f) }
+    var pressed by remember { mutableStateOf(false) }
+    var dragSquash by remember { mutableFloatStateOf(0f) }
+    val pressSquash by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && !reduceMotion) 0.10f else 0f,
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+        label = "switch_press_squash",
+    )
+    // ~300ms settle with a slight overshoot (reference toggle timing).
+    val settle = spring<Float>(dampingRatio = 0.72f, stiffness = 420f)
 
     LaunchedEffect(checked, dragging) {
         if (!dragging) {
             val target = if (checked) 1f else 0f
-            if (reduceMotion) fraction.snapTo(target)
-            else fraction.animateTo(target, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+            if (reduceMotion) fraction.snapTo(target) else fraction.animateTo(target, settle)
         }
     }
-    val trackColor = if (fraction.value > 0.5f) GlassGreen else Color(0xFF3A3A3C)
+    val trackColor = androidx.compose.ui.graphics.lerp(
+        Color(0xFF3A3A3C), GlassGreen, fraction.value,
+    )
+    val squash = (pressSquash + dragSquash).coerceIn(-0.16f, 0.16f)
     Box(
         modifier = modifier
-            .size(width = 62.dp, height = 40.dp)
+            .size(width = 66.dp, height = 48.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics {
                 role = Role.Switch
-                stateDescription = if (checked) "on" else "off"
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                if (!enabled) disabled()
+                onClick {
+                    if (!enabled) false
+                    else {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        currentOnChange(!currentChecked)
+                        true
+                    }
+                }
             }
             .testTag(testTag)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectTapGestures {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    currentOnChange(!currentChecked)
-                }
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        currentOnChange(!currentChecked)
+                    },
+                )
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, rtl) {
                 if (!enabled) return@pointerInput
+                val travelPx = 18.dp.toPx()
                 detectHorizontalDragGestures(
-                    onDragStart = { dragging = true },
+                    onDragStart = { dragging = true; pressed = true },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        squash = (dragAmount / 60f).coerceIn(-0.18f, 0.18f)
-                        val next = (fraction.value + dragAmount / size.width).coerceIn(0f, 1f)
+                        val signed = if (rtl) -dragAmount else dragAmount
+                        dragSquash = if (reduceMotion) 0f
+                            else (signed / travelPx * 0.12f).coerceIn(-0.14f, 0.14f)
+                        val next = (fraction.value + signed / travelPx).coerceIn(0f, 1f)
                         scope.launch { fraction.snapTo(next) }
                     },
                     onDragEnd = {
                         dragging = false
-                        squash = 0f
+                        pressed = false
+                        dragSquash = 0f
                         val target = fraction.value >= 0.5f
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        if (target != currentChecked) currentOnChange(target)
-                        else scope.launch {
-                            fraction.animateTo(
-                                if (target) 1f else 0f,
-                                spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
-                            )
+                        if (target != currentChecked) {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            currentOnChange(target)
                         }
+                        // LaunchedEffect springs fraction to the settled side.
                     },
                     onDragCancel = {
                         dragging = false
-                        squash = 0f
-                        scope.launch { fraction.animateTo(if (currentChecked) 1f else 0f) }
+                        pressed = false
+                        dragSquash = 0f
                     },
                 )
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        // Track 54x30 centred in the 66x48 target.
         Box(
             Modifier
-                .align(Alignment.CenterStart)
-                .width(56.dp)
-                .height(32.dp)
+                .align(Alignment.Center)
+                .width(54.dp)
+                .height(30.dp)
                 .clip(Capsule())
-                .background(trackColor.copy(alpha = if (enabled) 1f else 0.4f))
+                .background(trackColor)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                        listOf(
+                            Color.White.copy(alpha = 0.20f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.16f),
+                        ),
                     ),
                 ),
         )
-        // Oversized glass thumb.
+        // Glass capsule thumb 42x34: protrudes past the track on every side.
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = (1f + fraction.value * 19f).dp.roundToPx(), y = 0) }
-                .size(width = 38.dp, height = 36.dp)
+                .offset {
+                    val x = 3f + fraction.value * 18f
+                    IntOffset(x = (if (rtl) 24f - x else x).dp.roundToPx(), y = 0)
+                }
+                .align(Alignment.CenterStart)
+                .size(width = 42.dp, height = 34.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
-                    scaleY = 1f - squash * 0.5f
+                    scaleY = 1f - squash * 0.45f
                 }
-                .shadow(8.dp, Capsule())
+                .shadow(6.dp, Capsule())
                 .clip(Capsule())
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.82f else 0.55f),
-                            Color.White.copy(alpha = if (fraction.value > 0.5f) 0.55f else 0.35f),
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.22f),
                         ),
                     ),
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.8f), Capsule()),
-        )
+                .border(1.dp, Color.White.copy(alpha = 0.55f), Capsule()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            // Specular highlight along the top of the glass.
+            Box(
+                Modifier
+                    .padding(top = 4.dp)
+                    .width(24.dp)
+                    .height(7.dp)
+                    .clip(Capsule())
+                    .background(Color.White.copy(alpha = 0.35f)),
+            )
+        }
     }
 }
 

@@ -706,4 +706,25 @@
     <string name="cache_downloads_list">Lagu terunduh</string>
     <string name="ask_done_unlike">Dihapus dari favorit.</string>
     <string name="ask_download_failed">Unduhan gagal. Cek Unduhan di Data &amp; cache untuk coba lagi.</string>
+    <string name="sync_title">Sinkronisasi akun</string>
+    <string name="sync_now">Sinkronkan sekarang</string>
+    <string name="sync_syncing">Menyinkronkan playlist akun…</string>
+    <string name="sync_never">Playlist akun belum pernah disinkronkan.</string>
+    <string name="sync_last">Terakhir sinkron %1$s</string>
+    <string name="sync_result">%1$d playlist · %2$d lagu tersinkron</string>
+    <string name="sync_empty_account">Belum ada playlist di akun ini.</string>
+    <string name="sync_partial_failed">%1$d playlist gagal disinkronkan.</string>
+    <string name="sync_error_login_expired">Sesi kedaluwarsa. Masuk lagi, lalu sinkronkan.</string>
+    <string name="sync_error_offline">Tidak ada koneksi. Cek jaringanmu, lalu coba lagi.</string>
+    <string name="sync_error_rate_limited">Terlalu banyak permintaan. Tunggu sebentar, lalu coba lagi.</string>
+    <string name="sync_error_forbidden">Layanan menolak sinkronisasi ini. Masuk lagi, lalu coba lagi.</string>
+    <string name="sync_error_generic">Sinkronisasi gagal. Coba lagi.</string>
+    <string name="sync_unavailable_not_connected">Sambungkan akun ini dulu, lalu sinkronkan.</string>
+    <string name="sync_unavailable_spotify_token">Token sesi Spotify tidak tersedia. Masuk lagi ke Spotify, lalu sinkronkan.</string>
+    <string name="sync_unavailable_apple_token">Token sesi Apple Music tidak tersedia. Masuk lagi ke Apple Music, lalu sinkronkan.</string>
+    <string name="sync_unavailable_apple_dev_token">Sinkronisasi pustaka Apple Music butuh token developer MusicKit, yang tidak dimiliki Euristic. Impor lewat link playlist saja.</string>
+    <string name="library_empty_sync_body">Sambungkan YouTube Music, Spotify, atau Apple Music untuk menyinkronkan playlist akunmu ke sini, atau impor link playlist.</string>
+    <string name="library_empty_connected">Akunmu sudah terhubung tapi belum ada playlist di sini. Sinkronkan sekarang untuk mengambilnya.</string>
+    <string name="library_import_playlist">Impor playlist</string>
+    <string name="msg_sync_done">%1$s tersinkron: %2$d playlist, %3$d lagu</string>
 </resources>

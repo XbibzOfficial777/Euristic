@@ -75,8 +75,10 @@ import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
 import compose.icons.simpleicons.Youtubemusic
+import com.app.euristic.data.ImportSource
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
+import com.app.euristic.data.SyncStatus
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.woowla.compose.icon.collections.ionicons.Ionicons
@@ -740,8 +742,11 @@ fun LibraryScreen(
     onOpenSongs: (String, List<Song>) -> Unit,
     onSongMenu: (Song) -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    onOpenAccounts: () -> Unit = {},
 ) {
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val syncStates by vm.syncStates.collectAsStateWithLifecycle()
+    val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val history by vm.library.history.collectAsStateWithLifecycle()
@@ -805,6 +810,54 @@ fun LibraryScreen(
                     unfocusedBorderColor = Color.Transparent,
                 ),
             )
+        }
+        // Account auto-sync state (verdict 18:22): connected providers,
+        // last result/error, and Sinkronkan sekarang — visible here, not
+        // only buried in Asal musik.
+        if (connectedSources.isNotEmpty() ||
+            syncStates.values.any {
+                it.status == SyncStatus.ERROR || it.status == SyncStatus.UNAVAILABLE
+            }
+        ) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(16.dp)
+                        .testTag("library_sync_card"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.sync_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    connectedSources.sortedBy { it.ordinal }.forEach { source ->
+                        Text(
+                            stringResource(
+                                when (source) {
+                                    ImportSource.YOUTUBE -> R.string.source_youtube
+                                    ImportSource.SPOTIFY -> R.string.source_spotify
+                                    ImportSource.APPLE -> R.string.source_apple
+                                    ImportSource.UNKNOWN -> R.string.sync_title
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        ProviderSyncRow(
+                            state = syncStates[source],
+                            connected = true,
+                            testTagPrefix = "library_" + source.name.lowercase(),
+                            onSyncNow = {
+                                vm.syncAccount(source, force = true, manual = true)
+                            },
+                        )
+                    }
+                    Button(
+                        onClick = { vm.syncAllAccounts(force = true, manual = true) },
+                        modifier = Modifier.testTag("library_sync_all"),
+                    ) { Text(stringResource(R.string.sync_now)) }
+                }
+            }
         }
         item {
             Column {
@@ -909,7 +962,39 @@ fun LibraryScreen(
             filter.isBlank() || it.name.contains(filter, ignoreCase = true)
         }
         if (visiblePlaylists.isEmpty()) {
-            item { EmptyState(stringResource(R.string.library_playlists), stringResource(R.string.library_empty)) }
+            item {
+                // Empty Pustaka must explain itself and offer the two ways
+                // playlists arrive: account sync or link import (18:22).
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                        .testTag("library_empty_state"),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    EmptyState(
+                        stringResource(R.string.library_playlists),
+                        stringResource(
+                            if (connectedSources.isNotEmpty()) {
+                                R.string.library_empty_connected
+                            } else {
+                                R.string.library_empty_sync_body
+                            },
+                        ),
+                    )
+                    if (connectedSources.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                vm.syncAllAccounts(force = true, manual = true)
+                            },
+                            modifier = Modifier.testTag("library_empty_sync"),
+                        ) { Text(stringResource(R.string.sync_now)) }
+                    }
+                    TextButton(
+                        onClick = onOpenAccounts,
+                        modifier = Modifier.testTag("library_empty_import"),
+                    ) { Text(stringResource(R.string.library_import_playlist)) }
+                }
+            }
         }
         items(visiblePlaylists, key = { it.id }) { playlist ->
             Row(
