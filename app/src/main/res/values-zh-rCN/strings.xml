@@ -96,7 +96,7 @@
     <string name="settings_cache">缓存管理</string>
     <string name="settings_accounts">账号与导入</string>
     <string name="settings_backup">备份与恢复</string>
-    <string name="settings_about">关于 Euristic</string>
+    <string name="settings_about">Euristic 信息</string>
     <string name="settings_licenses">开源许可证</string>
     <string name="cache_audio">音频缓存</string>
     <string name="cache_images">封面缓存</string>

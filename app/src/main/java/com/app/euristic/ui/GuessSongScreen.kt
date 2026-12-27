@@ -492,7 +492,7 @@ fun GuessSongScreen(
                                 disabledContainerColor = container,
                                 disabledContentColor = content,
                             ),
-                            shape = RoundedRectangle(20.dp),
+                            shape = RoundedRectangle(16.dp),
                             modifier = Modifier.fillMaxWidth()
                                 .semantics {
                                     contentDescription = choice.title + " · " + choice.artist

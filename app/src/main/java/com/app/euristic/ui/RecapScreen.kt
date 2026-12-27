@@ -224,7 +224,7 @@ fun RecapScreen(
                                     periodName = value.name
                                     offset = 0
                                 },
-                                label = { Text(stringResource(labelRes)) },
+                                label = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
                                 shape = Capsule(),
                                 modifier = Modifier
                                     .testTag("recap_period_${value.name.lowercase()}"),
@@ -565,7 +565,7 @@ private fun RecapHero(
         label = "recapMinutes",
     )
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(30.dp))
+        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
             .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
             .padding(22.dp)
             .testTag("recap_hero"),

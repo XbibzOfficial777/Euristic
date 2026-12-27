@@ -122,7 +122,7 @@ fun HomeScreen(
             start = 16.dp, end = 16.dp, top = 16.dp,
             bottom = bottomPadding.calculateBottomPadding() + 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Column {
@@ -163,7 +163,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(R.string.tab_home),
-                    style = MaterialTheme.typography.displayMedium,
+                    style = MaterialTheme.typography.headlineLarge,
                 )
                 Text(
                     stringResource(R.string.home_greeting),
@@ -271,7 +271,7 @@ private fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Uni
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedRectangle(26.dp))
+            .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }
             .padding(18.dp)
@@ -356,7 +356,7 @@ private fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () -> 
             }
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedRectangle(20.dp))
+                    .clip(RoundedRectangle(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -412,7 +412,7 @@ fun SongCard(song: Song, isCurrent: Boolean = false, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .width(148.dp)
-            .clip(RoundedRectangle(20.dp))
+            .clip(RoundedRectangle(16.dp))
             .clickable { onClick() }
             .padding(6.dp)
             .testTag("song_card_${song.id}"),
@@ -584,26 +584,34 @@ fun LibraryScreen(
                 placeholder = { Text(stringResource(R.string.filter_hint)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(percent = 50),
             )
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
                 LibraryEntry(Ionicons.Outline.Heart, stringResource(R.string.library_favorites), favorites.size) {
                     onOpenSongs("favorites", favorites)
                 }
+                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.Download, stringResource(R.string.library_downloads), downloads.size) {
                     onOpenSongs("downloads", downloads)
                 }
+                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
                     onOpenSongs("local", local)
                 }
+                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_history), history.size) {
                     onOpenSongs("history", recent)
                 }
+                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.Flame, stringResource(R.string.library_most_played), mostPlayed.size) {
                     onOpenSongs("most", mostPlayed)
                 }
+                SettingsDivider()
                 LibraryEntry(Ionicons.Outline.Albums, stringResource(R.string.library_smart), mostPlayed.size + recent.size) {
                     onOpenSongs("smart", (mostPlayed + recent).distinctBy { it.id })
                 }
@@ -620,7 +628,7 @@ fun LibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedRectangle(20.dp))
+                    .clip(RoundedRectangle(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable { onOpenPlaylist(playlist) }
                     .padding(12.dp)
@@ -685,13 +693,11 @@ private fun LibraryEntry(icon: ImageVector, title: String, count: Int, onClick: 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedRectangle(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         Text(

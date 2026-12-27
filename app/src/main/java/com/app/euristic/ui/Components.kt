@@ -172,7 +172,7 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
-        else if (dark) Color(0xFF2A2E35).copy(alpha = 0.72f)
+        else if (dark) Color(0xFF1C1C1E).copy(alpha = 0.66f)
         else Color(0xFFF4F6F8).copy(alpha = 0.78f)
     val density = LocalDensity.current
     val blurPx = with(density) { 14.dp.toPx() }
@@ -352,8 +352,8 @@ fun LiquidGlassNavbar(
     var dragNearest by remember { mutableIntStateOf(selectedIndex) }
     var squash by remember { mutableFloatStateOf(0f) }
     val fontScale = density.fontScale
-    val barHeight = if (fontScale > 1.3f) 76.dp else 66.dp
-    val lensHeight = barHeight + 22.dp
+    val barHeight = if (fontScale > 1.3f) 72.dp else 62.dp
+    val lensHeight = barHeight + 14.dp
 
     // Follow the pager (swipe/tap animation) unless the finger owns the lens.
     // snapshotFlow reads the frequently-changing offset outside composition;
@@ -429,7 +429,7 @@ fun LiquidGlassNavbar(
                 // page behind the bar, so an on-top lens is an opaque blob that
                 // swallows the selected tab. Under the tabs, the magnified
                 // icon + label stay fully visible inside the lens.
-                val lensWidth = itemWidth * 1.22f
+                val lensWidth = itemWidth * 1.04f
                 val visualIndex = if (rtl) (tabs.size - 1) - lens.value else lens.value
                 val centerX = itemWidth * (visualIndex + 0.5f)
                 Box(
@@ -484,8 +484,8 @@ fun LiquidGlassNavbar(
                                 label,
                                 color = if (active) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 14.sp,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false,
@@ -517,7 +517,7 @@ fun LiquidGlassNavbar(
  *  otherwise the bundled Material Icons Rounded glyph. */
 @Composable
 private fun NavIcon(tab: Tab, active: Boolean) {
-    NavGlyphOrIcon(tab.icon, tab.symbolGlyph, stringResource(tab.labelRes), active, sizeDp = 26)
+    NavGlyphOrIcon(tab.icon, tab.symbolGlyph, stringResource(tab.labelRes), active, sizeDp = 24)
 }
 
 @Composable
@@ -677,7 +677,7 @@ fun MiniPlayer(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song, Modifier.size(46.dp), corner = 14)
+            Artwork(song, Modifier.size(44.dp), corner = 10)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -770,7 +770,7 @@ fun DynamicIslandPill(
             )
             .clip(Capsule())
             .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag("dynamic_island"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

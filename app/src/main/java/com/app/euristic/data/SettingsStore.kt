@@ -52,8 +52,8 @@ enum class DataSaverMode { AUTO, ON, OFF }
 enum class AudioQualityPref { AUTO, LOW, MEDIUM, HIGH }
 
 data class EuristicSettings(
-    val dynamicColor: Boolean = true,
-    val darkTheme: Boolean? = null,
+    val dynamicColor: Boolean = false,
+    val darkTheme: Boolean? = true,
     val dataSaver: DataSaverMode = DataSaverMode.AUTO,
     val audioQuality: AudioQualityPref = AudioQualityPref.AUTO,
     val downloadWifiOnly: Boolean = true,
@@ -191,6 +191,7 @@ class SettingsStore(private val context: Context) {
         val dynamicIsland = booleanPreferencesKey("dynamic_island")
         val videoEnabled = booleanPreferencesKey("video_enabled")
         val shareVolume = booleanPreferencesKey("share_volume")
+        val uiParityV11 = booleanPreferencesKey("ui_parity_v11")
     }
 
     val settings: Flow<EuristicSettings> = context.dataStore.data
@@ -206,8 +207,13 @@ class SettingsStore(private val context: Context) {
         }
 
     private fun Preferences.toSettings(): EuristicSettings = EuristicSettings(
-        dynamicColor = this[Keys.dynamicColor] ?: true,
-        darkTheme = when (this[Keys.darkTheme]) { "dark" -> true; "light" -> false; else -> null },
+        // v1.1.0 UI parity migration: the reference look is dark maroon
+        // with no dynamic color. Existing v1.0.0 installs get it once;
+        // afterwards the user's own theme choices are respected.
+        dynamicColor = if (this[Keys.uiParityV11] == true) this[Keys.dynamicColor] ?: false else false,
+        darkTheme = if (this[Keys.uiParityV11] == true) {
+            when (this[Keys.darkTheme]) { "dark" -> true; "light" -> false; else -> null }
+        } else true,
         dataSaver = runCatching { DataSaverMode.valueOf(this[Keys.dataSaver] ?: "AUTO") }.getOrDefault(DataSaverMode.AUTO),
         audioQuality = runCatching { AudioQualityPref.valueOf(this[Keys.audioQuality] ?: "AUTO") }.getOrDefault(AudioQualityPref.AUTO),
         downloadWifiOnly = this[Keys.downloadWifiOnly] ?: true,
@@ -262,6 +268,7 @@ class SettingsStore(private val context: Context) {
             val latest = settings.first()
             val next = transform(latest)
             context.dataStore.edit { p ->
+                p[Keys.uiParityV11] = true
                 p[Keys.dynamicColor] = next.dynamicColor
                 p[Keys.darkTheme] = when (next.darkTheme) { true -> "dark"; false -> "light"; null -> "system" }
                 p[Keys.dataSaver] = next.dataSaver.name

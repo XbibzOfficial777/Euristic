@@ -51,6 +51,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -406,7 +408,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(background)) {
+    // v1.1.0 UI parity: near-black background with a dark maroon wash
+    // across the top, matching the reference look in dark mode. Light
+    // mode keeps a flat grouped-gray background.
+    val maroonWash = if (background.luminanceIsDark()) {
+        Brush.verticalGradient(
+            0f to Color(0xFF2B0D11),
+            0.32f to Color(0xFF160709),
+            0.62f to background,
+            1f to background,
+        )
+    } else {
+        Brush.verticalGradient(listOf(background, background))
+    }
+    Box(Modifier.fillMaxSize().background(maroonWash)) {
         // Recorded content layer: everything the glass refracts.
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             when (val currentRoute = route) {
@@ -577,7 +592,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 isPlaying = playerState.isPlaying,
                 onOpen = { if (current != null) showNowPlaying = true },
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp),
+                    .statusBarsPadding().padding(top = 54.dp, start = 48.dp, end = 48.dp),
             )
         }
 

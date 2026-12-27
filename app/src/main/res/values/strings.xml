@@ -97,7 +97,7 @@
     <string name="settings_cache">Cache management</string>
     <string name="settings_accounts">Accounts &amp; import</string>
     <string name="settings_backup">Backup &amp; restore</string>
-    <string name="settings_about">About Euristic</string>
+    <string name="settings_about">Euristic info</string>
     <string name="settings_licenses">Open-source licenses</string>
     <string name="cache_audio">Audio cache</string>
     <string name="cache_images">Artwork cache</string>

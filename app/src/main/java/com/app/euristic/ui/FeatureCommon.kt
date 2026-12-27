@@ -164,7 +164,7 @@ internal fun ChoiceChips(
             FilterChip(
                 selected = selected == value,
                 onClick = { onSelect(value) },
-                label = { Text(label) },
+                label = { Text(label, maxLines = 1, softWrap = false) },
                 modifier = Modifier.testTag(testTagPrefix + "_" + value),
             )
         }

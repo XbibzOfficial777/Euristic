@@ -386,13 +386,26 @@ run_locale() {
     record "settings:$locale" WARN "settings_screen not confirmed after search"
   fi
   shot "${tag}_30_settings"
-  swipe_rel 0.5 0.8 0.5 0.35 500
+  # v1.1.0 grouped settings index: open Playback detail, verify switches,
+  # back to index, open General for the language row.
+  if tap_match 'settings_index_playback|Pemutaran|Playback|播放'; then
+    record "settings-playback:$locale" PASS "opened playback detail from index"
+  else
+    record "settings-playback:$locale" WARN "playback index row not found"
+  fi
+  sleep 1
   shot "${tag}_31_settings_scrolled"
-  # Language row (settings_language + language_* options) sits far down
-  # the settings LazyColumn: scroll until it is actually on screen.
-  # notap: tapping would change the app language mid-run.
-  fixture_screen "${tag}_32_language" "language" \
-    'settings_language|Bahasa Indonesia|Ikuti sistem|Follow system|跟随系统' 8 notap
+  tap_match 'settings_back' || adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
+  if tap_match 'settings_index_general|Umum|General|通用'; then
+    record "settings-general:$locale" PASS "opened general detail from index"
+  else
+    record "settings-general:$locale" WARN "general index row not found"
+  fi
+  sleep 1
+  shot "${tag}_32_language"
+  tap_match 'settings_back' || adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
   fixture_screen "${tag}_35_accounts_import" "import" \
@@ -437,8 +450,19 @@ run_locale() {
   # Liquid-glass switches: no "glass" text exists in settings; the
   # LiquidGlassSwitch rows carry switch_* testTags. Scroll + notap so a
   # switch is verified rendered, never toggled.
-  fixture_screen "${tag}_39_liquid_glass_switch" "settings" \
-    'switch_wifi_only|switch_video|switch_dynamic_color|switch_dynamic_island' 4 notap
+  # Switches live in Playback detail now.
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/settings" -n "$ACTIVITY" >/dev/null 2>&1 || true
+  sleep 2
+  tap_match 'settings_index_playback|Pemutaran|Playback|播放' || true
+  sleep 1
+  shot "${tag}_39_liquid_glass_switch"
+  switch_dump="$(dump_ui "${tag}_39_liquid_glass_switch")"
+  if grep -qE 'switch_wifi_only|switch_video' "$switch_dump" 2>/dev/null; then
+    record "screen:${tag}_39_liquid_glass_switch" PASS "liquid glass switches visible in playback detail"
+  else
+    record "screen:${tag}_39_liquid_glass_switch" WARN "switches not confirmed in playback detail"
+  fi
 
   # Light/dark for navbar + settings (lyrics dark/light below).
   set_dark yes; launch_app; shot "${tag}_40_navbar_settings_dark"

@@ -96,7 +96,7 @@
     <string name="settings_cache">Manajemen cache</string>
     <string name="settings_accounts">Akun &amp; impor</string>
     <string name="settings_backup">Cadangan &amp; pulihkan</string>
-    <string name="settings_about">Tentang Euristic</string>
+    <string name="settings_about">Info Euristic</string>
     <string name="settings_licenses">Lisensi sumber terbuka</string>
     <string name="cache_audio">Cache audio</string>
     <string name="cache_images">Cache gambar</string>

@@ -134,7 +134,7 @@ internal fun StatCard(testTag: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedRectangle(26.dp))
+            .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(18.dp)
             .testTag(testTag),
@@ -292,12 +292,11 @@ fun YouScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "header") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.you_title),
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
                 GlassIconButton(
                     Icons.AutoMirrored.Rounded.Help,
                     stringResource(R.string.you_help), "you_help",
@@ -313,10 +312,8 @@ fun YouScreen(
         item(key = "profile") {
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedRectangle(28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable { editingProfile = true }
-                    .padding(18.dp)
+                    .padding(vertical = 6.dp)
                     .semantics {
                         contentDescription = displayName
                     }
@@ -357,7 +354,7 @@ fun YouScreen(
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        displayName, style = MaterialTheme.typography.titleLarge,
+                        displayName, style = MaterialTheme.typography.headlineLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("you_name"),
                     )
@@ -368,16 +365,7 @@ fun YouScreen(
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("you_handle"),
                     )
-                    Text(
-                        stringResource(R.string.you_profile_tap_edit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
-                Icon(
-                    Icons.Rounded.Edit, contentDescription = stringResource(R.string.you_edit_profile),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
@@ -645,7 +633,7 @@ fun YouScreen(
 
         item(key = "recap") {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(28.dp))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
                     .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
                     .padding(20.dp)
                     .testTag("you_recap"),
@@ -715,7 +703,7 @@ fun YouScreen(
             SettingsSectionTitle(stringResource(R.string.stats_title), "section_stats")
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedRectangle(22.dp))
+                    .clip(RoundedRectangle(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(16.dp)
                     .testTag("you_stats"),
@@ -876,32 +864,48 @@ private fun BlendCard(
     val link = remember(likedIds, profileName) { BlendPayload.encodeLink(likedIds, profileName) }
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(18.dp)
-            .testTag("you_blend"),
+        Modifier.fillMaxWidth().testTag("you_blend"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(Capsule())
-                .background(Brush.horizontalGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 18.dp, vertical = 12.dp)
-                .testTag("you_blend_pill"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.Groups, contentDescription = null, tint = Color.White)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                stringResource(R.string.you_blend_title),
-                style = MaterialTheme.typography.titleLarge, color = Color.White,
-                fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f),
-            )
-            Icon(
-                Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.weight(1f)
+                    .clip(Capsule())
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                    .testTag("you_blend_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.you_blend_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, softWrap = false,
+                )
+            }
+            Row(
+                Modifier.weight(1.25f)
+                    .clip(Capsule())
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpenListenTogether() }
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                    .testTag("you_listen_together_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.settings_listen_together),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, softWrap = false,
+                )
+            }
         }
+        if (expanded) {
         Text(
             stringResource(R.string.you_blend_body),
             style = MaterialTheme.typography.bodyMedium,
@@ -920,7 +924,6 @@ private fun BlendCard(
                 modifier = Modifier.testTag("you_blend_empty"),
             )
         }
-        if (expanded) {
             if (favorites.isNotEmpty()) {
                 Text(
                     code,

@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,10 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,6 +65,10 @@ import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
+import compose.icons.SimpleIcons
+import compose.icons.simpleicons.Applemusic
+import compose.icons.simpleicons.Spotify
+import compose.icons.simpleicons.Youtubemusic
 import compose.icons.lucideicons.Activity
 import compose.icons.lucideicons.Database
 import compose.icons.lucideicons.Download
@@ -95,9 +105,9 @@ fun applyLanguageTag(tag: String) {
 fun SettingsSectionTitle(text: String, testTag: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 10.dp, bottom = 6.dp).testTag(testTag),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp).testTag(testTag),
     )
 }
 
@@ -111,10 +121,10 @@ fun SettingsRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(20.dp))
+            .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }
-            .padding(16.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -143,9 +153,9 @@ fun SettingsSwitchRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(20.dp))
+            .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SquircleIcon(icon)
@@ -166,24 +176,34 @@ fun SettingsSwitchRow(
 @Composable
 fun SquircleIcon(icon: ImageVector) {
     Box(
-        Modifier.size(38.dp).clip(RoundedRectangle(11.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+        Modifier.size(36.dp).clip(RoundedRectangle(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceBright),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             icon, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
 
-/** Music-source row: avatar/account name when connected, connect chip otherwise. */
+@Composable
+fun SettingsDivider() {
+    Box(
+        Modifier.fillMaxWidth().padding(start = 70.dp, end = 16.dp).height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+/** Music-source row: brand circle, account name, avatar + chevron or connect pill. */
 @Composable
 fun SourceRow(
     title: String,
     subtitle: String,
     testTag: String,
+    brandIcon: ImageVector = LucideIcons.Music,
+    brandColor: Color = Color(0xFF3A3A3C),
     avatarUrl: String = "",
     accountName: String = "",
     showConnect: Boolean = false,
@@ -191,22 +211,17 @@ fun SourceRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }
-            .padding(16.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (avatarUrl.isNotBlank()) {
-            coil3.compose.AsyncImage(
-                model = avatarUrl,
-                contentDescription = accountName.ifBlank { title },
-                modifier = Modifier.size(42.dp).clip(CircleShape),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            )
-        } else {
-            SquircleIcon(LucideIcons.Music)
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(brandColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(brandIcon, contentDescription = null, tint = Color.White,
+                modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -218,13 +233,23 @@ fun SourceRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        if (avatarUrl.isNotBlank()) {
+            coil3.compose.AsyncImage(
+                model = avatarUrl,
+                contentDescription = accountName.ifBlank { title },
+                modifier = Modifier.size(34.dp).clip(CircleShape),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         if (showConnect && accountName.isBlank()) {
-            Surface(shape = Capsule(), color = MaterialTheme.colorScheme.primary) {
+            Surface(shape = Capsule(), color = Color.White) {
                 Text(
                     stringResource(R.string.source_connect),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = Color.Black,
+                    maxLines = 1, softWrap = false,
                 )
             }
         } else {
@@ -245,6 +270,9 @@ fun SettingsScreen(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // v1.1.0 UI parity: settings opens on the grouped index list (like the
+    // reference); each row opens its detail section. Null = index.
+    var section by rememberSaveable { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -280,17 +308,65 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
+            Box(Modifier.fillMaxWidth().height(56.dp)) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable { if (section != null) section = null else onBack() }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.back))
+                        contentDescription = stringResource(R.string.back),
+                        modifier = Modifier.size(22.dp))
                 }
-                Text(stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    when (section) {
+                        "playback" -> stringResource(R.string.sec_playback)
+                        "lyrics" -> stringResource(R.string.sec_lyrics)
+                        "appearance" -> stringResource(R.string.sec_appearance)
+                        "island" -> stringResource(R.string.sec_island_widget)
+                        "performance" -> stringResource(R.string.sec_performance)
+                        "general" -> stringResource(R.string.sec_general)
+                        "data" -> stringResource(R.string.sec_data_short)
+                        else -> stringResource(R.string.settings_title)
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.align(Alignment.Center),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (section == null) {
+            item {
+                SettingsIndexGroup(
+                    listOf(
+                        SettingsIndexEntry(LucideIcons.Play, R.string.sec_playback, "settings_index_playback") { section = "playback" },
+                        SettingsIndexEntry(LucideIcons.Music, R.string.sec_lyrics, "settings_index_lyrics") { section = "lyrics" },
+                    ),
+                )
+            }
+            item {
+                SettingsIndexGroup(
+                    listOf(
+                        SettingsIndexEntry(LucideIcons.Palette, R.string.sec_appearance, "settings_index_appearance") { section = "appearance" },
+                        SettingsIndexEntry(LucideIcons.Sparkles, R.string.sec_island_widget, "settings_index_island") { section = "island" },
+                        SettingsIndexEntry(LucideIcons.Gauge, R.string.sec_performance, "settings_index_performance") { section = "performance" },
+                    ),
+                )
+            }
+            item {
+                SettingsIndexGroup(
+                    listOf(
+                        SettingsIndexEntry(LucideIcons.Settings, R.string.sec_general, "settings_index_general") { section = "general" },
+                        SettingsIndexEntry(LucideIcons.Database, R.string.sec_data_short, "settings_index_data") { section = "data" },
+                    ),
+                )
             }
         }
 
         // ---- Playback ----
+        if (section == "playback") {
         item { SettingsSectionTitle(stringResource(R.string.sec_playback), "section_playback") }
         item {
             SettingsRow(
@@ -333,7 +409,7 @@ fun SettingsScreen(
         }
         item {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -378,7 +454,9 @@ fun SettingsScreen(
             ) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
         }
 
+        }
         // ---- Lyrics ----
+        if (section == "lyrics") {
         item { SettingsSectionTitle(stringResource(R.string.sec_lyrics), "section_lyrics") }
         item {
             SettingsRow(
@@ -393,7 +471,9 @@ fun SettingsScreen(
             ) { onNavigate(SettingsEntry.JAPANESE) }
         }
 
+        }
         // ---- Appearance ----
+        if (section == "appearance") {
         item { SettingsSectionTitle(stringResource(R.string.sec_appearance), "section_appearance") }
         item {
             ChoiceRow(
@@ -449,7 +529,9 @@ fun SettingsScreen(
             ) { v -> vm.updateSettings { it.copy(streakAnimation = v) } }
         }
 
+        }
         // ---- Dynamic Island & widget ----
+        if (section == "island") {
         item { SettingsSectionTitle(stringResource(R.string.sec_island_widget), "section_island") }
         item {
             SettingsSwitchRow(
@@ -465,7 +547,9 @@ fun SettingsScreen(
             ) { /* Widget is added from the launcher; row explains where. */ }
         }
 
+        }
         // ---- Performance ----
+        if (section == "performance") {
         item { SettingsSectionTitle(stringResource(R.string.sec_performance), "section_performance") }
         item {
             SettingsRow(
@@ -480,7 +564,9 @@ fun SettingsScreen(
             }
         }
 
+        }
         // ---- General ----
+        if (section == "general") {
         item { SettingsSectionTitle(stringResource(R.string.sec_general), "section_general") }
         item {
             ChoiceRow(
@@ -505,7 +591,9 @@ fun SettingsScreen(
             ) { onNavigate(SettingsEntry.QR) }
         }
 
+        }
         // ---- Data & cache ----
+        if (section == "data") {
         item { SettingsSectionTitle(stringResource(R.string.sec_data), "section_data") }
         item {
             SettingsRow(
@@ -515,7 +603,7 @@ fun SettingsScreen(
         }
         item {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp)
                     .testTag("settings_backup"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -545,40 +633,52 @@ fun SettingsScreen(
             }
         }
 
+        }
         // ---- Music sources ----
+        if (section == null) {
         item { SettingsSectionTitle(stringResource(R.string.sec_sources), "section_sources") }
         item {
             val ytmName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
             val ytmAvatar = remember { vm.secureStore.get("ytm_cookie_avatar").orEmpty() }
             val spotifyName = remember { vm.secureStore.get("spotify_cookie_name").orEmpty() }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
                 SourceRow(
                     title = stringResource(R.string.source_youtube),
                     subtitle = stringResource(R.string.source_youtube_body),
                     testTag = "source_youtube",
+                    brandIcon = SimpleIcons.Youtubemusic, brandColor = Color(0xFFFF0000),
                     avatarUrl = ytmAvatar,
                     accountName = ytmName,
                 ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                SettingsDivider()
                 SourceRow(
                     title = stringResource(R.string.source_spotify),
                     subtitle = stringResource(R.string.source_spotify_subtitle),
                     testTag = "source_spotify",
+                    brandIcon = SimpleIcons.Spotify, brandColor = Color(0xFF1DB954),
                     accountName = spotifyName,
                     showConnect = true,
                 ) { onNavigate(SettingsEntry.ACCOUNTS) }
+                SettingsDivider()
                 SourceRow(
                     title = stringResource(R.string.source_apple),
                     subtitle = stringResource(R.string.source_apple_subtitle),
                     testTag = "source_apple",
+                    brandIcon = SimpleIcons.Applemusic, brandColor = Color(0xFFFA243C),
                     showConnect = true,
                 ) { onNavigate(SettingsEntry.ACCOUNTS) }
             }
         }
 
         // ---- Info ----
-        item { SettingsSectionTitle(stringResource(R.string.sec_info), "section_info") }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
                 SettingsRow(
                     LucideIcons.Info, stringResource(R.string.settings_about),
                     stringResource(R.string.about_version, BuildConfig.VERSION_NAME), "settings_about",
@@ -589,9 +689,58 @@ fun SettingsScreen(
                 ) { onNavigate(SettingsEntry.LICENSES) }
             }
         }
+        }
     }
 }
 
+
+private data class SettingsIndexEntry(
+    val icon: ImageVector,
+    val titleRes: Int,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
+/** Grouped settings list card: rows with inset dividers, reference style. */
+@Composable
+private fun SettingsIndexGroup(entries: List<SettingsIndexEntry>) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        entries.forEachIndexed { index, entry ->
+            if (index > 0) {
+                Box(
+                    Modifier.fillMaxWidth().padding(start = 64.dp, end = 16.dp)
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { entry.onClick() }
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                    .testTag(entry.testTag),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SquircleIcon(entry.icon)
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    stringResource(entry.titleRes),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    Icons.Rounded.ChevronRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(
     title: String,
@@ -602,13 +751,16 @@ private fun <T> ChoiceRow(
     onSelect: (T) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp)
             .testTag(testTag),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             options.forEach { (value, labelRes) ->
                 FilterChip(
                     selected = value == selected,
@@ -620,6 +772,7 @@ private fun <T> ChoiceRow(
                                 labelRes != null -> stringResource(labelRes)
                                 else -> value.toString()
                             },
+                            maxLines = 1, softWrap = false,
                         )
                     },
                     shape = Capsule(),
