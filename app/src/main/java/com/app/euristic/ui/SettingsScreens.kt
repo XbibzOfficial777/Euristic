@@ -368,13 +368,77 @@ fun SettingsScreen(
                         "diagnostics" -> stringResource(R.string.sec_diagnostics)
                         else -> stringResource(R.string.settings_title)
                     },
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.Center),
+                    style = if (section == null) {
+                        MaterialTheme.typography.displayMedium
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    modifier = if (section == null) {
+                        Modifier.align(Alignment.CenterStart).padding(start = 56.dp)
+                    } else {
+                        Modifier.align(Alignment.Center)
+                    },
                     maxLines = 1,
                 )
             }
         }
         if (section == null) {
+            item {
+                var settingsQuery by rememberSaveable { mutableStateOf("") }
+                val sectionNames = listOf(
+                    "playback" to stringResource(R.string.sec_playback),
+                    "lyrics" to stringResource(R.string.sec_lyrics),
+                    "appearance" to stringResource(R.string.sec_appearance),
+                    "island" to stringResource(R.string.sec_island_widget),
+                    "performance" to stringResource(R.string.sec_performance),
+                    "general" to stringResource(R.string.sec_general),
+                    "data" to stringResource(R.string.sec_data_short),
+                    "diagnostics" to stringResource(R.string.sec_diagnostics),
+                )
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("settings_search"),
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.settings_search_hint),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Search, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp))
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(percent = 50),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                    )
+                    if (settingsQuery.isNotBlank()) {
+                        sectionNames.filter { it.second.contains(settingsQuery, ignoreCase = true) }
+                            .forEach { (key, label) ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { section = key }
+                                        .padding(horizontal = 8.dp, vertical = 12.dp)
+                                        .testTag("settings_search_$key"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(label, Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyLarge)
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                    }
+                }
+            }
             item { SettingsSectionTitle(stringResource(R.string.sec_account_euristic), "section_account") }
             item {
                 val accountName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
