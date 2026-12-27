@@ -4,9 +4,11 @@ All notable changes to Euristic are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
-> Status honesty: entries below describe the intended 1.0.0 scope.
-> Nothing is claimed tested until a green GitHub Actions CI + KVM run ID
-> is recorded in [docs/QA.md](docs/QA.md). Run IDs are currently **TBD**.
+> Verified on commit f143f70: CI run 52033489789 and KVM run
+> 52033489704 (API 35: 285 PASS / 4 WARN / 0 FAIL; API 29: 82 PASS /
+> 3 WARN / 0 FAIL). See [docs/QA.md](docs/QA.md) for evidence and the
+> honest manual-test limits (real account login, Android Auto head
+> unit, lockscreen, physical device).
 
 ## [Unreleased]
 
@@ -17,7 +19,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Documentation: README in English, Bahasa Indonesia and Simplified
   Chinese; library mapping, references, QA checklist and release guide.
 
-## [1.0.0] - TBD
+## [1.0.0] - 2026-12-27
 
 First public release of Euristic, an original music app written from
 scratch (package `com.app.euristic`). Metrolist and other projects in
