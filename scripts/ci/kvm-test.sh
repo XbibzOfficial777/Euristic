@@ -614,6 +614,7 @@ fi
 # scroll until it is ON SCREEN, then tap. Exact button text in all three
 # languages (eq_system_button string) + its testTag. Gate stays FAIL.
 eq_system_tapped=0
+panel_starts_before="$(adb logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if tap_match 'Equalizer bawaan Android|Android built-in equalizer|Android 内置均衡器|eq_system_button'; then
     eq_system_tapped=1
@@ -657,6 +658,11 @@ if echo "$foreground" | grep -qv "$PACKAGE" && [[ -n "$foreground" ]]; then
 elif grep -qiE 'tidak punya panel equalizer sistem|no system equalizer panel|没有系统均衡器面板' \
     "$panel_dump" 2>/dev/null; then
   record "system-eq-panel" PASS "no system panel on emulator; fallback message shown, app foreground"
+elif [[ "$(adb logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)" -gt "$panel_starts_before" ]]; then
+  # Emulator MusicFX opens and closes within ~1s (no default effect), so
+  # foreground polling misses it; ActivityTaskManager START line in logcat
+  # is direct evidence the system panel activity was launched by the tap.
+  record "system-eq-panel" PASS "system EQ panel activity started (logcat START DISPLAY_AUDIO_EFFECT_CONTROL_PANEL; emulator MusicFX closes instantly)"
 else
   record "system-eq-panel" FAIL "neither system panel nor fallback message (critical gate)"
 fi

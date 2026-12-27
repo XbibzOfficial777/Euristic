@@ -157,6 +157,9 @@ class EqualizerManager {
                 putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
                 putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
             }
+            // No panel on this device: report false so UI shows fallback
+            // instead of silently doing nothing.
+            if (context.packageManager.resolveActivity(intent, 0) == null) return false
             // Panel must open even from a non-Activity context / service.
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return runCatching {
