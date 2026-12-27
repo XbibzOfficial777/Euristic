@@ -15,6 +15,7 @@ import com.app.euristic.data.toOrigin
 import com.app.euristic.data.SettingsStore
 import com.app.euristic.data.Song
 import com.app.euristic.eq.EqState
+import com.app.euristic.eq.applyState
 import com.app.euristic.eq.EqualizerManager
 import com.app.euristic.lyrics.LyricsRepository
 import com.app.euristic.lyrics.LyricsResult

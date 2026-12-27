@@ -294,7 +294,7 @@ object CacheManager {
             val resources = cache.keys.map { key ->
                 val spans = cache.getCachedSpans(key)
                 val bytes = spans.sumOf { it.length }
-                val lastAccess = spans.maxOfOrNull { it.lastAccessTimestamp } ?: 0L
+                val lastAccess = spans.maxOfOrNull { it.lastTouchTimestamp } ?: 0L
                 Triple(key, bytes, lastAccess)
             }.sortedBy { it.third }
             var freed = 0L

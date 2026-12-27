@@ -113,7 +113,7 @@ fun JapaneseLyricsScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 context, asset,
                                 wifiOnly = settings.cacheWifiOnly,
                                 dataSaver = settings.dataSaver,
-                            ) { value -> progress = value }
+                            , onProgress = { value -> progress = value })
                             progress = null
                             dictionaryReady = JapaneseLyrics.dictionaryReady(context)
                             status = if (outcome.isSuccess && dictionaryReady) {
