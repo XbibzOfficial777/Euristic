@@ -99,7 +99,14 @@ Timing acuan terukur video: tab 200–300ms, mini-player expand 200–300ms, pla
 - [ ] Android Auto, widget, Dynamic Island, lockscreen lirik, Dengar Bersama/Titik Temu (batas server jujur), Tebak Lagu, Kilas Balik, streak, poster editor, share kartu/video/poster/link, backup/restore, Tanya Euristic aksi nyata.
 - [ ] README en default + id + zh-CN, logo di atas, cross-link.
 
-## J. Audit + optimasi lanjutan (dari docs/AUDIT-OPTIMASI.md, belum dikerjakan)
+## J. Model AI kecil + optimasi UI/UX (permintaan 2026-12-27 17:08: "unduh model ai yang kecil aja, dan pastikan optimasi ui ux nya, ini ui ux nya masih berat")
+- [ ] Tanya Euristic pakai model AI KECIL yang diunduh on-demand (bukan model besar dibundel): target sekelas intent model beberapa MB, unduh sekali saat pertama dipakai/dari Pengaturan, tampil ukuran + progres, tersimpan di cache management dan bisa dihapus, jalan offline setelah unduh, fallback rule-based ringan sebelum model ada. Intent Indonesia akurat (halo/kamu siapa/lagu apa ini/putar lagu/statistik/dll), tidak memblokir UI, inferensi di background thread.
+- [ ] Model berat lain (MODNet/Real-ESRGAN/IPADIC/font) tetap on-demand kecil-kecil, tidak membebani APK/startup.
+- [ ] Optimasi UI/UX berat: ukur jank/frame time scroll+tab+now playing+lirik di KVM, kurangi permukaan liquid-glass/blur yang dirender bersamaan, cache backdrop, hindari recompose per frame (posisi lagu/lirik pakai flow terpisah), artwork ukuran tepat + cache, list lazy dengan key stabil, animasi hemat GPU.
+- [ ] Startup dingin + ukuran APK + memori: angka sebelum/sesudah.
+- [ ] Rasa ringan: respons sentuh instan, tidak ada freeze saat buka layar/putar lagu/buka lirik.
+
+## K2. Audit + optimasi lanjutan (dari docs/AUDIT-OPTIMASI.md, belum dikerjakan)
 - [ ] ONNX native split 32-bit (flavor per-ABI) — evaluasi ukuran APK.
 - [ ] Recompose Now Playing tiap frame + 5 permukaan liquid-glass (refactor flow posisi).
 - [ ] LibraryStore transaksi (bukan tulis-ulang snapshot).
