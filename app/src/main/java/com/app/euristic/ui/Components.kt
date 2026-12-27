@@ -1390,7 +1390,9 @@ fun LiquidGlassNavbar(
                                         .coerceIn(0f, tabs.lastIndex.toFloat())
                                     val stretch = ((change.position.x - lastX) / 120f)
                                         .coerceIn(-0.16f, 0.16f)
-                                    squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
+                                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
+                                    }
                                     val nearest = nearestTab(pos, tabs.size)
                                     if (nearest != dragNearest) {
                                         dragNearest = nearest
@@ -1401,7 +1403,9 @@ fun LiquidGlassNavbar(
                                     // Direct snap in the gesture coroutine: launching a
                                     // coroutine per move event lagged the lens
                                     // behind the finger (not 1:1).
-                                    lens.snapTo(pos)
+                                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        lens.snapTo(pos)
+                                    }
                                 }
                                 lastX = change.position.x
                             }
