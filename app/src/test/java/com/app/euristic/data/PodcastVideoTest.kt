@@ -371,7 +371,7 @@ class PodcastVideoTest {
         // Audio mode keeps policy-picked Opus; only the DASH
         // manifest audio is AAC/MP4 (sidx index, verdict 17:02).
         assertEquals(251, stream.itag)
-        assertEquals(140, stream.audioRendition?.itag)
+        assertEquals(251, stream.audioRendition?.itag)
         // The generated DASH manifest carries AAC/MP4 instead.
         assertEquals(140, stream.dashAudioRendition?.itag)
         assertEquals(140, stream.manifestAudioRendition?.itag)
