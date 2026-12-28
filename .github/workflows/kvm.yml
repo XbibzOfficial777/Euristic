@@ -120,6 +120,7 @@ jobs:
             locale-depth: auto
             budget: 24
             timeout: 35
+            display: "720x1600@280"
           # en-US + zh-CN light passes (both light, no full repeat).
           - api-level: 35
             target: default
@@ -138,6 +139,7 @@ jobs:
             locale-depth: light
             budget: 24
             timeout: 35
+            display: "720x1600@280"
           - api-level: 29
             target: google_apis
             suite: quick
@@ -175,6 +177,7 @@ jobs:
           LOCALES: ${{ matrix.locales }}
           LOCALE_DEPTH: ${{ matrix.locale-depth }}
           KVM_BUDGET_MINUTES: ${{ matrix.budget }}
+          KVM_DISPLAY: ${{ matrix.display }}
           PACKAGE: com.app.euristic.debug
           STRICT_UI: ${{ inputs.strict_ui && '1' || '0' }}
         with:
