@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -506,6 +508,7 @@ fun SearchScreen(
                 stringResource(R.string.search_title),
                 style = MaterialTheme.typography.displayMedium,
                 modifier = Modifier.weight(1f),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("search_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
@@ -519,8 +522,14 @@ fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it; vm.search(it) },
-                modifier = Modifier.weight(1f).focusRequester(focusRequester).testTag("search_field"),
-                placeholder = { Text(stringResource(R.string.search_hint)) },
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                    .focusRequester(focusRequester).testTag("search_field"),
+                placeholder = {
+                    Text(
+                        stringResource(R.string.search_hint),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = { Icon(CupertinoSearchIcon, contentDescription = null) },
                 trailingIcon = {
                     when {
@@ -552,7 +561,9 @@ fun SearchScreen(
         // Category chips: Lagu also surfaces podcast shows, Podcast
         // shows shows + episodes, Episode lists playable episodes.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf(
@@ -660,7 +671,7 @@ fun SearchScreen(
                     ) {
                         rowCards.forEach { (labelRes, color, searchQuery) ->
                             Box(
-                                Modifier.liquidStretch().weight(1f).height(112.dp)
+                                Modifier.liquidStretch().weight(1f).heightIn(min = 112.dp)
                                     .clip(RoundedRectangle(16.dp))
                                     .background(color)
                                     .glassTap {
@@ -807,6 +818,7 @@ fun LibraryScreen(
                     stringResource(R.string.tab_library),
                     style = MaterialTheme.typography.displayMedium,
                     modifier = Modifier.weight(1f),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(
                     onClick = { showCreate = true },
@@ -822,11 +834,13 @@ fun LibraryScreen(
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("library_filter"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .testTag("library_filter"),
                 placeholder = {
                     Text(
                         stringResource(R.string.filter_hint),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
                 leadingIcon = {

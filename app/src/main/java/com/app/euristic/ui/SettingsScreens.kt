@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -449,7 +450,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Box(
                     Modifier.liquidStretch().size(44.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -484,7 +485,8 @@ fun SettingsScreen(
                     } else {
                         Modifier.align(Alignment.Center)
                     },
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
@@ -517,11 +519,15 @@ fun SettingsScreen(
                     androidx.compose.material3.OutlinedTextField(
                         value = settingsQuery,
                         onValueChange = { settingsQuery = it },
-                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("settings_search"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("settings_search"),
                         placeholder = {
                             Text(
                                 stringResource(R.string.settings_search_hint),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style
+                                    .TextOverflow.Ellipsis,
                             )
                         },
                         leadingIcon = {

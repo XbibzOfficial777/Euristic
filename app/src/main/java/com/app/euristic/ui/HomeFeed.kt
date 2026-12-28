@@ -404,6 +404,7 @@ internal fun RichHomeScreen(
                 Text(
                     stringResource(R.string.tab_home),
                     style = MaterialTheme.typography.displayMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -464,7 +465,7 @@ internal fun RichHomeScreen(
                         val selected = tasteMode == mode
                         Column(
                             Modifier.liquidStretch().weight(1f)
-                                .height(if (selected) 118.dp else 92.dp)
+                                .heightIn(min = if (selected) 118.dp else 92.dp)
                                 .clip(RoundedRectangle(20.dp))
                                 .background(
                                     if (selected) Color.White
