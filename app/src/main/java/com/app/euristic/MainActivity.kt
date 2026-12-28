@@ -201,7 +201,7 @@ class MainActivity : ComponentActivity() {
         val graph = (application as EuristicApp).graph
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
             .launch {
-                runCatching {
+                val _ = runCatching {
                     graph.settingsStore().update {
                         it.copy(languageTag = resolved)
                     }
