@@ -69,9 +69,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.ColorPainter
@@ -2051,27 +2054,74 @@ private fun NavSearchIcon(tint: Color) {
 }
 
 /**
- * The one global toggle for the whole app (streak sheet reference):
- * bright-green track when ON / gray when OFF, and a clear glass CAPSULE
- * thumb (40x38) protruding 4dp past the track end it rests on and 3dp
- * above/below the 58x32 track, so a solid band of green track stays
- * exposed beside the thumb. The thumb is frosted-clear glass: a pale
- * white fill (alpha ~0.4-0.6) lets the green track read through it as a
- * tint, but never saturates it -- the previous 46x38 thumb at alpha
- * ~0.14-0.38 covered most of the track and read on device as a solid
- * green-filled capsule. Bright refraction rim, specular highlight and
- * shadow define the capsule edge.
- * Tap or drag, spring settle ~300ms with squash, haptic on change,
- * 70x52dp touch target, TalkBack Role.Switch + toggleable state + click.
+ * The one global toggle for the whole app (Figma iOS 26 Toggle /
+ * Kyant0 LiquidToggle concept, original implementation): bright-green
+ * track when ON / gray when OFF, clear glass CAPSULE thumb (44x38)
+ * protruding past the track end it rests on and above/below the
+ * 58x32 track, so a solid band of track colour stays exposed beside
+ * the thumb. The thumb is BENING (clear), not frosted white: a pale
+ * fill (alpha ~0.10) over a refracted core -- a magnified, lightened
+ * band of the track colour clipped inside the capsule -- so the
+ * green/gray reads through the glass saturated, defined by a bright
+ * rim, specular highlight and soft shadow.
+ *
+ * Press/drag (reference video): the thumb GROWS (scaleX +14%,
+ * scaleY +20% at full press), the refracted core magnifies taller
+ * and brighter, and pulling stretches it toward the finger
+ * (squash-stretch); release snaps with a ~300ms spring (damping
+ * 0.72, stiffness 420) carrying fling velocity, overshooting a
+ * little before settling. Tap toggles, drag follows the finger with
+ * rubber-band overshoot past both ends, vertical scroll takeover
+ * cancels without toggling. Haptic on change, 70x52dp touch target,
+ * TalkBack Role.Switch + toggleable state, keyboard focus + Enter.
+ *
+ * Aesthetic (patokan user, audit visual global): frosted glass,
+ * soft lighting, muted palette + subtle gradients, layered depth
+ * (track < refracted core < clear fill < rim/specular), clear
+ * hierarchy, enough contrast to read state at a glance, no harsh
+ * shadows / clutter / excessive brightness. Shadow is a flat
+ * low-alpha offset capsule; rim/specular stay below full white.
+ *
+ * Cost (MEDIUM tier = Redmi Note 13 class): ONE drawBehind pass, no
+ * backdrop blur/lens shader, no shadow layer, no child boxes.
+ * fraction/press/squash are read only in the draw phase, so spring
+ * and drag frames never recompose. FULL tier adds gradient sheen +
+ * chromatic fringe arcs; MEDIUM/LOW draw the same glass with flat
+ * fills and fewer strokes (fallback murah, same silhouette).
  */
 // Switch geometry (dp), shared by the composable and its unit test.
 internal const val SWITCH_CONTAINER_W = 70f
 internal const val SWITCH_TRACK_W = 58f
 internal const val SWITCH_TRACK_H = 32f
-internal const val SWITCH_THUMB_W = 40f
+internal const val SWITCH_THUMB_W = 44f
 internal const val SWITCH_THUMB_H = 38f
 internal const val SWITCH_THUMB_X_OFF = 2f
-internal const val SWITCH_THUMB_TRAVEL = 26f
+internal const val SWITCH_THUMB_TRAVEL = 24f
+
+/** Snap decision on drag release: a fling wins over position. */
+internal fun switchSnapTarget(fraction: Float, velocityPerSec: Float): Boolean = when {
+    velocityPerSec > 1.2f -> true
+    velocityPerSec < -1.2f -> false
+    else -> fraction >= 0.5f
+}
+
+/** Rubber-band past the ends while dragging: 25% of the excess,
+ *  capped, so the thumb strains against the end instead of stopping
+ *  dead or flying off the track. */
+internal fun switchRubberFraction(raw: Float): Float = when {
+    raw < 0f -> (raw * 0.25f).coerceAtLeast(-0.10f)
+    raw > 1f -> 1f + ((raw - 1f) * 0.25f).coerceAtMost(0.10f)
+    else -> raw
+}
+
+/** Thumb growth under the finger: press inflates both axes (taller
+ *  than wide, like the reference), drag squash stretches X and
+ *  pinches Y. */
+internal fun switchThumbScaleX(press: Float, squash: Float): Float =
+    1f + 0.14f * press + squash
+
+internal fun switchThumbScaleY(press: Float, squash: Float): Float =
+    1f + 0.20f * press - squash * 0.5f
 
 @Composable
 fun LiquidGlassSwitch(
@@ -2087,58 +2137,33 @@ fun LiquidGlassSwitch(
     val currentChecked by rememberUpdatedState(checked)
     val currentOnChange by rememberUpdatedState(onCheckedChange)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
+    val focusColor = MaterialTheme.colorScheme.primary
+    // Rich glass (gradients + chromatic fringe) only on FULL; MEDIUM
+    // (weak-GPU cap, e.g. Helio G99) and LOW get the flat-fill glass.
+    val rich = DeviceTierDetector.tier(LocalContext.current) == DeviceTier.FULL
     val fraction = remember { Animatable(if (checked) 1f else 0f) }
+    val press = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
-    var pressed by remember { mutableStateOf(false) }
     var dragSquash by remember { mutableFloatStateOf(0f) }
-    val pressSquash by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed && !reduceMotion) 0.10f else 0f,
-        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
-        label = "switch_press_squash",
-    )
+    var focused by remember { mutableStateOf(false) }
     // ~300ms settle with a slight overshoot (reference toggle timing).
     val settle = spring<Float>(dampingRatio = 0.72f, stiffness = 420f)
 
-    LaunchedEffect(checked, dragging) {
+    LaunchedEffect(checked) {
+        // External/tap change: spring to the new side. Drag release
+        // animates itself (with fling velocity) and sets dragging
+        // false only after onCheckedChange, so this effect sees the
+        // drag still active and does not steal that animation.
         if (!dragging) {
             val target = if (checked) 1f else 0f
             if (reduceMotion) fraction.snapTo(target) else fraction.animateTo(target, settle)
         }
     }
-    val trackColor = androidx.compose.ui.graphics.lerp(
-        Color(0xFF3A3A3C), GlassGreen, fraction.value,
-    )
-    val squash = (pressSquash + dragSquash).coerceIn(-0.16f, 0.16f)
-    // Static glass brushes, remembered: the settle spring recomposes
-    // every frame for ~300ms, and rebuilding three gradients per frame
-    // is pure allocation churn for identical pixels.
-    val trackSheen = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.12f),
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.16f),
-            ),
-        )
-    }
-    val thumbGlass = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.62f),
-                Color.White.copy(alpha = 0.40f),
-                Color.White.copy(alpha = 0.54f),
-            ),
-        )
-    }
-    val thumbRefraction = remember {
-        Brush.horizontalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.05f),
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.05f),
-            ),
-        )
-    }
+    val interaction = remember { MutableInteractionSource() }
+    val isFocused by interaction.collectIsFocusedAsState()
+    LaunchedEffect(isFocused) { focused = isFocused }
+
     Box(
         modifier = modifier
             .size(width = SWITCH_CONTAINER_W.dp, height = 52.dp)
@@ -2156,112 +2181,304 @@ fun LiquidGlassSwitch(
                     }
                 }
             }
-            .testTag(testTag)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
-                    onTap = {
+            .focusable(enabled = enabled, interactionSource = interaction)
+            .onKeyEvent { event ->
+                val confirm = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                    event.key == Key.Spacebar || event.key == Key.DirectionCenter
+                when {
+                    !enabled || !confirm -> false
+                    event.type == KeyEventType.KeyUp -> {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         currentOnChange(!currentChecked)
-                    },
-                )
+                        true
+                    }
+                    else -> true
+                }
             }
-            .pointerInput(enabled, rtl) {
+            .testTag(testTag)
+            .pointerInput(enabled, rtl, reduceMotion) {
                 if (!enabled) return@pointerInput
                 val travelPx = SWITCH_THUMB_TRAVEL.dp.toPx()
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; pressed = true },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val signed = if (rtl) -dragAmount else dragAmount
-                        dragSquash = if (reduceMotion) 0f
-                            else (signed / travelPx * 0.12f).coerceIn(-0.14f, 0.14f)
-                        val next = (fraction.value + signed / travelPx).coerceIn(0f, 1f)
-                        scope.launch { fraction.snapTo(next) }
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        pressed = false
-                        dragSquash = 0f
-                        val target = fraction.value >= 0.5f
-                        if (target != currentChecked) {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            currentOnChange(target)
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    if (!reduceMotion) {
+                        scope.launch { press.animateTo(1f, spring(0.62f, 520f)) }
+                    }
+                    val startFraction = fraction.value
+                    var decided = false
+                    var cancelled = false
+                    var upPosition: Offset? = null
+                    while (upPosition == null) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: continue
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        if (!change.pressed) {
+                            upPosition = change.position
+                            break
                         }
-                        // LaunchedEffect springs fraction to the settled side.
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        pressed = false
-                        dragSquash = 0f
-                    },
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!decided && !dragging) {
+                            when {
+                                abs(dx) > slop && abs(dx) > abs(dy) * 1.2f -> {
+                                    decided = true
+                                    dragging = true
+                                }
+                                // Vertical scroll takeover: let go
+                                // without consuming or toggling.
+                                abs(dy) > slop && abs(dy) > abs(dx) -> {
+                                    cancelled = true
+                                    break
+                                }
+                            }
+                        }
+                        if (dragging) {
+                            change.consume()
+                            val signedDx = if (rtl) -dx else dx
+                            val next = switchRubberFraction(
+                                startFraction + signedDx / travelPx,
+                            )
+                            scope.launch { fraction.snapTo(next) }
+                            // Stretch toward the finger when it pulls
+                            // ahead of the thumb centre.
+                            val thumbCenterX = SWITCH_THUMB_X_OFF +
+                                fraction.value * SWITCH_THUMB_TRAVEL +
+                                SWITCH_THUMB_W / 2f
+                            val fingerDp = change.position.x / density
+                            val finger = if (rtl) SWITCH_CONTAINER_W - fingerDp else fingerDp
+                            dragSquash = if (reduceMotion) 0f else
+                                ((finger - thumbCenterX) / SWITCH_THUMB_TRAVEL * 0.16f)
+                                    .coerceIn(-0.14f, 0.14f)
+                        }
+                    }
+                    if (!reduceMotion) {
+                        scope.launch { press.animateTo(0f, spring(0.55f, 380f)) }
+                    }
+                    dragSquash = 0f
+                    when {
+                        cancelled -> Unit
+                        dragging -> {
+                            val velocityPx = tracker.calculateVelocity().x
+                            val velocity = (if (rtl) -velocityPx else velocityPx) / travelPx
+                            val target = switchSnapTarget(fraction.value, velocity)
+                            if (target != currentChecked) {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            scope.launch {
+                                if (reduceMotion) {
+                                    fraction.snapTo(if (target) 1f else 0f)
+                                } else {
+                                    fraction.animateTo(
+                                        if (target) 1f else 0f,
+                                        settle,
+                                        initialVelocity = velocity.coerceIn(-6f, 6f),
+                                    )
+                                }
+                            }
+                            // onCheckedChange while dragging is still
+                            // true: the checked effect must not restart
+                            // this spring without its fling velocity.
+                            if (target != currentChecked) currentOnChange(target)
+                            dragging = false
+                        }
+                        upPosition != null -> {
+                            val up = upPosition!!
+                            val margin = 10.dp.toPx()
+                            val inside = up.x in -margin..(size.width + margin) &&
+                                up.y in -margin..(size.height + margin)
+                            if (inside) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                currentOnChange(!currentChecked)
+                            }
+                        }
+                    }
+                    dragging = false
+                }
+            }
+            .drawBehind {
+                // Draw phase only: fraction/press/dragSquash reads here
+                // invalidate drawing, never recomposition.
+                val f = fraction.value
+                val p = press.value
+                val squash = dragSquash
+                val trackW = SWITCH_TRACK_W.dp.toPx()
+                val trackH = SWITCH_TRACK_H.dp.toPx()
+                val trackLeft = (size.width - trackW) / 2f
+                val trackTop = (size.height - trackH) / 2f
+                val trackRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                val offTrack = if (dark) Color(0xFF3A3A3C) else Color(0xFFD6D6DB)
+                val trackColor = lerp(offTrack, GlassGreen, f.coerceIn(0f, 1f))
+                // Track: green ON / gray OFF, sheen + inner rim.
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(trackLeft, trackTop),
+                    size = Size(trackW, trackH),
+                    cornerRadius = trackRadius,
                 )
+                if (rich) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.14f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.14f),
+                            ),
+                            startY = trackTop,
+                            endY = trackTop + trackH,
+                        ),
+                        topLeft = Offset(trackLeft, trackTop),
+                        size = Size(trackW, trackH),
+                        cornerRadius = trackRadius,
+                    )
+                }
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.20f),
+                    topLeft = Offset(trackLeft + 0.5.dp.toPx(), trackTop + 0.5.dp.toPx()),
+                    size = Size(trackW - 1.dp.toPx(), trackH - 1.dp.toPx()),
+                    cornerRadius = trackRadius,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                // Thumb geometry: grows + stretches under the finger.
+                val thumbW = SWITCH_THUMB_W.dp.toPx() * switchThumbScaleX(p, squash)
+                val thumbH = SWITCH_THUMB_H.dp.toPx() * switchThumbScaleY(p, squash)
+                val centerDp = SWITCH_THUMB_X_OFF + f * SWITCH_THUMB_TRAVEL +
+                    SWITCH_THUMB_W / 2f
+                val centerX = (if (rtl) SWITCH_CONTAINER_W - centerDp else centerDp).dp.toPx()
+                val thumbLeft = centerX - thumbW / 2f
+                val thumbTop = (size.height - thumbH) / 2f
+                val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
+                val thumbPath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = thumbLeft,
+                            top = thumbTop,
+                            right = thumbLeft + thumbW,
+                            bottom = thumbTop + thumbH,
+                            cornerRadius = thumbRadius,
+                        ),
+                    )
+                }
+                // Soft shadow (flat offset capsule, no shadow layer).
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.11f + 0.05f * p),
+                    topLeft = Offset(thumbLeft, thumbTop + 2.5.dp.toPx()),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbRadius,
+                )
+                clipPath(thumbPath) {
+                    // Refracted core: magnified track band inside the
+                    // clear capsule, taller/brighter while pressed --
+                    // the cheap stand-in for the Kyant0 lens pass.
+                    val coreH = trackH * (1.04f + 0.42f * p)
+                    drawRoundRect(
+                        color = lerp(trackColor, Color.White, 0.08f + 0.18f * p)
+                            .copy(alpha = 0.25f + 0.35f * p),
+                        topLeft = Offset(
+                            thumbLeft + 2.5.dp.toPx(),
+                            (size.height - coreH) / 2f,
+                        ),
+                        size = Size(thumbW - 5.dp.toPx(), coreH),
+                        cornerRadius = CornerRadius(coreH / 2f, coreH / 2f),
+                    )
+                    // Clear glass fill: bening, track stays saturated.
+                    if (rich) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.20f + 0.08f * p),
+                                    Color.White.copy(alpha = 0.05f),
+                                    Color.White.copy(alpha = 0.14f + 0.06f * p),
+                                ),
+                                startY = thumbTop,
+                                endY = thumbTop + thumbH,
+                            ),
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbW, thumbH),
+                        )
+                    } else {
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.10f + 0.05f * p),
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbW, thumbH),
+                        )
+                    }
+                    // Specular highlight along the top of the glass.
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.36f + 0.16f * p),
+                        topLeft = Offset(
+                            centerX - thumbW * 0.22f,
+                            thumbTop + 4.5.dp.toPx(),
+                        ),
+                        size = Size(thumbW * 0.44f, 5.5.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                    )
+                    // Bottom inner highlight: glass thickness.
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.22f + 0.10f * p),
+                        topLeft = Offset(
+                            centerX - thumbW * 0.25f,
+                            thumbTop + thumbH - 8.dp.toPx(),
+                        ),
+                        size = Size(thumbW * 0.50f, 4.dp.toPx()),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    )
+                }
+                if (rich && p > 0.02f) {
+                    // Chromatic fringe at the capsule ends while
+                    // pressed/dragging (FULL only; MEDIUM skips it).
+                    drawArc(
+                        color = Color(0xFF64D2FF).copy(alpha = 0.12f * p),
+                        startAngle = 105f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(thumbLeft, thumbTop),
+                        size = Size(thumbW, thumbH),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
+                    drawArc(
+                        color = Color(0xFFFF6482).copy(alpha = 0.10f * p),
+                        startAngle = -75f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(thumbLeft, thumbTop),
+                        size = Size(thumbW, thumbH),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
+                }
+                // Bright refraction rim + hairline definition.
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.10f),
+                    topLeft = Offset(thumbLeft - 0.5.dp.toPx(), thumbTop - 0.5.dp.toPx()),
+                    size = Size(thumbW + 1.dp.toPx(), thumbH + 1.dp.toPx()),
+                    cornerRadius = thumbRadius,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.78f),
+                    topLeft = Offset(thumbLeft, thumbTop),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbRadius,
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+                if (focused) {
+                    drawRoundRect(
+                        color = focusColor,
+                        topLeft = Offset(trackLeft - 4.dp.toPx(), trackTop - 4.dp.toPx()),
+                        size = Size(trackW + 8.dp.toPx(), trackH + 8.dp.toPx()),
+                        cornerRadius = CornerRadius(
+                            (trackH + 8.dp.toPx()) / 2f,
+                            (trackH + 8.dp.toPx()) / 2f,
+                        ),
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
             },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        // Track 58x32 centred in the 70x52 target.
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .width(SWITCH_TRACK_W.dp)
-                .height(SWITCH_TRACK_H.dp)
-                .clip(Capsule())
-                .background(trackColor)
-                .background(trackSheen),
-        )
-        // Clear glass capsule thumb 40x38: protrudes past the track end
-        // and above/below it; the exposed green band beside it (22dp
-        // when ON) is what reads as "on", the thumb stays pale glass.
-        Box(
-            modifier = Modifier
-                .offset {
-                    val x = SWITCH_THUMB_X_OFF + fraction.value * SWITCH_THUMB_TRAVEL
-                    val mirrored = SWITCH_CONTAINER_W - SWITCH_THUMB_W - x
-                    IntOffset(x = (if (rtl) mirrored else x).dp.roundToPx(), y = 0)
-                }
-                .align(Alignment.CenterStart)
-                .size(width = SWITCH_THUMB_W.dp, height = SWITCH_THUMB_H.dp)
-                .graphicsLayer {
-                    scaleX = 1f + squash
-                    scaleY = 1f - squash * 0.45f
-                }
-                .shadow(6.dp, Capsule())
-                .clip(Capsule())
-                .background(thumbGlass)
-                // Refraction: clearer at the capsule ends, frosted in
-                // the middle, so the track tints the edges only.
-                .background(thumbRefraction)
-                .border(1.2.dp, Color.White.copy(alpha = 0.90f), Capsule()),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            // Specular highlight along the top of the glass.
-            Box(
-                Modifier
-                    .padding(top = 5.dp)
-                    .width(18.dp)
-                    .height(6.dp)
-                    .clip(Capsule())
-                    .background(Color.White.copy(alpha = 0.55f)),
-            )
-            // Bottom inner highlight: glass thickness at the lower rim.
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
-                    .width(20.dp)
-                    .height(4.dp)
-                    .clip(Capsule())
-                    .background(Color.White.copy(alpha = 0.35f)),
-            )
-        }
-    }
+    )
 }
-
 
 /**
  * Animated heart shared by Now Playing, mini-player and the queue row,
