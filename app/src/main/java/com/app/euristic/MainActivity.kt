@@ -59,6 +59,8 @@ import com.app.euristic.ui.systemAnimatorDisabled
 import com.app.euristic.ui.applyLanguageTag
 import com.app.euristic.ui.liquidStretch
 import com.google.android.material.color.DynamicColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -400,13 +402,20 @@ private fun EuristicRoot(
 @Composable
 private fun BatteryPrompt(vm: AppViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    // Projection, not whole PlayerState: this prompt sits at the root
+    // for the whole process lifetime, and collecting the full state
+    // recomposed it on every 500ms position tick forever -- even
+    // after the prompt was shown/dismissed and it renders nothing.
+    // isPlaying distinct means it now recomposes only on play/pause.
+    val isPlaying by remember(vm) {
+        vm.playerState.map { it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val context = LocalContext.current
     var dismissed by remember { mutableStateOf(false) }
     var allow by remember { mutableStateOf(true) }
     var playbackStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(playerState.isPlaying) {
-        if (playerState.isPlaying) playbackStarted = true
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) playbackStarted = true
     }
     val powerManager = remember(context) {
         context.getSystemService(android.os.PowerManager::class.java)

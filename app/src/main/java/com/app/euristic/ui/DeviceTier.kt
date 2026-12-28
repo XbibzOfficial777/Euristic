@@ -40,24 +40,35 @@ object DeviceTierPolicy {
         return if (cap != null && cap.ordinal < base.ordinal) cap else base
     }
 
-    /** Weak-GPU SoCs cap at MEDIUM however much RAM/cores they ship
+    /** Weak-GPU SoCs cap the tier however much RAM/cores they ship
      *  with. Matched on SOC_MODEL / HARDWARE / BOARD strings
-     *  (e.g. Redmi Note 13 reports MT6789 / mt6789). */
+     *  (e.g. Redmi Note 13 reports MT6789 / mt6789). Very weak GPUs
+     *  (Mali-G52/T720, Adreno 5xx class) cap at LOW: no lens shader at
+     *  all, smallest blur, slowest ambient clocks. */
     fun socTierCap(soc: String): DeviceTier? {
         val s = soc.lowercase()
         if (s.isBlank()) return null
+        val veryWeak = listOf(
+            // Helio A22/P22/P35/G25/G35, Snapdragon 425/450/625/632,
+            // Exynos 7870/7884, Unisoc SC9863/UMS312 class
+            "mt6761", "mt6762", "mt6765", "mt6739", "mt6750",
+            "msm8917", "msm8937", "sdm450", "sdm625", "sdm632",
+            "exynos7870", "exynos7884", "sc9863", "ums312",
+        )
+        if (veryWeak.any { it in s }) return DeviceTier.LOW
         val weak = listOf(
             // MediaTek Helio G85/G88/G91/G96/G99/G100 + Dimensity 700/810 class
             "mt6768", "mt6769", "mt6779", "mt6781", "mt6789", "mt6833", "mt6853",
             "helio g85", "helio g88", "helio g91", "helio g96", "helio g99",
-            "helio g100",
+            "helio g100", "helio g81", "helio g80", "helio g95",
             // Snapdragon 4xx/6xx (680/695/662/665/730 class and below)
             "sm6115", "sm6125", "sm6225", "sm6375", "sm4450", "sdm660", "sdm665",
+            "sm4375", "sm4350", "sm4250",
             // Exynos 850 / 1280 / 1330 class
             "exynos850", "exynos 850", "s5e8825", "s5e8535", "exynos1280",
             "exynos 1280",
             // Unisoc T606/T612/T618/T700 class
-            "ums9230", "ums512", "ums312", "t606", "t612", "t618",
+            "ums9230", "ums512", "t606", "t612", "t618",
         )
         return if (weak.any { it in s }) DeviceTier.MEDIUM else null
     }
@@ -96,6 +107,65 @@ object DeviceTierPolicy {
         DeviceTier.LOW -> 50L
         DeviceTier.MEDIUM -> 42L
         DeviceTier.FULL -> 33L
+    }
+
+    /** Chrome drop-shadow radius. Shadow is a blurred SDF pass per
+     *  glass surface; MEDIUM/LOW shrink it (the tint + specular edge
+     *  carry the separation, the shadow only grounds the pill). */
+    fun chromeShadowDp(tier: DeviceTier): Float = when (tier) {
+        DeviceTier.LOW -> 8f
+        DeviceTier.MEDIUM -> 10f
+        DeviceTier.FULL -> 14f
+    }
+
+    /** Navbar lens shadow: same reasoning, one step larger because
+     *  the lens floats above the bar. */
+    fun lensShadowDp(tier: DeviceTier): Float = when (tier) {
+        DeviceTier.LOW -> 10f
+        DeviceTier.MEDIUM -> 12f
+        DeviceTier.FULL -> 16f
+    }
+
+    /** Lyric neighbour blur scale. Each blurred line is its own
+     *  RenderEffect layer re-rendered on every karaoke frame and
+     *  every follow-scroll frame; the dimming alpha (unchanged on
+     *  every tier) carries most of the depth cue, so MEDIUM blurs
+     *  less and LOW drops the effect entirely. FULL is untouched:
+     *  the reference look is the FULL look. */
+    fun lyricsBlurScale(tier: DeviceTier): Float = when (tier) {
+        DeviceTier.LOW -> 0f
+        DeviceTier.MEDIUM -> 0.65f
+        DeviceTier.FULL -> 1f
+    }
+
+    /** Now Playing full-bleed artwork decode cap. The cover sits
+     *  under a 0.45-0.88 black gradient, so 720px on MEDIUM is
+     *  indistinguishable from 960px but decodes/uploads 44% fewer
+     *  pixels -- paid twice per track change (crossfade pair) plus
+     *  the swipe-neighbour preview. */
+    fun npArtworkPx(tier: DeviceTier): Int = when (tier) {
+        DeviceTier.LOW -> 640
+        DeviceTier.MEDIUM -> 720
+        DeviceTier.FULL -> 960
+    }
+
+    /** Mini-player artwork decode cap: 48dp at 2.75x density is
+     *  132px, so 160px stays sharp on MEDIUM/LOW. */
+    fun miniArtworkPx(tier: DeviceTier): Int = when (tier) {
+        DeviceTier.LOW -> 144
+        DeviceTier.MEDIUM -> 160
+        DeviceTier.FULL -> 192
+    }
+
+    /** Interpolated-position update interval for the karaoke fill.
+     *  0 = every display frame (FULL, 120Hz panels keep 120fps).
+     *  MEDIUM caps at ~60fps: the fill clip moves sub-pixel per
+     *  8ms step, but every update invalidates the active line's
+     *  draw plus the blurred neighbours above the backdrop. */
+    fun positionFrameMs(tier: DeviceTier): Long = when (tier) {
+        DeviceTier.LOW -> 33L
+        DeviceTier.MEDIUM -> 16L
+        DeviceTier.FULL -> 0L
     }
 }
 

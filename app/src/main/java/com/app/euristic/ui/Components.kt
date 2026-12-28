@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -324,11 +325,7 @@ fun Modifier.liquidGlass(
             highlight = { Highlight.Default.copy(alpha = 0.38f) },
             shadow = {
                 Shadow(
-                    radius = when (tier) {
-                        DeviceTier.LOW -> 8.dp
-                        DeviceTier.MEDIUM -> 10.dp
-                        DeviceTier.FULL -> 14.dp
-                    },
+                    radius = DeviceTierPolicy.chromeShadowDp(tier).dp,
                     color = Color.Black.copy(alpha = 0.35f),
                 )
             },
@@ -343,7 +340,7 @@ fun Modifier.liquidGlass(
         )
     } else {
         result
-            .shadow(16.dp, shape)
+            .shadow(DeviceTierPolicy.chromeShadowDp(tier).dp, shape)
             .clip(shape)
             .background(fallbackTint)
             .background(
@@ -397,10 +394,19 @@ fun Modifier.liquidStretch(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val press = remember { Animatable(0f) }
-    val dragX = remember { Animatable(0f) }
-    val dragY = remember { Animatable(0f) }
-    val originX = remember { Animatable(0.5f) }
-    val originY = remember { Animatable(0.5f) }
+    // Drag/origin are plain float state, NOT Animatable: following the
+    // finger used to scope.launch { snapTo } twice per move event (plus
+    // four launches on down) in EVERY stretched surface -- rows under a
+    // scrolling finger paid coroutine dispatch + Animatable mutex
+    // queueing at input rate before scroll takeover cancelled them.
+    // Direct state writes are read in the graphicsLayer below, so the
+    // motion is identical; only the spring-back animates, via one
+    // Animatable proxy job like the mini-player snap.
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var originX by remember { mutableFloatStateOf(0.5f) }
+    var originY by remember { mutableFloatStateOf(0.5f) }
+    var dragJob by remember { mutableStateOf<Job?>(null) }
     if (!enabled) return this
     val observed = this.pointerInput(reduceMotion) {
         val cancelPx = maxOf(viewConfiguration.touchSlop * 3f, 44.dp.toPx())
@@ -412,8 +418,17 @@ fun Modifier.liquidStretch(
         var crossedCancel = false
         fun springBack() {
             scope.launch { press.animateTo(0f, spring(0.52f, 330f)) }
-            scope.launch { dragX.animateTo(0f, spring(0.42f, 270f)) }
-            scope.launch { dragY.animateTo(0f, spring(0.42f, 270f)) }
+            val from = Offset(dragX, dragY)
+            if (from == Offset.Zero) return
+            dragJob?.cancel()
+            dragJob = scope.launch {
+                Animatable(from, Offset.VectorConverter).animateTo(
+                    Offset.Zero, spring(0.42f, 270f),
+                ) {
+                    dragX = value.x
+                    dragY = value.y
+                }
+            }
         }
         awaitPointerEventScope {
             while (true) {
@@ -432,20 +447,14 @@ fun Modifier.liquidStretch(
                             cancelled = false
                             crossedCancel = false
                             if (!reduceMotion) {
-                                scope.launch {
-                                    originX.snapTo(
-                                        (change.position.x / size.width.coerceAtLeast(1))
-                                            .coerceIn(0f, 1f),
-                                    )
-                                }
-                                scope.launch {
-                                    originY.snapTo(
-                                        (change.position.y / size.height.coerceAtLeast(1))
-                                            .coerceIn(0f, 1f),
-                                    )
-                                }
-                                scope.launch { dragX.snapTo(0f) }
-                                scope.launch { dragY.snapTo(0f) }
+                                dragJob?.cancel()
+                                dragJob = null
+                                originX = (change.position.x /
+                                    size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                originY = (change.position.y /
+                                    size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                dragX = 0f
+                                dragY = 0f
                                 scope.launch { press.animateTo(1f, spring(0.58f, 430f)) }
                             }
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -467,10 +476,8 @@ fun Modifier.liquidStretch(
                             if (!cancelled && !reduceMotion) {
                                 // Rubber band: 1:1 near the button, resisting
                                 // as the finger pulls away from it.
-                                val nx = liquidRubber(delta.x, size.width.toFloat())
-                                val ny = liquidRubber(delta.y, size.height.toFloat())
-                                scope.launch { dragX.snapTo(nx) }
-                                scope.launch { dragY.snapTo(ny) }
+                                dragX = liquidRubber(delta.x, size.width.toFloat())
+                                dragY = liquidRubber(delta.y, size.height.toFloat())
                             }
                         }
                         else -> {
@@ -512,8 +519,8 @@ fun Modifier.liquidStretch(
     return observed.graphicsLayer {
         // Layer phase only: press/drag frames never recompose the button.
         val p = press.value
-        val dx = dragX.value
-        val dy = dragY.value
+        val dx = dragX
+        val dy = dragY
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
         // Cap absolute growth (~34dp) so wide rows stay subtle.
@@ -523,7 +530,7 @@ fun Modifier.liquidStretch(
         scaleY = liquidScale(p, dy, capY, dx, capX)
         translationX = dx * minOf(10.dp.toPx(), w * 0.10f)
         translationY = dy * minOf(10.dp.toPx(), h * 0.10f)
-        transformOrigin = TransformOrigin(originX.value, originY.value)
+        transformOrigin = TransformOrigin(originX, originY)
     }
 }
 
@@ -1085,10 +1092,24 @@ fun Artwork(
     requestPx: Int = 256,
 ) {
     val context = LocalContext.current
+    // Placeholder painter, not a background modifier: the old
+    // surfaceVariant fill was drawn under every loaded cover on every
+    // scroll frame (one extra full-tile draw per visible row). Coil
+    // only draws the placeholder while loading / on error, so the
+    // loading look is identical and the steady state draws the image
+    // alone. The no-URL branch keeps its explicit fill below.
+    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
+    val placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) }
     Box(
         modifier = modifier
             .clip(RoundedRectangle(corner.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(
+                if (song.artworkUrl.isBlank()) {
+                    Modifier.background(placeholderColor)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (song.artworkUrl.isNotBlank()) {
@@ -1101,6 +1122,8 @@ fun Artwork(
                         .build()
                 },
                 contentDescription = song.title,
+                placeholder = placeholder,
+                error = placeholder,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
@@ -1166,8 +1189,11 @@ fun SongRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (onArtistClick != null) {
-                            Modifier.liquidStretch()
-                                .clip(RoundedRectangle(8.dp))
+                            // No nested liquidStretch: the row itself
+                            // already stretches, so this was a second
+                            // graphicsLayer + pointer observer per row
+                            // double-transforming the artist text.
+                            Modifier.clip(RoundedRectangle(8.dp))
                                 .glassTap { onArtistClick() }
                                 .padding(vertical = 2.dp)
                                 .testTag("song_artist_${song.id}")
@@ -1261,7 +1287,13 @@ fun LiquidGlassNavbar(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentPager by rememberUpdatedState(pagerPosition)
-    val lens = remember { Animatable(fixturePosition ?: 0f) }
+    // Lens/squash are float state, not Animatable: following the finger
+    // (and the pager sync) used to launch a coroutine + Animatable
+    // snapTo per move/frame between finger and lens at 120Hz input.
+    // Direct writes are read in layer phase only; the release spring
+    // animates through a one-shot Animatable proxy (same spec, same
+    // zero initial velocity snapTo left behind).
+    var lens by remember { mutableFloatStateOf(fixturePosition ?: 0f) }
     val press = remember { Animatable(if (fixturePosition != null) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
     // Release snap owns the lens until it settles: the pager sync below
@@ -1275,9 +1307,23 @@ fun LiquidGlassNavbar(
     var dragNearest by remember {
         mutableIntStateOf(if (fixturePosition != null) 1 else selectedIndex)
     }
-    // Squash is an Animatable so release springs back with overshoot instead
-    // of snapping to zero; the fixture pose freezes a mid-drag stretch.
-    val squash = remember { Animatable(if (fixturePosition != null) 0.10f else 0f) }
+    // Squash springs back with overshoot on release (proxy below);
+    // the fixture pose freezes a mid-drag stretch.
+    var squash by remember {
+        mutableFloatStateOf(if (fixturePosition != null) 0.10f else 0f)
+    }
+    suspend fun animateLensTo(
+        target: Float,
+        spec: androidx.compose.animation.core.AnimationSpec<Float>,
+    ) {
+        Animatable(lens).animateTo(target, spec) { lens = value }
+    }
+    suspend fun animateSquashTo(
+        target: Float,
+        spec: androidx.compose.animation.core.AnimationSpec<Float>,
+    ) {
+        Animatable(squash).animateTo(target, spec) { squash = value }
+    }
     var grabOffset by remember { mutableFloatStateOf(0f) }
     val searchLabel = stringResource(R.string.tab_search)
     val fontScale = density.fontScale
@@ -1288,14 +1334,14 @@ fun LiquidGlassNavbar(
     LaunchedEffect(dragging, snapping, reduceMotion, fixturePosition) {
         if (dragging || snapping || fixturePosition != null) return@LaunchedEffect
         snapshotFlow { currentPager() }.collect { position ->
-            lens.snapTo(position)
+            lens = position
         }
     }
     LaunchedEffect(fixturePosition) {
         if (fixturePosition != null) {
-            lens.snapTo(fixturePosition)
+            lens = fixturePosition
             press.snapTo(1f)
-            squash.snapTo(0.10f)
+            squash = 0.10f
         }
     }
 
@@ -1317,7 +1363,7 @@ fun LiquidGlassNavbar(
                     .fillMaxHeight()
                     .graphicsLayer {
                         // Read in the layer phase: no recomposition per frame.
-                        val distance = abs(lens.value - index)
+                        val distance = abs(lens - index)
                         val near = (1f - distance).coerceIn(0f, 1f)
                         // Magnified under the raised lens at rest too,
                         // growing further while pressed/dragged.
@@ -1403,10 +1449,10 @@ fun LiquidGlassNavbar(
                             val downPos = down.position
                             // Keep the grab point: lens follows the finger
                             // from where it was, never jumps to the touch.
-                            grabOffset = lens.value - tabPositionForX(
+                            grabOffset = lens - tabPositionForX(
                                 downPos.x, size.width.toFloat(), tabs.size, rtl,
                             )
-                            dragNearest = nearestTab(lens.value, tabs.size)
+                            dragNearest = nearestTab(lens, tabs.size)
                             pressing = true
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             scope.launch {
@@ -1452,13 +1498,10 @@ fun LiquidGlassNavbar(
                                             .coerceIn(0f, tabs.lastIndex.toFloat())
                                         val stretch = ((change.position.x - lastX) / 120f)
                                             .coerceIn(-0.16f, 0.16f)
-                                        // Direct snap in the gesture coroutine:
-                                        // a launch per move event (even
-                                        // UNDISPATCHED) adds dispatch + mutex
-                                        // queueing between finger and lens at
-                                        // 120Hz input; snapTo itself never
-                                        // waits for a frame.
-                                        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { squash.snapTo(squash.value * 0.55f + stretch * 0.45f) }
+                                        // Direct state write in the gesture
+                                        // coroutine: no launch, no Animatable
+                                        // mutex between finger and lens.
+                                        squash = squash * 0.55f + stretch * 0.45f
                                         val nearest = nearestTab(pos, tabs.size)
                                         if (nearest != dragNearest) {
                                             dragNearest = nearest
@@ -1466,14 +1509,14 @@ fun LiquidGlassNavbar(
                                                 HapticFeedbackType.SegmentTick,
                                             )
                                         }
-                                        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { lens.snapTo(pos) }
+                                        lens = pos
                                     }
                                     lastX = change.position.x
                                 }
                                 pressing = false
                                 scope.launch {
-                                    if (reduceMotion) squash.snapTo(0f)
-                                    else squash.animateTo(0f, spring(0.45f, 300f))
+                                    if (reduceMotion) squash = 0f
+                                    else animateSquashTo(0f, spring(0.45f, 300f))
                                 }
                                 scope.launch {
                                     if (reduceMotion) press.snapTo(0f)
@@ -1485,7 +1528,7 @@ fun LiquidGlassNavbar(
                                         scope.launch {
                                             snapping = true
                                             try {
-                                                lens.animateTo(
+                                                animateLensTo(
                                                     currentPager(),
                                                     spring(0.92f, 260f),
                                                 )
@@ -1502,11 +1545,11 @@ fun LiquidGlassNavbar(
                                         currentOnSelect(target)
                                         scope.launch {
                                             if (reduceMotion) {
-                                                lens.snapTo(target.toFloat())
+                                                lens = target.toFloat()
                                             } else {
                                                 snapping = true
                                                 try {
-                                                    lens.animateTo(
+                                                    animateLensTo(
                                                         target.toFloat(),
                                                         spring(0.88f, 300f),
                                                     )
@@ -1530,7 +1573,7 @@ fun LiquidGlassNavbar(
                                     scope.launch {
                                         if (reduceMotion) {
                                             press.snapTo(0f)
-                                            squash.snapTo(0f)
+                                            squash = 0f
                                         } else {
                                             press.animateTo(0f, spring(0.6f, 260f))
                                         }
@@ -1619,20 +1662,35 @@ fun LiquidGlassNavbar(
                                 },
                                 shadow = {
                                     Shadow(
-                                        radius = 16.dp,
+                                        radius = DeviceTierPolicy.lensShadowDp(
+                                            DeviceTierDetector.tier(navContext),
+                                        ).dp,
                                         color = Color.Black.copy(
                                             alpha = 0.22f + 0.20f * press.value,
                                         ),
                                     )
                                 },
-                                innerShadow = { InnerShadow(radius = 8.dp) },
+                                // Inner shadow only on FULL, like every
+                                // other glass surface: the lens hardcoded
+                                // it, so MEDIUM (G99) paid the SDF pass
+                                // DeviceTierPolicy meant to drop, on the
+                                // one surface that moves every drag frame.
+                                innerShadow = if (
+                                    DeviceTierPolicy.glassInnerShadow(
+                                        DeviceTierDetector.tier(navContext),
+                                    )
+                                ) {
+                                    { InnerShadow(radius = 8.dp) }
+                                } else {
+                                    null
+                                },
                                 layerBlock = {
                                     val p = press.value
-                                    val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                                    val visual = if (rtl) (tabs.size - 1) - lens else lens
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.16f * p) * (1f + squash.value)
-                                    scaleY = (1f + 0.10f * p) * (1f - squash.value * 0.55f)
+                                    scaleX = (1f + 0.16f * p) * (1f + squash)
+                                    scaleY = (1f + 0.10f * p) * (1f - squash * 0.55f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
@@ -1651,12 +1709,12 @@ fun LiquidGlassNavbar(
                             .width(lensWidth)
                             .height(lensHeight)
                             .graphicsLayer {
-                                val visual = if (rtl) (tabs.size - 1) - lens.value else lens.value
+                                val visual = if (rtl) (tabs.size - 1) - lens else lens
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                scaleX = (1f + 0.16f * press.value) * (1f + squash.value)
+                                scaleX = (1f + 0.16f * press.value) * (1f + squash)
                                 scaleY = (1f + 0.10f * press.value) *
-                                    (1f - squash.value * 0.55f)
+                                    (1f - squash * 0.55f)
                             }
                             .shadow(12.dp, LensShape)
                             .clip(LensShape)
@@ -1840,13 +1898,15 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val press = remember { Animatable(if (fixturePose) 1f else 0f) }
-    val dragX = remember { Animatable(if (fixturePose) 0.55f else 0f) }
-    val dragY = remember { Animatable(if (fixturePose) -0.30f else 0f) }
+    // Float state like liquidStretch: no coroutine per move event.
+    var dragX by remember { mutableFloatStateOf(if (fixturePose) 0.55f else 0f) }
+    var dragY by remember { mutableFloatStateOf(if (fixturePose) -0.30f else 0f) }
+    var dragJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(fixturePose) {
         if (fixturePose) {
             press.snapTo(1f)
-            dragX.snapTo(0.55f)
-            dragY.snapTo(-0.30f)
+            dragX = 0.55f
+            dragY = -0.30f
         }
     }
     Box(
@@ -1860,8 +1920,17 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
                 var maxExcursion = 0f
                 fun springBack() {
                     scope.launch { press.animateTo(0f, spring(0.55f, 330f)) }
-                    scope.launch { dragX.animateTo(0f, spring(0.48f, 290f)) }
-                    scope.launch { dragY.animateTo(0f, spring(0.48f, 290f)) }
+                    val from = Offset(dragX, dragY)
+                    if (from == Offset.Zero) return
+                    dragJob?.cancel()
+                    dragJob = scope.launch {
+                        Animatable(from, Offset.VectorConverter).animateTo(
+                            Offset.Zero, spring(0.48f, 290f),
+                        ) {
+                            dragX = value.x
+                            dragY = value.y
+                        }
+                    }
                 }
                 awaitPointerEventScope {
                     while (true) {
@@ -1880,8 +1949,10 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
                                     down = change.position
                                     maxExcursion = 0f
                                     if (!reduceMotion) {
-                                        scope.launch { dragX.snapTo(0f) }
-                                        scope.launch { dragY.snapTo(0f) }
+                                        dragJob?.cancel()
+                                        dragJob = null
+                                        dragX = 0f
+                                        dragY = 0f
                                         scope.launch {
                                             press.animateTo(1f, spring(0.58f, 430f))
                                         }
@@ -1899,14 +1970,12 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
                                         // Glyph follows the finger inside
                                         // the anchored circle; the button
                                         // itself never moves.
-                                        val nx = liquidRubber(
+                                        dragX = liquidRubber(
                                             delta.x, size.width.toFloat(),
                                         )
-                                        val ny = liquidRubber(
+                                        dragY = liquidRubber(
                                             delta.y, size.height.toFloat(),
                                         )
-                                        scope.launch { dragX.snapTo(nx) }
-                                        scope.launch { dragY.snapTo(ny) }
                                     }
                                 }
                                 else -> {
@@ -1931,8 +2000,8 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
         Box(
             Modifier.graphicsLayer {
                 if (!reduceMotion || fixturePose) {
-                    val dx = dragX.value
-                    val dy = dragY.value
+                    val dx = dragX
+                    val dy = dragY
                     translationX = dx * 8.dp.toPx()
                     translationY = dy * 8.dp.toPx()
                     rotationZ = searchIconRotation(dx, dy)
@@ -2802,7 +2871,12 @@ fun MiniPlayer(
                     .testTag("mini_player_open"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(song, Modifier.size(48.dp), corner = 24, requestPx = 192)
+                Artwork(
+                    song, Modifier.size(48.dp), corner = 24,
+                    requestPx = DeviceTierPolicy.miniArtworkPx(
+                        DeviceTierDetector.tier(LocalContext.current),
+                    ),
+                )
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

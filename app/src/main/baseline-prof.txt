@@ -22,3 +22,7 @@ PLcom/app/euristic/data/AccountSyncEngine;->**(**)**
 PLcom/app/euristic/lyrics/LyricsRepository;->**(**)**
 PLcom/app/euristic/playback/PlayerController;->**(**)**
 PLcom/app/euristic/playback/PlayerController$**;->**(**)**
+HSPLcom/app/euristic/ui/DeviceTierKt;->**(**)**
+PLcom/app/euristic/ui/ScreensKt;->**(**)**
+PLcom/app/euristic/ui/NowPlayingKt;->**(**)**
+PLcom/app/euristic/ui/ContextDragKt;->**(**)**

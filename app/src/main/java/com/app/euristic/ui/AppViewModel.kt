@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -61,6 +62,19 @@ import kotlinx.coroutines.withContext
 
 /** User-facing message resolved from string resources in the UI layer. */
 data class UiMessage(@StringRes val resId: Int, val args: List<Any> = emptyList(), val raw: String? = null)
+
+/**
+ * What the lyrics/prefetch collector reads from PlayerState.
+ * [queue] compares by reference first (same list instance on every
+ * position tick), so distinctUntilChanged stays O(1) per tick.
+ */
+private data class LyricsTrigger(
+    val current: Song?,
+    val queue: List<Song>,
+    val queueIndex: Int,
+    val repeatMode: Int,
+    val shuffle: Boolean,
+)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
@@ -240,24 +254,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // death / new session), not only when the EQ screen is open.
         viewModelScope.launch {
             var attachedSession = 0
-            playerState.collect { state ->
-                val id = state.audioSessionId
-                if (id > 0 && id != attachedSession) {
-                    attachedSession = id
-                    equalizer.attach(id)
-                    val current = settings.value
-                    equalizer.applyState(
-                        EqState(
-                            enabled = current.eqEnabled,
-                            preset = current.eqPreset,
-                            bandsMb = EqState.parseBands(current.eqBandsCsv),
-                            bassBoost = current.bassBoost,
-                            virtualizer = current.virtualizer,
-                            loudnessMb = current.loudnessMb,
-                        ),
-                    )
+            // Session id only: whole-state collection woke this on
+            // every 500ms position tick for a value that changes
+            // once per process.
+            playerState.map { it.audioSessionId }.distinctUntilChanged()
+                .collect { id ->
+                    if (id > 0 && id != attachedSession) {
+                        attachedSession = id
+                        equalizer.attach(id)
+                        val current = settings.value
+                        equalizer.applyState(
+                            EqState(
+                                enabled = current.eqEnabled,
+                                preset = current.eqPreset,
+                                bandsMb = EqState.parseBands(current.eqBandsCsv),
+                                bassBoost = current.bassBoost,
+                                virtualizer = current.virtualizer,
+                                loudnessMb = current.loudnessMb,
+                            ),
+                        )
+                    }
                 }
-            }
         }
         // Defer service connect + network/MediaStore loads past first frame:
         // doing them in init blocks the main thread on cold start (ANR
@@ -296,18 +313,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            playerState.collect { state ->
-                val song = state.current
+            // Project to what lyrics/prefetch actually read and
+            // distinct it: whole-state collection ran this (plus
+            // maybePrefetchNextLyrics' next-song lookup) on every
+            // 500ms position tick. Queue identity is by reference in
+            // the projection tuple, so a tick with the same queue
+            // list compares O(1) instead of walking every Song.
+            playerState.map { state ->
+                LyricsTrigger(
+                    current = state.current,
+                    queue = state.queue,
+                    queueIndex = state.queueIndex,
+                    repeatMode = state.repeatMode,
+                    shuffle = state.shuffle,
+                )
+            }.distinctUntilChanged().collect { trigger ->
+                val song = trigger.current
                 if (song != null && song.id != lastLyricsSongId) {
                     lastLyricsSongId = song.id
                     loadLyrics(song)
                     refreshArtworkSeed(song)
                 }
-                // Prefetch the next song's lyrics (audit #18). Runs on
-                // every state emission but the policy key dedupes, so
-                // queue edits that change the successor re-prefetch
-                // while position ticks cost one comparison.
-                maybePrefetchNextLyrics(state)
+                // Prefetch the next song's lyrics (audit #18). Queue
+                // edits that change the successor re-prefetch;
+                // position ticks no longer reach here at all.
+                maybePrefetchNextLyrics(trigger)
             }
         }
     }
@@ -319,13 +349,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * competing with the current song's resolve/lyrics (see
      * LyricsPrefetchPolicy). A newer pairing cancels the pending one.
      */
-    private fun maybePrefetchNextLyrics(state: PlayerState) {
+    private fun maybePrefetchNextLyrics(state: LyricsTrigger) {
         val next = com.app.euristic.lyrics.LyricsPrefetchPolicy.nextSong(
             state.queue, state.queueIndex, state.repeatMode, state.shuffle,
         )
         val currentId = state.current?.id
-        // Cheap dedupe first: this runs on every position tick, so the
-        // ConnectivityManager checks below must not run per tick.
+        // Cheap dedupe first: ConnectivityManager checks below must
+        // not run when the pairing is unchanged.
         if (currentId.isNullOrBlank() || next == null || next.id == currentId ||
             com.app.euristic.lyrics.LyricsPrefetchPolicy.key(currentId, next.id) ==
             lastPrefetchedLyricsKey

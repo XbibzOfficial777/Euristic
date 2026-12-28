@@ -55,6 +55,36 @@ class DeviceTierTest {
     }
 
     @Test
+    fun `very weak soc caps at low and tier policies deepen`() {
+        assertEquals(
+            DeviceTier.LOW,
+            DeviceTierPolicy.tierFor(8192, false, 8, soc = "MT6765 mt6765"),
+        )
+        assertEquals(
+            DeviceTier.LOW,
+            DeviceTierPolicy.tierFor(8192, false, 8, soc = "sdm625"),
+        )
+        // MEDIUM (Redmi Note 13): blur/shadow/artwork/clocks reduced,
+        // lens refraction kept; FULL keeps the reference values.
+        assertEquals(0.65f, DeviceTierPolicy.lyricsBlurScale(DeviceTier.MEDIUM))
+        assertEquals(0f, DeviceTierPolicy.lyricsBlurScale(DeviceTier.LOW))
+        assertEquals(1f, DeviceTierPolicy.lyricsBlurScale(DeviceTier.FULL))
+        assertEquals(720, DeviceTierPolicy.npArtworkPx(DeviceTier.MEDIUM))
+        assertEquals(960, DeviceTierPolicy.npArtworkPx(DeviceTier.FULL))
+        assertEquals(160, DeviceTierPolicy.miniArtworkPx(DeviceTier.MEDIUM))
+        assertEquals(16L, DeviceTierPolicy.positionFrameMs(DeviceTier.MEDIUM))
+        assertEquals(0L, DeviceTierPolicy.positionFrameMs(DeviceTier.FULL))
+        assertTrue(
+            DeviceTierPolicy.chromeShadowDp(DeviceTier.MEDIUM) <
+                DeviceTierPolicy.chromeShadowDp(DeviceTier.FULL),
+        )
+        assertTrue(
+            DeviceTierPolicy.lensShadowDp(DeviceTier.MEDIUM) <
+                DeviceTierPolicy.lensShadowDp(DeviceTier.FULL),
+        )
+    }
+
+    @Test
     fun `unknown memory does not downgrade`() {
         assertEquals(DeviceTier.FULL, DeviceTierPolicy.tierFor(0, false, 8))
     }

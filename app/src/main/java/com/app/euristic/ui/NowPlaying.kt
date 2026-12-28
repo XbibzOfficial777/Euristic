@@ -453,14 +453,37 @@ fun NowPlayingScreen(
                 current,
                 Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
                 corner = 0,
-                // Full-bleed but darkened/gradient-covered: 960px is
-                // indistinguishable and halves decode vs the raw cover.
-                requestPx = 960,
+                // Full-bleed but darkened/gradient-covered: the tier
+                // cap (960 FULL / 720 MEDIUM / 640 LOW) is
+                // indistinguishable under the gradient and halves
+                // decode vs the raw cover.
+                requestPx = DeviceTierPolicy.npArtworkPx(
+                    DeviceTierDetector.tier(npContext),
+                ),
             )
+        }
+        // Commit handoff ABOVE the current artwork: the previewed
+        // song keeps blending to opaque/zoom-1/translation-0 while
+        // the offset springs to the threshold; underneath, the real
+        // current artwork (same song, instant swap) waits at the
+        // offset pose. Lifting this layer at settle is invisible.
+        if (swipeHandoffSong != null) {
+            swipePreviewSong?.let { neighbour ->
+                NpSwipePreviewArtwork(
+                    song = neighbour,
+                    direction = swipeDir,
+                    thresholdPx = swipeThresholdPx,
+                    enterFromPx = with(swipeDensity) { 48.dp.toPx() },
+                    requestPx = DeviceTierPolicy.npArtworkPx(
+                        DeviceTierDetector.tier(npContext),
+                    ),
+                    offsetPx = { swipeOffsetPx },
+                )
+            }
         }
         Box(
             Modifier.fillMaxSize().drawBehind {
-                val tint = bgTintState.value
+                val tint = swipeBlendedTint()
                 drawRect(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
                         0f to tint.copy(alpha = 0.10f),
@@ -480,15 +503,16 @@ fun NowPlayingScreen(
                 .graphicsLayer { alpha = lyricsScrim.value }
                 .background(Color.Black.copy(alpha = 0.74f)),
         )
-        Box(
-            Modifier.fillMaxSize().background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.25f),
-                    0.45f to Color.Black.copy(alpha = 0.45f),
-                    1f to Color.Black.copy(alpha = 0.88f),
-                ),
-            ),
-        )
+        // Remembered: a fresh Brush per recomposition invalidated
+        // this full-screen gradient draw for identical pixels.
+        val staticGradient = remember {
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.25f),
+                0.45f to Color.Black.copy(alpha = 0.45f),
+                1f to Color.Black.copy(alpha = 0.88f),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(staticGradient))
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides Color.White,
     ) {
@@ -1567,9 +1591,12 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = Triple(song.durationMs, false, 1f))
     val duration = state.first
+    // frameIntervalMs matches the 100ms bucket below: the loop itself
+    // used to wake at display rate (120/s) just to feed a 10/s bucket.
     val positionState = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         state.second, state.third,
+        frameIntervalMs = 100L,
     )
     // Bucket to 100ms: reading the per-frame position here recomposed
     // this whole leaf (Material slider included) at display rate --
@@ -1661,6 +1688,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
     val positionState = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         transport.first, transport.second,
+        frameIntervalMs = 50L,
     )
     // Line changes are derived (recompose per line, not per frame);
     // the word fill reads a 50ms-bucketed position inside NpLyricLine,
@@ -1739,9 +1767,18 @@ fun rememberInterpolatedPositionState(
     baseFlow: Flow<Long>,
     isPlaying: Boolean,
     speed: Float,
+    // Minimum ms between position writes; 0 = every display frame.
+    // Callers that bucket the value (seek 100ms, under-title fill
+    // 50ms) or run on a MEDIUM tier (karaoke ~60fps) sleep between
+    // due updates instead of waking on every vsync -- three of these
+    // loops run at once with lyrics open, so at 120Hz they were
+    // 360 wakeups/s feeding buckets that change 10-60x/s. The value
+    // is still computed from the real frame time, so accuracy and
+    // the anchor/drift logic are unchanged.
+    frameIntervalMs: Long = 0L,
 ): State<Long> {
     val position = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(baseFlow, isPlaying, speed) {
+    LaunchedEffect(baseFlow, isPlaying, speed, frameIntervalMs) {
         if (!isPlaying) {
             baseFlow.collect { position.longValue = it }
             return@LaunchedEffect
@@ -1767,16 +1804,32 @@ fun rememberInterpolatedPositionState(
             }
         }
         try {
+            var lastWriteFrame = -1L
             while (true) {
-                withFrameMillis { frame ->
-                    lastFrame = frame
-                    if (anchorFrame < 0) {
-                        anchorFrame = frame
-                        anchorMs = position.longValue
-                    }
+                val frame = withFrameMillis { it }
+                lastFrame = frame
+                if (anchorFrame < 0) {
+                    anchorFrame = frame
+                    anchorMs = position.longValue
+                }
+                if (frameIntervalMs <= 0L || lastWriteFrame < 0L ||
+                    frame - lastWriteFrame >= frameIntervalMs
+                ) {
+                    lastWriteFrame = frame
                     position.longValue =
                         anchorMs + ((frame - anchorFrame) * speed).toLong()
                 }
+                if (frameIntervalMs > 17L) {
+                    // Sleep until just before the next due write;
+                    // withFrameMillis then aligns it to vsync.
+                    val remainingMs = frameIntervalMs - (frame - lastWriteFrame)
+                    if (remainingMs > 17L) delay(remainingMs - 16L)
+                }
+                // frameIntervalMs in 1..17 (karaoke ~60fps cap): the
+                // loop still wakes per vsync, but the position WRITE
+                // -- the part that invalidates the karaoke draw and
+                // the blurred neighbours -- is gated above, and a
+                // 60Hz panel keeps its full rate instead of halving.
             }
         } finally {
             collector.cancel()
@@ -1819,6 +1872,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val interpolated = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         state.isPlaying, state.speed,
+        frameIntervalMs = DeviceTierPolicy.positionFrameMs(
+            DeviceTierDetector.tier(context),
+        ),
     )
     val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives
@@ -2191,7 +2247,11 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     contentPadding = PaddingValues(top = 120.dp, bottom = 220.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing.dp),
                 ) {
-                    itemsIndexed(result.lines, key = { index, line -> "$index-${line.startMs}" }) { index, line ->
+                    itemsIndexed(
+                        result.lines,
+                        key = { index, line -> "$index-${line.startMs}" },
+                        contentType = { _, _ -> "lyric_line" },
+                    ) { index, line ->
                         val isActive = index == activeIndex
                         val distance = if (activeIndex < 0) 0 else kotlin.math.abs(index - activeIndex)
                         val targetAlpha = if (result.sync == LyricsSync.PLAIN) {
@@ -2235,8 +2295,23 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                     )
                                 }
                                 .then(
-                                    if (!reduceMotion && LyricsMotion.blurDpFor(distance) > 0f) {
-                                        Modifier.blur(LyricsMotion.blurDpFor(distance).dp)
+                                    // Tier-scaled blur (see
+                                    // DeviceTierPolicy.lyricsBlurScale):
+                                    // FULL keeps the reference radius,
+                                    // MEDIUM blurs less, LOW none; the
+                                    // dimming alpha is unchanged.
+                                    if (!reduceMotion &&
+                                        LyricsMotion.blurDpFor(distance) > 0f &&
+                                        DeviceTierPolicy.lyricsBlurScale(
+                                            DeviceTierDetector.tier(context),
+                                        ) > 0f
+                                    ) {
+                                        Modifier.blur(
+                                            (LyricsMotion.blurDpFor(distance) *
+                                                DeviceTierPolicy.lyricsBlurScale(
+                                                    DeviceTierDetector.tier(context),
+                                                )).dp,
+                                        )
                                       } else {
                                         Modifier
                                     },

@@ -64,8 +64,10 @@ METRICS="$OUT_DIR/metrics.txt"
   echo "# builds on the same emulator config, NOT as physical-device"
   echo "# performance claims. Raw dumps: logs/metrics-<screen>-*.txt"
   echo "# method: meminfo PSS/RSS after settle; gfxinfo reset + standard"
-  echo "# scroll (scrollable screens) + 4s; CPU = app utime+stime delta"
-  echo "# and system busy% over 10s idle (no input), dumpsys cpuinfo raw."
+  echo "# scroll/gesture (scroll, tab-drag, mini-swipe, menu open-close)"
+  echo "# + 4s; then gfxinfo reset + 10s idle (no input) for idle fps,"
+  echo "# CPU = app utime+stime delta + system busy% over the same 10s."
+  echo "# startup row: force-stop + am start -W TotalTime/WaitTime."
 } >"$METRICS"
 if [[ "$SUITE" == "locales" ]]; then
   echo "# suite=locales: screen metrics run in the tail/all suite job" >>"$METRICS"
@@ -1687,9 +1689,9 @@ fi
 # konteks. Runs in tail + all suites (id-ID pinned in tail), never in
 # the locales jobs, so the longest fixture job carries no extra load.
 # Measurement problems are WARN, never FAIL; process death still FAILs.
-measure_screen() { # label fixture-path scroll(yes|no)
+measure_screen() { # label fixture-path scroll(yes|no) [action]
   [[ "$EMULATOR_DEAD" == "1" ]] && return 0
-  local label="$1" path="$2" scroll="$3"
+  local label="$1" path="$2" scroll="$3" action="${4:-none}"
   adb shell am start -a android.intent.action.VIEW \
     -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 3
@@ -1703,12 +1705,45 @@ measure_screen() { # label fixture-path scroll(yes|no)
     sleep 1
     swipe_rel 0.5 0.4 0.5 0.7 400
   fi
+  # Gesture actions (perf verdict 127c7dd: profile tab drag /
+  # mini-player / menu, not just scroll). Same coordinates as the
+  # locale navbar-drag proof; mini-player centre sits ~0.86 height
+  # (navbar 64dp + gap + capsule 62dp from the bottom).
+  case "$action" in
+    tab-drag)
+      swipe_rel 0.18 0.94 0.82 0.94 700
+      swipe_rel 0.82 0.94 0.18 0.94 700
+      swipe_rel 0.18 0.94 0.82 0.94 700
+      swipe_rel 0.82 0.94 0.18 0.94 700
+      ;;
+    mini-swipe)
+      swipe_rel 0.65 0.86 0.35 0.86 350
+      sleep 1
+      swipe_rel 0.35 0.86 0.65 0.86 350
+      sleep 1
+      swipe_rel 0.65 0.86 0.35 0.86 350
+      ;;
+    menu-open-close)
+      # Fixture opens the menu; close + reopen x3 so the frame
+      # sample covers panel compose + enter/exit springs.
+      for _ in 1 2 3; do
+        adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+        sleep 1
+        adb shell am start -a android.intent.action.VIEW \
+          -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
+        sleep 2
+      done
+      ;;
+  esac
   sleep 4
   adb_t 20 shell dumpsys gfxinfo "$PACKAGE" \
     >"$OUT_DIR/logs/metrics-${label}-gfxinfo.txt" 2>&1 || true
   adb_t 20 shell dumpsys gfxinfo "$PACKAGE" framestats \
     >"$OUT_DIR/logs/metrics-${label}-framestats.txt" 2>&1 || true
-  # CPU idle 10 s: app utime+stime + system busy from /proc, no input.
+  # Idle 10 s: gfxinfo reset first so the same window yields idle
+  # frames (idle fps = frames/10; target ~1fps or less when paused
+  # with no ambient animation), CPU from /proc, no input.
+  adb_t 15 shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
   local pid cpu_before cpu_after sys_before sys_after
   pid="$(adb_t 8 shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
   cpu_before="$(adb_t 8 shell cat "/proc/${pid:-0}/stat" 2>/dev/null | tr -d '\r')"
@@ -1718,18 +1753,21 @@ measure_screen() { # label fixture-path scroll(yes|no)
   sys_after="$(adb_t 8 shell head -n 1 /proc/stat 2>/dev/null | tr -d '\r')"
   adb_t 20 shell dumpsys cpuinfo \
     >"$OUT_DIR/logs/metrics-${label}-cpuinfo.txt" 2>&1 || true
+  adb_t 20 shell dumpsys gfxinfo "$PACKAGE" \
+    >"$OUT_DIR/logs/metrics-${label}-gfxinfo-idle.txt" 2>&1 || true
   local row
   row="$(python3 - "$label" "$path" \
       "$OUT_DIR/logs/metrics-${label}-meminfo.txt" \
       "$OUT_DIR/logs/metrics-${label}-gfxinfo.txt" \
+      "$OUT_DIR/logs/metrics-${label}-gfxinfo-idle.txt" \
       "$cpu_before" "$cpu_after" "$sys_before" "$sys_after" <<'PY'
 import re, sys
-label, path, mem_path, gfx_path = sys.argv[1:5]
-cpu_b, cpu_a, sys_b, sys_a = sys.argv[5:9]
+label, path, mem_path, gfx_path, idle_path = sys.argv[1:6]
+cpu_b, cpu_a, sys_b, sys_a = sys.argv[6:10]
 def read(p):
     try: return open(p, errors="replace").read()
     except OSError: return ""
-mem, gfx = read(mem_path), read(gfx_path)
+mem, gfx, idle_gfx = read(mem_path), read(gfx_path), read(idle_path)
 def num(pattern, text, group=1):
     m = re.search(pattern, text)
     return m.group(group) if m else "na"
@@ -1774,6 +1812,8 @@ print("\t".join([
     f"p95_ms={pctile(95)}", f"p99_ms={pctile(99)}",
     f"missed_vsync={missed}", f"slow_ui_thread={slow_ui}",
     f"slow_draw_cmds={slow_draw}",
+    f"idle_frames_10s={num(r'Total frames rendered:\s*(\d+)', idle_gfx)}",
+    f"idle_janky_10s={num(r'Janky frames:\s*(\d+)', idle_gfx)}",
     f"cpu_app_pct_1core_idle10s={cpu_app}",
     f"cpu_system_busy_pct_idle10s={sys_busy(sys_b, sys_a)}",
 ]))
@@ -1796,16 +1836,38 @@ if [[ "$SUITE" != "locales" ]]; then
 phase_begin metrics
 if [[ "$EMULATOR_DEAD" == "1" ]]; then
   record "metrics" FAIL "skipped: emulator dead (infra, see emulator-dead)"
-elif budget_guard metrics 300; then
+elif budget_guard metrics 420; then
   {
     echo "date_utc=$(date -u +%FT%TZ) api=$API_LEVEL suite=$SUITE mode=$MODE package=$PACKAGE"
     echo "model=$(adb_t 8 shell getprop ro.product.model 2>/dev/null | tr -d '\r') build=$(adb_t 8 shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r')"
   } >>"$METRICS"
   measure_screen "beranda" "home-rich" yes
   measure_screen "pustaka" "library" yes
+  measure_screen "tab-drag" "home-rich" no tab-drag
+  measure_screen "mini-player" "home-rich" no mini-swipe
   measure_screen "now-playing" "now-playing" no
   measure_screen "lirik" "lyrics" yes
-  measure_screen "menu-konteks" "song-context" no
+  measure_screen "menu-konteks" "song-context" no menu-open-close
+  # Cold startup: force-stop + timed start (TotalTime = process
+  # start to first frame drawn, WaitTime includes splash exit).
+  # Runs last in metrics; exports reopen their fixtures after.
+  if [[ "$EMULATOR_DEAD" != "1" ]]; then
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    sleep 1
+    startup_out="$(adb_t 30 shell am start -W -n "$ACTIVITY" 2>/dev/null | tr -d '\r' || true)"
+    echo "$startup_out" >"$OUT_DIR/logs/metrics-startup.txt"
+    startup_row="startup\t$(echo "$startup_out" | grep -E '^(TotalTime|WaitTime|ThisTime):' | tr '\n' '\t')"
+    echo "$startup_row" >>"$METRICS"
+    echo "metrics $startup_row"
+    if echo "$startup_out" | grep -q 'TotalTime:'; then
+      record "metrics:startup" PASS "$startup_row"
+    else
+      record "metrics:startup" WARN "no TotalTime (see logs/metrics-startup.txt)"
+    fi
+    sleep 3
+    shot "metrics_startup"
+    dismiss_dialogs || true
+  fi
 else
   echo "metrics skipped: budget guard (see checks.tsv budget:metrics)" >>"$METRICS"
 fi
