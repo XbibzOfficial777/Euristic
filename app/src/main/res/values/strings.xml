@@ -1235,4 +1235,35 @@
     <string name="update_error_install_failed">Installation failed. Try installing again; if it keeps failing, check the available storage space.</string>
     <string name="update_error_cancelled">The update download was cancelled.</string>
     <string name="update_error_unknown">Something unknown went wrong while updating. Try again.</string>
+
+    <!-- Followed artists / new-release notifications -->
+    <string name="sec_notifications">Notifications</string>
+    <string name="artist_follow">Follow</string>
+    <string name="artist_following">Following</string>
+    <string name="msg_artist_followed">Following %1$s. You will be notified about new releases.</string>
+    <string name="msg_artist_unfollowed">Unfollowed %1$s</string>
+    <string name="library_followed_kind">Following</string>
+    <string name="settings_release_notif">New release notifications</string>
+    <string name="settings_release_notif_body">Get notified when an artist you follow releases something new. Checked about twice a day.</string>
+    <string name="settings_release_notif_permission">Notifications are not allowed for Euristic yet, so new releases cannot be announced.</string>
+    <string name="settings_release_notif_allow">Allow notifications</string>
+    <plurals name="settings_release_notif_following">
+        <item quantity="one">Following %1$d artist</item>
+        <item quantity="other">Following %1$d artists</item>
+    </plurals>
+    <string name="settings_release_notif_none">No artists followed yet. Open an artist page and tap Follow.</string>
+    <string name="release_notif_channel">New releases</string>
+    <string name="release_notif_channel_desc">New singles, albums and EPs from artists you follow</string>
+    <string name="release_notif_title">New release from %1$s</string>
+    <plurals name="release_notif_summary">
+        <item quantity="one">%1$d new release</item>
+        <item quantity="other">%1$d new releases</item>
+    </plurals>
+    <string name="release_type_single">Single</string>
+    <string name="release_type_album">Album</string>
+    <string name="release_type_ep">EP</string>
+    <string name="release_loading">Loading release…</string>
+    <string name="release_error">Could not load this release. Check your connection and try again.</string>
+    <string name="release_empty">No songs available for this release yet.</string>
+    <string name="release_fixture_single">Sample Single</string>
 </resources>

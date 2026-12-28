@@ -1248,6 +1248,8 @@ run_locale() {
       'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
     fixture_screen "${tag}_31h_settings_toggle_off" "settings-toggle-off" \
       'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
+    fixture_screen "${tag}_31i_settings_notifications" "settings-notifications" \
+      'switch_release_notifications|Notifikasi rilis baru|New release notifications' 0 notap
   fi
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
@@ -2464,6 +2466,49 @@ if grep -qiE 'PlaybackService|MediaSessionService|isForeground=true' "$OUT_DIR/l
   record "foreground-service" PASS "playback foreground service running"
 else
   record "foreground-service" WARN "foreground service not confirmed in dumpsys"
+fi
+
+# --- new-release notification fixture ---------------------------------------
+# Debug fixture seeds a followed fixture artist with an old baseline and
+# runs the production checker against a fake artist page, so the posted
+# notification is the real channel/BigPicture/deep-link path. Prove:
+# notification present in dumpsys, visible in the shade (screenshot),
+# and tapping it opens the release page.
+grant_all_permissions
+adb shell am start -a android.intent.action.VIEW \
+  -d "euristic://fixture/release-notification" -n "$ACTIVITY" >/dev/null 2>&1 || true
+sleep 4
+dismiss_dialogs
+adb shell dumpsys notification --noredact >"$OUT_DIR/logs/dumpsys-release-notification.txt" 2>&1 || true
+if grep -q 'new_releases' "$OUT_DIR/logs/dumpsys-release-notification.txt" && \
+   grep -q 'fixture-single-1' "$OUT_DIR/logs/dumpsys-release-notification.txt"; then
+  record "release-notification-posted" PASS "new_releases notification for fixture-single-1 in dumpsys"
+else
+  record "release-notification-posted" FAIL "fixture release notification not in dumpsys (see logs/dumpsys-release-notification.txt)"
+fi
+adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || \
+  swipe_rel 0.5 0.0 0.5 0.45 400
+sleep 2
+shot "83b_release_notification_shade"
+shade_dump="$(dump_ui 83b_release_notification_shade)"
+if grep -qE 'Rilis baru dari|New release from|的新发行|Single Contoh|Sample Single' "$shade_dump" 2>/dev/null; then
+  record "release-notification-shade" PASS "release notification visible in shade"
+else
+  record "release-notification-shade" WARN "release notification text not confirmed in shade dump (see 83b screenshot)"
+fi
+if tap_match 'Single Contoh|Sample Single|示例单曲'; then
+  sleep 3
+  shot "83c_release_opened"
+  release_dump="$(dump_ui 83c_release_opened)"
+  if grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null; then
+    record "release-notification-tap" PASS "tapping notification opened release page"
+  else
+    record "release-notification-tap" FAIL "notification tap did not open release page (see 83c screenshot/dump)"
+  fi
+else
+  record "release-notification-tap" FAIL "release notification not tappable in shade (see 83b screenshot/dump)"
+  adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
 fi
 
 # --- EQ gate (CRITICAL, not optional) ---------------------------------------

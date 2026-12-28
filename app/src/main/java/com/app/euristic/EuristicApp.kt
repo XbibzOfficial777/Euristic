@@ -43,6 +43,11 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
             updates.cleanupOldApks()
             updates.check(false)
         }
+        // New-release check for followed artists: reconcile the
+        // periodic work with the toggle + followed count (schedules
+        // only when both say so, cancels otherwise). Off-main, KEEP
+        // policy, so this never pushes the next check out.
+        com.app.euristic.releases.ReleaseScheduler.refreshAsync(this)
         // Re-apply the persisted per-app language before any activity shows.
         CoroutineScope(Dispatchers.IO).launch { val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) } }
         // IO, not Main: this read raced the first frame for the main

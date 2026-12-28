@@ -78,6 +78,7 @@ import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
 import compose.icons.simpleicons.Youtubemusic
+import com.app.euristic.data.BrowseEntry
 import com.app.euristic.data.ImportSource
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
@@ -793,9 +794,11 @@ fun LibraryScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     onOpenAccounts: () -> Unit = {},
     onOpenArtistSong: (Song) -> Unit = {},
+    onOpenArtistEntry: (BrowseEntry) -> Unit = {},
 ) {
     val context = LocalContext.current
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
     val syncStates by vm.syncStates.collectAsStateWithLifecycle()
     val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
@@ -828,7 +831,7 @@ fun LibraryScreen(
     // warmest first by real last-play time; entries untouched for
     // 30+ days sit under a "Mulai dingin" label. The ... button
     // toggles Hangat / A-Z.
-    val savedEntries = remember(playlists, favorites, downloads, local, history, filter, savedSortWarm) {
+    val savedEntries = remember(playlists, favorites, downloads, local, history, filter, savedSortWarm, followedArtists) {
         val lastPlayedBySong = history.associate { it.song.id to it.playedAt }
         val entries = mutableListOf<SavedEntry>()
         playlists.forEach { playlist ->
@@ -851,6 +854,35 @@ fun LibraryScreen(
                     warmth = songs.maxOfOrNull { lastPlayedBySong[it.id] ?: 0L } ?: 0L,
                 )
             }
+        // Followed artists belong in "Yang kamu simpan" too: merged
+        // into their song-derived entry when one exists (same artist,
+        // one row, marked Diikuti), otherwise their own row that opens
+        // the artist page directly by browseId.
+        followedArtists.forEach { followed ->
+            val index = entries.indexOfFirst { entry ->
+                entry is SavedEntry.ArtistEntry &&
+                    entry.name.equals(followed.name, ignoreCase = true)
+            }
+            if (index >= 0) {
+                val existing = entries[index] as SavedEntry.ArtistEntry
+                entries[index] = existing.copy(
+                    browseId = followed.browseId,
+                    artworkUrl = followed.artworkUrl.ifBlank { existing.artworkUrl },
+                    followed = true,
+                    warmth = maxOf(existing.warmth, followed.followedAt),
+                )
+            } else {
+                entries += SavedEntry.ArtistEntry(
+                    name = followed.name,
+                    songs = emptyList(),
+                    podcaster = false,
+                    warmth = followed.followedAt,
+                    browseId = followed.browseId,
+                    artworkUrl = followed.artworkUrl,
+                    followed = true,
+                )
+            }
+        }
         val visible = entries.filter {
             filter.isBlank() || it.name.contains(filter, ignoreCase = true)
         }
@@ -1297,6 +1329,7 @@ fun LibraryScreen(
                         onOpenPlaylist = onOpenPlaylist,
                         onPlaylistMenu = onPlaylistMenu,
                         onOpenArtistSong = onOpenArtistSong,
+                        onOpenArtistEntry = onOpenArtistEntry,
                         onSongMenu = onSongMenu,
                     )
                 }
@@ -1316,6 +1349,7 @@ fun LibraryScreen(
                             onOpenPlaylist = onOpenPlaylist,
                             onPlaylistMenu = onPlaylistMenu,
                             onOpenArtistSong = onOpenArtistSong,
+                            onOpenArtistEntry = onOpenArtistEntry,
                             onSongMenu = onSongMenu,
                             modifier = Modifier.weight(1f),
                         )
@@ -1392,8 +1426,17 @@ private sealed interface SavedEntry {
         val songs: List<Song>,
         val podcaster: Boolean,
         override val warmth: Long,
+        /** Set for followed artists: tap opens the artist page directly. */
+        val browseId: String = "",
+        val artworkUrl: String = "",
+        val followed: Boolean = false,
     ) : SavedEntry {
-        override val key: String get() = "saved_artist_${name.lowercase()}"
+        override val key: String
+            get() = if (browseId.isNotBlank()) {
+                "saved_followed_$browseId"
+            } else {
+                "saved_artist_${name.lowercase()}"
+            }
     }
 }
 
@@ -1403,6 +1446,7 @@ private fun SavedEntryRow(
     onOpenPlaylist: (Playlist) -> Unit,
     onPlaylistMenu: (Playlist) -> Unit,
     onOpenArtistSong: (Song) -> Unit,
+    onOpenArtistEntry: (BrowseEntry) -> Unit = {},
     onSongMenu: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1414,15 +1458,37 @@ private fun SavedEntryRow(
             modifier = modifier,
         )
         is SavedEntry.ArtistEntry -> {
-            val representative = entry.songs.first()
+            // Followed artists may have no saved songs yet; the row
+            // still opens their artist page by browseId.
+            val representative = entry.songs.firstOrNull()
+            val openArtist = {
+                if (entry.browseId.isNotBlank()) {
+                    onOpenArtistEntry(
+                        BrowseEntry(
+                            id = entry.browseId,
+                            title = entry.name,
+                            artworkUrl = entry.artworkUrl,
+                            kind = BrowseEntry.Kind.ARTIST,
+                        ),
+                    )
+                } else if (representative != null) {
+                    onOpenArtistSong(representative)
+                }
+            }
             Row(
                 modifier = modifier.liquidStretch()
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
-                    .longPressDragMenu(
-                        longClickLabel = stringResource(R.string.more_options),
-                        onClick = { onOpenArtistSong(representative) },
-                        onOpenMenu = { onSongMenu(representative) },
+                    .then(
+                        if (representative != null) {
+                            Modifier.longPressDragMenu(
+                                longClickLabel = stringResource(R.string.more_options),
+                                onClick = openArtist,
+                                onOpenMenu = { onSongMenu(representative) },
+                            )
+                        } else {
+                            Modifier.glassTap { openArtist() }
+                        },
                     )
                     .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag(entry.key),
@@ -1430,36 +1496,57 @@ private fun SavedEntryRow(
             ) {
                 // Artists/podcasters are round in the reference.
                 Box(Modifier.size(56.dp).clip(CircleShape)) {
-                    Artwork(representative, Modifier.fillMaxSize(), corner = 0, requestPx = 192)
+                    Artwork(
+                        representative ?: Song(
+                            id = entry.browseId, title = entry.name,
+                            artist = entry.name, artworkUrl = entry.artworkUrl,
+                        ),
+                        Modifier.fillMaxSize(), corner = 0, requestPx = 192,
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        stringResource(
-                            if (entry.podcaster) R.string.library_podcaster_kind
-                            else R.string.library_artist_kind,
-                        ) + " \u00b7 " + pluralStringResource(
-                            R.plurals.songs_count_plurals,
-                            entry.songs.size, entry.songs.size,
-                        ),
+                        buildString {
+                            append(
+                                stringResource(
+                                    when {
+                                        entry.followed -> R.string.library_followed_kind
+                                        entry.podcaster -> R.string.library_podcaster_kind
+                                        else -> R.string.library_artist_kind
+                                    },
+                                ),
+                            )
+                            if (entry.songs.isNotEmpty()) {
+                                append(" \u00b7 ")
+                                append(
+                                    pluralStringResource(
+                                        R.plurals.songs_count_plurals,
+                                        entry.songs.size, entry.songs.size,
+                                    ),
+                                )
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape)
-                        .glassTap { onSongMenu(representative) }
-                        .testTag("${entry.key}_menu"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        CupertinoMoreIcon,
-                        contentDescription = stringResource(R.string.more_options),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (representative != null) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape)
+                            .glassTap { onSongMenu(representative) }
+                            .testTag("${entry.key}_menu"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            CupertinoMoreIcon,
+                            contentDescription = stringResource(R.string.more_options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

@@ -1,6 +1,9 @@
 package com.app.euristic.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
@@ -102,6 +106,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Schedule
@@ -536,6 +541,8 @@ fun SettingsScreen(
                     "appearance" to stringResource(R.string.sec_appearance),
                     "island" to stringResource(R.string.sec_island_widget),
                     "performance" to stringResource(R.string.sec_performance),
+                    "notifications" to stringResource(R.string.sec_notifications),
+                    "notifications" to stringResource(R.string.settings_release_notif),
                     "general" to stringResource(R.string.sec_general),
                     "general" to stringResource(R.string.settings_language),
                     "data" to stringResource(R.string.sec_data_short),
@@ -676,6 +683,7 @@ fun SettingsScreen(
             item {
                 SettingsIndexGroup(
                     listOf(
+                        SettingsIndexEntry(Icons.Rounded.Notifications, R.string.sec_notifications, "settings_index_notifications") { section = "notifications" },
                         SettingsIndexEntry(LucideIcons.Settings, R.string.sec_general, "settings_index_general") { section = "general" },
                         SettingsIndexEntry(LucideIcons.Database, R.string.sec_data_short, "settings_index_data") { section = "data" },
                         SettingsIndexEntry(LucideIcons.Activity, R.string.sec_diagnostics, "settings_index_diagnostics") { section = "diagnostics" },
@@ -1383,6 +1391,92 @@ fun SettingsScreen(
                 // system list where the user toggles Euristic.
                 val _ = runCatching {
                     context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+        }
+
+        }
+        // ---- Notifications (new releases from followed artists) ----
+        if (shownSection == "notifications") {
+        item {
+            val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
+            var permissionGranted by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT < 33 ||
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED,
+                )
+            }
+            var permissionDeniedOnce by remember { mutableStateOf(false) }
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                permissionGranted = granted
+                if (!granted) permissionDeniedOnce = true
+            }
+            fun requestNotificationPermission() {
+                if (Build.VERSION.SDK_INT < 33 || permissionGranted) return
+                if (permissionDeniedOnce) {
+                    // System will not show the dialog again; send the
+                    // user to the app notification settings instead.
+                    val _ = runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                        )
+                    }
+                } else {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSwitchRow(
+                    Icons.Rounded.Notifications,
+                    stringResource(R.string.settings_release_notif),
+                    stringResource(R.string.settings_release_notif_body),
+                    checked = settings.releaseNotifications,
+                    testTag = "switch_release_notifications",
+                ) { enabled ->
+                    vm.setReleaseNotifications(enabled)
+                    // Ask at the opt-in moment, not at app open.
+                    if (enabled) requestNotificationPermission()
+                }
+                Text(
+                    if (followedArtists.isEmpty()) {
+                        stringResource(R.string.settings_release_notif_none)
+                    } else {
+                        pluralStringResource(
+                            R.plurals.settings_release_notif_following,
+                            followedArtists.size, followedArtists.size,
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                        .testTag("settings_release_notif_following"),
+                )
+                if (!permissionGranted) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(16.dp)
+                            .testTag("settings_release_notif_permission"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.settings_release_notif_permission),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = { requestNotificationPermission() },
+                            modifier = Modifier.liquidStretch()
+                                .testTag("settings_release_notif_allow"),
+                        ) {
+                            Text(stringResource(R.string.settings_release_notif_allow))
+                        }
+                    }
                 }
             }
         }

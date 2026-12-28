@@ -226,6 +226,13 @@ data class EuristicSettings(
     val queueEndAction: QueueEndAction = QueueEndAction.SIMILAR,
     val otherAppAudio: OtherAppAudio = OtherAppAudio.KEEP_PLAYING,
     val appClosedAction: AppClosedAction = AppClosedAction.KEEP_PLAYING,
+    /**
+     * New-release notifications for followed artists. Defaults ON:
+     * following an artist is the opt-in, and no periodic work exists
+     * until at least one artist is followed (ReleaseSchedulePolicy).
+     * Turning it off cancels the periodic check entirely.
+     */
+    val releaseNotifications: Boolean = true,
 ) {
     /** EQ band gains (millibels) parsed from [eqBandsCsv]; empty = flat. */
     val eqBandsMb: List<Int>
@@ -360,6 +367,7 @@ class SettingsStore(private val context: Context) {
         val queueEndAction = stringPreferencesKey("queue_end_action")
         val otherAppAudio = stringPreferencesKey("other_app_audio")
         val appClosedAction = stringPreferencesKey("app_closed_action")
+        val releaseNotifications = booleanPreferencesKey("release_notifications")
     }
 
     val settings: Flow<EuristicSettings> = context.dataStore.data
@@ -463,6 +471,7 @@ class SettingsStore(private val context: Context) {
         ),
         otherAppAudio = enumOr(this[Keys.otherAppAudio], OtherAppAudio.KEEP_PLAYING),
         appClosedAction = enumOr(this[Keys.appClosedAction], AppClosedAction.KEEP_PLAYING),
+        releaseNotifications = this[Keys.releaseNotifications] ?: true,
         )
     }
 
@@ -567,6 +576,7 @@ class SettingsStore(private val context: Context) {
                     next.queueEndAction == QueueEndAction.SIMILAR
                 p[Keys.otherAppAudio] = next.otherAppAudio.name
                 p[Keys.appClosedAction] = next.appClosedAction.name
+                p[Keys.releaseNotifications] = next.releaseNotifications
             }
             context.settingsProtoStore.updateData { next.toProto() }
         }

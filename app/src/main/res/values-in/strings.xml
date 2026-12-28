@@ -1223,4 +1223,33 @@
     <string name="update_error_install_failed">Pemasangan gagal. Coba pasang lagi; bila tetap gagal, periksa ruang penyimpanan yang tersedia.</string>
     <string name="update_error_cancelled">Unduhan update dibatalkan.</string>
     <string name="update_error_unknown">Terjadi kesalahan yang tidak diketahui saat memperbarui. Coba lagi.</string>
+
+    <!-- Artis diikuti / notifikasi rilis baru -->
+    <string name="sec_notifications">Notifikasi</string>
+    <string name="artist_follow">Ikuti</string>
+    <string name="artist_following">Diikuti</string>
+    <string name="msg_artist_followed">Mengikuti %1$s. Kamu akan diberi tahu kalau ada rilis baru.</string>
+    <string name="msg_artist_unfollowed">Berhenti mengikuti %1$s</string>
+    <string name="library_followed_kind">Diikuti</string>
+    <string name="settings_release_notif">Notifikasi rilis baru</string>
+    <string name="settings_release_notif_body">Diberi tahu saat artis yang kamu ikuti merilis karya baru. Dicek sekitar dua kali sehari.</string>
+    <string name="settings_release_notif_permission">Notifikasi untuk Euristic belum diizinkan, jadi rilis baru belum bisa diumumkan.</string>
+    <string name="settings_release_notif_allow">Izinkan notifikasi</string>
+    <plurals name="settings_release_notif_following">
+        <item quantity="other">Mengikuti %1$d artis</item>
+    </plurals>
+    <string name="settings_release_notif_none">Belum ada artis yang diikuti. Buka halaman artis lalu ketuk Ikuti.</string>
+    <string name="release_notif_channel">Rilis baru</string>
+    <string name="release_notif_channel_desc">Single, album, dan EP baru dari artis yang kamu ikuti</string>
+    <string name="release_notif_title">Rilis baru dari %1$s</string>
+    <plurals name="release_notif_summary">
+        <item quantity="other">%1$d rilis baru</item>
+    </plurals>
+    <string name="release_type_single">Single</string>
+    <string name="release_type_album">Album</string>
+    <string name="release_type_ep">EP</string>
+    <string name="release_loading">Memuat rilis…</string>
+    <string name="release_error">Rilis ini gagal dimuat. Periksa koneksimu lalu coba lagi.</string>
+    <string name="release_empty">Belum ada lagu untuk rilis ini.</string>
+    <string name="release_fixture_single">Single Contoh</string>
 </resources>

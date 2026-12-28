@@ -79,6 +79,7 @@ object SettingsBackup {
         .put("queueEndAction", s.queueEndAction.name)
         .put("otherAppAudio", s.otherAppAudio.name)
         .put("appClosedAction", s.appClosedAction.name)
+        .put("releaseNotifications", s.releaseNotifications)
 
     /** Merge [json] over [base]; never throws on malformed values. */
     fun fromJson(json: JSONObject, base: EuristicSettings): EuristicSettings {
@@ -192,6 +193,7 @@ object SettingsBackup {
             queueEndAction = enumOr(str("queueEndAction", ""), base.queueEndAction),
             otherAppAudio = enumOr(str("otherAppAudio", ""), base.otherAppAudio),
             appClosedAction = enumOr(str("appClosedAction", ""), base.appClosedAction),
+            releaseNotifications = bool("releaseNotifications", base.releaseNotifications),
         )
     }
 }

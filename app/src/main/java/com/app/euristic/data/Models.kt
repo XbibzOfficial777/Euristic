@@ -222,6 +222,44 @@ class SongStats(
     }
 }
 
+/**
+ * An artist the user follows for new-release notifications. Persisted in
+ * Room (followed_artists, schema v3). [lastSeenReleaseId] is the newest
+ * release already accounted for: the baseline captured when following
+ * (never notified) or the last release a notification was posted for.
+ * [baselineSet] distinguishes "no baseline captured yet" (first check
+ * only records, never notifies) from "baseline captured and the artist
+ * had no release then" ([lastSeenReleaseId] blank, so the first real
+ * release afterwards does notify).
+ */
+@Poko
+class FollowedArtist(
+    val browseId: String,
+    val name: String,
+    val artworkUrl: String = "",
+    val followedAt: Long = 0L,
+    val lastSeenReleaseId: String = "",
+    val lastSeenReleaseTitle: String = "",
+    val lastNotifiedReleaseId: String = "",
+    val baselineSet: Boolean = false,
+    val lastCheckedAt: Long = 0L,
+) {
+    fun copy(
+        browseId: String = this.browseId,
+        name: String = this.name,
+        artworkUrl: String = this.artworkUrl,
+        followedAt: Long = this.followedAt,
+        lastSeenReleaseId: String = this.lastSeenReleaseId,
+        lastSeenReleaseTitle: String = this.lastSeenReleaseTitle,
+        lastNotifiedReleaseId: String = this.lastNotifiedReleaseId,
+        baselineSet: Boolean = this.baselineSet,
+        lastCheckedAt: Long = this.lastCheckedAt,
+    ): FollowedArtist = FollowedArtist(
+        browseId, name, artworkUrl, followedAt, lastSeenReleaseId,
+        lastSeenReleaseTitle, lastNotifiedReleaseId, baselineSet, lastCheckedAt,
+    )
+}
+
 fun formatDuration(ms: Long): String {
     if (ms <= 0) return "--:--"
     val totalSec = ms / 1000

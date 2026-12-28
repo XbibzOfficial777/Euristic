@@ -259,11 +259,11 @@ class MainActivity : ComponentActivity() {
     private fun requestRuntimePermissions() {
         if (isFinishing || isDestroyed) return
         val needed = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) needed += Manifest.permission.POST_NOTIFICATIONS
-        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) !=
+        // POST_NOTIFICATIONS is deliberately NOT requested here: it is
+        // asked when the user opts in (first artist follow, or turning
+        // on new-release notifications in Settings), not at app open.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             needed += Manifest.permission.READ_EXTERNAL_STORAGE
@@ -292,6 +292,27 @@ class MainActivity : ComponentActivity() {
                 } else {
                     RootIntent(id, tab = 0)
                 }
+                "release" -> RootIntent(
+                    id,
+                    release = com.app.euristic.releases.ReleaseCandidate(
+                        id = data.pathSegments.firstOrNull().orEmpty(),
+                        title = data.getQueryParameter("title").orEmpty(),
+                        artistName = data.getQueryParameter("artist").orEmpty(),
+                        artworkUrl = data.getQueryParameter("artwork").orEmpty(),
+                        type = runCatching {
+                            com.app.euristic.releases.ReleaseType.valueOf(
+                                data.getQueryParameter("type").orEmpty().uppercase(),
+                            )
+                        }.getOrDefault(com.app.euristic.releases.ReleaseType.UNKNOWN),
+                        kind = if (data.getQueryParameter("kind") == "song") {
+                            com.app.euristic.releases.ReleaseKind.SONG
+                        } else {
+                            com.app.euristic.releases.ReleaseKind.ENTRY
+                        },
+                        year = data.getQueryParameter("year").orEmpty(),
+                    ),
+                    releaseAutoplay = data.getQueryParameter("autoplay") == "1",
+                )
                 "search" -> RootIntent(id, openSearch = true, searchQuery = data.getQueryParameter("q").orEmpty())
                 "library" -> RootIntent(id, tab = 1)
                 "you" -> RootIntent(id, tab = 2)

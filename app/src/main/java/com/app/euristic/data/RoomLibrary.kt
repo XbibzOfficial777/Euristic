@@ -166,6 +166,50 @@ class StreakEntity(
     val proto: ByteArray,
 )
 
+/**
+ * Followed artists for new-release notifications (schema v3).
+ * defaultValue annotations must match MIGRATION_2_3's CREATE TABLE
+ * defaults or Room's schema validation rejects a migrated database.
+ */
+@Entity(tableName = "followed_artists")
+data class FollowedArtistEntity(
+    @PrimaryKey val browseId: String,
+    val name: String,
+    @ColumnInfo(defaultValue = "''") val artworkUrl: String = "",
+    @ColumnInfo(defaultValue = "0") val followedAt: Long = 0L,
+    @ColumnInfo(defaultValue = "''") val lastSeenReleaseId: String = "",
+    @ColumnInfo(defaultValue = "''") val lastSeenReleaseTitle: String = "",
+    @ColumnInfo(defaultValue = "''") val lastNotifiedReleaseId: String = "",
+    @ColumnInfo(defaultValue = "0") val baselineSet: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val lastCheckedAt: Long = 0L,
+) {
+    fun toFollowedArtist(): FollowedArtist = FollowedArtist(
+        browseId = browseId,
+        name = name,
+        artworkUrl = artworkUrl,
+        followedAt = followedAt,
+        lastSeenReleaseId = lastSeenReleaseId,
+        lastSeenReleaseTitle = lastSeenReleaseTitle,
+        lastNotifiedReleaseId = lastNotifiedReleaseId,
+        baselineSet = baselineSet,
+        lastCheckedAt = lastCheckedAt,
+    )
+
+    companion object {
+        fun from(artist: FollowedArtist): FollowedArtistEntity = FollowedArtistEntity(
+            browseId = artist.browseId,
+            name = artist.name,
+            artworkUrl = artist.artworkUrl,
+            followedAt = artist.followedAt,
+            lastSeenReleaseId = artist.lastSeenReleaseId,
+            lastSeenReleaseTitle = artist.lastSeenReleaseTitle,
+            lastNotifiedReleaseId = artist.lastNotifiedReleaseId,
+            baselineSet = artist.baselineSet,
+            lastCheckedAt = artist.lastCheckedAt,
+        )
+    }
+}
+
 @Dao
 interface LibraryDao {
     @Query("SELECT * FROM songs")
@@ -226,6 +270,24 @@ interface LibraryDao {
     suspend fun clearHistory()
 }
 
+@Dao
+interface FollowedArtistDao {
+    @Query("SELECT * FROM followed_artists ORDER BY followedAt ASC")
+    suspend fun all(): List<FollowedArtistEntity>
+
+    @Query("SELECT * FROM followed_artists WHERE browseId = :browseId")
+    suspend fun byId(browseId: String): FollowedArtistEntity?
+
+    @Query("SELECT COUNT(*) FROM followed_artists")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(artist: FollowedArtistEntity)
+
+    @Query("DELETE FROM followed_artists WHERE browseId = :browseId")
+    suspend fun delete(browseId: String)
+}
+
 @Database(
     entities = [
         SongEntity::class,
@@ -235,12 +297,14 @@ interface LibraryDao {
         HistoryEntity::class,
         SongStatsEntity::class,
         StreakEntity::class,
+        FollowedArtistEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class EuristicDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
+    abstract fun followedArtistDao(): FollowedArtistDao
 
     companion object {
         /**
@@ -261,10 +325,38 @@ abstract class EuristicDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v2 -> v3: followed_artists table for new-release
+         * notifications. Additive only (one CREATE TABLE, no existing
+         * table touched), so every v2 library row survives. The SQL is
+         * a named constant so the migration regression test can pin it:
+         * column names/types/NOT NULL/defaults must match
+         * [FollowedArtistEntity] exactly or Room rejects the migrated
+         * database at open.
+         */
+        val MIGRATION_2_3_SQL: String =
+            "CREATE TABLE IF NOT EXISTS `followed_artists` (" +
+                "`browseId` TEXT NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`artworkUrl` TEXT NOT NULL DEFAULT '', " +
+                "`followedAt` INTEGER NOT NULL DEFAULT 0, " +
+                "`lastSeenReleaseId` TEXT NOT NULL DEFAULT '', " +
+                "`lastSeenReleaseTitle` TEXT NOT NULL DEFAULT '', " +
+                "`lastNotifiedReleaseId` TEXT NOT NULL DEFAULT '', " +
+                "`baselineSet` INTEGER NOT NULL DEFAULT 0, " +
+                "`lastCheckedAt` INTEGER NOT NULL DEFAULT 0, " +
+                "PRIMARY KEY(`browseId`))"
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(MIGRATION_2_3_SQL)
+            }
+        }
+
         fun create(context: Context): EuristicDatabase =
             Room.databaseBuilder<EuristicDatabase>(context.applicationContext, "euristic.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

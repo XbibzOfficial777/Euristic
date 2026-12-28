@@ -9,6 +9,7 @@ import com.app.euristic.data.AccountSyncEngine
 import com.app.euristic.data.BrowseSection
 import com.app.euristic.data.DownloadManager
 import com.app.euristic.data.EuristicSettings
+import com.app.euristic.data.FollowedArtist
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
 import com.app.euristic.data.InnerTube
@@ -34,6 +35,11 @@ import com.app.euristic.lyrics.LyricsTranslationRepository
 import com.app.euristic.lyrics.lyricsTranslationModeOf
 import com.app.euristic.lyrics.LyricsResult
 import com.app.euristic.playback.PlayerController
+import com.app.euristic.releases.ReleaseCandidate
+import com.app.euristic.releases.ReleaseKind
+import com.app.euristic.releases.ReleaseLogic
+import com.app.euristic.releases.ReleaseScheduler
+import com.app.euristic.releases.ReleaseType
 import com.app.euristic.playback.PlayerState
 import com.app.euristic.util.DataSaverPolicy
 import com.app.euristic.util.SecureStore
@@ -782,6 +788,176 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 player.play(songs, 0)
             }
+        }
+    }
+
+    // ---- followed artists / new-release notifications ----
+
+    val followedArtists: StateFlow<List<FollowedArtist>> = library.followedArtists
+
+    enum class FollowToggleResult { FOLLOWED_FIRST, FOLLOWED, UNFOLLOWED }
+
+    /**
+     * Ikuti/Diikuti on the artist page. Following captures the current
+     * latest release as the baseline (never notified), so only releases
+     * after this moment announce themselves. The caller asks for the
+     * notification permission on [FollowToggleResult.FOLLOWED_FIRST]
+     * (first follow ever), never at app open.
+     */
+    fun toggleFollowArtist(detail: InnerTube.ArtistDetail): FollowToggleResult {
+        if (library.isFollowingArtist(detail.browseId)) {
+            library.unfollowArtist(detail.browseId)
+            ReleaseScheduler.refreshAsync(appContext)
+            showMessageRes(R.string.msg_artist_unfollowed, detail.name)
+            return FollowToggleResult.UNFOLLOWED
+        }
+        val wasEmpty = library.followedArtists.value.isEmpty()
+        val baseline = ReleaseLogic.candidateOf(detail)
+        library.followArtist(
+            FollowedArtist(
+                browseId = detail.browseId,
+                name = detail.name,
+                artworkUrl = detail.artworkUrl,
+                followedAt = System.currentTimeMillis(),
+                lastSeenReleaseId = baseline?.id.orEmpty(),
+                lastSeenReleaseTitle = baseline?.title.orEmpty(),
+                baselineSet = true,
+            ),
+        )
+        ReleaseScheduler.refreshAsync(appContext)
+        showMessageRes(R.string.msg_artist_followed, detail.name)
+        return if (wasEmpty) {
+            FollowToggleResult.FOLLOWED_FIRST
+        } else {
+            FollowToggleResult.FOLLOWED
+        }
+    }
+
+    /**
+     * Settings toggle for new-release notifications. Persist first,
+     * then refresh the periodic work: ON schedules (when an artist is
+     * followed), OFF cancels it outright.
+     */
+    fun setReleaseNotifications(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.update({ it.copy(releaseNotifications = enabled) }, settings.value)
+            ReleaseScheduler.refresh(appContext)
+        }
+    }
+
+    // ---- release page (album/single from a notification or card) ----
+
+    data class ReleaseUiState(
+        val releaseId: String = "",
+        val title: String = "",
+        val artist: String = "",
+        val artworkUrl: String = "",
+        val year: String = "",
+        val type: ReleaseType = ReleaseType.UNKNOWN,
+        val songs: List<Song> = emptyList(),
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _releaseState = MutableStateFlow(ReleaseUiState())
+    val releaseState: StateFlow<ReleaseUiState> = _releaseState.asStateFlow()
+    private var releaseJob: Job? = null
+
+    /**
+     * Load an album/single page. [candidate] carries what the
+     * notification already knew (title/artist/artwork/type) so the
+     * header renders instantly; the song list comes from the album
+     * browse. A lone-song release needs no fetch. Fixture ids seed
+     * labelled local songs for the KVM notification proof.
+     */
+    fun loadRelease(candidate: ReleaseCandidate, force: Boolean = false) {
+        val current = _releaseState.value
+        if (!force && current.releaseId == candidate.id &&
+            (current.loading || current.songs.isNotEmpty())
+        ) return
+        releaseJob?.cancel()
+        val header = ReleaseUiState(
+            releaseId = candidate.id,
+            title = candidate.title,
+            artist = candidate.artistName,
+            artworkUrl = candidate.artworkUrl,
+            year = candidate.year,
+            type = candidate.type,
+            loading = true,
+        )
+        _releaseState.value = header
+        if (candidate.kind == ReleaseKind.SONG) {
+            _releaseState.value = header.copy(
+                loading = false,
+                songs = listOf(
+                    Song(
+                        id = candidate.id,
+                        title = candidate.title,
+                        artist = candidate.artistName,
+                        album = candidate.title,
+                        artworkUrl = candidate.artworkUrl,
+                    ),
+                ),
+            )
+            return
+        }
+        if (candidate.id.startsWith("fixture-")) {
+            val artist = candidate.artistName.ifBlank {
+                appContext.getString(R.string.artist_fixture_name)
+            }
+            _releaseState.value = header.copy(
+                loading = false,
+                artist = artist,
+                songs = listOf(
+                    Song(
+                        id = "fixture-release-song-1",
+                        title = candidate.title,
+                        artist = artist,
+                        album = candidate.title,
+                        durationMs = 214_000,
+                        source = com.app.euristic.data.SongSource.LOCAL,
+                        artistId = "fixture-artist",
+                    ),
+                ),
+            )
+            return
+        }
+        releaseJob = viewModelScope.launch {
+            try {
+                if (!appContext.isOnline()) {
+                    _releaseState.value = header.copy(loading = false, error = "offline")
+                } else {
+                    val album = innerTube.album(candidate.id)
+                    if (_releaseState.value.releaseId == candidate.id) {
+                        _releaseState.value = header.copy(
+                            loading = false,
+                            title = album.title.ifBlank { candidate.title },
+                            artist = album.artist.ifBlank { candidate.artistName },
+                            artworkUrl = album.artworkUrl.ifBlank { candidate.artworkUrl },
+                            year = album.year.ifBlank { candidate.year },
+                            songs = album.songs,
+                            error = if (album.songs.isEmpty()) "empty" else null,
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (_releaseState.value.releaseId == candidate.id) {
+                    _releaseState.value =
+                        header.copy(loading = false, error = e.message ?: "error")
+                }
+            }
+        }
+    }
+
+    /**
+     * KVM fixture only (debug deep link): seed a followed fixture
+     * artist with an old baseline, then run the real checker engine
+     * against a fake artist page whose latest release is new, so the
+     * posted notification is the production path end to end.
+     */
+    fun seedReleaseNotificationFixture() {
+        viewModelScope.launch {
+            com.app.euristic.releases.ReleaseFixture.run(appContext, library)
         }
     }
 

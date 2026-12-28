@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [Unreleased]
+
+### Added
+- Follow artists from the artist page and get a notification when they
+  release something new (single/album/EP, with cover art and a Play
+  action). Tapping the notification opens the release page. Followed
+  artists appear in Library under "Saved by you"; the check runs about
+  twice a day and can be turned off in Settings → Notifications.
+
 ## [1.1.2] - 2026-12-28
 
 ### Added

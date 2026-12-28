@@ -112,6 +112,9 @@ data class RootIntent(
     val importLink: String = "",
     val openNowPlaying: Boolean = false,
     val fixture: String = "",
+    /** euristic://release/... from a new-release notification. */
+    val release: com.app.euristic.releases.ReleaseCandidate? = null,
+    val releaseAutoplay: Boolean = false,
 )
 
 private sealed interface Route {
@@ -137,6 +140,10 @@ private sealed interface Route {
         val artworkUrl: String = "",
         // KVM fixture only: ArtistScreen seeds labelled sample data.
         val fixture: Boolean = false,
+    ) : Route
+    data class Release(
+        val candidate: com.app.euristic.releases.ReleaseCandidate,
+        val autoplay: Boolean = false,
     ) : Route
     data class Podcast(
         val browseId: String,
@@ -174,6 +181,17 @@ private fun routeToSaved(route: Route): String = when (route) {
         "artist\u001F${route.browseId}\u001F${route.name.replace("\u001F", " ")}\u001F${route.artworkUrl}\u001F${route.fixture}"
     is Route.Podcast ->
         "podcast\u001F${route.browseId}\u001F${route.title.replace("\u001F", " ")}\u001F${route.artworkUrl}\u001F${route.fixture}"
+    is Route.Release -> listOf(
+        "release",
+        route.candidate.id,
+        route.candidate.title.replace("\u001F", " "),
+        route.candidate.artistName.replace("\u001F", " "),
+        route.candidate.artworkUrl,
+        route.candidate.type.name,
+        route.candidate.kind.name,
+        route.candidate.year,
+        route.autoplay.toString(),
+    ).joinToString("\u001F")
     is Route.Poster -> "main"
     Route.LyricsSettings -> "lyrics-settings"
     Route.LyricsSelection -> "lyrics-selection"
@@ -210,6 +228,22 @@ private fun routeFromSaved(saved: String): Route {
             parts.getOrElse(2) { "" },
             parts.getOrElse(3) { "" },
             parts.getOrElse(4) { "false" }.toBoolean(),
+        )
+        "release" -> Route.Release(
+            com.app.euristic.releases.ReleaseCandidate(
+                id = parts.getOrElse(1) { "" },
+                title = parts.getOrElse(2) { "" },
+                artistName = parts.getOrElse(3) { "" },
+                artworkUrl = parts.getOrElse(4) { "" },
+                type = runCatching {
+                    com.app.euristic.releases.ReleaseType.valueOf(parts.getOrElse(5) { "" })
+                }.getOrDefault(com.app.euristic.releases.ReleaseType.UNKNOWN),
+                kind = runCatching {
+                    com.app.euristic.releases.ReleaseKind.valueOf(parts.getOrElse(6) { "" })
+                }.getOrDefault(com.app.euristic.releases.ReleaseKind.ENTRY),
+                year = parts.getOrElse(7) { "" },
+            ),
+            autoplay = parts.getOrElse(8) { "false" }.toBoolean(),
         )
         "ask" -> Route.Ask
         "lyrics-settings" -> Route.LyricsSettings
@@ -452,6 +486,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val fixtureTitle = stringResource(R.string.app_name)
     val fixtureArtist = stringResource(R.string.unknown_artist)
     val fixtureArtistName = stringResource(R.string.artist_fixture_name)
+    val fixtureReleaseTitle = stringResource(R.string.release_fixture_single)
     fun fixtureSong() = Song(
         id = "euristic-fixture", title = fixtureTitle, artist = fixtureArtist,
         album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
@@ -570,6 +605,22 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         name = fixtureArtistName,
                         fixture = true,
                     )
+                    "release-notification", "notifikasi-rilis" -> {
+                        // Posts the fixture new-release notification
+                        // through the production checker path; the KVM
+                        // script opens the shade and taps it.
+                        vm.seedReleaseNotificationFixture()
+                        goTab(0)
+                    }
+                    "release", "rilis" -> route = Route.Release(
+                        com.app.euristic.releases.ReleaseCandidate(
+                            id = "fixture-single-1",
+                            title = fixtureReleaseTitle,
+                            artistName = fixtureArtistName,
+                            type = com.app.euristic.releases.ReleaseType.SINGLE,
+                            year = "2026",
+                        ),
+                    )
                     "podcast", "podkas" -> route = Route.Podcast(
                         browseId = "fixture-podcast",
                         fixture = true,
@@ -578,7 +629,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "settings-playback", "settings-playback-bottom",
                     "settings-dropdown", "settings-between",
                     "settings-quality", "settings-toggle-on",
-                    "settings-toggle-off" -> {
+                    "settings-toggle-off", "settings-notifications" -> {
                         fixtureSettings = fixtureName
                         // Toggle fixtures seed the real switch state so
                         // on/off glass renders truthfully in screenshots.
@@ -787,6 +838,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                 }
             }
+            request.release != null ->
+                navigate(Route.Release(request.release, request.releaseAutoplay))
             request.importLink.isNotBlank() ->
                 navigate(Route.Feature(SettingsEntry.ACCOUNTS, initialLink = request.importLink))
             request.openSearch -> navigate(Route.Search(request.searchQuery))
@@ -1052,6 +1105,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         bottomPadding = bottomPadding,
                         initialSection = when {
                             fixtureDiagnostics -> "diagnostics"
+                            fixtureSettings == "settings-notifications" -> "notifications"
                             fixtureSettings != null -> "playback"
                             else -> null
                         },
@@ -1097,6 +1151,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     onOpenArtist = { entry ->
                         navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
                     },
+                    bottomPadding = bottomPadding,
+                )
+                is Route.Release -> ReleaseScreen(
+                    vm = vm,
+                    candidate = currentRoute.candidate,
+                    autoplay = currentRoute.autoplay,
+                    onBack = { goBack() },
+                    onSongMenu = { menuSong = it },
                     bottomPadding = bottomPadding,
                 )
                 is Route.Podcast -> PodcastScreen(
@@ -1847,6 +1909,7 @@ private fun TabPage(
             bottomPadding = bottomPadding,
             onOpenAccounts = onOpenAccounts,
             onOpenArtistSong = onOpenArtistSong,
+            onOpenArtistEntry = onOpenBrowseEntry,
         )
         else -> YouScreen(
             vm = vm,

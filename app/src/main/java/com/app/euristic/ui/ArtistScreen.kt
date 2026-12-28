@@ -1,6 +1,11 @@
 package com.app.euristic.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +27,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -57,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -292,6 +300,8 @@ private fun ArtistHero(
     artworkUrl: String,
     monthly: String,
     subscribers: String,
+    following: Boolean? = null,
+    onToggleFollow: () -> Unit = {},
 ) {
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth().height(420.dp).testTag("artist_hero")) {
@@ -357,7 +367,53 @@ private fun ArtistHero(
                     modifier = Modifier.testTag("artist_subscribers"),
                 )
             }
+            if (following != null) {
+                Spacer(Modifier.height(12.dp))
+                ArtistFollowPill(following = following, onClick = onToggleFollow)
+            }
         }
+    }
+}
+
+/**
+ * Ikuti/Diikuti pill on the hero. Not following = solid white (the
+ * primary action beside Putar); following = translucent glass with a
+ * check, tapping unfollows. Following is the opt-in for new-release
+ * notifications (baseline captured in AppViewModel, no catalogue spam).
+ */
+@Composable
+private fun ArtistFollowPill(following: Boolean, onClick: () -> Unit) {
+    val background = if (following) {
+        Color.White.copy(alpha = 0.18f)
+    } else {
+        Color.White
+    }
+    val foreground = if (following) Color.White else Color.Black
+    Row(
+        Modifier.liquidStretch()
+            .clip(Capsule())
+            .background(background)
+            .glassTap { onClick() }
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .testTag(if (following) "artist_following" else "artist_follow"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (following) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
+            contentDescription = null,
+            tint = foreground,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            stringResource(
+                if (following) R.string.artist_following else R.string.artist_follow,
+            ),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = foreground,
+            maxLines = 1,
+        )
     }
 }
 
@@ -373,6 +429,14 @@ private fun ArtistContent(
     onOpenArtist: (BrowseEntry) -> Unit,
     bottomPadding: PaddingValues,
 ) {
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
+    val following = followedArtists.any { it.browseId == detail.browseId }
+    val context = LocalContext.current
+    // Notification permission is asked at the first follow (the opt-in
+    // moment), never at app open.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Denied is fine: releases stay pending until granted. */ }
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
@@ -436,6 +500,20 @@ private fun ArtistContent(
                 artworkUrl = artworkUrl,
                 monthly = detail.monthlyAudienceText,
                 subscribers = detail.subscribersText,
+                following = following,
+                onToggleFollow = {
+                    val result = vm.toggleFollowArtist(detail)
+                    if (result == AppViewModel.FollowToggleResult.FOLLOWED_FIRST &&
+                        Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        )
+                    }
+                },
             )
         }
         item(key = "actions") {

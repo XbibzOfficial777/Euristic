@@ -100,6 +100,96 @@ class LibraryStore private constructor(context: Context) {
     private val _streak = MutableStateFlow(StreakState())
     val streak: StateFlow<StreakState> = _streak.asStateFlow()
 
+    // Followed artists (new-release notifications). Persisted in their
+    // own Room table, written directly per mutation -- NOT through the
+    // snapshot persist, so a library snapshot can never wipe follows
+    // and the background release check can update one row at a time.
+    private val _followedArtists = MutableStateFlow<List<FollowedArtist>>(emptyList())
+    val followedArtists: StateFlow<List<FollowedArtist>> = _followedArtists.asStateFlow()
+
+    // Unfollows that raced the initial Room load: the load must not
+    // resurrect an artist deleted before it read the table.
+    private val unfollowedIds = mutableSetOf<String>()
+
+    fun isFollowingArtist(browseId: String): Boolean =
+        _followedArtists.value.any { it.browseId == browseId }
+
+    /**
+     * Follow [artist] (baseline already captured by the caller from the
+     * loaded artist page). Re-following an already-followed artist only
+     * refreshes name/artwork and keeps the original baseline, so it can
+     * never re-notify or swallow a release. Returns true when this is a
+     * genuinely new follow.
+     */
+    fun followArtist(artist: FollowedArtist): Boolean {
+        val isNew = synchronized(lock) {
+            unfollowedIds.remove(artist.browseId)
+            val existing = _followedArtists.value.firstOrNull { it.browseId == artist.browseId }
+            if (existing != null) {
+                _followedArtists.value = _followedArtists.value.map {
+                    if (it.browseId == artist.browseId) {
+                        it.copy(
+                            name = artist.name.ifBlank { it.name },
+                            artworkUrl = artist.artworkUrl.ifBlank { it.artworkUrl },
+                        )
+                    } else {
+                        it
+                    }
+                }
+                false
+            } else {
+                _followedArtists.value = _followedArtists.value + artist
+                true
+            }
+        }
+        val stored = _followedArtists.value.first { it.browseId == artist.browseId }
+        scope.launch {
+            val _ = runCatching {
+                database.followedArtistDao().upsert(FollowedArtistEntity.from(stored))
+            }
+        }
+        return isNew
+    }
+
+    /** Unfollow; returns true when the artist was followed. */
+    fun unfollowArtist(browseId: String): Boolean {
+        val wasFollowing = synchronized(lock) {
+            unfollowedIds += browseId
+            val before = _followedArtists.value.size
+            _followedArtists.value =
+                _followedArtists.value.filterNot { it.browseId == browseId }
+            _followedArtists.value.size != before
+        }
+        scope.launch {
+            val _ = runCatching { database.followedArtistDao().delete(browseId) }
+        }
+        return wasFollowing
+    }
+
+    /** Followed artists straight from Room (background check entry). */
+    suspend fun followedArtistsFromDb(): List<FollowedArtist> =
+        database.followedArtistDao().all().map { it.toFollowedArtist() }
+
+    /**
+     * Persist one followed-artist row and mirror it into the flow, so
+     * a background check updating baselines/names is visible to the UI
+     * in the same process without a reload.
+     */
+    suspend fun saveFollowedArtist(artist: FollowedArtist) {
+        database.followedArtistDao().upsert(FollowedArtistEntity.from(artist))
+        synchronized(lock) {
+            if (artist.browseId in unfollowedIds) return
+            _followedArtists.value =
+                if (_followedArtists.value.any { it.browseId == artist.browseId }) {
+                    _followedArtists.value.map {
+                        if (it.browseId == artist.browseId) artist else it
+                    }
+                } else {
+                    _followedArtists.value + artist
+                }
+        }
+    }
+
     private val statsById = mutableMapOf<String, SongStats>()
     private val statsCache: Cache<String, SongStats> = CacheBuilder.newBuilder()
         .maximumSize(512)
@@ -144,6 +234,21 @@ class LibraryStore private constructor(context: Context) {
 
     private suspend fun loadFromRoom(startGeneration: Long) {
         val _ = runCatching {
+            // Followed artists load independently of the library
+            // snapshot: a user who only follows artists (no songs or
+            // playlists yet) must still get them back, and a follow
+            // that raced this load wins over the stored row.
+            val loadedFollowed = database.followedArtistDao().all()
+                .map { it.toFollowedArtist() }
+            synchronized(lock) {
+                val inMemory = _followedArtists.value.associateBy { it.browseId }
+                _followedArtists.value = loadedFollowed
+                    .filter { it.browseId !in unfollowedIds }
+                    .map { inMemory[it.browseId] ?: it } +
+                    _followedArtists.value.filter { artist ->
+                        loadedFollowed.none { it.browseId == artist.browseId }
+                    }
+            }
             val dao = database.libraryDao()
             if (dao.songCount() == 0 && dao.allPlaylists().isEmpty()) {
                 // First Room launch: migrate whatever legacy JSON gave us.
