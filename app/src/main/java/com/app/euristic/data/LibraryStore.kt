@@ -679,10 +679,13 @@ class LibraryStore private constructor(context: Context) {
      * settings, so a restore lost every preference). Settings are passed
      * in by the caller because they live in SettingsStore, not here.
      */
-    fun exportJson(settings: EuristicSettings? = null): String {
+    fun exportJson(settings: EuristicSettings? = null): String =
+        backupRoot(settings, System.currentTimeMillis()).toString(2)
+
+    private fun backupRoot(settings: EuristicSettings?, exportedAt: Long): JSONObject {
         val snap = snapshot()
         val root = JSONObject()
-            .put("app", "Euristic").put("version", 3).put("exportedAt", System.currentTimeMillis())
+            .put("app", "Euristic").put("version", 3).put("exportedAt", exportedAt)
             .put("playlists", JSONArray().also { a -> snap.playlists.forEach { a.put(it.toJson()) } })
             .put("favorites", JSONArray().also { a -> snap.favorites.forEach { a.put(it.toJson()) } })
             .put("downloads", JSONArray().also { a -> snap.downloads.forEach { a.put(it.toJson()) } })
@@ -690,7 +693,28 @@ class LibraryStore private constructor(context: Context) {
             .put("stats", JSONArray().also { a -> snap.stats.forEach { a.put(it.toJson()) } })
             .put("streak", streakToJson(snap.streak))
         if (settings != null) root.put("settings", SettingsBackup.toJson(settings))
-        return root.toString(2)
+        return root
+    }
+
+    /**
+     * `.euristic` backup file: the v3 payload as compact JSON inside a
+     * max-compression ZIP with a manifest + SHA-256 (see [BackupArchive]).
+     * This is what the Data settings export writes now.
+     */
+    fun exportArchive(settings: EuristicSettings? = null): ByteArray {
+        val exportedAt = System.currentTimeMillis()
+        return BackupArchive.encode(backupRoot(settings, exportedAt).toString(), exportedAt)
+    }
+
+    /**
+     * Restore a backup file of either format: a `.euristic` archive or a
+     * legacy plain-JSON export from an older build. Validation (archive
+     * structure, hash, payload shape) happens in [BackupArchive.decode]
+     * before anything is merged.
+     */
+    fun importBackup(bytes: ByteArray, currentSettings: EuristicSettings): BackupImport {
+        val decoded = BackupArchive.decode(bytes) ?: return BackupImport(ok = false)
+        return importJson(decoded.jsonText, currentSettings)
     }
 
     /** Result of [importJson]: [settings] is null for pre-v3 backups. */
@@ -705,6 +729,9 @@ class LibraryStore private constructor(context: Context) {
     fun importJson(text: String, currentSettings: EuristicSettings): BackupImport =
         runCatching {
             val root = JSONObject(text)
+            // Reject wrong/future/malformed payloads instead of merging
+            // nothing and still reporting success.
+            require(BackupArchive.validatePayload(root)) { "invalid backup payload" }
             val hist = root.optJSONArray("history") ?: JSONArray()
             applyBackup(
                 playlists = root.optJSONArray("playlists").toPlaylists(),

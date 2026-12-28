@@ -165,7 +165,7 @@
     <string name="error_generic">Something went wrong. Try again.</string>
     <string name="error_offline">You are offline. Downloads and local files still work.</string>
     <string name="error_stream">This song could not be streamed right now.</string>
-    <string name="backup_export">Export backup (JSON)</string>
+    <string name="backup_export">Export backup</string>
     <string name="backup_import">Import backup</string>
     <string name="backup_done">Backup saved</string>
     <string name="backup_restored">Backup restored</string>
@@ -303,7 +303,7 @@
     <string name="source_youtube_body">Account, avatar and login</string>
     <string name="settings_qr">Scan QR code</string>
     <string name="settings_qr_body">Open a shared song or playlist link</string>
-    <string name="settings_backup_body">Export or restore your library and settings as JSON</string>
+    <string name="settings_backup_body">Export your library and settings as a compressed .euristic file, or restore from a .euristic / legacy JSON file</string>
     <string name="settings_stats_body">Plays, unique songs and top artist</string>
     <string name="settings_listen_together">Listen together</string>
     <string name="settings_listen_together_body">Share playback with friends</string>

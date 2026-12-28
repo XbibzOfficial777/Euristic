@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +69,7 @@ import com.app.euristic.R
 import com.app.euristic.data.AppClosedAction
 import com.app.euristic.data.AppOpenAction
 import com.app.euristic.data.AudioQualityPref
+import com.app.euristic.data.BackupArchive
 import com.app.euristic.data.BetweenSongs
 import com.app.euristic.data.BluetoothAction
 import com.app.euristic.data.LoudnessMode
@@ -83,7 +85,10 @@ import com.app.euristic.data.DataSaverMode
 import com.app.euristic.data.DeveloperProfileStore
 import com.app.euristic.data.InnerTube
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -379,52 +384,77 @@ fun SettingsScreen(
         }
     }
 
+    // Backup file work (max-compression ZIP, hash, merge) runs on IO;
+    // backupBusy disables the Data buttons meanwhile so taps cannot
+    // stack overlapping export/import operations.
+    val backupScope = rememberCoroutineScope()
+    var backupBusy by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
+        // octet-stream keeps the custom .euristic extension; asking for
+        // application/zip makes some SAF providers append ".zip".
+        ActivityResultContracts.CreateDocument(BackupArchive.MIME_TYPE),
     ) { uri: Uri? ->
-        if (uri != null) {
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    // v3 backup: library + settings (audit #6).
-                    out.write(
-                        vm.library.exportJson(vm.settings.value)
-                            .toByteArray(Charsets.UTF_8),
-                    )
-                } ?: error("no stream")
-            }.isSuccess
-            vm.showMessageRes(if (ok) R.string.backup_done else R.string.backup_failed)
+        if (uri != null && !backupBusy) {
+            backupBusy = true
+            backupScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            // .euristic archive: v3 payload (library +
+                            // settings, audit #6) in a max-compression
+                            // ZIP with manifest + SHA-256.
+                            out.write(vm.library.exportArchive(vm.settings.value))
+                        } ?: error("no stream")
+                    }.isSuccess
+                }
+                backupBusy = false
+                vm.showMessageRes(if (ok) R.string.backup_done else R.string.backup_failed)
+            }
         }
     }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) {
-            val result = runCatching {
-                val text = context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("no stream")
-                vm.library.importJson(text, vm.settings.value)
-            }.getOrNull()
-            // Persist restored settings (v3+); pre-v3 files carry none and
-            // leave current preferences untouched.
-            result?.settings?.let { restored ->
-                vm.updateSettings { restored }
-                // A restored language is a deliberate choice even when it
-                // equals the current (possibly stale, non-explicit) value;
-                // blank in an old backup means follow-system.
-                com.app.euristic.util.AppLocale.markExplicitChoice(context)
-                if (restored.languageTag != vm.settings.value.languageTag) {
-                    val effective = applyLanguageTag(context, restored.languageTag)
-                    if (!com.app.euristic.util.AppLocale.isApplied(
-                            listOf(configLanguage), effective,
-                        )
-                    ) {
-                        (context as? android.app.Activity)?.recreate()
+        if (uri != null && !backupBusy) {
+            backupBusy = true
+            backupScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        // Bounded read: a huge picked file is rejected
+                        // before it can exhaust memory. Accepts both the
+                        // .euristic archive and legacy plain-JSON backups.
+                        val bytes = context.contentResolver.openInputStream(uri)
+                            ?.use { BackupArchive.readBounded(it) } ?: error("no stream")
+                        vm.library.importBackup(bytes, vm.settings.value)
+                    }.getOrNull()
+                }
+                backupBusy = false
+                // Persist restored settings (v3+); pre-v3 files carry none
+                // and leave current preferences untouched.
+                result?.settings?.let { restored ->
+                    vm.updateSettings { restored }
+                    // A restored language is a deliberate choice even when
+                    // it equals the current (possibly stale, non-explicit)
+                    // value; blank in an old backup means follow-system.
+                    com.app.euristic.util.AppLocale.markExplicitChoice(context)
+                    if (restored.languageTag != vm.settings.value.languageTag) {
+                        val effective = applyLanguageTag(context, restored.languageTag)
+                        if (!com.app.euristic.util.AppLocale.isApplied(
+                                listOf(configLanguage), effective,
+                            )
+                        ) {
+                            (context as? android.app.Activity)?.recreate()
+                        }
                     }
                 }
+                vm.showMessageRes(
+                    if (result?.ok == true) {
+                        R.string.backup_restored
+                    } else {
+                        R.string.backup_failed
+                    },
+                )
             }
-            vm.showMessageRes(
-                if (result?.ok == true) R.string.backup_restored else R.string.backup_failed,
-            )
         }
     }
 
@@ -622,10 +652,10 @@ fun SettingsScreen(
                         listOf(
                             SettingsIndexEntry(
                                 LucideIcons.Database, R.string.backup_now, "settings_backup_now",
-                            ) { exportLauncher.launch("euristic-backup.json") },
+                            ) { exportLauncher.launch(BackupArchive.FILE_NAME) },
                             SettingsIndexEntry(
                                 LucideIcons.Database, R.string.restore_from_account, "settings_restore",
-                            ) { importLauncher.launch(arrayOf("application/json")) },
+                            ) { importLauncher.launch(arrayOf("*/*")) },
                         ),
                     )
                 }
@@ -1511,22 +1541,44 @@ fun SettingsScreen(
                 Text(stringResource(R.string.settings_backup_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Equal-weight halves: the buttons share the card width
+                // instead of sizing to their labels, so they never
+                // overlap, wrap or stack on narrow screens / large fonts.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Button(
-                        onClick = { exportLauncher.launch("euristic-backup.json") },
-                        modifier = Modifier.liquidStretch().testTag("backup_export"),
+                        onClick = { exportLauncher.launch(BackupArchive.FILE_NAME) },
+                        enabled = !backupBusy,
+                        modifier = Modifier.weight(1f).liquidStretch()
+                            .testTag("backup_export"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Icon(LucideIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.backup_export))
+                        Text(
+                            stringResource(R.string.backup_export),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     TextButton(
-                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                        modifier = Modifier.liquidStretch().testTag("backup_import"),
+                        onClick = { importLauncher.launch(arrayOf("*/*")) },
+                        enabled = !backupBusy,
+                        modifier = Modifier.weight(1f).liquidStretch()
+                            .testTag("backup_import"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Icon(LucideIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.backup_import))
+                        Text(
+                            stringResource(R.string.backup_import),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

@@ -164,7 +164,7 @@
     <string name="error_generic">出错了，请重试。</string>
     <string name="error_offline">你已离线，下载和本地文件仍可播放。</string>
     <string name="error_stream">这首歌暂时无法串流播放。</string>
-    <string name="backup_export">导出备份（JSON）</string>
+    <string name="backup_export">导出备份</string>
     <string name="backup_import">导入备份</string>
     <string name="backup_done">备份已保存</string>
     <string name="backup_restored">备份已恢复</string>
@@ -302,7 +302,7 @@
     <string name="source_youtube_body">账号、头像与登录</string>
     <string name="settings_qr">扫描二维码</string>
     <string name="settings_qr_body">打开分享的歌曲或播放列表链接</string>
-    <string name="settings_backup_body">以 JSON 导出或恢复你的音乐库和设置</string>
+    <string name="settings_backup_body">将音乐库和设置导出为压缩的 .euristic 文件，或从 .euristic / 旧版 JSON 文件恢复</string>
     <string name="settings_stats_body">播放次数、不同歌曲与最常听艺人</string>
     <string name="settings_listen_together">一起听</string>
     <string name="settings_listen_together_body">与朋友共享播放</string>

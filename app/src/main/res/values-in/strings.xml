@@ -164,7 +164,7 @@
     <string name="error_generic">Terjadi kesalahan. Coba lagi.</string>
     <string name="error_offline">Kamu offline. Unduhan dan file lokal tetap bisa diputar.</string>
     <string name="error_stream">Lagu ini tidak bisa di-stream saat ini.</string>
-    <string name="backup_export">Ekspor cadangan (JSON)</string>
+    <string name="backup_export">Ekspor cadangan</string>
     <string name="backup_import">Impor cadangan</string>
     <string name="backup_done">Cadangan tersimpan</string>
     <string name="backup_restored">Cadangan dipulihkan</string>
@@ -302,7 +302,7 @@
     <string name="source_youtube_body">Akun, avatar, dan login</string>
     <string name="settings_qr">Pindai kode QR</string>
     <string name="settings_qr_body">Buka link lagu atau playlist yang dibagikan</string>
-    <string name="settings_backup_body">Ekspor atau pulihkan pustaka dan pengaturanmu sebagai JSON</string>
+    <string name="settings_backup_body">Ekspor pustaka dan pengaturanmu sebagai file .euristic terkompresi, atau pulihkan dari file .euristic / JSON lama</string>
     <string name="settings_stats_body">Putaran, lagu unik, dan artis teratas</string>
     <string name="settings_listen_together">Dengar Bersama</string>
     <string name="settings_listen_together_body">Bagikan pemutaran dengan teman</string>
