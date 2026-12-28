@@ -1,6 +1,5 @@
 package com.app.euristic.ui
 
-import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -160,7 +159,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
     val screen by remember(manager) {
         manager.state.map { it.toScreen() }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
-        initialValue = manager.state.value.toScreen(),
+        initialValue = UpdateScreen.Idle,
     )
     val openRequests by UpdateUi.openRequests.collectAsStateWithLifecycle()
 
@@ -222,7 +221,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
     fun startDownloadWithNotifCheck() {
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS,
+                context, "android.permission.POST_NOTIFICATIONS",
             ) != PackageManager.PERMISSION_GRANTED
         if (needsPermission) {
             showNotifRationale = true
@@ -241,7 +240,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
                 TextButton(
                     onClick = {
                         showNotifRationale = false
-                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        notifLauncher.launch("android.permission.POST_NOTIFICATIONS")
                     },
                     modifier = Modifier
                         .liquidStretch()
