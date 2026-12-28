@@ -502,6 +502,7 @@ class PlayerController(
             ))
         }
 
+        @Suppress("DEPRECATION")
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
             // Portrait/rotated renditions report the encoded size
             // plus unappliedRotationDegrees; the surface aspect must
