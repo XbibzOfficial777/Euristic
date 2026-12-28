@@ -24,9 +24,9 @@
                 <gradient
                     android:startX="66" android:startY="366"
                     android:endX="366" android:endY="66"
-                    android:startColor="#40FF2A00"
-                    android:centerColor="#40FF8C00"
-                    android:endColor="#40FFD60A"
+                    android:startColor="#409CA3AF"
+                    android:centerColor="#40E5E7EB"
+                    android:endColor="#40FFFFFF"
                     android:type="linear" />
             </aapt:attr>
         </path>
@@ -37,9 +37,9 @@
                 <gradient
                     android:startX="66" android:startY="366"
                     android:endX="366" android:endY="66"
-                    android:startColor="#40FF2A00"
-                    android:centerColor="#40FF8C00"
-                    android:endColor="#40FFD60A"
+                    android:startColor="#409CA3AF"
+                    android:centerColor="#40E5E7EB"
+                    android:endColor="#40FFFFFF"
                     android:type="linear" />
             </aapt:attr>
         </path>
@@ -52,9 +52,9 @@
             <gradient
                 android:startX="66" android:startY="366"
                 android:endX="366" android:endY="66"
-                android:startColor="#FFFF2A00"
-                android:centerColor="#FFFF8C00"
-                android:endColor="#FFFFD60A"
+                android:startColor="#FF9CA3AF"
+                android:centerColor="#FFE5E7EB"
+                android:endColor="#FFFFFFFF"
                 android:type="linear" />
         </aapt:attr>
     </path>
@@ -66,20 +66,20 @@
             <gradient
                 android:startX="66" android:startY="366"
                 android:endX="366" android:endY="66"
-                android:startColor="#FFFF2A00"
-                android:centerColor="#FFFF8C00"
-                android:endColor="#FFFFD60A"
+                android:startColor="#FF9CA3AF"
+                android:centerColor="#FFE5E7EB"
+                android:endColor="#FFFFFFFF"
                 android:type="linear" />
         </aapt:attr>
     </path>
     <!-- Orbit sparks in the two gaps. -->
-    <path android:fillColor="#66FFD60A"
+    <path android:fillColor="#66FFFFFF"
         android:pathData="M330,120 a23,23 0 1,0 46,0 a23,23 0 1,0 -46,0" />
-    <path android:fillColor="#FFFFD60A"
+    <path android:fillColor="#FFFFFFFF"
         android:pathData="M343,120 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
-    <path android:fillColor="#66FF4800"
+    <path android:fillColor="#66D4D4D8"
         android:pathData="M61,312 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0" />
-    <path android:fillColor="#FFFF4800"
+    <path android:fillColor="#FF71717A"
         android:pathData="M71,312 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
     <!-- Play + note, scaled to sit inside the crescents like the icon. -->
     <group android:name="play"
