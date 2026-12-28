@@ -271,10 +271,16 @@ fun NowPlayingScreen(
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
     // One SurfaceView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
+    // Created lazily on first video use: audio-only listening (the
+    // common case) allocates no surface at all.
     val npContext = LocalContext.current
-    val videoSurface = remember { SurfaceView(npContext) }
-    DisposableEffect(videoSurface) {
-        onDispose { vm.player.detachVideoSurface(videoSurface) }
+    val videoSurfaceState = remember { mutableStateOf<SurfaceView?>(null) }
+    fun videoSurface(): SurfaceView = videoSurfaceState.value
+        ?: SurfaceView(npContext).also { videoSurfaceState.value = it }
+    DisposableEffect(Unit) {
+        onDispose {
+            videoSurfaceState.value?.let { vm.player.detachVideoSurface(it) }
+        }
     }
     val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
         state.videoWidth.toFloat() / state.videoHeight.toFloat()
@@ -587,10 +593,11 @@ fun NowPlayingScreen(
                             androidx.compose.runtime.key(videoFullscreen) {
                                 AndroidView(
                                     factory = {
-                                        (videoSurface.parent as? android.view.ViewGroup)
-                                            ?.removeView(videoSurface)
-                                        vm.player.attachVideoSurface(videoSurface)
-                                        videoSurface
+                                        val surface = videoSurface()
+                                        (surface.parent as? android.view.ViewGroup)
+                                            ?.removeView(surface)
+                                        vm.player.attachVideoSurface(surface)
+                                        surface
                                     },
                                     modifier = surfaceModifier,
                                 )
@@ -1258,10 +1265,11 @@ fun NowPlayingScreen(
                         }
                         AndroidView(
                             factory = {
-                                (videoSurface.parent as? android.view.ViewGroup)
-                                    ?.removeView(videoSurface)
-                                vm.player.attachVideoSurface(videoSurface)
-                                videoSurface
+                                val surface = videoSurface()
+                                (surface.parent as? android.view.ViewGroup)
+                                    ?.removeView(surface)
+                                vm.player.attachVideoSurface(surface)
+                                surface
                             },
                             modifier = surfaceModifier,
                         )

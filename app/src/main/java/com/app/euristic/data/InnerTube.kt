@@ -2,6 +2,8 @@ package com.app.euristic.data
 
 import com.app.euristic.util.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -32,6 +34,10 @@ class InnerTube(
     @Volatile private var cachedWebVersion: String? = null
     @Volatile private var cachedWebVersionAtMs: Long = 0L
     @Volatile private var cachedVisitorData: String? = null
+
+    /** Session cache for podcast search (mode switches re-ask the same
+     *  query); bounded, never persisted. */
+    private val podcastSearchCache = ConcurrentHashMap<String, PodcastSearchResult>()
 
     private fun context(
         clientName: String,
@@ -259,27 +265,39 @@ class InnerTube(
      */
     suspend fun searchPodcasts(query: String): PodcastSearchResult {
         if (query.isBlank()) return PodcastSearchResult()
+        val cacheKey = query.trim().lowercase(Locale.ROOT)
+        podcastSearchCache[cacheKey]?.let { return it }
+        // Both chips in parallel: same request count, half the latency.
+        val answers = coroutineScope {
+            listOf(SearchFilter.PODCASTS, SearchFilter.EPISODES).map { filter ->
+                async {
+                    runCatching {
+                        val body = webBody().put("query", query)
+                            .put("params", filter.params)
+                        post("search", body, clientVersion = webRemixVersion())
+                    }
+                }
+            }.map { it.await() }
+        }
+        if (answers.none { it.isSuccess }) {
+            throw answers.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: InnerTubeException("podcast_search_failed")
+        }
         val shows = mutableListOf<BrowseEntry>()
         val episodes = mutableListOf<Song>()
-        var lastError: Exception? = null
-        var answered = false
-        for (filter in listOf(SearchFilter.PODCASTS, SearchFilter.EPISODES)) {
-            try {
-                val body = webBody().put("query", query).put("params", filter.params)
-                val json = post("search", body, clientVersion = webRemixVersion())
-                answered = true
-                shows += RendererParser.collectEntries(json, BrowseEntry.Kind.PODCAST)
-                episodes += RendererParser.collectSongs(json)
-                    .filter { it.isPodcastEpisode }
-            } catch (e: Exception) {
-                lastError = e
-            }
+        answers.forEach { answer ->
+            val json = answer.getOrNull() ?: return@forEach
+            shows += RendererParser.collectEntries(json, BrowseEntry.Kind.PODCAST)
+            episodes += RendererParser.collectSongs(json)
+                .filter { it.isPodcastEpisode }
         }
-        if (!answered) throw lastError ?: InnerTubeException("podcast_search_failed")
-        return PodcastSearchResult(
+        val result = PodcastSearchResult(
             shows = shows.distinctBy { it.id },
             episodes = episodes.distinctBy { it.id },
         )
+        if (podcastSearchCache.size > 24) podcastSearchCache.clear()
+        podcastSearchCache[cacheKey] = result
+        return result
     }
 
     // ------------------------------------------------------------------ browse
@@ -2037,18 +2055,24 @@ object RendererParser {
      * anywhere in the text, or localized units ("1 jam 23 mnt",
      * "45 mnt", "1 hr 5 min", "32 min"). 0 when neither shape matches.
      */
+    private val colonDurationRegex = Regex("(\\d{1,3}(:\\d{2}){1,2})")
+    private val hoursRegex = Regex("(\\d+)\\s*(jam|hrs?|hours?)\\b")
+    private val minutesRegex = Regex("(\\d+)\\s*(mnt|menit|mins?|minutes?)\\b")
+    private val secondsRegex = Regex("(\\d+)\\s*(dtk|detik|secs?|seconds?)\\b")
+    private val yearRegex = Regex("^(19|20)\\d{2}$")
+
     internal fun parseEpisodeDurationText(text: String): Long {
-        val colon = Regex("(\d{1,3}(:\d{2}){1,2})").find(text)?.groupValues?.get(1)
+        val colon = colonDurationRegex.find(text)?.groupValues?.get(1)
         if (colon != null) {
             val parsed = parseDuration(colon)
             if (parsed > 0) return parsed
         }
         val lower = text.lowercase(Locale.ROOT)
-        val hours = Regex("(\d+)\s*(jam|hrs?|hours?)\b").find(lower)
+        val hours = hoursRegex.find(lower)
             ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        val minutes = Regex("(\d+)\s*(mnt|menit|mins?|minutes?)\b").find(lower)
+        val minutes = minutesRegex.find(lower)
             ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        val seconds = Regex("(\d+)\s*(dtk|detik|secs?|seconds?)\b").find(lower)
+        val seconds = secondsRegex.find(lower)
             ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         if (hours == 0L && minutes == 0L && seconds == 0L) return 0L
         return ((hours * 60 + minutes) * 60 + seconds) * 1000
@@ -2088,6 +2112,15 @@ object RendererParser {
             val run = runs.optJSONObject(i) ?: continue
             val text = run.optString("text").trim()
             if (text.isBlank() || text == "•" || text == "·" || text == "-") continue
+            // Localized episode durations ("45 mnt") only: a digit and
+            // a letter, computed once instead of per when-branch.
+            val episodeDuration = if (text.any { it.isDigit() } &&
+                text.any { it.isLetter() }
+            ) {
+                parseEpisodeDurationText(text)
+            } else {
+                0L
+            }
             val pageType = pageTypeOf(run)
             val browseId = run.optJSONObject("navigationEndpoint")
                 ?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
@@ -2101,10 +2134,9 @@ object RendererParser {
                     if (albumId.isBlank()) albumId = browseId
                 }
                 parseDuration(text) > 0 -> duration = parseDuration(text)
-                parseEpisodeDurationText(text) > 0 &&
-                    text.any { it.isLetter() } -> duration = parseEpisodeDurationText(text)
+                episodeDuration > 0 -> duration = episodeDuration
                 isDateRun(text) -> if (published.isBlank()) published = text
-                Regex("^(19|20)\\d{2}$").matches(text) -> year = text
+                yearRegex.matches(text) -> year = text
                 text.lowercase(Locale.ROOT) in typeLabels -> Unit
                 Regex(
                     "^[\\d.,]+\\s*[KMB]?\\s*(views|plays|listeners|ditonton|diputar|pendengar|次播放|次观看)$",
