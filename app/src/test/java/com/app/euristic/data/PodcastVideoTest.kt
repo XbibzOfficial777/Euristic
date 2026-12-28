@@ -368,9 +368,9 @@ class PodcastVideoTest {
         stream!!
         assertTrue(stream.isVideo)
         assertTrue(stream.hasAdaptiveLadder)
-        // Chosen audio is AAC/MP4 (Opus/WebM cannot carry a DASH
-        // sidx index; see verdict 17:02 video-black root cause).
-        assertEquals(140, stream.itag)
+        // Audio mode keeps policy-picked Opus; only the DASH
+        // manifest audio is AAC/MP4 (sidx index, verdict 17:02).
+        assertEquals(251, stream.itag)
         assertEquals(140, stream.audioRendition?.itag)
         // The generated DASH manifest carries AAC/MP4 instead.
         assertEquals(140, stream.dashAudioRendition?.itag)
