@@ -325,11 +325,11 @@ class UpdateDownloaderTest {
         // assetName becomes a path under updates/: traversal, a .part
         // name, or disagreement with versionName/abi drops the info.
         for (bad in listOf(
-            state.info!!.copy(assetName = "../evil.apk"),
-            state.info!!.copy(assetName = "Euristic-1.1.2-arm64-v8a.apk.part"),
-            state.info!!.copy(assetName = "Euristic-9.9.9-arm64-v8a.apk"),
-            state.info!!.copy(assetName = "Euristic-1.1.2-x86_64.apk"),
-            state.info!!.copy(abi = "x86_64"),
+            state.info.copy(assetName = "../evil.apk"),
+            state.info.copy(assetName = "Euristic-1.1.2-arm64-v8a.apk.part"),
+            state.info.copy(assetName = "Euristic-9.9.9-arm64-v8a.apk"),
+            state.info.copy(assetName = "Euristic-1.1.2-x86_64.apk"),
+            state.info.copy(abi = "x86_64"),
         )) {
             store.save(state.copy(info = bad))
             assertEquals(null, store.load().info)
