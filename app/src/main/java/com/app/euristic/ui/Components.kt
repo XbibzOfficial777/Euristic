@@ -2286,7 +2286,7 @@ fun LiquidGlassSwitch(
                             dragging = false
                         }
                         upPosition != null -> {
-                            val up = upPosition!!
+                            val up = upPosition
                             val margin = 10.dp.toPx()
                             val inside = up.x in -margin..(size.width + margin) &&
                                 up.y in -margin..(size.height + margin)
