@@ -77,7 +77,10 @@ enum class MusicService(
             "accounts.google.com", "myaccount.google.com", "facebook.com",
             "appleid.apple.com", "idmsa.apple.com",
         ),
-        sessionCookies = listOf("sp_dc", "sp_key"),
+        // sp_dc is the session; sp_key alone is a device/key cookie
+        // that survives logout and must never read as "connected"
+        // (it is still kept by filterCookies for the token exchange).
+        sessionCookies = listOf("sp_dc"),
         secureKey = "spotify_cookie",
     ),
     APPLE_MUSIC(
@@ -114,7 +117,7 @@ object AccountSessions {
         val keep = service.sessionCookies.toSet() + setOf(
             "HSID", "SSID", "APISID", "__Secure-1PAPISID", "__Secure-3PSID",
             "SID", "LOGIN_INFO", "PREF", "VISITOR_INFO1_LIVE", "YSC",
-            "sp_t", "sp_landing", "sp_m", "OptanonConsent",
+            "sp_key", "sp_t", "sp_landing", "sp_m", "OptanonConsent",
             "itctx", "dslang", "geo", "acn",
         )
         return cookieHeader.split(";")
@@ -138,26 +141,28 @@ object AccountSessions {
     }
 
     /**
-     * Expire every cookie in the service's WebView profile. Also the
-     * recovery for a poisoned half-session (partial cookies that make
-     * Spotify redirect past the form into a blank page on every retry):
-     * the login error state offers it as "hapus sesi tersimpan".
+     * Expire every cookie in the service's WebView profile (and the
+     * default profile: see [allCookieManagers]). Also the recovery
+     * for a poisoned half-session (partial cookies that make Spotify
+     * redirect past the form into a blank page on every retry): the
+     * login error state offers it as "hapus sesi tersimpan".
      */
     fun clearWebViewCookies(context: Context, service: MusicService) {
-        val _ = runCatching {
-            val manager = cookieManagerFor(context, service)
-            service.cookieUrls.forEach { url ->
-                val host = url.toUri().host.orEmpty()
-                manager.getCookie(url)?.split(";")?.forEach { part ->
-                    val name = part.substringBefore("=").trim()
-                    if (name.isNotBlank()) {
-                        cookieExpiryHeaders(name, host).forEach { header ->
-                            manager.setCookie(url, header)
+        allCookieManagers(context, service).forEach { manager ->
+            val _ = runCatching {
+                service.cookieUrls.forEach { url ->
+                    val host = url.toUri().host.orEmpty()
+                    manager.getCookie(url)?.split(";")?.forEach { part ->
+                        val name = part.substringBefore("=").trim()
+                        if (name.isNotBlank()) {
+                            cookieExpiryHeaders(name, host).forEach { header ->
+                                manager.setCookie(url, header)
+                            }
                         }
                     }
                 }
+                manager.flush()
             }
-            manager.flush()
         }
     }
 
@@ -176,22 +181,101 @@ object AccountSessions {
         return CookieManager.getInstance()
     }
 
-    /** Capture session cookies for the service domains only. True if session found. */
-    fun capture(context: Context, store: SecureStore, service: MusicService): Boolean {
-        val manager = cookieManagerFor(context, service)
-        manager.flush()
+    /**
+     * Every cookie jar the login WebView might actually have written
+     * to: the per-service profile AND the default profile.
+     * WebViewCompat.setProfile can fail silently (runCatching in
+     * createLoginWebView), in which case the page's cookies land in
+     * the default jar while capture used to read only the profile
+     * jar — login completed on the page, session never detected,
+     * dialog sat on the signed-in page forever. Reading/clearing
+     * both jars removes that whole failure class; the profile jar
+     * is merged last so it wins on duplicate names.
+     */
+    fun allCookieManagers(context: Context, service: MusicService): List<CookieManager> {
+        val profile = cookieManagerFor(context, service)
+        val default = CookieManager.getInstance()
+        return if (profile === default) listOf(default) else listOf(default, profile)
+    }
+
+    /** Merged cookie header for the service domains, both jars. */
+    fun mergedCookieHeader(context: Context, service: MusicService): String {
         val merged = linkedMapOf<String, String>()
-        service.cookieUrls.forEach { url ->
-            manager.getCookie(url)?.split(";")?.forEach { part ->
-                val name = part.substringBefore("=").trim()
-                val value = part.substringAfter("=", "").trim()
-                if (name.isNotBlank() && value.isNotBlank()) merged[name] = value
+        allCookieManagers(context, service).forEach { manager ->
+            val _ = runCatching { manager.flush() }
+            service.cookieUrls.forEach { url ->
+                manager.getCookie(url)?.split(";")?.forEach { part ->
+                    val name = part.substringBefore("=").trim()
+                    val value = part.substringAfter("=", "").trim()
+                    if (name.isNotBlank() && value.isNotBlank()) merged[name] = value
+                }
             }
         }
-        val header = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    /**
+     * Fingerprint (SHA-256, never the value) of the session cookies
+     * currently in the WebView jars, "" when there is no session.
+     * The login dialog snapshots this before loading: a stale
+     * half-session left in the profile must not auto-close the
+     * dialog before the form is even shown (the user reopened login
+     * precisely because that session no longer works).
+     */
+    fun sessionFingerprint(context: Context, service: MusicService): String =
+        sessionFingerprintOf(service, mergedCookieHeader(context, service))
+
+    /** Capture session cookies for the service domains only. True if session found. */
+    fun capture(context: Context, store: SecureStore, service: MusicService): Boolean {
+        val header = mergedCookieHeader(context, service)
         if (!hasSession(service, header)) return false
         store.put(service.secureKey, filterCookies(service, header))
         return true
+    }
+}
+
+/** SHA-256 of the session-cookie name=value pairs in [header]. */
+internal fun sessionFingerprintOf(service: MusicService, header: String?): String {
+    val pairs = header.orEmpty().split(";")
+        .map { it.trim() }
+        .filter { part ->
+            part.substringBefore("=").trim() in service.sessionCookies &&
+                part.substringAfter("=", "").isNotBlank()
+        }
+        .sorted()
+    if (pairs.isEmpty()) return ""
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(pairs.joinToString(";").toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Whether the login dialog may treat the current page as a completed
+ * login. A session cookie that CHANGED since the dialog opened is a
+ * fresh login wherever it landed. An unchanged (stale) cookie only
+ * counts on a post-login surface — the accounts status/overview
+ * page or the web player — never on the form itself, so reopening
+ * login with a dead session shows the form instead of instantly
+ * closing and re-marking the dead session "connected".
+ */
+internal fun shouldCaptureSession(
+    service: MusicService,
+    snapshotFingerprint: String,
+    currentFingerprint: String,
+    host: String?,
+    path: String?,
+): Boolean {
+    if (currentFingerprint.isBlank()) return false
+    if (currentFingerprint != snapshotFingerprint) return true
+    val h = host?.lowercase().orEmpty()
+    val p = path?.lowercase().orEmpty()
+    return when (service) {
+        MusicService.SPOTIFY ->
+            h == "open.spotify.com" ||
+                (h == "accounts.spotify.com" &&
+                    ("/status" in p || "/account" in p || "/overview" in p))
+        MusicService.YOUTUBE_MUSIC -> h == "music.youtube.com"
+        MusicService.APPLE_MUSIC -> h == "music.apple.com" && "/login" !in p
     }
 }
 
@@ -292,14 +376,22 @@ internal fun shouldReportBlockedNavigation(
 
 /**
  * Blank-page probe, read in the page: visible text length plus a
- * weight per interactive element. Counts only — never form values.
+ * weight per VISIBLE interactive element (a script-built page that
+ * died before paint still has hidden inputs in the DOM; counting
+ * those read as "content" while the user stared at black).
+ * Counts only — never form values.
  * Spotify's login is script-built, so a finished page whose body stays
  * near-empty is the reported "kosong hitam", not a slow form.
  */
 internal const val LOGIN_BLANK_PROBE_JS: String =
     "(function(){try{var b=document.body;if(!b)return 0;" +
         "var t=(b.innerText||'').trim().length;" +
-        "var n=b.querySelectorAll('input,button,a,[role=\"button\"]').length;" +
+        "var els=b.querySelectorAll('input,button,a,[role=\"button\"]');" +
+        "var n=0;for(var i=0;i<els.length&&i<200;i++){var e=els[i];" +
+        "var r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;" +
+        "var cs=getComputedStyle(e);" +
+        "if(cs.display==='none'||cs.visibility==='hidden'||" +
+        "parseFloat(cs.opacity||'1')<0.05)continue;n++;}" +
         "return t+n*40;}catch(e){return -1;}})()"
 
 /** evaluateJavascript hands back e.g. "123", "null", or null. */
@@ -318,9 +410,9 @@ enum class LoginBlankAction { WAIT, RELOAD, FAIL }
  */
 internal fun loginBlankAction(emptyProbes: Int, alreadyReloaded: Boolean): LoginBlankAction =
     when {
-        emptyProbes < 8 -> LoginBlankAction.WAIT
+        emptyProbes < 5 -> LoginBlankAction.WAIT
         !alreadyReloaded -> LoginBlankAction.RELOAD
-        emptyProbes < 16 -> LoginBlankAction.WAIT
+        emptyProbes < 13 -> LoginBlankAction.WAIT
         else -> LoginBlankAction.FAIL
     }
 
@@ -471,9 +563,21 @@ fun createLoginWebView(
     applyChromeClientHints(
         webView, chromeVersion, desktop = service == MusicService.SPOTIFY,
     )
-    val cookies = AccountSessions.cookieManagerFor(context, service)
-    cookies.setAcceptCookie(true)
-    cookies.setAcceptThirdPartyCookies(webView, true)
+    // Accept on BOTH jars (profile + default): if setProfile failed
+    // above, the page writes to the default jar and capture reads
+    // both, so third-party (captcha/IdP) cookies must be allowed
+    // in whichever jar is actually in use.
+    AccountSessions.allCookieManagers(context, service).forEach { cookies ->
+        cookies.setAcceptCookie(true)
+        cookies.setAcceptThirdPartyCookies(webView, true)
+    }
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        val applied = runCatching { WebViewCompat.getProfile(webView) }.getOrNull()
+        android.util.Log.i(
+            "EuristicLogin",
+            "service=${service.name} profile=${applied ?: "default-fallback"}",
+        )
+    }
     webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
@@ -510,9 +614,8 @@ fun createLoginWebView(
             // Persist session cookies before the host tries to capture
             // them; without the flush sp_dc could still be in memory
             // only and capture/polling missed a completed login.
-            val _ = runCatching {
-                AccountSessions.cookieManagerFor(view.context, service).flush()
-            }
+            AccountSessions.allCookieManagers(view.context, service)
+                .forEach { manager -> val _ = runCatching { manager.flush() } }
             onPageFinished(url)
         }
 

@@ -539,7 +539,7 @@
     <string name="you_sound_shape_off">%1$s · equalizer off</string>
     <string name="you_uploads">Uploads on YouTube Music</string>
     <string name="you_uploads_body">Local files on this device: %1$d</string>
-    <string name="home_streak_run">%1$d days in a row</string>
+    <plurals name="home_streak_run"><item quantity="one">%1$d day in a row</item><item quantity="other">%1$d days in a row</item></plurals>
     <string name="you_guess_body">Guess the song from a 1-second snippet of your collection.</string>
     <string name="you_guess_collection">My Collection</string>
     <string name="you_guess_daily">Daily Challenge</string>

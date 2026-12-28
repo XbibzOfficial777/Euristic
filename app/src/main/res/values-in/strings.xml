@@ -533,7 +533,7 @@
     <string name="you_sound_shape_off">%1$s · equalizer mati</string>
     <string name="you_uploads">Unggahan di YouTube Music</string>
     <string name="you_uploads_body">File lokal di perangkat ini: %1$d</string>
-    <string name="home_streak_run">%1$d hari beruntun</string>
+    <plurals name="home_streak_run"><item quantity="other">%1$d hari beruntun</item></plurals>
     <string name="you_guess_body">Tebak lagunya dari cuplikan 1 detik koleksimu.</string>
     <string name="you_guess_collection">Koleksiku</string>
     <string name="you_guess_daily">Tantangan Harian</string>

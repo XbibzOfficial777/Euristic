@@ -338,8 +338,17 @@ class AccountSyncEngine(
         if (SpotifyProfile.spDc(cookie) == null) {
             throw SyncUnavailableException("spotify_no_token")
         }
-        val token = SpotifyProfile.accessToken(cookie)
-            ?: throw SyncUnavailableException("spotify_no_token")
+        // Classified exchange: a session Spotify no longer honours
+        // is login_expired (re-login fixes it), an endpoint/network
+        // failure is spotify_no_token (retry later). Conflating them
+        // told users with a dead session to just retry forever.
+        val token = when (val outcome = SpotifyProfile.accessTokenResult(cookie)) {
+            is SpotifyProfile.TokenResult.Success -> outcome.token
+            SpotifyProfile.TokenResult.Expired ->
+                throw SyncUnavailableException("login_expired")
+            is SpotifyProfile.TokenResult.Unavailable ->
+                throw SyncUnavailableException("spotify_no_token")
+        }
 
         val refs = mutableListOf<RemotePlaylistRef>()
         var next: String? = "https://api.spotify.com/v1/me/playlists?limit=50"
@@ -418,7 +427,7 @@ class AccountSyncEngine(
             val request = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
-                .header("User-Agent", Http.USER_AGENT)
+                .header("User-Agent", SpotifyProfile.WEB_USER_AGENT)
                 .header("Accept", "application/json")
                 .build()
             Http.client.newCall(request).execute().use { response ->

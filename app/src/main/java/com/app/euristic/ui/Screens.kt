@@ -212,7 +212,7 @@ internal fun StreakCard(
         Column(Modifier.weight(1f)) {
             // Reference: big flame + "18 hari beruntun" + level name.
             Text(
-                stringResource(R.string.home_streak_run, streak.current),
+                pluralStringResource(R.plurals.home_streak_run, streak.current, streak.current),
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,

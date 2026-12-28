@@ -37,7 +37,13 @@ object AccountState {
     fun forService(secureStore: SecureStore, service: MusicService): ServiceAccountState =
         snapshot(secureStore).first { it.service == service }
 
-    /** Called by AccountsImportScreen after a live verification attempt. */
+    /**
+     * Called by AccountsImportScreen after a live verification attempt.
+     * Null name/avatar = "not fetched, keep what is stored"; an empty
+     * string = "fetched, the account has none" and CLEARS the stored
+     * value, so re-logging in as a different account never keeps
+     * showing the previous account's name/photo.
+     */
     fun recordVerification(
         secureStore: SecureStore,
         service: MusicService,
@@ -50,11 +56,15 @@ object AccountState {
             service.secureKey + "_verified_at",
             System.currentTimeMillis().toString(),
         )
-        if (!accountName.isNullOrBlank()) {
-            secureStore.put(service.secureKey + "_name", accountName)
+        when {
+            accountName == null -> Unit
+            accountName.isBlank() -> secureStore.remove(service.secureKey + "_name")
+            else -> secureStore.put(service.secureKey + "_name", accountName)
         }
-        if (!avatarUrl.isNullOrBlank()) {
-            secureStore.put(service.secureKey + "_avatar", avatarUrl)
+        when {
+            avatarUrl == null -> Unit
+            avatarUrl.isBlank() -> secureStore.remove(service.secureKey + "_avatar")
+            else -> secureStore.put(service.secureKey + "_avatar", avatarUrl)
         }
     }
 

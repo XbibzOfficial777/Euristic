@@ -533,7 +533,7 @@
     <string name="you_sound_shape_off">%1$s · 均衡器关</string>
     <string name="you_uploads">YouTube Music 上传</string>
     <string name="you_uploads_body">此设备上的本地文件：%1$d</string>
-    <string name="home_streak_run">连续 %1$d 天</string>
+    <plurals name="home_streak_run"><item quantity="other">连续 %1$d 天</item></plurals>
     <string name="you_guess_body">从你的收藏的 1 秒片段猜歌曲。</string>
     <string name="you_guess_collection">我的收藏</string>
     <string name="you_guess_daily">每日挑战</string>

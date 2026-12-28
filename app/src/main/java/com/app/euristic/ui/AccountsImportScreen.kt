@@ -87,6 +87,7 @@ import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.auth.isLoginPageBlank
 import com.app.euristic.auth.loginBlankAction
 import com.app.euristic.auth.parseLoginProbeScore
+import com.app.euristic.auth.shouldCaptureSession
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
 import com.app.euristic.data.ImportTrack
@@ -393,25 +394,53 @@ fun AccountsImportScreen(
     fun verify(service: MusicService) {
         if (service == MusicService.SPOTIFY) {
             scope.launch {
-                // Real profile photo + name from the user's own session.
-                val profile = com.app.euristic.auth.SpotifyProfile.fetch(
-                    vm.secureStore.get(service.secureKey),
-                )
-                val ok = profile != null || AccountSessions.hasSession(
-                    service, vm.secureStore.get(service.secureKey),
-                )
-                verified = verified + (service to ok)
-                if (!profile?.name.isNullOrBlank()) {
-                    accountNames = accountNames + (service to profile.name)
+                // Real profile photo + name from the user's own
+                // session, classified: only a fetched profile marks
+                // the session verified. A session Spotify no longer
+                // honours is EXPIRED (re-login offered); an endpoint
+                // or network failure leaves the previous verdict
+                // untouched instead of the old behaviour — any sp_dc
+                // present read as "connected" with no name/photo and
+                // a dead session could never be re-logged-in.
+                when (val outcome = com.app.euristic.auth.SpotifyProfile
+                    .fetchResult(vm.secureStore.get(service.secureKey))) {
+                    is com.app.euristic.auth.SpotifyProfile.Result.Success -> {
+                        val profile = outcome.profile
+                        verified = verified + (service to true)
+                        accountNames = if (profile.name.isBlank()) {
+                            accountNames - service
+                        } else {
+                            accountNames + (service to profile.name)
+                        }
+                        AccountState.recordVerification(
+                            vm.secureStore, service, true,
+                            accountName = profile.name,
+                            avatarUrl = profile.avatarUrl,
+                        )
+                        statusVersion++
+                        // Connected: auto-sync account playlists (6h
+                        // gate inside; the connect path forces via
+                        // onAccountConnected).
+                        vm.syncAccount(vm.sourceFor(service), force = false)
+                    }
+                    com.app.euristic.auth.SpotifyProfile.Result.Expired -> {
+                        verified = verified + (service to false)
+                        AccountState.recordVerification(
+                            vm.secureStore, service, false,
+                        )
+                        statusVersion++
+                        android.util.Log.w(
+                            "EuristicLogin", "spotify session expired",
+                        )
+                    }
+                    is com.app.euristic.auth.SpotifyProfile.Result.Unavailable -> {
+                        statusVersion++
+                        android.util.Log.w(
+                            "EuristicLogin",
+                            "spotify verify unavailable code=${outcome.code}",
+                        )
+                    }
                 }
-                AccountState.recordVerification(
-                    vm.secureStore, service, ok,
-                    accountName = profile?.name, avatarUrl = profile?.avatarUrl,
-                )
-                statusVersion++
-                // Connected: auto-sync account playlists (6h gate inside;
-                // the connect path forces via onAccountConnected).
-                if (ok) vm.syncAccount(vm.sourceFor(service), force = false)
             }
             return
         }
@@ -932,6 +961,9 @@ fun AccountsImportScreen(
                 verify(service)
             },
             capture = { AccountSessions.capture(context, vm.secureStore, service) },
+            sessionFingerprint = {
+                AccountSessions.sessionFingerprint(context, service)
+            },
         )
     }
 
@@ -1291,395 +1323,3 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
     }
 }
 
-/**
- * Full-screen login for every provider, same chrome: title + host, Tutup,
- * a determinate progress bar plus a centered "Memuat…" overlay until the
- * first page actually renders (Apple's form can take ~25s; a silent blank
- * page reads as broken), and a visible diagnostic + Coba lagi state on
- * every failure: network/DNS/timeout, SSL, HTTP bot-wall, blocked host,
- * renderer death, 30s first-load timeout, and a finished-but-blank page
- * (probed in-page; auto-reloaded once cache-free, then reported). Retry
- * always builds a fresh WebView; "Hapus sesi tersimpan & coba lagi" also
- * expires the profile cookies, for a half-session that redirects past
- * the form into a blank page on every attempt. Popup windows (Spotify
- * captcha / social login) open as a child overlay with its own Tutup
- * instead of hijacking the opener. Session capture also polls after the
- * first page finishes, because Spotify/Apple set their session cookie
- * inside their SPA without a full navigation to trigger onPageFinished.
- */
-@Composable
-private fun LoginDialog(
-    service: MusicService,
-    onDismiss: () -> Unit,
-    onSessionCaptured: () -> Unit,
-    capture: () -> Boolean,
-) {
-    val context = LocalContext.current
-    var loading by remember { mutableStateOf(true) }
-    var loadError by remember { mutableStateOf<LoginLoadError?>(null) }
-    var firstPageFinished by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
-    var currentHost by remember { mutableStateOf("") }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var childWebView by remember { mutableStateOf<WebView?>(null) }
-    // Bumping this recreates the WebView (fresh renderer + cache-free
-    // first load); retrying on the same view reproduced blank pages
-    // from a dead renderer or poisoned cache/profile state.
-    var webViewGeneration by remember { mutableIntStateOf(0) }
-
-    fun reportError(error: LoginLoadError) {
-        loading = false
-        loadError = error
-        // Host + code only: never URLs (auth params), never cookies.
-        android.util.Log.w(
-            "EuristicLogin",
-            "service=${service.name} kind=${error.kind} " +
-                "code=${error.code} host=${error.host}",
-        )
-    }
-
-    fun retry(clearSavedSession: Boolean = false) {
-        if (clearSavedSession) {
-            AccountSessions.clearWebViewCookies(context, service)
-        }
-        val _ = runCatching { webView?.clearCache(true) }
-        loadError = null
-        loading = true
-        firstPageFinished = false
-        progress = 0
-        childWebView = null
-        webViewGeneration++
-    }
-
-    // SPA session poll: only after the first real page, so a stale cookie
-    // left in the profile cannot auto-close the dialog before the user
-    // gets a chance to sign in again.
-    LaunchedEffect(service, firstPageFinished) {
-        if (!firstPageFinished) return@LaunchedEffect
-        while (true) {
-            delay(2_000)
-            if (capture()) {
-                onSessionCaptured()
-                break
-            }
-        }
-    }
-    // First load that neither finishes nor errors (hung connection,
-    // provider stall) becomes error + retry instead of blank forever.
-    LaunchedEffect(service, firstPageFinished, loadError, webViewGeneration) {
-        if (firstPageFinished || loadError != null) return@LaunchedEffect
-        delay(30_000)
-        if (!firstPageFinished && loadError == null) {
-            reportError(
-                LoginLoadError(
-                    LoginErrorKind.TIMEOUT,
-                    host = runCatching { service.loginUrl.toUri().host.orEmpty() }
-                        .getOrDefault(""),
-                ),
-            )
-        }
-    }
-    // Finished-but-blank detection (Spotify "kosong hitam": onPageFinished
-    // fired, body empty, no error, no timeout ever fired again). Probe
-    // visible text/control counts once a second; a blank episode gets one
-    // cache-free reload, then the visible blank-page diagnostic. Content
-    // resets the episode, so later SPA transitions are watched too. The
-    // probe reads counts only, never form values.
-    LaunchedEffect(service, firstPageFinished, webViewGeneration) {
-        if (!firstPageFinished) return@LaunchedEffect
-        delay(1_500)
-        var emptyProbes = 0
-        var alreadyReloaded = false
-        var probeScore: Int? = null
-        while (true) {
-            val view = webView ?: break
-            if (loadError != null) break
-            if (childWebView != null) {
-                // Captcha/social popup is in front; the opener behind it
-                // must not be reloaded out from under the flow.
-                delay(1_000)
-                continue
-            }
-            probeScore = null
-            val _ = runCatching {
-                view.evaluateJavascript(LOGIN_BLANK_PROBE_JS) { raw ->
-                    probeScore = parseLoginProbeScore(raw)
-                }
-            }
-            delay(1_000)
-            val score = probeScore ?: continue
-            if (!isLoginPageBlank(score)) {
-                emptyProbes = 0
-                alreadyReloaded = false
-                continue
-            }
-            emptyProbes++
-            when (loginBlankAction(emptyProbes, alreadyReloaded)) {
-                LoginBlankAction.WAIT -> Unit
-                LoginBlankAction.RELOAD -> {
-                    alreadyReloaded = true
-                    android.util.Log.w(
-                        "EuristicLogin",
-                        "service=${service.name} blank page, reloading host=$currentHost",
-                    )
-                    val _ = runCatching { view.clearCache(true) }
-                    view.loadUrl(service.loginUrl)
-                    // Give the reload time to paint before counting again.
-                    delay(3_000)
-                }
-                LoginBlankAction.FAIL -> {
-                    reportError(
-                        LoginLoadError(LoginErrorKind.BLANK_PAGE, host = currentHost),
-                    )
-                    break
-                }
-            }
-        }
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            BackHandler {
-                val child = childWebView
-                val main = webView
-                when {
-                    child != null && child.canGoBack() -> child.goBack()
-                    child != null -> childWebView = null
-                    main != null && main.canGoBack() -> main.goBack()
-                    else -> onDismiss()
-                }
-            }
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            service.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.testTag(
-                                when (service) {
-                                    MusicService.YOUTUBE_MUSIC -> "import_ytm"
-                                    MusicService.SPOTIFY -> "import_spotify"
-                                    MusicService.APPLE_MUSIC -> "import_apple"
-                                },
-                            ),
-                        )
-                        if (currentHost.isNotBlank()) {
-                            Text(
-                                currentHost,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("login_host"),
-                            )
-                        }
-                    }
-                    if (loading) {
-                        CircularProgressIndicator(
-                            Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.size(10.dp))
-                    }
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("login_close"),
-                    ) {
-                        Text(stringResource(R.string.close))
-                    }
-                }
-                if (loading && loadError == null) {
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0, 100) / 100f },
-                        modifier = Modifier.fillMaxWidth().testTag("login_progress"),
-                    )
-                }
-                loadError?.let { error ->
-                    Column(
-                        Modifier.fillMaxWidth().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            stringResource(loginErrorMessageRes(error.kind)),
-                            modifier = Modifier.testTag("login_error"),
-                        )
-                        if (error.host.isNotBlank() || error.code != 0) {
-                            Text(
-                                stringResource(
-                                    R.string.login_error_detail,
-                                    error.host.ifBlank { service.displayName },
-                                    error.code,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("login_error_detail"),
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { retry() },
-                                modifier = Modifier.weight(1f).testTag("login_retry"),
-                            ) {
-                                Text(
-                                    stringResource(R.string.retry),
-                                    maxLines = 2,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { retry(clearSavedSession = true) },
-                                modifier = Modifier.weight(1f)
-                                    .testTag("login_clear_session_retry"),
-                            ) {
-                                Text(
-                                    stringResource(R.string.login_clear_session_retry),
-                                    maxLines = 2,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                )
-                            }
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    key(webViewGeneration) {
-                    AndroidView(
-                        factory = { ctx ->
-                            createLoginWebView(
-                                context = ctx,
-                                service = service,
-                                onPageStarted = { url ->
-                                    if (!url.startsWith("about:")) {
-                                        loading = true
-                                        // A fresh navigation supersedes the
-                                        // previous diagnostic.
-                                        loadError = null
-                                        currentHost = runCatching {
-                                            url.toUri().host.orEmpty()
-                                        }.getOrDefault("")
-                                    }
-                                },
-                                onProgress = { progress = it },
-                                onPageFinished = { url ->
-                                    if (!url.startsWith("about:")) {
-                                        loading = false
-                                        progress = 100
-                                        firstPageFinished = true
-                                        currentHost = runCatching {
-                                            url.toUri().host.orEmpty()
-                                        }.getOrDefault("")
-                                        android.util.Log.i(
-                                            "EuristicLogin",
-                                            "service=${service.name} host=$currentHost",
-                                        )
-                                        if (capture()) onSessionCaptured()
-                                    }
-                                },
-                                // Render process died: show the diagnostic
-                                // + retry (which builds a fresh WebView)
-                                // instead of silently closing the dialog.
-                                onRenderProcessGone = {
-                                    webView = null
-                                    reportError(
-                                        LoginLoadError(
-                                            LoginErrorKind.RENDERER_GONE,
-                                            host = currentHost,
-                                        ),
-                                    )
-                                },
-                                onLoadError = { error -> reportError(error) },
-                                onBlockedNavigation = { host ->
-                                    reportError(
-                                        LoginLoadError(
-                                            LoginErrorKind.BLOCKED, host = host,
-                                        ),
-                                    )
-                                },
-                                onChildWindow = { child -> childWebView = child },
-                                onCloseChildWindow = {
-                                    if (childWebView != null) {
-                                        childWebView = null
-                                    } else {
-                                        onDismiss()
-                                    }
-                                },
-                            ).also { view ->
-                                webView = view
-                                view.loadUrl(service.loginUrl)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        onRelease = { view ->
-                            view.stopLoading()
-                            view.destroy()
-                        },
-                    )
-                    }
-                    if (!firstPageFinished && loadError == null) {
-                        Column(
-                            Modifier.fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .testTag("login_loading"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            CircularProgressIndicator(Modifier.size(36.dp))
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                stringResource(R.string.home_loading_section),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                service.displayName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    childWebView?.let { child ->
-                        key(child) {
-                            Column(
-                                Modifier.fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .testTag("login_child_window"),
-                            ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        service.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    OutlinedButton(
-                                        onClick = { childWebView = null },
-                                        modifier = Modifier.testTag("login_child_close"),
-                                    ) {
-                                        Text(stringResource(R.string.close))
-                                    }
-                                }
-                                AndroidView(
-                                    factory = { child },
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    onRelease = { view ->
-                                        view.stopLoading()
-                                        view.destroy()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
