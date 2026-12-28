@@ -157,11 +157,14 @@ fun messageAccepted(lastShownMs: Long, nowMs: Long, windowMs: Long = MESSAGE_DED
 
 /**
  * Now Playing artwork swipe (verdict 2026-12-28): slide the banner
- * horizontally to change track. Axis arbitration + release decision
- * reuse the mini-player helpers (miniDragAxis / miniDragReleaseAction:
- * one clearly dominant axis past slop, so a vertical close/lyrics
- * gesture is never stolen); these helpers own the visual mapping and
- * which neighbour may be previewed, kept pure for unit tests.
+ * horizontally to change track. The artwork follows the finger 1:1
+ * from the first move event -- there is no touch-slop dead zone to
+ * jump over (the old axis-lock-then-follow read as kaku: frozen,
+ * then a slop-sized jump). Axis arbitration only decides who
+ * CONSUMES the gesture and whether release may commit; it never
+ * gates the visual offset. These helpers own the visual mapping,
+ * the release spring target and which neighbour may be previewed,
+ * kept pure for unit tests.
  */
 
 /** Crossfade/zoom progress 0..1 for a visual swipe offset. */
@@ -169,9 +172,24 @@ fun npSwipeProgress(visualPx: Float, thresholdPx: Float): Float =
     if (thresholdPx <= 0f) 0f else (abs(visualPx) / thresholdPx).coerceIn(0f, 1f)
 
 /**
- * Visual offset for finger travel [totalXPx]: 1:1, then resisting,
- * hard-capped (artwork can never be dragged off-screen). Dragging
- * right with no previous track is a stronger rubber-band only.
+ * Eased blend for opacity/zoom/tint from linear [progress]: smoothstep
+ * so the neighbour fades in gently at first touch and settles without
+ * a kink at progress 1. Position stays linear (1:1 with the finger);
+ * only the blend eases.
+ */
+fun npSwipeBlend(progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return p * p * (3f - 2f * p)
+}
+
+/**
+ * Visual offset for finger travel [totalXPx]: exactly 1:1 from the
+ * first pixel until [softLimitPx] (well past the commit threshold),
+ * then resisting, hard-capped (artwork can never be dragged
+ * off-screen). Dragging right with no previous track still starts
+ * 1:1 for the first quarter of the soft limit, then rubber-bands --
+ * the resistance itself is the "nothing there" signal, so it must
+ * not swallow the first touch either.
  */
 fun npSwipeVisualPx(
     totalXPx: Float,
@@ -179,9 +197,67 @@ fun npSwipeVisualPx(
     softLimitPx: Float,
     hardLimitPx: Float,
 ): Float {
-    val clamped = miniDragSoftClamp(totalXPx, softLimitPx, hardLimitPx)
-    return if (totalXPx > 0f && !canPrevious) clamped * 0.35f else clamped
+    if (totalXPx > 0f && !canPrevious) {
+        val freePx = softLimitPx * 0.25f
+        val resisted = if (totalXPx <= freePx) {
+            totalXPx
+        } else {
+            freePx + (totalXPx - freePx) * 0.35f
+        }
+        return resisted.coerceAtMost(hardLimitPx)
+    }
+    return miniDragSoftClamp(totalXPx, softLimitPx, hardLimitPx)
 }
+
+/**
+ * d(visual)/d(finger) at [totalXPx], so the release spring can start
+ * with the artwork's actual visual velocity instead of the raw
+ * finger velocity (past the soft limit the artwork moves slower
+ * than the finger; seeding the spring with finger velocity there
+ * would lurch). 1 in the 1:1 zone, the resistance factor beyond it,
+ * 0 at the hard cap.
+ */
+fun npSwipeVisualDerivative(
+    totalXPx: Float,
+    canPrevious: Boolean,
+    softLimitPx: Float,
+    hardLimitPx: Float,
+): Float {
+    val visual = abs(npSwipeVisualPx(totalXPx, canPrevious, softLimitPx, hardLimitPx))
+    if (visual >= hardLimitPx) return 0f
+    return if (totalXPx > 0f && !canPrevious) {
+        if (totalXPx <= softLimitPx * 0.25f) 1f else 0.35f
+    } else {
+        if (abs(totalXPx) <= softLimitPx) 1f else 0.3f
+    }
+}
+
+/**
+ * Where the release spring settles, in visual px: a commit with a
+ * previewed neighbour springs TO the threshold (progress 1: neighbour
+ * fully opaque, zoom 1, title/tint fully blended) and only then is
+ * the preview layer swapped for the real current artwork at offset
+ * 0 -- identical pose, no jump. A commit with no preview (shuffle /
+ * queue-end autoplay) and every cancel spring back to 0 while the
+ * ordinary track crossfade runs underneath.
+ */
+fun npSwipeReleaseTargetPx(
+    committed: Boolean,
+    hasPreview: Boolean,
+    direction: Int,
+    thresholdPx: Float,
+): Float = if (committed && hasPreview && direction != 0) {
+    direction * thresholdPx
+} else {
+    0f
+}
+
+/** Spring seed velocity: visual velocity, capped so a violent fling
+ *  cannot overshoot the artwork off its track. */
+fun npSwipeSpringVelocityPxPerSec(
+    fingerVelocityPxPerSec: Float,
+    derivative: Float,
+): Float = (fingerVelocityPxPerSec * derivative).coerceIn(-9_000f, 9_000f)
 
 /**
  * Queue index whose artwork/title may be previewed mid-swipe, or null

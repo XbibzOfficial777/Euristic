@@ -218,6 +218,38 @@ private data class NpChromeState(
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
 )
 
+/**
+ * Neighbour artwork during an NP swipe: crossfade + light zoom
+ * (1.06 -> 1) + short enter slide, all driven by the eased blend of
+ * the drag offset. [offsetPx] is read inside graphicsLayer only, so
+ * drag/settle frames are layer updates, never recomposition. At
+ * blend 1 this is pixel-identical to the current artwork at rest,
+ * which is what makes the commit handoff jump-free.
+ */
+@Composable
+private fun NpSwipePreviewArtwork(
+    song: Song,
+    direction: Int,
+    thresholdPx: Float,
+    enterFromPx: Float,
+    requestPx: Int,
+    offsetPx: () -> Float,
+) {
+    Artwork(
+        song,
+        Modifier.fillMaxSize().graphicsLayer {
+            val blend = npSwipeBlend(npSwipeProgress(offsetPx(), thresholdPx))
+            alpha = blend
+            val zoom = 1.06f - 0.06f * blend
+            scaleX = zoom
+            scaleY = zoom
+            translationX = -direction * (1f - blend) * enterFromPx
+        }.testTag("np_swipe_neighbour_artwork"),
+        corner = 0,
+        requestPx = requestPx,
+    )
+}
+
 @Composable
 fun NowPlayingScreen(
     vm: AppViewModel,
@@ -299,19 +331,43 @@ fun NowPlayingScreen(
     val upNext = state.queue.getOrNull(state.queueIndex + 1)
     val reduceMotion = LocalReduceMotion.current
     val haptics = LocalHapticFeedback.current
-    // Artwork swipe-to-change-track (verdict 2026-12-28): horizontal
-    // drag on the banner follows the finger (soft-capped), the
-    // neighbour artwork/title crossfade+zoom in, release past the
-    // threshold (or a same-direction fling) commits, otherwise a
-    // spring snaps back. swipeOffsetPx is read ONLY inside
-    // graphicsLayer blocks below, so drag frames never recompose the
-    // screen; swipeDir (-1 next / +1 previous) changes a few times
-    // per gesture and only selects which neighbour is previewed.
-    // No backdrop/blur is sampled per frame: translation/alpha/scale
-    // on the two artwork layers + title block, all hard-capped.
+    // Artwork swipe-to-change-track (verdict 2026-12-28, kaku fix):
+    // the artwork follows the finger 1:1 from the FIRST move event --
+    // no touch-slop dead zone, no slop-sized jump when an axis lock
+    // finally engages. Arbitration only decides consumption/commit.
+    // The neighbour artwork/title/tint blend in with drag progress
+    // (crossfade + light zoom), release past the threshold (or a
+    // same-direction fling) commits, otherwise a velocity-seeded
+    // spring snaps back. A commit with a preview springs the offset
+    // TO the threshold (blend 1) under a handoff layer showing the
+    // previewed song, then swaps preview->current at offset 0 in one
+    // state batch: identical pose, no jump. swipeOffsetPx is read
+    // ONLY inside graphicsLayer/drawBehind blocks below, so drag
+    // frames never recompose the screen; swipeDir (-1 next / +1
+    // previous) changes a few times per gesture and only selects
+    // which neighbour is previewed. No backdrop/blur is sampled per
+    // frame: translation/alpha/scale on two artwork layers + title
+    // block and two flat tint rects, all hard-capped. The spring runs
+    // on the vsync frame clock (Animatable), so settle frames adapt
+    // to the display rate (120Hz panels get 120fps, never a fixed
+    // 60fps tween).
     var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
     var swipeDir by remember { mutableIntStateOf(0) }
     var swipeSnapJob by remember { mutableStateOf<Job?>(null) }
+    // Previewed song kept on screen while a commit springs to blend
+    // 1; null while merely dragging (preview = live neighbour then).
+    var swipeHandoffSong by remember { mutableStateOf<Song?>(null) }
+    // Commit swaps artwork instantly under the handoff layer (the
+    // 480ms crossfade + entry zoom would otherwise still be mid-flight
+    // when the handoff layer lifts, and the pose would jump).
+    var swipeInstantSwap by remember { mutableStateOf(false) }
+    // Tint continuity across a commit: base frozen at release so the
+    // blend keeps lerping old->neighbour while bgTint animates to the
+    // new seed underneath; hold keeps the settled neighbour tint
+    // until that animation catches up. Cleared together, delayed.
+    var swipeTintBase by remember { mutableStateOf<Color?>(null) }
+    var swipeTintHold by remember { mutableStateOf<Color?>(null) }
+    var swipeTintHoldSongId by remember { mutableStateOf<String?>(null) }
     val swipeScope = rememberCoroutineScope()
     val swipeDensity = LocalDensity.current
     val swipeThresholdPx = with(swipeDensity) { 72.dp.toPx() }
@@ -325,36 +381,51 @@ fun NowPlayingScreen(
         )?.let { state.queue.getOrNull(it) }
         else -> null
     }
-    // A committed swipe lands on the previewed song: drop the preview
-    // layer the moment it becomes the current artwork/title (same
-    // image/text, so the handoff is seamless under the existing
-    // crossfade+zoom). Button/auto track changes have dir 0: no-op.
-    LaunchedEffect(song.id) {
-        if (swipeDir != 0) swipeDir = 0
-    }
+    // What the preview layers show: the handoff song during a commit
+    // settle, else the live neighbour for the current drag direction.
+    val swipePreviewSong = swipeHandoffSong ?: swipeNeighbour
     val swipeCanPrevious = npSwipeCanPrevious(
         state.queueIndex, state.queue.size, repeatAll,
     )
     val currentSwipeCanPrevious by rememberUpdatedState(swipeCanPrevious)
     val currentSwipeReduceMotion by rememberUpdatedState(reduceMotion)
-    fun swipeSnapBack() {
-        swipeSnapJob?.cancel()
-        val from = swipeOffsetPx
-        if (from == 0f) {
-            swipeDir = 0
-            return
-        }
-        if (currentSwipeReduceMotion) {
-            swipeOffsetPx = 0f
-            swipeDir = 0
-            return
-        }
-        swipeSnapJob = swipeScope.launch {
-            Animatable(from).animateTo(
-                0f,
-                spring(dampingRatio = 0.9f, stiffness = 420f),
-            ) { swipeOffsetPx = value }
-            swipeDir = 0
+    val currentSwipeHandoff by rememberUpdatedState(swipeHandoffSong)
+    // pointerInput(Unit) below must never read the plain neighbour
+    // val (stale first-composition capture); this stays current.
+    val currentSwipeNeighbour by rememberUpdatedState(swipeNeighbour)
+    // Warm neighbour seeds while NP is open so the tint blend is
+    // ready at first touch, not fetched mid-drag.
+    LaunchedEffect(song.id, state.queueIndex) {
+        val prev = npSwipeNeighbourIndex(
+            state.queueIndex, state.queue.size, repeatAll, state.shuffle,
+            next = false,
+        )?.let { state.queue.getOrNull(it) }
+        val next = npSwipeNeighbourIndex(
+            state.queueIndex, state.queue.size, repeatAll, state.shuffle,
+            next = true,
+        )?.let { state.queue.getOrNull(it) }
+        vm.prewarmArtworkSeeds(listOf(prev, next))
+    }
+    // Neighbour seed for the tint blend. State changes once when the
+    // fetch settles; per-frame reads happen in drawBehind only.
+    var swipePreviewSeed by remember { mutableStateOf<Color?>(null) }
+    LaunchedEffect(swipePreviewSong?.id) {
+        val preview = swipePreviewSong
+        swipePreviewSeed = vm.cachedArtworkSeed(preview)
+        if (preview != null && swipePreviewSeed == null &&
+            !vm.hasCachedArtworkSeed(preview)
+        ) {
+            vm.prewarmArtworkSeeds(listOf(preview))
+            // Poll the cache briefly: the fetch is a small cached
+            // image; this coroutine is cancelled the moment the
+            // preview direction/song changes.
+            repeat(16) {
+                delay(120)
+                if (vm.hasCachedArtworkSeed(preview)) {
+                    swipePreviewSeed = vm.cachedArtworkSeed(preview)
+                    return@LaunchedEffect
+                }
+            }
         }
     }
     val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
@@ -365,6 +436,79 @@ fun NowPlayingScreen(
         animationSpec = tween(if (reduceMotion) 0 else 650),
         label = "npBgTint",
     )
+    // Background tint for the current swipe blend, draw-phase only:
+    // lerp(current tint, neighbour seed, blend). At rest (blend 0)
+    // this is exactly the old bgTint, except right after a commit
+    // where the hold keeps the neighbour tint until bgTint's 650ms
+    // animation arrives at the same color.
+    fun swipeBlendedTint(): Color {
+        val blend = npSwipeBlend(
+            npSwipeProgress(swipeOffsetPx, swipeThresholdPx),
+        )
+        val neighbourSeed = swipePreviewSeed
+        if (blend > 0f && neighbourSeed != null && swipeDir != 0) {
+            val base = swipeTintBase ?: bgTintState.value
+            return androidx.compose.ui.graphics.lerp(base, neighbourSeed, blend)
+        }
+        val hold = swipeTintHold
+        return if (hold != null && swipeTintHoldSongId == song.id) {
+            hold
+        } else {
+            bgTintState.value
+        }
+    }
+    fun clearSwipeTintHoldLater() {
+        val holdSongId = swipeTintHoldSongId
+        swipeScope.launch {
+            // bgTint tween is 650ms; by 750ms it equals the hold.
+            // Guarded by song id: a newer commit's hold must not be
+            // cleared by this older timer.
+            delay(750)
+            if (swipeTintHoldSongId == holdSongId) {
+                swipeTintBase = null
+                swipeTintHold = null
+                swipeTintHoldSongId = null
+            }
+        }
+    }
+    /**
+     * Release settle: spring [swipeOffsetPx] to [targetPx] seeded
+     * with the artwork's visual velocity, then clear the preview in
+     * the same batch as the final offset write. Used for cancel
+     * (target 0) and commit-with-preview (target dir*threshold, then
+     * reset to 0 under the identical handoff pose).
+     */
+    fun swipeSettle(targetPx: Float, velocityPxPerSec: Float) {
+        swipeSnapJob?.cancel()
+        val from = swipeOffsetPx
+        if (currentSwipeReduceMotion) {
+            swipeOffsetPx = 0f
+            swipeDir = 0
+            swipeHandoffSong = null
+            return
+        }
+        swipeSnapJob = swipeScope.launch {
+            if (from != targetPx) {
+                Animatable(from).animateTo(
+                    targetPx,
+                    spring(
+                        dampingRatio = 0.92f,
+                        stiffness = if (targetPx == 0f) 400f else 520f,
+                    ),
+                    initialVelocity = velocityPxPerSec,
+                ) { swipeOffsetPx = value }
+            }
+            // One batch: offset home + preview lifted. When target
+            // was dir*threshold the handoff layer (blend 1, zoom 1,
+            // translation 0) and the current layer at offset 0 are
+            // the same image/text/tint, so nothing visibly moves.
+            swipeOffsetPx = 0f
+            swipeDir = 0
+            swipeHandoffSong = null
+        }
+    }
+    fun swipeSnapBack(velocityPxPerSec: Float = 0f) =
+        swipeSettle(0f, velocityPxPerSec)
     var seekHint by remember { mutableStateOf<Int?>(null) }
     var seekHintKey by remember { mutableLongStateOf(0L) }
     LaunchedEffect(seekHintKey) {
@@ -396,53 +540,65 @@ fun NowPlayingScreen(
         }
     }
 
+    // Instant-swap flag lives only across the commit's song change.
+    LaunchedEffect(song.id) {
+        if (swipeInstantSwap) {
+            delay(80)
+            swipeInstantSwap = false
+        }
+    }
+
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("now_playing")) {
         Box(
             Modifier.fillMaxSize().drawBehind {
-                drawRect(bgTintState.value.copy(alpha = 0.55f))
+                drawRect(swipeBlendedTint().copy(alpha = 0.55f))
             },
         )
-        // Neighbour preview under the current artwork: composed only
-        // while a swipe direction is locked, crossfades+zooms in from
-        // the side the track will come from. Same 960px request as the
-        // current cover, so committing reuses the decoded bitmap.
-        swipeNeighbour?.let { neighbour ->
-            val enterFromPx = with(swipeDensity) { 72.dp.toPx() }
-            Artwork(
-                neighbour,
-                Modifier.fillMaxSize().graphicsLayer {
-                    val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
-                    alpha = progress
-                    val zoom = 1.08f - 0.08f * progress
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = -swipeDir * (1f - progress) * enterFromPx
-                }.testTag("np_swipe_neighbour_artwork"),
-                corner = 0,
-                requestPx = 960,
-            )
+        // Neighbour preview under the current artwork while dragging:
+        // composed from the first horizontal pixel (dir follows the
+        // offset sign), crossfades+zooms in from the side the track
+        // will come from. Same tier-capped request as the current
+        // cover, so committing reuses the decoded bitmap.
+        if (swipeHandoffSong == null) {
+            swipePreviewSong?.let { neighbour ->
+                NpSwipePreviewArtwork(
+                    song = neighbour,
+                    direction = swipeDir,
+                    thresholdPx = swipeThresholdPx,
+                    enterFromPx = with(swipeDensity) { 48.dp.toPx() },
+                    requestPx = DeviceTierPolicy.npArtworkPx(
+                        DeviceTierDetector.tier(npContext),
+                    ),
+                    offsetPx = { swipeOffsetPx },
+                )
+            }
         }
         AnimatedContent(
             targetState = song,
             transitionSpec = {
-                fadeIn(tween(if (reduceMotion) 0 else 480)) togetherWith
-                    fadeOut(tween(if (reduceMotion) 0 else 480))
+                val instant = reduceMotion || swipeInstantSwap
+                fadeIn(tween(if (instant) 0 else 480)) togetherWith
+                    fadeOut(tween(if (instant) 0 else 480))
             },
             label = "npArtworkCrossfade",
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                // Follows the finger; slight shrink + fade as the
+                // Follows the finger 1:1; slight shrink + fade as the
                 // neighbour takes over. Layer-phase reads only.
-                val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
+                val blend = npSwipeBlend(
+                    npSwipeProgress(swipeOffsetPx, swipeThresholdPx),
+                )
                 translationX = swipeOffsetPx
-                val shrink = 1f - 0.04f * progress
+                val shrink = 1f - 0.03f * blend
                 scaleX = shrink
                 scaleY = shrink
-                alpha = 1f - 0.45f * progress
+                alpha = 1f - 0.35f * blend
             },
         ) { current ->
-            var entered by remember(current.id) { mutableStateOf(reduceMotion) }
+            var entered by remember(current.id) {
+                mutableStateOf(reduceMotion || swipeInstantSwap)
+            }
             LaunchedEffect(current.id) { entered = true }
             val zoom by animateFloatAsState(
                 targetValue = if (entered) 1f else 1.07f,
@@ -677,28 +833,42 @@ fun NowPlayingScreen(
                 else -> Box(
                     Modifier.fillMaxSize()
                         .testTag("np_artwork_swipe")
-                        // Swipe banner = next/previous track. Same
-                        // arbitration as the mini-player: observe in
-                        // Initial, consume nothing until one axis
-                        // clearly dominates past slop. A vertical lock
-                        // consumes nothing at all, so vertical
-                        // close/lyrics gestures are never stolen; a
-                        // horizontal lock consumes moves+up, which
-                        // cancels the double-tap seek zones below.
-                        // pointerInput(Unit): a track change mid-swipe
-                        // must not restart the detector and lose the up.
+                        // Swipe banner = next/previous track. Observe
+                        // in Initial; the artwork follows the finger
+                        // 1:1 from the first move event, BEFORE any
+                        // axis lock -- the lock (4dp, x-dominant)
+                        // only decides consumption + commit rights,
+                        // so there is no slop dead zone and no jump
+                        // when it engages. A vertical lock springs
+                        // the provisional offset home and consumes
+                        // nothing. Release: commit springs to the
+                        // threshold under the handoff layer, cancel
+                        // springs home, both seeded with the
+                        // artwork's visual velocity (no velocity
+                        // discontinuity = no lompat). pointerInput
+                        // (Unit): a track change mid-swipe must not
+                        // restart the detector and lose the up.
                         .pointerInput(Unit) {
-                            val softPx = 96.dp.toPx()
-                            val hardPx = 168.dp.toPx()
+                            // 1:1 until 132dp (well past the 72dp
+                            // commit threshold), resisting to 180dp.
+                            val softPx = 132.dp.toPx()
+                            val hardPx = 180.dp.toPx()
                             val thresholdPx = 72.dp.toPx()
                             val flingPxPerSec = 700.dp.toPx()
                             val minFlingTravelPx = 24.dp.toPx()
+                            val lockPx = 4.dp.toPx()
+                            val verticalLockPx = 14.dp.toPx()
                             awaitPointerEventScope {
                                 while (true) {
                                     val down = awaitPointerEvent(PointerEventPass.Initial)
                                         .changes.firstOrNull {
                                             it.pressed && !it.previousPressed
                                         } ?: continue
+                                    // Commit handoff still settling
+                                    // (~150ms): a new swipe would
+                                    // preview the wrong song. Taps
+                                    // pass through untouched.
+                                    if (currentSwipeHandoff != null) continue
                                     swipeSnapJob?.cancel()
                                     swipeSnapJob = null
                                     val id = down.id
@@ -733,37 +903,76 @@ fun NowPlayingScreen(
                                             if (!cancelled &&
                                                 axis == MiniDragAxis.NONE
                                             ) {
-                                                axis = miniDragAxis(
-                                                    total,
-                                                    viewConfiguration.touchSlop,
-                                                )
+                                                val ax = kotlin.math.abs(total.x)
+                                                val ay = kotlin.math.abs(total.y)
+                                                axis = when {
+                                                    ax >= lockPx && ax > ay ->
+                                                        MiniDragAxis.HORIZONTAL
+                                                    ay >= verticalLockPx &&
+                                                        ay > ax * 1.5f ->
+                                                        MiniDragAxis.VERTICAL
+                                                    else -> MiniDragAxis.NONE
+                                                }
+                                                if (axis == MiniDragAxis.VERTICAL &&
+                                                    swipeOffsetPx != 0f
+                                                ) {
+                                                    // Provisional follow
+                                                    // returns home; the
+                                                    // vertical gesture
+                                                    // owns the finger now.
+                                                    swipeSnapBack()
+                                                }
                                             }
-                                            if (axis == MiniDragAxis.HORIZONTAL) {
-                                                change.consume()
-                                                if (cancelled) {
-                                                    if (!cancelHandled) {
-                                                        cancelHandled = true
-                                                        swipeSnapBack()
-                                                    }
-                                                } else {
-                                                    if (total.x != 0f) {
+                                            if (cancelled) {
+                                                if (axis == MiniDragAxis.HORIZONTAL) {
+                                                    change.consume()
+                                                }
+                                                if (!cancelHandled &&
+                                                    swipeOffsetPx != 0f
+                                                ) {
+                                                    cancelHandled = true
+                                                    val velocity =
+                                                        tracker.calculateVelocity()
+                                                    swipeSnapBack(
+                                                        npSwipeSpringVelocityPxPerSec(
+                                                            velocity.x,
+                                                            npSwipeVisualDerivative(
+                                                                total.x,
+                                                                currentSwipeCanPrevious,
+                                                                softPx, hardPx,
+                                                            ),
+                                                        ),
+                                                    )
+                                                }
+                                            } else if (axis != MiniDragAxis.VERTICAL) {
+                                                if (axis == MiniDragAxis.HORIZONTAL) {
+                                                    change.consume()
+                                                }
+                                                if (!currentSwipeReduceMotion) {
+                                                    swipeOffsetPx = (
+                                                        baseOffset +
+                                                            npSwipeVisualPx(
+                                                                total.x,
+                                                                currentSwipeCanPrevious,
+                                                                softPx, hardPx,
+                                                            )
+                                                        ).coerceIn(-hardPx, hardPx)
+                                                    // Dir follows the
+                                                    // offset sign: it
+                                                    // flips only through
+                                                    // 0 (blend 0, preview
+                                                    // invisible), so the
+                                                    // neighbour never pops.
+                                                    if (swipeOffsetPx != 0f) {
                                                         swipeDir =
-                                                            if (total.x < 0f) -1 else 1
+                                                            if (swipeOffsetPx < 0f) {
+                                                                -1
+                                                            } else {
+                                                                1
+                                                            }
                                                     }
-                                                    swipeOffsetPx =
-                                                        if (currentSwipeReduceMotion) {
-                                                            0f
-                                                        } else {
-                                                            (
-                                                                baseOffset +
-                                                                    npSwipeVisualPx(
-                                                                        total.x,
-                                                                        currentSwipeCanPrevious,
-                                                                        softPx,
-                                                                        hardPx,
-                                                                    )
-                                                                ).coerceIn(-hardPx, hardPx)
-                                                        }
+                                                }
+                                                if (axis == MiniDragAxis.HORIZONTAL) {
                                                     val action = miniDragReleaseAction(
                                                         axis, total, Offset.Zero,
                                                         thresholdPx, thresholdPx,
@@ -785,12 +994,26 @@ fun NowPlayingScreen(
                                                     armed = nowArmed
                                                 }
                                             }
-                                            // VERTICAL lock: consume
-                                            // nothing, the gesture belongs
-                                            // to close/lyrics/scroll.
                                         } else {
                                             released = true
-                                            if (axis == MiniDragAxis.HORIZONTAL) {
+                                            tracker.addPosition(
+                                                change.uptimeMillis,
+                                                change.position,
+                                            )
+                                            val velocity =
+                                                tracker.calculateVelocity()
+                                            val visualVelocity =
+                                                npSwipeSpringVelocityPxPerSec(
+                                                    velocity.x,
+                                                    npSwipeVisualDerivative(
+                                                        total.x,
+                                                        currentSwipeCanPrevious,
+                                                        softPx, hardPx,
+                                                    ),
+                                                )
+                                            if (axis == MiniDragAxis.HORIZONTAL &&
+                                                !cancelHandled
+                                            ) {
                                                 change.consume()
                                                 val action = if (
                                                     cancelled ||
@@ -799,12 +1022,6 @@ fun NowPlayingScreen(
                                                 ) {
                                                     MiniDragAction.NONE
                                                 } else {
-                                                    tracker.addPosition(
-                                                        change.uptimeMillis,
-                                                        change.position,
-                                                    )
-                                                    val velocity =
-                                                        tracker.calculateVelocity()
                                                     miniDragReleaseAction(
                                                         axis, total,
                                                         Offset(velocity.x, velocity.y),
@@ -813,36 +1030,71 @@ fun NowPlayingScreen(
                                                         minFlingTravelPx,
                                                     )
                                                 }
-                                                when (action) {
-                                                    MiniDragAction.NEXT -> {
-                                                        haptics.performHapticFeedback(
-                                                            HapticFeedbackType.SegmentTick,
-                                                        )
-                                                        vm.player.next()
-                                                    }
-                                                    MiniDragAction.PREVIOUS ->
-                                                        if (currentSwipeCanPrevious) {
-                                                            haptics
-                                                                .performHapticFeedback(
-                                                                    HapticFeedbackType
-                                                                        .SegmentTick,
-                                                                )
-                                                            vm.player
-                                                                .skipToPreviousTrack()
+                                                val committed =
+                                                    action == MiniDragAction.NEXT ||
+                                                        (
+                                                            action ==
+                                                                MiniDragAction.PREVIOUS &&
+                                                                currentSwipeCanPrevious
+                                                            )
+                                                if (committed) {
+                                                    haptics.performHapticFeedback(
+                                                        HapticFeedbackType.SegmentTick,
+                                                    )
+                                                    val preview =
+                                                        currentSwipeNeighbour
+                                                    val hasPreview = preview != null &&
+                                                        !currentSwipeReduceMotion
+                                                    if (preview != null && hasPreview) {
+                                                        val seed = swipePreviewSeed
+                                                        if (seed != null) {
+                                                            swipeTintBase =
+                                                                bgTintState.value
+                                                            swipeTintHold = seed
+                                                            swipeTintHoldSongId =
+                                                                preview.id
                                                         }
-                                                    else -> Unit
+                                                        swipeHandoffSong = preview
+                                                        swipeInstantSwap = true
+                                                    }
+                                                    if (action == MiniDragAction.NEXT) {
+                                                        vm.player.next()
+                                                    } else {
+                                                        vm.player
+                                                            .skipToPreviousTrack()
+                                                    }
+                                                    swipeSettle(
+                                                        npSwipeReleaseTargetPx(
+                                                            committed = true,
+                                                            hasPreview = hasPreview,
+                                                            direction = swipeDir,
+                                                            thresholdPx = thresholdPx,
+                                                        ),
+                                                        visualVelocity,
+                                                    )
+                                                    if (hasPreview &&
+                                                        swipeTintHold != null
+                                                    ) {
+                                                        clearSwipeTintHoldLater()
+                                                    }
+                                                } else {
+                                                    // Cancel: spring home
+                                                    // with the finger's
+                                                    // visual velocity.
+                                                    swipeSnapBack(visualVelocity)
                                                 }
-                                                // Spring home either way: on
-                                                // commit the new artwork/
-                                                // title crossfade in while
-                                                // the offset settles to 0.
-                                                swipeSnapBack()
-                                            } else if (cancelled) {
-                                                change.consume()
-                                                swipeSnapBack()
-                                            } else if (baseOffset != 0f) {
-                                                swipeSnapBack()
+                                            } else if (!cancelHandled &&
+                                                axis == MiniDragAxis.NONE &&
+                                                swipeOffsetPx != 0f
+                                            ) {
+                                                // Provisional follow
+                                                // released before any
+                                                // lock: spring home.
+                                                swipeSnapBack(visualVelocity)
                                             }
+                                            // VERTICAL lock / handled
+                                            // cancel: settle already
+                                            // running, nothing to do.
                                         }
                                     }
                                 }
@@ -1068,13 +1320,30 @@ fun NowPlayingScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Title/artist crossfade with the artwork swipe: current
             // block (defines the height, incl. lyric-under-title)
-            // fades/slides out, neighbour block fades/slides in over
-            // it. Layer-phase reads only, no recomposition per frame.
+            // fades/slides out with the same eased blend as the
+            // artwork/tint, preview block fades/slides in over it and
+            // lands at translation 0 / alpha 1 exactly when the
+            // commit handoff lifts. Layer-phase reads only, no
+            // recomposition per frame.
+            // Lyric-under-title has no preview counterpart: fade it
+            // out while swiping and back in after settle instead of
+            // popping at the handoff swap.
+            val lyricUnderTitleAlpha = animateFloatAsState(
+                targetValue = if (swipeDir == 0) 1f else 0f,
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.92f, stiffness = 400f)
+                },
+                label = "npLyricUnderTitleAlpha",
+            )
             Box(Modifier.weight(1f)) {
             Column(
                 Modifier.graphicsLayer {
-                    val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
-                    alpha = 1f - progress
+                    val blend = npSwipeBlend(
+                        npSwipeProgress(swipeOffsetPx, swipeThresholdPx),
+                    )
+                    alpha = 1f - blend
                     translationX = swipeOffsetPx * 0.45f
                 },
             ) {
@@ -1105,18 +1374,28 @@ fun NowPlayingScreen(
                         .padding(vertical = 2.dp)
                         .testTag("np_artist"),
                 )
-                if (!showLyrics) NpLyricUnderTitle(vm) { showLyrics = true }
+                if (!showLyrics) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            alpha = lyricUnderTitleAlpha.value
+                        },
+                    ) {
+                        NpLyricUnderTitle(vm) { showLyrics = true }
+                    }
+                }
             }
-            swipeNeighbour?.let { neighbour ->
+            swipePreviewSong?.let { neighbour ->
                 val enterFromPx = with(swipeDensity) { 40.dp.toPx() }
                 Column(
                     Modifier.graphicsLayer {
-                        val progress = npSwipeProgress(
-                            swipeOffsetPx, swipeThresholdPx,
+                        val blend = npSwipeBlend(
+                            npSwipeProgress(swipeOffsetPx, swipeThresholdPx),
                         )
-                        alpha = progress
-                        translationX = -swipeDir * (1f - progress) * enterFromPx +
-                            swipeOffsetPx * 0.2f
+                        alpha = blend
+                        // Ends at exactly 0 when blend = 1 (commit
+                        // handoff pose == current title at rest).
+                        translationX = -swipeDir * (1f - blend) * enterFromPx +
+                            swipeOffsetPx * 0.2f * (1f - blend)
                     }.testTag("np_swipe_neighbour_title"),
                 ) {
                     Text(

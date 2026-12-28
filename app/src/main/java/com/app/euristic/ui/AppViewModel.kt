@@ -1064,28 +1064,81 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun clearMessage() { _message.value = null }
 
 
+    // Seed colors by song id, so the Now Playing swipe can blend the
+    // background tint toward the NEIGHBOUR's seed with drag progress
+    // instead of only animating after the track change lands. Bounded:
+    // a long session must not accumulate one entry per song forever.
+    // Main-thread confined (viewModelScope + withContext resume).
+    private val artworkSeedCache = LinkedHashMap<String, Color?>()
+    private val artworkSeedInFlight = mutableSetOf<String>()
+
+    /** Cached seed for [song] without fetching, or null if unknown. */
+    fun cachedArtworkSeed(song: Song?): Color? =
+        song?.let { artworkSeedCache[it.id] }
+
+    /** True once a seed fetch for [song] has settled (color or null). */
+    fun hasCachedArtworkSeed(song: Song?): Boolean =
+        song != null && song.id in artworkSeedCache
+
+    /**
+     * Warm the seed cache for swipe neighbours (previous/next) while
+     * Now Playing is open, so the tint blend is ready at first touch.
+     * Two small cached-image fetches at most; already-cached or
+     * in-flight songs are skipped.
+     */
+    fun prewarmArtworkSeeds(songs: List<Song?>) {
+        songs.forEach { song ->
+            if (song == null || song.artworkUrl.isBlank()) return@forEach
+            if (song.id in artworkSeedCache || !artworkSeedInFlight.add(song.id)) {
+                return@forEach
+            }
+            viewModelScope.launch {
+                try {
+                    cacheArtworkSeed(song, fetchArtworkSeed(song))
+                } finally {
+                    artworkSeedInFlight.remove(song.id)
+                }
+            }
+        }
+    }
+
+    private fun cacheArtworkSeed(song: Song, color: Color?) {
+        artworkSeedCache[song.id] = color
+        while (artworkSeedCache.size > 24) {
+            artworkSeedCache.remove(artworkSeedCache.keys.first())
+        }
+    }
+
+    private suspend fun fetchArtworkSeed(song: Song): Color? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = okhttp3.Request.Builder().url(song.artworkUrl).build()
+                com.app.euristic.util.Http.cachedClient(appContext, settings.value.imageCacheLimitMb)
+                    .newCall(request).execute().use { response ->
+                        val bytes = response.body?.bytes() ?: return@use null
+                        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: return@use null
+                        // MaterialKolor ranks theme-suitable colors from the
+                        // artwork (quantize + score internally); the top color
+                        // is the seed, normalized again by Theme.normalizeSeed.
+                        ArtworkColors.seedFromBitmapOrNull(bitmap)
+                    }
+            }.getOrNull()
+        }
+
     /** Extract a seed color from the current artwork for dynamic theming. */
     fun refreshArtworkSeed(song: Song?) {
         if (song == null || song.artworkUrl.isBlank()) {
             _artworkSeed.value = null
             return
         }
+        artworkSeedCache[song.id]?.let { cached ->
+            _artworkSeed.value = cached
+            return
+        }
         viewModelScope.launch {
-            val color = withContext(Dispatchers.IO) {
-                runCatching {
-                    val request = okhttp3.Request.Builder().url(song.artworkUrl).build()
-                    com.app.euristic.util.Http.cachedClient(appContext, settings.value.imageCacheLimitMb)
-                        .newCall(request).execute().use { response ->
-                            val bytes = response.body?.bytes() ?: return@use null
-                            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                ?: return@use null
-                            // MaterialKolor ranks theme-suitable colors from the
-                            // artwork (quantize + score internally); the top color
-                            // is the seed, normalized again by Theme.normalizeSeed.
-                            ArtworkColors.seedFromBitmapOrNull(bitmap)
-                        }
-                }.getOrNull()
-            }
+            val color = fetchArtworkSeed(song)
+            cacheArtworkSeed(song, color)
             if (playerState.value.current?.id == song.id) _artworkSeed.value = color
         }
     }

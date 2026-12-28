@@ -1334,6 +1334,79 @@ run_locale() {
   fixture_screen "${tag}_60_now_playing_audio" "now-playing" \
     'now_playing|np_audio_video|np_up_next|Audio|音频'
   if [[ "$depth" == "full" ]]; then
+  # NP artwork swipe frame sequence (verdict 2026-12-28 kaku): held
+  # drag left in dp steps, screenshot at every held pose. f1 = 4dp
+  # (below any touch slop: artwork/title must already follow 1:1),
+  # f2 = 18dp, f3 = 40dp (neighbour title/artwork crossfading in),
+  # f4 = 80dp (past the 72dp commit threshold), release -> commit
+  # spring (f5 mid-settle, f6 settled on "Senja di Jakarta"). Then a
+  # 40dp rightward drag + release must cancel back to the same song.
+  # gfxinfo/framestats around both gestures = frame-time evidence
+  # (layer-phase only: no recompose/blur per frame).
+  adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
+  np_size="$(screen_size)"; np_w="${np_size%x*}"; np_h="${np_size#*x}"
+  np_density="$(adb shell wm density 2>/dev/null | grep -oE '[0-9]+' | tail -n 1)"
+  [[ "$np_density" =~ ^[0-9]+$ ]] || np_density=420
+  np_cx=$((np_w * 72 / 100)); np_cy=$((np_h * 35 / 100))
+  shot "${tag}_60a_np_swipe_f0_rest"
+  adb shell input motionevent DOWN "$np_cx" "$np_cy" >/dev/null 2>&1 || true
+  sleep 0.3
+  np_step=0
+  for np_dp in 4 18 40 80; do
+    np_step=$((np_step + 1))
+    np_x=$((np_cx - np_dp * np_density / 160))
+    adb shell input motionevent MOVE "$np_x" "$np_cy" >/dev/null 2>&1 || true
+    sleep 0.35
+    shot "${tag}_60a_np_swipe_f${np_step}_${np_dp}dp"
+  done
+  np_dump_held="$(dump_ui "${tag}_60a_np_swipe_held")"
+  adb shell input motionevent UP "$np_x" "$np_cy" >/dev/null 2>&1 || true
+  sleep 0.18
+  shot "${tag}_60a_np_swipe_f5_commit_spring"
+  sleep 1
+  shot "${tag}_60a_np_swipe_f6_settled_next"
+  np_dump_next="$(dump_ui "${tag}_60a_np_swipe_next")"
+  if grep -q 'Senja di Jakarta' "$np_dump_next" 2>/dev/null; then
+    record "np-swipe-commit:$locale" PASS "80dp held drag committed to Senja di Jakarta (held dump: $(grep -c 'np_swipe_neighbour' "$np_dump_held" 2>/dev/null || true) neighbour nodes)"
+  else
+    record "np-swipe-commit:$locale" WARN "next title not confirmed after 80dp drag (see 60a_np_swipe_f6)"
+  fi
+  # Cancel: 40dp rightward (previous preview), release below
+  # threshold with no fling -> spring home, same song.
+  adb shell input motionevent DOWN "$np_cx" "$np_cy" >/dev/null 2>&1 || true
+  sleep 0.3
+  np_x=$((np_cx + 40 * np_density / 160))
+  adb shell input motionevent MOVE "$np_x" "$np_cy" >/dev/null 2>&1 || true
+  sleep 0.35
+  shot "${tag}_60a_np_swipe_cancel_held"
+  adb shell input motionevent UP "$np_x" "$np_cy" >/dev/null 2>&1 || true
+  sleep 0.18
+  shot "${tag}_60a_np_swipe_cancel_spring"
+  sleep 1
+  shot "${tag}_60a_np_swipe_cancel_settled"
+  np_dump_cancel="$(dump_ui "${tag}_60a_np_swipe_cancel")"
+  if grep -q 'Senja di Jakarta' "$np_dump_cancel" 2>/dev/null; then
+    record "np-swipe-cancel:$locale" PASS "40dp drag sprang back, still Senja di Jakarta"
+  else
+    record "np-swipe-cancel:$locale" WARN "song changed after 40dp cancel drag (see 60a_np_swipe_cancel_settled)"
+  fi
+  adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-np-swipe.txt" 2>&1 || true
+  adb shell dumpsys gfxinfo "$PACKAGE" framestats >"$OUT_DIR/logs/framestats-${tag}-np-swipe.txt" 2>&1 || true
+  np_frames="$(grep -E 'Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile' \
+    "$OUT_DIR/logs/gfxinfo-${tag}-np-swipe.txt" 2>/dev/null | tr '\n' ';' || true)"
+  if [ -n "$np_frames" ]; then
+    record "gfxinfo:np-swipe:$locale" PASS "$np_frames"
+  else
+    record "gfxinfo:np-swipe:$locale" WARN "no gfxinfo summary (see logs/gfxinfo-${tag}-np-swipe.txt)"
+  fi
+  # Swipe back to the fixture song for the screens that follow
+  # (also proves the previous-direction commit).
+  np_x=$((np_cx - 80 * np_density / 160))
+  adb shell input swipe "$np_x" "$np_cy" "$np_cx" "$np_cy" 350 >/dev/null 2>&1 || true
+  sleep 1
+  shot "${tag}_60b_now_playing_restore"
+  fi
+  if [[ "$depth" == "full" ]]; then
   fixture_screen "${tag}_61_now_playing_video" "now-playing-video" \
     'np_video_surface|np_video|Video|视频'
   fixture_screen "${tag}_62_output_panel" "output" \
