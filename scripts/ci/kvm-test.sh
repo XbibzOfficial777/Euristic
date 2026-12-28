@@ -2496,27 +2496,37 @@ if grep -qE 'Rilis baru dari|New release from|的新发行|Single Contoh|Sample 
 else
   record "release-notification-shade" WARN "release notification text not confirmed in shade dump (see 83b screenshot)"
 fi
-release_tapped=0
+# Shade layout varies (media card expanded/collapsed, API 29 vs 35) and
+# SystemUI nodes are not always in the uiautomator dump, so: try the text
+# node first, then probe the card-body heights seen in 83b screenshots,
+# verifying after each tap and reopening the shade if a probe opened
+# the app instead.
+release_opened=0
 if tap_match 'Single Contoh|Sample Single|示例单曲'; then
-  release_tapped=1
-else
-  # API 35 SystemUI shade is not in the uiautomator dump (83b screenshot
-  # shows the notification, dump has no shade nodes), so fall back to
-  # tapping the notification card body below the media controls.
-  tap_rel 0.5 0.60
-  release_tapped=1
-fi
-if [[ "$release_tapped" == "1" ]]; then
   sleep 3
-  shot "83c_release_opened"
   release_dump="$(dump_ui 83c_release_opened)"
-  if grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null; then
-    record "release-notification-tap" PASS "tapping notification opened release page"
-  else
-    record "release-notification-tap" FAIL "notification tap did not open release page (see 83c screenshot/dump)"
-    adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4 >/dev/null 2>&1 || true
-    sleep 1
-  fi
+  grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null && release_opened=1
+fi
+if [[ "$release_opened" == "0" ]]; then
+  for probe_y in 0.48 0.60 0.30; do
+    adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
+    sleep 2
+    tap_rel 0.5 "$probe_y"
+    sleep 3
+    release_dump="$(dump_ui 83c_release_opened)"
+    if grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null; then
+      release_opened=1
+      break
+    fi
+  done
+fi
+shot "83c_release_opened"
+if [[ "$release_opened" == "1" ]]; then
+  record "release-notification-tap" PASS "tapping notification opened release page"
+else
+  record "release-notification-tap" FAIL "notification tap did not open release page (see 83c screenshot/dump)"
+  adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
 fi
 
 # --- EQ gate (CRITICAL, not optional) ---------------------------------------
