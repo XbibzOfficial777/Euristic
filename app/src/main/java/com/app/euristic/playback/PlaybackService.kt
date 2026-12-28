@@ -1458,6 +1458,20 @@ private class VideoMergingMediaSourceFactory(
     }
 
     override fun getSupportedTypes(): IntArray = delegate.supportedTypes
+
+    override fun setDrmSessionManagerProvider(
+        drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider,
+    ): MediaSource.Factory {
+        delegate.setDrmSessionManagerProvider(drmSessionManagerProvider)
+        return this
+    }
+
+    override fun setLoadErrorHandlingPolicy(
+        loadErrorHandlingPolicy: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy,
+    ): MediaSource.Factory {
+        delegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        return this
+    }
 }
 
 object SongMediaItem {
