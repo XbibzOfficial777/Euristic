@@ -256,6 +256,8 @@ fun RichHomeScreen(
                         vm.innerTube.album(entry.id).songs
                     entry.kind == BrowseEntry.Kind.ARTIST ->
                         vm.innerTube.artist(entry.id).topSongs
+                    entry.kind == BrowseEntry.Kind.PODCAST ->
+                        vm.innerTube.podcast(entry.id).episodes
                     else -> vm.innerTube.playlistSongs(entry.id)
                 }
             }.getOrDefault(emptyList())
@@ -270,9 +272,11 @@ fun RichHomeScreen(
 
     fun openEntry(entry: HomeEntry) {
         val opener = onOpenBrowseEntry
-        // Artist cards open the artist page; album/playlist cards keep
-        // fetch-and-play (their detail pages do not exist yet).
-        if (opener != null && entry.kind == BrowseEntry.Kind.ARTIST &&
+        // Artist/podcast cards open their pages; album/playlist cards
+        // keep fetch-and-play (their detail pages do not exist yet).
+        if (opener != null &&
+            (entry.kind == BrowseEntry.Kind.ARTIST ||
+                entry.kind == BrowseEntry.Kind.PODCAST) &&
             entry.seedSongId.isBlank()
         ) {
             opener(entry.toBrowseEntry())

@@ -34,6 +34,15 @@ data class Song(
      *  did not provide one (local files, imports, legacy saves). The
      *  artist page resolves it by search only then, never guesses. */
     val artistId: String = "",
+    /** True for a YouTube Music podcast episode (MUSIC_VIDEO_TYPE_PODCAST_EPISODE
+     *  or a musicMultiRowListItemRenderer row). [album] then holds the show
+     *  title and [artist] the show author/channel. Episodes play through the
+     *  same stream path as songs; the flag only drives UI wording, speed
+     *  control, and skipping song-radio autoplay/lyrics. */
+    val isPodcastEpisode: Boolean = false,
+    /** Server-localized publish date text for episodes ("12 Jan 2026",
+     *  "3 hari lalu"); blank when the source did not serve one. */
+    val publishedText: String = "",
 ) {
     val isLocal: Boolean get() = source != SongSource.YOUTUBE
     fun toJson(): JSONObject = JSONObject()
@@ -43,6 +52,7 @@ data class Song(
         .put("description", description).put("views", views)
         .put("isRecommended", isRecommended).put("recommendationSeed", recommendationSeed)
         .put("artistId", artistId)
+        .put("isPodcastEpisode", isPodcastEpisode).put("publishedText", publishedText)
 
     companion object {
         fun fromJson(o: JSONObject): Song = Song(
@@ -61,6 +71,8 @@ data class Song(
             isRecommended = o.optBoolean("isRecommended"),
             recommendationSeed = o.optString("recommendationSeed"),
             artistId = o.optString("artistId"),
+            isPodcastEpisode = o.optBoolean("isPodcastEpisode"),
+            publishedText = o.optString("publishedText"),
         )
     }
 }

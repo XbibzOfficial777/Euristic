@@ -71,6 +71,11 @@ data class PlayerState(
     val streamDurationMs: Long = 0L,
     val isVideoAvailable: Boolean = false,
     val isVideoEnabled: Boolean = false,
+    /** Actual video frame size once known (0 = unknown yet). */
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    /** Stable notice code (e.g. metered low-res video), not an error. */
+    val videoNotice: String? = null,
     /** User volume level (0..1), independent of sleep/crossfade fades. */
     val volume: Float = 1f,
     val outputRouteLabel: String = "",
@@ -474,6 +479,13 @@ class PlayerController(
             ))
         }
 
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            _state.value = _state.value.copy(
+                videoWidth = videoSize.width,
+                videoHeight = videoSize.height,
+            )
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             Log.w("EuristicPlayback", "controller error code=${error.errorCode} " +
                 "song=${_state.value.current?.id}")
@@ -504,6 +516,10 @@ class PlayerController(
                 refreshQuality(song)
                 if (_state.value.isVideoEnabled && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
+                } else if (_state.value.isVideoEnabled && song.isLocal) {
+                    _state.value = _state.value.copy(
+                        isVideoEnabled = false, videoNotice = null,
+                    )
                 }
             }
             controller?.let { saveQueueState(it, force = true) }
@@ -1025,6 +1041,10 @@ class PlayerController(
             return
         }
         val seed = player.currentMediaItem?.let { SongMediaItem.toSong(it) } ?: return
+        // A podcast episode queue is the show's episodes; appending song
+        // radio recommendations after an episode is never what the
+        // listener asked for.
+        if (seed.isPodcastEpisode) return
         val seedKey = "${seed.id}:${player.mediaItemCount}"
         if (!force && seedKey == autoplayFailedKey) return
         if (autoplayJob?.isActive == true) {
@@ -1711,7 +1731,7 @@ class PlayerController(
 
     fun setVideoEnabled(enabled: Boolean, userInitiated: Boolean = true) {
         if (!enabled) {
-            _state.value = _state.value.copy(isVideoEnabled = false)
+            _state.value = _state.value.copy(isVideoEnabled = false, videoNotice = null)
             val song = _state.value.current ?: return
             withPlayer { player ->
                 val index = player.currentMediaItemIndex
@@ -1727,37 +1747,47 @@ class PlayerController(
             }
             return
         }
-        if (!StreamQuality.videoAllowed(context.isMeteredNetwork(), userInitiated)) {
-            _state.value = _state.value.copy(isVideoEnabled = false, error = "video_metered_disabled")
-            return
-        }
         val song = _state.value.current ?: return
         if (song.isLocal) {
-            _state.value = _state.value.copy(isVideoEnabled = false, isVideoAvailable = false)
+            _state.value = _state.value.copy(
+                isVideoEnabled = false, isVideoAvailable = false,
+                error = "video_unavailable",
+            )
             return
         }
         applyVideoForCurrent(song, userInitiated)
     }
 
     private fun applyVideoForCurrent(song: Song, userInitiated: Boolean) {
+        val metered = context.isMeteredNetwork()
+        val heightCap = StreamQuality.videoHeightCap(metered, userInitiated)
+        if (heightCap <= 0) {
+            // Auto-enable (settings / next track) never burns metered
+            // data on video; say so plainly instead of failing silently.
+            _state.value = _state.value.copy(
+                isVideoEnabled = false, error = "video_metered_disabled",
+            )
+            return
+        }
         scope.launch {
             val stream = runCatching {
                 withContext(Dispatchers.IO) {
                     val request = streamRequestProvider()
                     innerTube.resolveStream(
                         song.id, request.targetBps, request.capBps, wantVideo = true,
+                        maxVideoHeight = heightCap,
                     )
                 }
             }.getOrNull()
-            if (stream == null) {
-                _state.value = _state.value.copy(isVideoEnabled = false, error = "video_unavailable")
-                return@launch
-            }
-            _state.value = _state.value.copy(isVideoAvailable = stream.isVideoAvailable)
-            if (!stream.isVideo) {
+            if (_state.value.current?.id != song.id) return@launch
+            if (stream == null || !stream.isVideo) {
+                // Honest fallback: audio keeps playing untouched, the
+                // toggle flips back, and the banner says video is not
+                // available for this song/episode.
                 _state.value = _state.value.copy(
                     isVideoEnabled = false,
-                    error = if (userInitiated) "video_mux_unavailable" else _state.value.error,
+                    isVideoAvailable = stream?.isVideoAvailable ?: false,
+                    error = "video_unavailable",
                 )
                 return@launch
             }
@@ -1766,13 +1796,29 @@ class PlayerController(
                 if (index in 0 until player.mediaItemCount &&
                     player.getMediaItemAt(index).mediaId == song.id
                 ) {
-                    val position = player.currentPosition
-                    val wasPlaying = player.isPlaying
-                    player.replaceMediaItem(index, SongMediaItem.fromSong(song, stream.url))
+                    val position = player.currentPosition.coerceAtLeast(0)
+                    val wasPlaying = player.playWhenReady
+                    // Adaptive video: a video item, and the service
+                    // merges the audio part with the video part. Muxed
+                    // only (no separate video part): play that single
+                    // format directly instead of merging it with itself.
+                    player.replaceMediaItem(
+                        index,
+                        if (stream.videoUrl.isNotBlank()) {
+                            SongMediaItem.fromSong(song, videoHeightCap = heightCap)
+                        } else {
+                            SongMediaItem.fromSong(song, streamUrl = stream.url)
+                        },
+                    )
                     player.seekTo(index, position)
                     if (wasPlaying) player.play()
                     _state.value = _state.value.copy(
                         isVideoEnabled = true,
+                        isVideoAvailable = true,
+                        videoWidth = stream.width,
+                        videoHeight = stream.height,
+                        videoNotice = if (metered) "video_metered_lowres" else null,
+                        error = null,
                         streamQualityLabel = stream.qualityLabel,
                         streamQualityCode = stream.qualityCode,
                         streamBitrateBps = stream.bitrate,

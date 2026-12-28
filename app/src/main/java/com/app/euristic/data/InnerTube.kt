@@ -182,6 +182,12 @@ class InnerTube(
         ALBUMS("EgWKAQIYAWoKEAoQAxAEEAkQBQ=="),
         ARTISTS("EgWKAQIgAWoKEAoQAxAEEAkQBQ=="),
         PLAYLISTS("EgWKAQIoAWoKEAoQAxAEEAkQBQ=="),
+
+        // Podcast show / episode chips. Without these the search request
+        // only ever asked for songs, so a podcast name could never surface
+        // its show or episodes ("podcast dicari tidak ada sama sekali").
+        PODCASTS("EgWKAQJQAWoKEAoQAxAEEAkQBQ=="),
+        EPISODES("EgWKAQJIAWoKEAoQAxAEEAkQBQ=="),
         ALL(null),
     }
 
@@ -218,9 +224,11 @@ class InnerTube(
         return RendererParser.collectSongs(json).distinctBy { it.id }
     }
 
-    /** Album/artist/playlist entries for browse-style search results. */
+    /** Album/artist/playlist/podcast entries for browse-style search results. */
     suspend fun searchEntries(query: String, filter: SearchFilter): List<BrowseEntry> {
-        if (query.isBlank() || filter == SearchFilter.SONGS || filter == SearchFilter.ALL) {
+        if (query.isBlank() || filter == SearchFilter.SONGS ||
+            filter == SearchFilter.EPISODES || filter == SearchFilter.ALL
+        ) {
             return emptyList()
         }
         val body = webBody().put("query", query).put("params", filter.params)
@@ -228,9 +236,50 @@ class InnerTube(
         val kind = when (filter) {
             SearchFilter.ALBUMS -> BrowseEntry.Kind.ALBUM
             SearchFilter.ARTISTS -> BrowseEntry.Kind.ARTIST
+            SearchFilter.PODCASTS -> BrowseEntry.Kind.PODCAST
             else -> BrowseEntry.Kind.PLAYLIST
         }
         return RendererParser.collectEntries(json, kind).distinctBy { it.id }
+    }
+
+    /** Podcast shows + playable episodes for one query. */
+    data class PodcastSearchResult(
+        val shows: List<BrowseEntry> = emptyList(),
+        val episodes: List<Song> = emptyList(),
+    )
+
+    /**
+     * Search both podcast chips and merge by structural type (show page
+     * type / MPSP browse id vs episode musicVideoType / multi-row row),
+     * never by which chip answered. The chip params rotate server-side
+     * and the two values have been seen swapped between clients, so
+     * classifying the merged rows keeps search correct either way. One
+     * chip failing (rotated params, transient error) still returns the
+     * other chip's rows; only a total failure throws.
+     */
+    suspend fun searchPodcasts(query: String): PodcastSearchResult {
+        if (query.isBlank()) return PodcastSearchResult()
+        val shows = mutableListOf<BrowseEntry>()
+        val episodes = mutableListOf<Song>()
+        var lastError: Exception? = null
+        var answered = false
+        for (filter in listOf(SearchFilter.PODCASTS, SearchFilter.EPISODES)) {
+            try {
+                val body = webBody().put("query", query).put("params", filter.params)
+                val json = post("search", body, clientVersion = webRemixVersion())
+                answered = true
+                shows += RendererParser.collectEntries(json, BrowseEntry.Kind.PODCAST)
+                episodes += RendererParser.collectSongs(json)
+                    .filter { it.isPodcastEpisode }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (!answered) throw lastError ?: InnerTubeException("podcast_search_failed")
+        return PodcastSearchResult(
+            shows = shows.distinctBy { it.id },
+            episodes = episodes.distinctBy { it.id },
+        )
     }
 
     // ------------------------------------------------------------------ browse
@@ -333,6 +382,74 @@ class InnerTube(
             artworkUrl = header.artworkUrl.ifBlank { songs.firstOrNull()?.artworkUrl.orEmpty() },
             songs = songs.map { if (it.album.isBlank()) it.copy(album = header.title) else it },
             continuation = RendererParser.findContinuation(json),
+        )
+    }
+
+    data class PodcastDetail(
+        val browseId: String,
+        val title: String,
+        val author: String,
+        val artworkUrl: String,
+        val description: String = "",
+        val episodes: List<Song> = emptyList(),
+    )
+
+    /**
+     * Podcast show page: browse the MPSP… show id and collect its
+     * episodes (musicMultiRowListItemRenderer rows, plus responsive rows
+     * the server sometimes mixes in), paging continuations with the same
+     * bounds as playlists. Every collected row is an episode of this
+     * show, so the show title/author fill blank album/artist fields.
+     * Throws `podcast_no_episodes` when the page serves no playable
+     * episode, so the UI can say so instead of showing a dead page.
+     */
+    suspend fun podcast(browseId: String): PodcastDetail {
+        val body = webBody().put("browseId", browseId)
+        val json = post("browse", body, clientVersion = webRemixVersion())
+        val header = RendererParser.findHeader(json)
+        val description = RendererParser.findDescription(json)
+        val episodes = mutableListOf<Song>()
+        episodes += RendererParser.collectSongs(json)
+        var continuation = RendererParser.findContinuation(json)
+        val seenTokens = mutableSetOf<String>()
+        var hops = 0
+        while (!continuation.isNullOrBlank() &&
+            episodes.size < MAX_PLAYLIST_SONGS && hops < MAX_CONTINUATION_HOPS
+        ) {
+            val token = continuation.orEmpty()
+            if (!seenTokens.add(token)) break
+            hops++
+            val pageJson = runCatching {
+                post(
+                    "browse",
+                    webBody().put("continuation", token),
+                    clientVersion = webRemixVersion(),
+                )
+            }.getOrNull() ?: break
+            val pageEpisodes = RendererParser.collectSongs(pageJson)
+            if (pageEpisodes.isEmpty()) break
+            episodes += pageEpisodes
+            continuation = RendererParser.findContinuation(pageJson)
+        }
+        val title = header.title
+        val author = header.subtitle
+        val marked = episodes.distinctBy { it.id }.map { episode ->
+            episode.copy(
+                isPodcastEpisode = true,
+                album = episode.album.ifBlank { title },
+                artist = episode.artist.ifBlank { author },
+                artworkUrl = episode.artworkUrl.ifBlank { header.artworkUrl },
+            )
+        }
+        if (marked.isEmpty()) throw InnerTubeException("podcast_no_episodes")
+        return PodcastDetail(
+            browseId = browseId,
+            title = title.ifBlank { marked.firstOrNull()?.album.orEmpty() },
+            author = author,
+            artworkUrl = header.artworkUrl
+                .ifBlank { marked.firstOrNull()?.artworkUrl.orEmpty() },
+            description = description,
+            episodes = marked,
         )
     }
 
@@ -482,6 +599,10 @@ class InnerTube(
         val itag: Int = 0,
         /** Source loudness offset (dB) from the format, null if absent. */
         val loudnessDb: Double? = null,
+        /** Adaptive video-only part paired with [url] (audio) when
+         *  [isVideo] and [videoUrl] is set; 0 for muxed/audio-only. */
+        val videoItag: Int = 0,
+        val videoContentLength: Long = 0L,
     ) {
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         // Label from the audio codec, not the container mime: a muxed
@@ -526,9 +647,12 @@ class InnerTube(
         capBitrateBps: Int = 0,
         wantVideo: Boolean = false,
         excludedClients: Set<String> = emptySet(),
+        maxVideoHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
     ): StreamInfo {
         if (excludedClients.isEmpty()) {
-            cachedStream(videoId, targetBitrateBps, capBitrateBps, wantVideo)?.let { return it }
+            cachedStream(
+                videoId, targetBitrateBps, capBitrateBps, wantVideo, maxVideoHeight,
+            )?.let { return it }
         }
         val _ = runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
@@ -553,7 +677,10 @@ class InnerTube(
                         )
                         throw InnerTubeException(code)
                     }
-                    val stream = pickStream(json, targetBitrateBps, capBitrateBps, wantVideo, client)
+                    val stream = pickStream(
+                        json, targetBitrateBps, capBitrateBps, wantVideo, client,
+                        maxVideoHeight,
+                    )
                     if (stream == null) {
                         recordAttempt(
                             StreamAttempt(
@@ -564,7 +691,18 @@ class InnerTube(
                         )
                         throw InnerTubeException("stream_no_direct_format")
                     }
-                    if (!probe(stream)) {
+                    // A video part that 403s would freeze the picture while
+                    // audio plays; probe it too and fall through to the
+                    // next client instead of enabling a broken video.
+                    val videoProbeOk = !wantVideo || !stream.isVideo ||
+                        stream.videoUrl.isBlank() ||
+                        probe(
+                            stream.copy(
+                                url = stream.videoUrl,
+                                contentLength = stream.videoContentLength,
+                            ),
+                        )
+                    if (!probe(stream) || !videoProbeOk) {
                         recordAttempt(
                             StreamAttempt(
                                 atMs = startedAt, videoId = videoId, client = client.name,
@@ -585,7 +723,10 @@ class InnerTube(
                     )
                     Log.i(TAG, "stream resolved client=${client.name} itag=${stream.itag} " +
                         "mime=${stream.mimeType} bitrate=${stream.bitrate}")
-                    cacheStream(videoId, targetBitrateBps, capBitrateBps, wantVideo, stream)
+                    cacheStream(
+                        videoId, targetBitrateBps, capBitrateBps, wantVideo, stream,
+                        maxVideoHeight,
+                    )
                     return stream
                 } catch (e: Exception) {
                     val code = (e as? InnerTubeException)?.code ?: "stream_unavailable"
@@ -738,6 +879,7 @@ class InnerTube(
         capBitrateBps: Int,
         wantVideo: Boolean,
         client: PlayerClient,
+        maxVideoHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
     ): StreamInfo? {
         val streaming = json.optJSONObject("streamingData") ?: return null
         val durationSec = json.optJSONObject("videoDetails")
@@ -778,10 +920,59 @@ class InnerTube(
         val muxed = progressive.filter { it.optString("mimeType").startsWith("video/") }
             .sortedBy { it.optInt("height") }
         val videoAvailable = videoOnly.isNotEmpty() || muxed.isNotEmpty() || dash.isNotBlank()
+        val heightCap = maxVideoHeight.coerceAtLeast(144)
+        // Tallest adaptive video at or under the cap (360p on metered
+        // networks, 720p otherwise); the smallest above it only when the
+        // server offers nothing lower, so video still plays.
+        val adaptiveVideo = videoOnly.lastOrNull { it.optInt("height") in 1..heightCap }
+            ?: videoOnly.firstOrNull { it.optInt("height") > heightCap }
+            ?: videoOnly.firstOrNull()
+
+        if (wantVideo && audio.isNotEmpty() && adaptiveVideo != null) {
+            // The normal VISIONOS answer: adaptive audio + adaptive
+            // video-only, no muxed format at all. This IS playable video
+            // (the service merges the two parts); treating only muxed
+            // formats as video is why the Video toggle always failed.
+            val chosenAudio = audio[
+                StreamQuality.pickIndex(
+                    audio.map { effectiveBitrate(it) }, targetBitrateBps, capBitrateBps,
+                )
+            ]
+            val mime = chosenAudio.optString("mimeType")
+            return StreamInfo(
+                url = chosenAudio.optString("url"),
+                mimeType = mime,
+                bitrate = effectiveBitrate(chosenAudio),
+                durationMs = durationSec * 1000,
+                codec = StreamQuality.codecOf(mime),
+                sampleRateHz = chosenAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
+                expiresAtMs = expiresAt(chosenAudio.optString("url")),
+                isVideo = true,
+                isVideoAvailable = true,
+                videoUrl = adaptiveVideo.optString("url"),
+                dashManifestUrl = dash,
+                width = adaptiveVideo.optInt("width"),
+                height = adaptiveVideo.optInt("height"),
+                clientName = client.name,
+                userAgent = client.userAgent,
+                contentLength = chosenAudio.optString("contentLength").toLongOrNull() ?: 0L,
+                itag = chosenAudio.optInt("itag"),
+                loudnessDb = if (chosenAudio.has("loudnessDb")) {
+                    chosenAudio.optDouble("loudnessDb").takeIf { !it.isNaN() }
+                } else {
+                    null
+                },
+                videoItag = adaptiveVideo.optInt("itag"),
+                videoContentLength = adaptiveVideo.optString("contentLength")
+                    .toLongOrNull() ?: 0L,
+            )
+        }
 
         if (wantVideo && muxed.isNotEmpty()) {
-            // Prefer the tallest muxed format up to 720p to save data.
-            val chosen = muxed.lastOrNull { it.optInt("height") in 1..720 } ?: muxed.first()
+            // Muxed fallback (e.g. IOS_PRODUCER itag 18): tallest at or
+            // under the cap to save data.
+            val chosen = muxed.lastOrNull { it.optInt("height") in 1..heightCap }
+                ?: muxed.first()
             val mime = chosen.optString("mimeType")
             return StreamInfo(
                 url = chosen.optString("url"),
@@ -836,7 +1027,7 @@ class InnerTube(
             )
         ]
         val mime = chosenAudio.optString("mimeType")
-        val bestVideo = videoOnly.lastOrNull { it.optInt("height") in 1..720 } ?: videoOnly.firstOrNull()
+        val bestVideo = adaptiveVideo
         return StreamInfo(
             url = chosenAudio.optString("url"),
             mimeType = mime,
@@ -860,6 +1051,8 @@ class InnerTube(
             } else {
                 null
             },
+            videoItag = bestVideo?.optInt("itag") ?: 0,
+            videoContentLength = bestVideo?.optString("contentLength")?.toLongOrNull() ?: 0L,
         )
     }
 
@@ -941,6 +1134,7 @@ class InnerTube(
         private const val VERSION_CACHE_MS = 6L * 60 * 60 * 1000
         private const val DEFAULT_STREAM_TTL_MS = 5L * 60 * 60 * 1000
         private const val EXPIRY_SAFETY_MS = 60_000L
+        const val DEFAULT_MAX_VIDEO_HEIGHT = 720
         private const val MAX_PLAYLIST_SONGS = 1000
         private const val MAX_CONTINUATION_HOPS = 20
 
@@ -1057,17 +1251,21 @@ class InnerTube(
             targetBitrateBps: Int,
             capBitrateBps: Int,
             wantVideo: Boolean,
+            maxVideoHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
         ): String =
             "$videoId|${targetBitrateBps.coerceAtLeast(0)}|${capBitrateBps.coerceAtLeast(0)}" +
-                "|${if (wantVideo) "v" else "a"}"
+                "|${if (wantVideo) "v$maxVideoHeight" else "a"}"
 
         fun cachedStream(
             videoId: String,
             targetBitrateBps: Int,
             capBitrateBps: Int = 0,
             wantVideo: Boolean = false,
+            maxVideoHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
         ): StreamInfo? {
-            val key = cacheKey(videoId, targetBitrateBps, capBitrateBps, wantVideo)
+            val key = cacheKey(
+                videoId, targetBitrateBps, capBitrateBps, wantVideo, maxVideoHeight,
+            )
             val hit = streamCache[key] ?: return null
             if (!hit.isFresh()) {
                 streamCache.remove(key, hit)
@@ -1082,9 +1280,12 @@ class InnerTube(
             capBitrateBps: Int,
             wantVideo: Boolean,
             info: StreamInfo,
+            maxVideoHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
         ) {
             if (streamCache.size > 256) streamCache.clear()
-            streamCache[cacheKey(videoId, targetBitrateBps, capBitrateBps, wantVideo)] = info
+            streamCache[cacheKey(
+                videoId, targetBitrateBps, capBitrateBps, wantVideo, maxVideoHeight,
+            )] = info
         }
 
         /** Any fresh cached audio stream for [videoId], whatever tier
@@ -1107,7 +1308,7 @@ class InnerTube(
 /** Stable error codes; [message] equals [code] for UI mapping. */
 class InnerTubeException(val code: String, val httpCode: Int = 0) : Exception(code)
 
-/** Album/artist/playlist browse entry (not directly playable). */
+/** Album/artist/playlist/podcast-show browse entry (not directly playable). */
 data class BrowseEntry(
     val id: String,
     val title: String,
@@ -1117,7 +1318,7 @@ data class BrowseEntry(
     /** Release year parsed from the subtitle, blank when not served. */
     val year: String = "",
 ) {
-    enum class Kind { ALBUM, ARTIST, PLAYLIST }
+    enum class Kind { ALBUM, ARTIST, PLAYLIST, PODCAST }
 }
 
 /** Audio facts for the song-info sheet; quality uses a stable code + label. */
@@ -1237,6 +1438,17 @@ object StreamQuality {
 
     /** Video may auto-enable only off metered networks; explicit user toggle always wins. */
     fun videoAllowed(metered: Boolean, userInitiated: Boolean): Boolean = userInitiated || !metered
+
+    /**
+     * Video height cap for the network: 720p normally, 360p when the
+     * user explicitly asks for video on a metered network (data saver),
+     * and 0 = do not auto-enable video on metered networks at all.
+     */
+    fun videoHeightCap(metered: Boolean, userInitiated: Boolean): Int = when {
+        !metered -> 720
+        userInitiated -> 360
+        else -> 0
+    }
 }
 
 /**
@@ -1251,8 +1463,26 @@ object RendererParser {
             obj.optJSONObject("musicResponsiveListItemRenderer")?.let { parseListItem(it)?.let(out::add) }
             obj.optJSONObject("musicTwoRowItemRenderer")?.let { parseTwoRow(it)?.let(out::add) }
             obj.optJSONObject("playlistPanelVideoRenderer")?.let { parsePanelVideo(it)?.let(out::add) }
+            // Podcast episodes on a show page / episode search arrive as
+            // multi-row items, not responsive list items; without this
+            // every episode was silently dropped by the parser.
+            obj.optJSONObject("musicMultiRowListItemRenderer")?.let { parseMultiRow(it)?.let(out::add) }
         }
         return out.distinctBy { it.id }
+    }
+
+    /** Show/channel description shelf text, blank when not served. */
+    fun findDescription(root: JSONObject): String {
+        var description = ""
+        walk(root) { obj ->
+            if (description.isBlank()) {
+                val shelf = obj.optJSONObject("musicDescriptionShelfRenderer")
+                if (shelf != null) {
+                    description = runsText(shelf.optJSONObject("description"))
+                }
+            }
+        }
+        return description
     }
 
     fun collectEntries(root: Any?, kind: BrowseEntry.Kind): List<BrowseEntry> {
@@ -1757,6 +1987,15 @@ object RendererParser {
             ?.optString("pageType").orEmpty()
     }
 
+    /** Page type from the renderer's own navigation endpoint, if served. */
+    private fun navigationPageType(renderer: JSONObject): String {
+        val endpoint = renderer.optJSONObject("navigationEndpoint") ?: return ""
+        val browse = endpoint.optJSONObject("browseEndpoint") ?: return ""
+        return browse.optJSONObject("browseEndpointContextSupportedConfigs")
+            ?.optJSONObject("browseEndpointContextMusicConfig")
+            ?.optString("pageType").orEmpty()
+    }
+
     private fun parseDuration(text: String): Long {
         val trimmed = text.trim()
         if (!Regex("^\\d{1,3}(:\\d{2}){1,2}$").matches(trimmed)) return 0L
@@ -1772,12 +2011,63 @@ object RendererParser {
         val year: String = "",
         val artistBrowseId: String = "",
         val albumBrowseId: String = "",
+        val publishedText: String = "",
     )
 
     private val typeLabels = setOf(
         "song", "video", "album", "artist", "playlist", "single", "ep", "podcast",
-        "lagu", "artis", "daftar putar", "歌曲", "专辑", "艺人", "播放列表", "单曲",
+        "episode", "lagu", "artis", "daftar putar", "歌曲", "专辑", "艺人", "播放列表", "单曲",
+        "播客", "剧集",
     )
+
+    // Publish-date runs on episode rows ("12 Jan 2026", "Jan 12, 2026",
+    // "3 hari lalu", "2 days ago", "kemarin"). They must never be taken
+    // for the artist/show name by position.
+    private val dateRunRegex = Regex(
+        "^(\d{1,2}\s+\p{L}{3,9}\.?\s+\d{4}|\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}|" +
+            "\d{4}-\d{2}-\d{2}|\d+\s+(hari|minggu|bulan|tahun|jam|menit|days?|weeks?|" +
+            "months?|years?|hours?|minutes?)\s+(lalu|ago)|kemarin|yesterday|hari ini|today)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    internal fun isDateRun(text: String): Boolean = dateRunRegex.matches(text.trim())
+
+    /**
+     * Episode duration as served in multi-row subtitles: a colon time
+     * anywhere in the text, or localized units ("1 jam 23 mnt",
+     * "45 mnt", "1 hr 5 min", "32 min"). 0 when neither shape matches.
+     */
+    internal fun parseEpisodeDurationText(text: String): Long {
+        val colon = Regex("(\d{1,3}(:\d{2}){1,2})").find(text)?.groupValues?.get(1)
+        if (colon != null) {
+            val parsed = parseDuration(colon)
+            if (parsed > 0) return parsed
+        }
+        val lower = text.lowercase(Locale.ROOT)
+        val hours = Regex("(\d+)\s*(jam|hrs?|hours?)\b").find(lower)
+            ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val minutes = Regex("(\d+)\s*(mnt|menit|mins?|minutes?)\b").find(lower)
+            ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val seconds = Regex("(\d+)\s*(dtk|detik|secs?|seconds?)\b").find(lower)
+            ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        if (hours == 0L && minutes == 0L && seconds == 0L) return 0L
+        return ((hours * 60 + minutes) * 60 + seconds) * 1000
+    }
+
+    /** True when any watch endpoint in [renderer] is a podcast episode. */
+    private fun isEpisodeRenderer(renderer: JSONObject): Boolean {
+        var episode = false
+        walk(renderer) { node ->
+            if (!episode) {
+                val type = node.optJSONObject("watchEndpoint")
+                    ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+                    ?.optJSONObject("watchEndpointMusicConfig")
+                    ?.optString("musicVideoType").orEmpty()
+                if (type == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE") episode = true
+            }
+        }
+        return episode
+    }
 
     /**
      * Classify subtitle runs by endpoint page type. Runs without an endpoint
@@ -1792,6 +2082,7 @@ object RendererParser {
         var albumId = ""
         var duration = 0L
         var year = ""
+        var published = ""
         val plain = mutableListOf<String>()
         for (i in 0 until runs.length()) {
             val run = runs.optJSONObject(i) ?: continue
@@ -1810,6 +2101,9 @@ object RendererParser {
                     if (albumId.isBlank()) albumId = browseId
                 }
                 parseDuration(text) > 0 -> duration = parseDuration(text)
+                parseEpisodeDurationText(text) > 0 &&
+                    text.any { it.isLetter() } -> duration = parseEpisodeDurationText(text)
+                isDateRun(text) -> if (published.isBlank()) published = text
                 Regex("^(19|20)\\d{2}$").matches(text) -> year = text
                 text.lowercase(Locale.ROOT) in typeLabels -> Unit
                 Regex(
@@ -1821,7 +2115,7 @@ object RendererParser {
         }
         if (artist.isBlank() && plain.isNotEmpty()) artist = plain.removeAt(0)
         if (album.isBlank() && plain.isNotEmpty()) album = plain.removeAt(0)
-        return ClassifiedRuns(artist, album, duration, year, artistId, albumId)
+        return ClassifiedRuns(artist, album, duration, year, artistId, albumId, published)
     }
 
     private fun classifySubtitleText(subtitle: String): ClassifiedRuns {
@@ -1847,7 +2141,7 @@ object RendererParser {
             for (i in 0 until titleRuns.length()) {
                 val pageType = titleRuns.optJSONObject(i)?.let { pageTypeOf(it) }.orEmpty()
                 if (pageType.contains("ALBUM") || pageType.contains("ARTIST") ||
-                    pageType.contains("PLAYLIST")
+                    pageType.contains("PLAYLIST") || pageType.contains("PODCAST")
                 ) return null
             }
         }
@@ -1872,6 +2166,8 @@ object RendererParser {
             durationMs = classified.durationMs,
             artworkUrl = thumbnail(renderer),
             artistId = classified.artistBrowseId,
+            isPodcastEpisode = isEpisodeRenderer(renderer),
+            publishedText = classified.publishedText,
         )
     }
 
@@ -1884,7 +2180,12 @@ object RendererParser {
         val classified = classifyRuns(subtitleObj?.optJSONArray("runs"))
             .takeIf { it.artist.isNotBlank() || it.durationMs > 0 }
             ?: classifySubtitleText(runsText(subtitleObj))
-        return Song(videoId, title, classified.artist, classified.album, classified.durationMs, thumbnail(renderer), artistId = classified.artistBrowseId)
+        return Song(
+            videoId, title, classified.artist, classified.album, classified.durationMs,
+            thumbnail(renderer), artistId = classified.artistBrowseId,
+            isPodcastEpisode = isEpisodeRenderer(renderer),
+            publishedText = classified.publishedText,
+        )
     }
 
     private fun parsePanelVideo(renderer: JSONObject): Song? {
@@ -1904,6 +2205,37 @@ object RendererParser {
             if (duration > 0) duration else classified.durationMs,
             thumbnail(renderer),
             artistId = classified.artistBrowseId,
+            isPodcastEpisode = isEpisodeRenderer(renderer),
+            publishedText = classified.publishedText,
+        )
+    }
+
+    /**
+     * Podcast episode row (show page, episode search, channel page):
+     * title/subtitle/description runs plus an onTap watch endpoint.
+     * Subtitle is "date • duration" on a show page and
+     * "show • date • duration" in search; classifyRuns separates them.
+     */
+    private fun parseMultiRow(renderer: JSONObject): Song? {
+        val title = runsText(renderer.optJSONObject("title"))
+        if (title.isBlank()) return null
+        val videoId = videoIdOf(renderer)
+        if (videoId.isBlank()) return null
+        val subtitleObj = renderer.optJSONObject("subtitle")
+        val classified = classifyRuns(subtitleObj?.optJSONArray("runs"))
+            .takeIf { it.artist.isNotBlank() || it.durationMs > 0 || it.publishedText.isNotBlank() }
+            ?: classifySubtitleText(runsText(subtitleObj))
+        return Song(
+            id = videoId,
+            title = title,
+            artist = classified.artist,
+            album = classified.album,
+            durationMs = classified.durationMs,
+            artworkUrl = thumbnail(renderer),
+            description = runsText(renderer.optJSONObject("description")),
+            artistId = classified.artistBrowseId,
+            isPodcastEpisode = true,
+            publishedText = classified.publishedText,
         )
     }
 
@@ -1911,6 +2243,17 @@ object RendererParser {
         BrowseEntry.Kind.ALBUM -> pageType.contains("ALBUM")
         BrowseEntry.Kind.ARTIST -> pageType.contains("ARTIST")
         BrowseEntry.Kind.PLAYLIST -> pageType.contains("PLAYLIST")
+        // MUSIC_PAGE_TYPE_PODCAST_SHOW / _PODCAST_SHOW_DETAIL_PAGE.
+        BrowseEntry.Kind.PODCAST -> pageType.contains("PODCAST")
+    }
+
+    /** Kind implied by a browse-id prefix, null when the prefix is unknown. */
+    private fun inferredEntryKind(browseId: String): BrowseEntry.Kind? = when {
+        browseId.startsWith("MPSP") -> BrowseEntry.Kind.PODCAST
+        browseId.startsWith("MPRE") -> BrowseEntry.Kind.ALBUM
+        browseId.startsWith("UC") -> BrowseEntry.Kind.ARTIST
+        browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseEntry.Kind.PLAYLIST
+        else -> null
     }
 
     private fun parseEntryListItem(renderer: JSONObject, kind: BrowseEntry.Kind): BrowseEntry? {
@@ -1932,15 +2275,7 @@ object RendererParser {
         val isSongRow = videoIdOf(renderer).isNotBlank() ||
             renderer.optJSONObject("playlistItemData")?.optString("videoId")?.isNotBlank() == true
         if (isSongRow) return null
-        if (pageType.isBlank()) {
-            val inferred = when {
-                browseId.startsWith("MPRE") -> BrowseEntry.Kind.ALBUM
-                browseId.startsWith("UC") -> BrowseEntry.Kind.ARTIST
-                browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseEntry.Kind.PLAYLIST
-                else -> null
-            }
-            if (inferred != kind) return null
-        }
+        if (pageType.isBlank() && inferredEntryKind(browseId) != kind) return null
         val subtitle = if (columns.length() > 1) {
             runsText(
                 columns.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
@@ -1958,6 +2293,18 @@ object RendererParser {
         if (videoIdOf(renderer).isNotBlank()) return null
         val browseId = browseIdOf(renderer)
         if (browseId.isBlank()) return null
+        // A podcast show card must not be collected as an album/artist/
+        // playlist (tapping it then opened an empty album page). The
+        // served page type decides; the MPSP prefix is the fallback.
+        val titleRun = renderer.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)
+        val pageType = titleRun?.let(::pageTypeOf).orEmpty()
+            .ifBlank { navigationPageType(renderer) }
+        if (pageType.isNotBlank()) {
+            if (!entryKindMatches(pageType, kind)) return null
+        } else {
+            val inferred = inferredEntryKind(browseId)
+            if (inferred != null && inferred != kind) return null
+        }
         val subtitle = runsText(renderer.optJSONObject("subtitle"))
         return BrowseEntry(
             browseId,

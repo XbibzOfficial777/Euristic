@@ -122,6 +122,13 @@ private sealed interface Route {
         // KVM fixture only: ArtistScreen seeds labelled sample data.
         val fixture: Boolean = false,
     ) : Route
+    data class Podcast(
+        val browseId: String,
+        val title: String = "",
+        val artworkUrl: String = "",
+        // KVM fixture only: PodcastScreen seeds labelled sample data.
+        val fixture: Boolean = false,
+    ) : Route
     data class Poster(val songs: List<Song>, val shareTab: PosterShareTab? = null) : Route
     data object LyricsSettings : Route
     data object LyricsSelection : Route
@@ -149,6 +156,8 @@ private fun routeToSaved(route: Route): String = when (route) {
     is Route.PlaylistDetail -> "playlist\u001F${route.playlistId}"
     is Route.Artist ->
         "artist\u001F${route.browseId}\u001F${route.name.replace("\u001F", " ")}\u001F${route.artworkUrl}\u001F${route.fixture}"
+    is Route.Podcast ->
+        "podcast\u001F${route.browseId}\u001F${route.title.replace("\u001F", " ")}\u001F${route.artworkUrl}\u001F${route.fixture}"
     is Route.Poster -> "main"
     Route.LyricsSettings -> "lyrics-settings"
     Route.LyricsSelection -> "lyrics-selection"
@@ -175,6 +184,12 @@ private fun routeFromSaved(saved: String): Route {
         "songlist" -> Route.SongList(parts.getOrElse(1) { "" })
         "playlist" -> Route.PlaylistDetail(parts.getOrElse(1) { "" })
         "artist" -> Route.Artist(
+            parts.getOrElse(1) { "" },
+            parts.getOrElse(2) { "" },
+            parts.getOrElse(3) { "" },
+            parts.getOrElse(4) { "false" }.toBoolean(),
+        )
+        "podcast" -> Route.Podcast(
             parts.getOrElse(1) { "" },
             parts.getOrElse(2) { "" },
             parts.getOrElse(3) { "" },
@@ -454,6 +469,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "artist", "artis" -> route = Route.Artist(
                         browseId = "fixture-artist",
                         name = fixtureArtistName,
+                        fixture = true,
+                    )
+                    "podcast", "podkas" -> route = Route.Podcast(
+                        browseId = "fixture-podcast",
                         fixture = true,
                     )
                     "settings", "language" -> route = Route.Settings
@@ -780,7 +799,13 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             fixtureHomeRich = fixtureHomeRich,
                             onOpenBrowseEntry = { entry ->
                                 navigate(
-                                    Route.Artist(entry.id, entry.title, entry.artworkUrl),
+                                    if (entry.kind ==
+                                        com.app.euristic.data.BrowseEntry.Kind.PODCAST
+                                    ) {
+                                        Route.Podcast(entry.id, entry.title, entry.artworkUrl)
+                                    } else {
+                                        Route.Artist(entry.id, entry.title, entry.artworkUrl)
+                                    },
                                 )
                             },
                         )
@@ -825,6 +850,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onSongMenu = { menuSong = it },
                         onBack = { goBack() },
                         onOpenAsk = { navigate(Route.Ask) },
+                        onOpenPodcast = { entry ->
+                            navigate(Route.Podcast(entry.id, entry.title, entry.artworkUrl))
+                        },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -899,6 +927,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     onOpenArtist = { entry ->
                         navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
                     },
+                    bottomPadding = bottomPadding,
+                )
+                is Route.Podcast -> PodcastScreen(
+                    vm = vm,
+                    browseId = currentRoute.browseId,
+                    initialTitle = currentRoute.title,
+                    initialArtworkUrl = currentRoute.artworkUrl,
+                    fixture = currentRoute.fixture,
+                    onBack = { goBack() },
+                    onSongMenu = { menuSong = it },
                     bottomPadding = bottomPadding,
                 )
                 is Route.Poster -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1524,10 +1562,14 @@ fun SongContextMenu(
                     ) { vm.addSongsToQueueEnd(listOf(song)); onDismiss() }
                 }
                 ContextDivider()
-                ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
-                    "context_similar") { vm.playSimilar(song); onDismiss() }
-                ContextRow(Icons.Rounded.LibraryMusic, stringResource(R.string.artist_view),
-                    "context_artist") { onOpenArtist() }
+                // Song radio / artist page do not apply to a podcast
+                // episode; unduh + antre below still do.
+                if (!song.isPodcastEpisode) {
+                    ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
+                        "context_similar") { vm.playSimilar(song); onDismiss() }
+                    ContextRow(Icons.Rounded.LibraryMusic, stringResource(R.string.artist_view),
+                        "context_artist") { onOpenArtist() }
+                }
                 ContextRow(
                     LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
                     "context_add_playlist",

@@ -1,0 +1,292 @@
+package com.app.euristic.data
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Fixture tests for the two user reports: "podcast dicari tidak ada sama
+ * sekali" (search only asked for songs and the parser dropped show /
+ * episode rows) and "mau lihat video tidak ada" (only muxed formats
+ * counted as video, while the working client serves adaptive audio +
+ * adaptive video). Shapes mirror the served InnerTube renderers.
+ */
+class PodcastVideoTest {
+    private val innerTube = InnerTube(cookieProvider = { null }, visitorDataProvider = { null })
+    private val visionOs = InnerTube.PLAYER_CLIENTS.first { it.name == "VISIONOS" }
+
+    private val searchJson = JSONObject(
+        """
+        {
+          "contents": {"sectionListRenderer": {"contents": [
+            {"musicShelfRenderer": {"title": {"runs": [{"text": "Podcast"}]},
+              "contents": [
+                {"musicResponsiveListItemRenderer": {
+                  "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                      {"text": "Podcast Contoh", "navigationEndpoint": {"browseEndpoint": {
+                        "browseId": "MPSPPLcontoh123",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW"}}}}}
+                    ]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                      {"text": "Podcast"}, {"text": " • "}, {"text": "Contoh Studio"}
+                    ]}}}
+                  ],
+                  "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+                    {"url": "https://example.invalid/show.jpg", "width": 544, "height": 544}
+                  ]}}}
+                }},
+                {"musicResponsiveListItemRenderer": {
+                  "playlistItemData": {"videoId": "episodeVid1"},
+                  "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                      {"text": "Episode Contoh Satu"}
+                    ]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                      {"text": "Episode"}, {"text": " • "}, {"text": "Podcast Contoh"},
+                      {"text": " • "}, {"text": "12 Jan 2026"},
+                      {"text": " • "}, {"text": "45 mnt"}
+                    ]}}}
+                  ],
+                  "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {
+                    "musicPlayButtonRenderer": {"playNavigationEndpoint": {
+                      "watchEndpoint": {"videoId": "episodeVid1",
+                        "watchEndpointMusicSupportedConfigs": {
+                          "watchEndpointMusicConfig": {
+                            "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"}}}}}}}},
+                  "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+                    {"url": "https://example.invalid/ep1.jpg", "width": 544, "height": 544}
+                  ]}}}
+                }}
+              ]}}
+          ]}}
+        }
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `podcast show row is a podcast entry, never a song or album`() {
+        val shows = RendererParser.collectEntries(searchJson, BrowseEntry.Kind.PODCAST)
+        assertEquals(1, shows.size)
+        assertEquals("MPSPPLcontoh123", shows[0].id)
+        assertEquals("Podcast Contoh", shows[0].title)
+        assertTrue(RendererParser.collectEntries(searchJson, BrowseEntry.Kind.ALBUM).isEmpty())
+        val songs = RendererParser.collectSongs(searchJson)
+        assertEquals(listOf("episodeVid1"), songs.map { it.id })
+    }
+
+    @Test
+    fun `episode search row is flagged with show date and duration`() {
+        val episode = RendererParser.collectSongs(searchJson).single()
+        assertTrue(episode.isPodcastEpisode)
+        assertEquals("Podcast Contoh", episode.artist)
+        assertEquals("12 Jan 2026", episode.publishedText)
+        assertEquals(45 * 60_000L, episode.durationMs)
+    }
+
+    @Test
+    fun `multi row episode on show page parses`() {
+        val json = JSONObject(
+            """
+            {"contents": [
+              {"musicMultiRowListItemRenderer": {
+                "title": {"runs": [{"text": "Episode Contoh Dua"}]},
+                "subtitle": {"runs": [
+                  {"text": "5 Jan 2026"}, {"text": " • "}, {"text": "1 jam 23 mnt"}
+                ]},
+                "description": {"runs": [{"text": "Deskripsi episode."}]},
+                "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+                  {"url": "https://example.invalid/ep2.jpg", "width": 544, "height": 544}
+                ]}}},
+                "onTap": {"watchEndpoint": {"videoId": "episodeVid2",
+                  "watchEndpointMusicSupportedConfigs": {
+                    "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"}}}}
+              }}
+            ]}
+            """.trimIndent(),
+        )
+        val episode = RendererParser.collectSongs(json).single()
+        assertTrue(episode.isPodcastEpisode)
+        assertEquals("episodeVid2", episode.id)
+        assertEquals("5 Jan 2026", episode.publishedText)
+        assertEquals((60 + 23) * 60_000L, episode.durationMs)
+        assertEquals("Deskripsi episode.", episode.description)
+    }
+
+    @Test
+    fun `two row podcast card is not misclassified as album`() {
+        val json = JSONObject(
+            """
+            {"contents": [
+              {"musicTwoRowItemRenderer": {
+                "title": {"runs": [{"text": "Podcast Contoh"}]},
+                "subtitle": {"runs": [
+                  {"text": "Podcast"}, {"text": " • "}, {"text": "Contoh Studio"}
+                ]},
+                "navigationEndpoint": {"browseEndpoint": {
+                  "browseId": "MPSPPLcontoh123",
+                  "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW"}}}},
+                "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {
+                  "thumbnails": [
+                    {"url": "https://example.invalid/show.jpg", "width": 544, "height": 544}
+                  ]}}}
+              }}
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals(
+            1,
+            RendererParser.collectEntries(json, BrowseEntry.Kind.PODCAST).size,
+        )
+        assertTrue(RendererParser.collectEntries(json, BrowseEntry.Kind.ALBUM).isEmpty())
+        assertTrue(RendererParser.collectEntries(json, BrowseEntry.Kind.PLAYLIST).isEmpty())
+        assertTrue(RendererParser.collectSongs(json).isEmpty())
+    }
+
+    @Test
+    fun `episode duration and date text shapes`() {
+        assertEquals(45 * 60_000L, RendererParser.parseEpisodeDurationText("45 mnt"))
+        assertEquals(83 * 60_000L, RendererParser.parseEpisodeDurationText("1 jam 23 mnt"))
+        assertEquals(65 * 60_000L, RendererParser.parseEpisodeDurationText("1 hr 5 min"))
+        assertEquals(3_723_000L, RendererParser.parseEpisodeDurationText("1:02:03"))
+        assertEquals(0L, RendererParser.parseEpisodeDurationText("Podcast Contoh"))
+        assertTrue(RendererParser.isDateRun("12 Jan 2026"))
+        assertTrue(RendererParser.isDateRun("3 hari lalu"))
+        assertFalse(RendererParser.isDateRun("Contoh Studio"))
+    }
+
+    @Test
+    fun `podcast search filters exist and differ from songs`() {
+        val params = listOf(
+            InnerTube.SearchFilter.SONGS,
+            InnerTube.SearchFilter.PODCASTS,
+            InnerTube.SearchFilter.EPISODES,
+        ).map { it.params }
+        assertTrue(params.all { !it.isNullOrBlank() })
+        assertEquals(3, params.distinct().size)
+    }
+
+    @Test
+    fun `episode flag survives song json roundtrip`() {
+        val song = Song(
+            id = "episodeVid1", title = "Episode", artist = "Studio",
+            album = "Podcast Contoh", isPodcastEpisode = true,
+            publishedText = "12 Jan 2026",
+        )
+        val restored = Song.fromJson(song.toJson())
+        assertTrue(restored.isPodcastEpisode)
+        assertEquals("12 Jan 2026", restored.publishedText)
+    }
+
+    private fun playerJson(adaptive: String, progressive: String = ""): JSONObject =
+        JSONObject(
+            """
+            {
+              "playabilityStatus": {"status": "OK"},
+              "videoDetails": {"lengthSeconds": "214"},
+              "streamingData": {
+                "expiresInSeconds": 21540,
+                "adaptiveFormats": [$adaptive],
+                "formats": [$progressive]
+              }
+            }
+            """.trimIndent(),
+        )
+
+    private val adaptiveAv = """
+        {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 136000,
+         "url": "https://example.invalid/audio251", "contentLength": "3600000",
+         "audioSampleRate": "48000"},
+        {"itag": 134, "mimeType": "video/mp4; codecs=\"avc1.4d401e\"", "bitrate": 300000,
+         "url": "https://example.invalid/video360", "width": 640, "height": 360,
+         "contentLength": "9000000"},
+        {"itag": 136, "mimeType": "video/mp4; codecs=\"avc1.64001f\"", "bitrate": 1200000,
+         "url": "https://example.invalid/video720", "width": 1280, "height": 720,
+         "contentLength": "32000000"}
+    """.trimIndent()
+
+    @Test
+    fun `adaptive audio plus video is playable video at cap`() {
+        val stream = innerTube.pickStream(
+            playerJson(adaptiveAv), 0, 0, wantVideo = true, visionOs,
+            maxVideoHeight = 720,
+        )
+        assertNotNull(stream)
+        assertTrue(stream!!.isVideo)
+        assertEquals("https://example.invalid/audio251", stream.url)
+        assertEquals("https://example.invalid/video720", stream.videoUrl)
+        assertEquals(136, stream.videoItag)
+        assertEquals(720, stream.height)
+    }
+
+    @Test
+    fun `metered cap picks 360p video part`() {
+        val stream = innerTube.pickStream(
+            playerJson(adaptiveAv), 0, 0, wantVideo = true, visionOs,
+            maxVideoHeight = 360,
+        )
+        assertNotNull(stream)
+        assertTrue(stream!!.isVideo)
+        assertEquals("https://example.invalid/video360", stream.videoUrl)
+        assertEquals(360, stream.height)
+    }
+
+    @Test
+    fun `audio only request stays audio and no-video song is honest`() {
+        val audio = innerTube.pickStream(
+            playerJson(adaptiveAv), 0, 0, wantVideo = false, visionOs,
+        )
+        assertNotNull(audio)
+        assertFalse(audio!!.isVideo)
+
+        val noVideo = innerTube.pickStream(
+            playerJson(
+                """
+                {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"",
+                 "bitrate": 136000, "url": "https://example.invalid/audio251",
+                 "contentLength": "3600000", "audioSampleRate": "48000"}
+                """.trimIndent(),
+            ),
+            0, 0, wantVideo = true, visionOs,
+        )
+        assertNotNull(noVideo)
+        assertFalse(noVideo!!.isVideo)
+        assertFalse(noVideo.isVideoAvailable)
+    }
+
+    @Test
+    fun `muxed only format still plays as video`() {
+        val stream = innerTube.pickStream(
+            playerJson(
+                "",
+                """
+                {"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+                 "bitrate": 600000, "url": "https://example.invalid/muxed18",
+                 "width": 640, "height": 360, "contentLength": "16000000",
+                 "audioSampleRate": "44100"}
+                """.trimIndent(),
+            ),
+            0, 0, wantVideo = true, visionOs,
+        )
+        assertNotNull(stream)
+        assertTrue(stream!!.isVideo)
+        assertEquals("https://example.invalid/muxed18", stream.url)
+        assertEquals("", stream.videoUrl)
+    }
+
+    @Test
+    fun `video height cap policy for metered networks`() {
+        assertEquals(720, StreamQuality.videoHeightCap(metered = false, userInitiated = false))
+        assertEquals(720, StreamQuality.videoHeightCap(metered = false, userInitiated = true))
+        assertEquals(360, StreamQuality.videoHeightCap(metered = true, userInitiated = true))
+        assertEquals(0, StreamQuality.videoHeightCap(metered = true, userInitiated = false))
+    }
+}

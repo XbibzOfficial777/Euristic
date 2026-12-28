@@ -387,17 +387,61 @@ fun SongCard(song: Song, modifier: Modifier = Modifier, isCurrent: Boolean = fal
 }
 
 @Composable
+private fun PodcastShowRow(
+    entry: com.app.euristic.data.BrowseEntry,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .liquidStretch()
+            .fillMaxWidth()
+            .clip(RoundedRectangle(16.dp))
+            .glassTap { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("search_podcast_" + entry.id),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(
+            Song(id = entry.id, title = entry.title, artist = entry.subtitle,
+                artworkUrl = entry.artworkUrl),
+            Modifier.size(52.dp),
+            requestPx = 192,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (entry.subtitle.isNotBlank()) {
+                Text(
+                    entry.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Badge(stringResource(R.string.search_filter_podcasts))
+    }
+}
+
+@Composable
 fun SearchScreen(
     vm: AppViewModel,
     onSongMenu: (Song) -> Unit,
     onBack: () -> Unit,
     onOpenAsk: () -> Unit = {},
+    onOpenPodcast: (com.app.euristic.data.BrowseEntry) -> Unit = {},
     initialQuery: String = "",
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     val reduceMotion = LocalReduceMotion.current
     val results by vm.searchResults.collectAsStateWithLifecycle()
+    val podcastShows by vm.searchPodcasts.collectAsStateWithLifecycle()
+    val searchMode by vm.searchMode.collectAsStateWithLifecycle()
     val localResults by vm.searchLocal.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
@@ -463,6 +507,27 @@ fun SearchScreen(
                     cursorColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
+        }
+        Spacer(Modifier.height(12.dp))
+        // Category chips: Lagu also surfaces podcast shows, Podcast
+        // shows shows + episodes, Episode lists playable episodes.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                AppViewModel.SearchMode.SONGS to R.string.search_filter_songs,
+                AppViewModel.SearchMode.PODCASTS to R.string.search_filter_podcasts,
+                AppViewModel.SearchMode.EPISODES to R.string.search_filter_episodes,
+            ).forEach { (mode, labelRes) ->
+                FilterChip(
+                    selected = searchMode == mode,
+                    onClick = { vm.setSearchMode(mode) },
+                    label = { Text(stringResource(labelRes)) },
+                    modifier = Modifier.liquidStretch()
+                        .testTag("search_filter_" + mode.name.lowercase()),
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         when {
@@ -602,7 +667,8 @@ fun SearchScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            !searching && results.isEmpty() && localResults.isEmpty() ->
+            !searching && results.isEmpty() && localResults.isEmpty() &&
+                podcastShows.isEmpty() ->
                 EmptyState(stringResource(R.string.search_no_results, query), stringResource(R.string.search_empty_body))
             else -> LazyColumn(
                 contentPadding = PaddingValues(
@@ -623,8 +689,27 @@ fun SearchScreen(
                         )
                     }
                 }
+                if (podcastShows.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.search_podcast_section)) }
+                    itemsIndexed(podcastShows, key = { _, e -> e.id }) { _, entry ->
+                        PodcastShowRow(entry = entry) {
+                            vm.recordSearch(query)
+                            onOpenPodcast(entry)
+                        }
+                    }
+                }
                 if (results.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.search_online_section)) }
+                    item {
+                        SectionTitle(
+                            stringResource(
+                                if (searchMode == AppViewModel.SearchMode.SONGS) {
+                                    R.string.search_online_section
+                                } else {
+                                    R.string.search_episode_section
+                                },
+                            ),
+                        )
+                    }
                     itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
                         SongRow(
                             modifier = detailAnimateItem(reduceMotion),

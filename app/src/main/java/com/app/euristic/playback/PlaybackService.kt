@@ -29,6 +29,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
@@ -309,7 +312,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                     com.app.euristic.data.PlaybackPrecision.FLOAT32,
             )
         val exo = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSource))
+            .setMediaSourceFactory(VideoMergingMediaSourceFactory(resolvingDataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -481,11 +484,21 @@ class EuristicPlaybackService : MediaLibraryService() {
      */
     private fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
-        if (uri.scheme != SongMediaItem.PLACEHOLDER_SCHEME) return dataSpec
-        val videoId = uri.lastPathSegment?.takeIf { it.isNotBlank() }
+        val isVideoPart = uri.scheme == SongMediaItem.VIDEO_PART_SCHEME
+        val isAudioPart = uri.scheme == SongMediaItem.AUDIO_PART_SCHEME
+        if (uri.scheme != SongMediaItem.PLACEHOLDER_SCHEME && !isVideoPart && !isAudioPart) {
+            return dataSpec
+        }
+        // Video part URIs are eurvideo://stream/<videoId>/<heightCap>;
+        // audio/plain placeholders are eur[audio]://stream/<videoId>.
+        val segments = uri.pathSegments
+        val videoId = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.takeIf { it.isNotBlank() }
             ?: throw IOException("stream_unavailable")
+        val heightCap = segments.getOrNull(2)?.toIntOrNull()
+            ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
         val downloaded = File(File(filesDir, "downloads"), downloadFileName(videoId))
-        if (downloaded.exists() && downloaded.length() > 0) {
+        if (!isVideoPart && !isAudioPart && downloaded.exists() && downloaded.length() > 0) {
             return dataSpec.buildUpon()
                 .setUri(Uri.fromFile(downloaded))
                 .setKey("euristic:download:$videoId")
@@ -499,7 +512,9 @@ class EuristicPlaybackService : MediaLibraryService() {
                         videoId,
                         streamRequest.targetBps,
                         streamRequest.capBps,
+                        wantVideo = isVideoPart || isAudioPart,
                         excludedClients = excluded,
+                        maxVideoHeight = heightCap,
                     )
                 }
             }
@@ -509,13 +524,24 @@ class EuristicPlaybackService : MediaLibraryService() {
         } ?: throw IOException("stream_resolve_timeout")
         IdlePollPolicy.trimToMax(lastClientByVideo, 256)
         lastClientByVideo[videoId] = stream.clientName
+        // The video part of a merging source reads the adaptive
+        // video-only URL (or the muxed URL when that is all the server
+        // offered); the audio part and plain items read the audio URL.
+        // Both parts resolve through the same cached resolveStream call.
+        val partUrl = if (isVideoPart) stream.videoUrl.ifBlank { stream.url } else stream.url
+        if (partUrl.isBlank()) throw IOException("video_unavailable")
+        val partItag = if (isVideoPart && stream.videoItag != 0) {
+            stream.videoItag
+        } else {
+            stream.itag
+        }
         val builder = dataSpec.buildUpon()
-            .setUri((stream.url).toUri())
+            .setUri(partUrl.toUri())
             // Cache identity includes the actual format: a quality switch
             // must never be served the previous format's cached spans
             // (different codec/bitrate), while switching back reuses them.
             .setKey(
-                if (stream.itag != 0) "euristic:yt:$videoId:${stream.itag}"
+                if (partItag != 0) "euristic:yt:$videoId:$partItag"
                 else "euristic:yt:$videoId:${streamRequest.targetBps}",
             )
         if (stream.userAgent.isNotBlank()) {
@@ -1398,8 +1424,42 @@ object PlaybackCache {
     }
 }
 
+/**
+ * Media source factory that turns a video item
+ * (eurvideo-item://stream/<id>/<heightCap>) into a merging source of
+ * the adaptive audio part + adaptive video part. YouTube Music's
+ * working clients serve video only as separate adaptive formats, so
+ * without merging there is no playable video at all. Every other item
+ * keeps the default factory behaviour.
+ */
+@androidx.media3.common.util.UnstableApi
+private class VideoMergingMediaSourceFactory(
+    private val dataSourceFactory: androidx.media3.datasource.DataSource.Factory,
+) : DefaultMediaSourceFactory(dataSourceFactory) {
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val uri = mediaItem.localConfiguration?.uri
+        if (uri?.scheme != SongMediaItem.VIDEO_ITEM_SCHEME) {
+            return super.createMediaSource(mediaItem)
+        }
+        val videoId = uri.pathSegments.getOrNull(1).orEmpty()
+        val heightCap = uri.pathSegments.getOrNull(2)?.toIntOrNull()
+            ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
+        val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
+        val audio = progressive.createMediaSource(
+            MediaItem.fromUri(SongMediaItem.audioPartUri(videoId, heightCap)),
+        )
+        val video = progressive.createMediaSource(
+            MediaItem.fromUri(SongMediaItem.videoPartUri(videoId, heightCap)),
+        )
+        return MergingMediaSource(audio, video)
+    }
+}
+
 object SongMediaItem {
     const val PLACEHOLDER_SCHEME = "euristic"
+    const val VIDEO_ITEM_SCHEME = "eurvideo-item"
+    const val AUDIO_PART_SCHEME = "eurvideo-audio"
+    const val VIDEO_PART_SCHEME = "eurvideo-video"
     const val EXTRA_SOURCE = "euristic_source"
     const val EXTRA_LOCAL_URI = "euristic_local_uri"
     const val EXTRA_ARTWORK = "euristic_artwork"
@@ -1410,15 +1470,32 @@ object SongMediaItem {
     const val EXTRA_ISRC = "euristic_isrc"
     const val EXTRA_RECOMMENDED = "euristic_recommended"
     const val EXTRA_RECOMMENDATION_SEED = "euristic_recommendation_seed"
+    const val EXTRA_PODCAST_EPISODE = "euristic_podcast_episode"
+    const val EXTRA_PUBLISHED = "euristic_published"
 
     fun placeholderUri(songId: String): String = "$PLACEHOLDER_SCHEME://stream/$songId"
+
+    fun videoItemUri(songId: String, heightCap: Int): String =
+        "$VIDEO_ITEM_SCHEME://stream/$songId/$heightCap"
+
+    fun audioPartUri(songId: String, heightCap: Int): String =
+        "$AUDIO_PART_SCHEME://stream/$songId/$heightCap"
+
+    fun videoPartUri(songId: String, heightCap: Int): String =
+        "$VIDEO_PART_SCHEME://stream/$songId/$heightCap"
 
     // Unstable Media3 APIs are contained in buildMetadata/setCustomCacheKey;
     // this entry point is stable for callers.
     @android.annotation.SuppressLint("UnsafeOptInUsageError")
-    fun fromSong(song: Song, streamUrl: String = "", artworkSizePx: Int = 0): MediaItem {
+    fun fromSong(
+        song: Song,
+        streamUrl: String = "",
+        artworkSizePx: Int = 0,
+        videoHeightCap: Int = 0,
+    ): MediaItem {
         val uri = when {
             streamUrl.isNotBlank() -> streamUrl
+            videoHeightCap > 0 && !song.isLocal -> videoItemUri(song.id, videoHeightCap)
             song.isLocal && song.localUri.isNotBlank() -> song.localUri
             else -> placeholderUri(song.id)
         }
@@ -1438,6 +1515,8 @@ object SongMediaItem {
             putString(EXTRA_ISRC, song.isrc)
             putBoolean(EXTRA_RECOMMENDED, song.isRecommended)
             putString(EXTRA_RECOMMENDATION_SEED, song.recommendationSeed)
+            putBoolean(EXTRA_PODCAST_EPISODE, song.isPodcastEpisode)
+            putString(EXTRA_PUBLISHED, song.publishedText)
         }
         val builder = MediaItem.Builder()
             .setMediaId(song.id)
@@ -1482,6 +1561,8 @@ object SongMediaItem {
             isrc = extras?.getString(EXTRA_ISRC).orEmpty(),
             isRecommended = extras?.getBoolean(EXTRA_RECOMMENDED) ?: false,
             recommendationSeed = extras?.getString(EXTRA_RECOMMENDATION_SEED).orEmpty(),
+            isPodcastEpisode = extras?.getBoolean(EXTRA_PODCAST_EPISODE) ?: false,
+            publishedText = extras?.getString(EXTRA_PUBLISHED).orEmpty(),
         )
     }
 }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -51,6 +53,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FastForward
@@ -196,6 +200,10 @@ private data class LyricsPlayerState(
 
 private data class NpChromeState(
     val current: Song? = null,
+    val speed: Float = 1f,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val videoNotice: String? = null,
     val queue: List<Song> = emptyList(),
     val queueIndex: Int = -1,
     val queueSource: String = "",
@@ -230,6 +238,10 @@ fun NowPlayingScreen(
         vm.playerState.map { player ->
             NpChromeState(
                 current = player.current,
+                speed = player.speed,
+                videoWidth = player.videoWidth,
+                videoHeight = player.videoHeight,
+                videoNotice = player.videoNotice,
                 queue = player.queue,
                 queueIndex = player.queueIndex,
                 queueSource = player.queueSource,
@@ -256,6 +268,19 @@ fun NowPlayingScreen(
     // never a local lookalike toggle. fixtureVideo only previews layout.
     val videoMode = state.isVideoEnabled || fixtureVideo
     var videoPending by remember(song.id) { mutableStateOf(false) }
+    var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
+    // One SurfaceView moved between the inline box and the fullscreen
+    // dialog, so the player keeps rendering into the same surface.
+    val npContext = LocalContext.current
+    val videoSurface = remember { SurfaceView(npContext) }
+    DisposableEffect(videoSurface) {
+        onDispose { vm.player.detachVideoSurface(videoSurface) }
+    }
+    val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
+        state.videoWidth.toFloat() / state.videoHeight.toFloat()
+    } else {
+        16f / 9f
+    }
     LaunchedEffect(state.isVideoEnabled, state.error) {
         if (state.isVideoEnabled || state.error?.contains("video") == true) {
             videoPending = false
@@ -548,13 +573,29 @@ fun NowPlayingScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.isVideoEnabled) {
-                        AndroidView(
-                            factory = { ctx ->
-                                SurfaceView(ctx).also { vm.player.attachVideoSurface(it) }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            onRelease = { vm.player.detachVideoSurface(it) },
-                        )
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
+                                Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                            } else {
+                                Modifier.fillMaxHeight().aspectRatio(videoAspect)
+                            }
+                            // key(): leaving fullscreen re-runs the factory
+                            // so the shared surface moves back inline.
+                            androidx.compose.runtime.key(videoFullscreen) {
+                                AndroidView(
+                                    factory = {
+                                        (videoSurface.parent as? android.view.ViewGroup)
+                                            ?.removeView(videoSurface)
+                                        vm.player.attachVideoSurface(videoSurface)
+                                        videoSurface
+                                    },
+                                    modifier = surfaceModifier,
+                                )
+                            }
+                        }
                       } else {
                         // Debug fixture layout preview only; real playback
                         // never fakes video with artwork.
@@ -564,6 +605,24 @@ fun NowPlayingScreen(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
                     )
+                    if (state.isVideoEnabled || fixtureVideo) {
+                        IconButton(
+                            onClick = { videoFullscreen = true },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(10.dp).liquidStretch()
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .testTag("np_video_fullscreen"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = stringResource(
+                                    R.string.np_video_fullscreen,
+                                ),
+                                tint = Color.White,
+                            )
+                        }
+                    }
                     if (state.resolving || videoPending) {
                         CircularProgressIndicator(color = Color.White)
                     }
@@ -832,6 +891,43 @@ fun NowPlayingScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+        if (state.videoNotice == "video_metered_lowres" && videoMode) {
+            Text(
+                stringResource(R.string.np_video_metered_lowres),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.padding(bottom = 10.dp).testTag("np_video_metered_notice"),
+            )
+        }
+        if (song.isPodcastEpisode) {
+            // Episode speed control: tap cycles 0.75x..2x, persisted by
+            // the player like the settings speed.
+            val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+            val speedLabel = if (state.speed % 1f == 0f) {
+                "${state.speed.toInt()}x"
+            } else {
+                "${state.speed}x"
+            }
+            Row(
+                Modifier.clip(Capsule())
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .glassTap {
+                        val next = speeds.firstOrNull { it > state.speed + 0.01f }
+                            ?: speeds.first()
+                        vm.player.setSpeed(next)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .testTag("np_speed_chip"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.np_speed, speedLabel),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Title/artist crossfade with the artwork swipe: current
             // block (defines the height, incl. lyric-under-title)
@@ -923,13 +1019,34 @@ fun NowPlayingScreen(
                     stringResource(
                         when {
                             errorCode.contains("autoplay") -> R.string.error_autoplay_failed
-                            errorCode.contains("video") -> R.string.np_video_unavailable
-                            errorCode.contains("age") -> R.string.error_stream_age
-                            errorCode.contains("no_direct_format") -> R.string.error_stream_no_format
-                            errorCode.contains("login") -> R.string.error_stream_login
-                            errorCode.contains("unplayable") -> R.string.error_stream_unplayable
+                            errorCode == "video_metered_disabled" ->
+                                R.string.np_video_metered_disabled
+                            errorCode.contains("video") -> R.string.np_video_unavailable_song
+                            errorCode.contains("age") -> if (song.isPodcastEpisode) {
+                                R.string.error_episode_age
+                            } else {
+                                R.string.error_stream_age
+                            }
+                            errorCode.contains("no_direct_format") ->
+                                if (song.isPodcastEpisode) {
+                                    R.string.error_episode_no_format
+                                } else {
+                                    R.string.error_stream_no_format
+                                }
+                            errorCode.contains("login") -> if (song.isPodcastEpisode) {
+                                R.string.error_episode_login
+                            } else {
+                                R.string.error_stream_login
+                            }
+                            errorCode.contains("unplayable") ->
+                                if (song.isPodcastEpisode) {
+                                    R.string.error_episode_unplayable
+                                } else {
+                                    R.string.error_stream_unplayable
+                                }
                             errorCode.contains("network") || errorCode.contains("offline") ->
                                 R.string.error_offline
+                            song.isPodcastEpisode -> R.string.error_episode_stream
                             else -> R.string.error_stream
                         },
                     ),
@@ -953,7 +1070,9 @@ fun NowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
+            if (song.isPodcastEpisode) {
+                Spacer(Modifier.size(48.dp))
+            } else IconButton(
                 onClick = { showLyrics = !showLyrics },
                 modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
                     .background(if (showLyrics) Color.White else Color.Transparent)
@@ -1104,6 +1223,71 @@ fun NowPlayingScreen(
     }
 
     }
+    }
+
+    if (videoFullscreen && videoMode) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { videoFullscreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            val activity = npContext as? Activity
+            DisposableEffect(activity) {
+                val controller = activity?.window?.insetsController
+                controller?.hide(WindowInsets.Type.systemBars())
+                controller?.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                onDispose { controller?.show(WindowInsets.Type.systemBars()) }
+            }
+            Box(
+                Modifier.fillMaxSize().background(Color.Black)
+                    .testTag("np_video_fullscreen_surface"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.isVideoEnabled) {
+                    BoxWithConstraints(
+                        Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
+                            Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                        } else {
+                            Modifier.fillMaxHeight().aspectRatio(videoAspect)
+                        }
+                        AndroidView(
+                            factory = {
+                                (videoSurface.parent as? android.view.ViewGroup)
+                                    ?.removeView(videoSurface)
+                                vm.player.attachVideoSurface(videoSurface)
+                                videoSurface
+                            },
+                            modifier = surfaceModifier,
+                        )
+                    }
+                } else {
+                    // Debug fixture layout preview only.
+                    Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
+                }
+                IconButton(
+                    onClick = { videoFullscreen = false },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(18.dp).liquidStretch()
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .testTag("np_video_exit_fullscreen"),
+                ) {
+                    Icon(
+                        Icons.Rounded.FullscreenExit,
+                        contentDescription = stringResource(
+                            R.string.np_video_exit_fullscreen,
+                        ),
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
     }
 
     if (showQueue) {

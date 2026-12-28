@@ -41,6 +41,8 @@ import com.app.euristic.util.isMeteredNetwork
 import com.app.euristic.util.isOnline
 import com.app.euristic.util.isWifi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -116,6 +118,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
+    /** Search category chips: Lagu (default, podcast shows included),
+     *  Podcast (shows + episodes), Episode (episodes only). */
+    enum class SearchMode { SONGS, PODCASTS, EPISODES }
+
+    private val _searchMode = MutableStateFlow(SearchMode.SONGS)
+    val searchMode: StateFlow<SearchMode> = _searchMode.asStateFlow()
+
+    private val _searchPodcasts =
+        MutableStateFlow<List<com.app.euristic.data.BrowseEntry>>(emptyList())
+    val searchPodcasts: StateFlow<List<com.app.euristic.data.BrowseEntry>> =
+        _searchPodcasts.asStateFlow()
+
+    private var lastSearchQuery: String = ""
+
+    fun setSearchMode(mode: SearchMode) {
+        if (_searchMode.value == mode) return
+        _searchMode.value = mode
+        if (lastSearchQuery.isNotBlank()) search(lastSearchQuery)
+    }
 
     /** Persisted search history (audit #17); recorded on explicit commits. */
     val searchHistoryStore = com.app.euristic.data.SearchHistoryStore(appContext)
@@ -366,28 +388,141 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun search(query: String) {
         searchJob?.cancel()
+        lastSearchQuery = query
         if (query.isBlank()) {
             _searchResults.value = emptyList()
             _searchLocal.value = emptyList()
+            _searchPodcasts.value = emptyList()
             _searching.value = false
             return
         }
         _searching.value = true
+        val mode = _searchMode.value
         searchJob = viewModelScope.launch {
             delay(350)
             val q = query.trim().lowercase()
-            _searchLocal.value = _localSongs.value.filter {
-                it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-            }.take(20)
+            _searchLocal.value = if (mode == SearchMode.SONGS) {
+                _localSongs.value.filter {
+                    it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+                }.take(20)
+            } else {
+                emptyList()
+            }
             try {
-                _searchResults.value = if (appContext.isOnline()) innerTube.search(query) else emptyList()
+                if (!appContext.isOnline()) {
+                    _searchResults.value = emptyList()
+                    _searchPodcasts.value = emptyList()
+                    return@launch
+                }
+                when (mode) {
+                    SearchMode.SONGS -> coroutineScope {
+                        // Songs plus podcast shows in parallel: searching a
+                        // podcast name in the default tab must surface the
+                        // show, not only songs. A podcast-chip failure
+                        // never takes the song results down with it.
+                        val songs = async {
+                            runCatching { innerTube.search(query) }
+                        }
+                        val podcasts = async {
+                            runCatching { innerTube.searchPodcasts(query) }.getOrNull()
+                        }
+                        val songResult = songs.await()
+                        _searchPodcasts.value = podcasts.await()?.shows.orEmpty()
+                        _searchResults.value = songResult.getOrElse { throw it }
+                    }
+                    SearchMode.PODCASTS -> {
+                        val result = innerTube.searchPodcasts(query)
+                        _searchPodcasts.value = result.shows
+                        _searchResults.value = result.episodes
+                    }
+                    SearchMode.EPISODES -> {
+                        val result = innerTube.searchPodcasts(query)
+                        _searchPodcasts.value = emptyList()
+                        _searchResults.value = result.episodes
+                    }
+                }
             } catch (e: Exception) {
-                _message.value = UiMessage(R.string.error_generic)
+                _message.value = UiMessage(
+                    if (mode == SearchMode.SONGS) {
+                        R.string.error_generic
+                    } else {
+                        R.string.error_podcast_search
+                    },
+                )
                 _searchResults.value = emptyList()
+                if (mode != SearchMode.SONGS) _searchPodcasts.value = emptyList()
             } finally {
                 _searching.value = false
             }
         }
+    }
+
+    // ---- podcast page ----
+
+    data class PodcastUiState(
+        val browseId: String = "",
+        val detail: InnerTube.PodcastDetail? = null,
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _podcastState = MutableStateFlow(PodcastUiState())
+    val podcastState: StateFlow<PodcastUiState> = _podcastState.asStateFlow()
+    private var podcastJob: Job? = null
+
+    fun loadPodcast(browseId: String, force: Boolean = false) {
+        if (browseId.isBlank()) return
+        val current = _podcastState.value
+        if (!force && current.browseId == browseId &&
+            (current.loading || current.detail != null)
+        ) return
+        podcastJob?.cancel()
+        _podcastState.value = PodcastUiState(browseId = browseId, loading = true)
+        podcastJob = viewModelScope.launch {
+            try {
+                if (!appContext.isOnline()) {
+                    _podcastState.value = PodcastUiState(browseId, error = "offline")
+                } else {
+                    val detail = innerTube.podcast(browseId)
+                    if (_podcastState.value.browseId == browseId) {
+                        _podcastState.value = PodcastUiState(browseId, detail = detail)
+                    }
+                }
+            } catch (e: Exception) {
+                if (_podcastState.value.browseId == browseId) {
+                    _podcastState.value =
+                        PodcastUiState(browseId, error = e.message ?: "error")
+                }
+            }
+        }
+    }
+
+    /** KVM fixture only: clearly-labelled sample podcast (never real data). */
+    fun seedPodcastFixture() {
+        podcastJob?.cancel()
+        val show = appContext.getString(R.string.podcast_fixture_name)
+        fun episode(id: String, title: String, durationMs: Long, published: String) = Song(
+            id = id, title = title, artist = "Contoh Studio", album = show,
+            durationMs = durationMs,
+            source = com.app.euristic.data.SongSource.LOCAL,
+            description = "Deskripsi episode contoh untuk pratinjau tampilan.",
+            isPodcastEpisode = true, publishedText = published,
+        )
+        _podcastState.value = PodcastUiState(
+            browseId = "fixture-podcast",
+            detail = InnerTube.PodcastDetail(
+                browseId = "fixture-podcast",
+                title = show,
+                author = "Contoh Studio",
+                artworkUrl = "",
+                description = "Podcast contoh untuk pratinjau tampilan Euristic.",
+                episodes = listOf(
+                    episode("fixture-episode-1", "Episode Contoh Satu", 2_730_000, "12 Jan 2026"),
+                    episode("fixture-episode-2", "Episode Contoh Dua", 3_540_000, "5 Jan 2026"),
+                    episode("fixture-episode-3", "Episode Contoh Tiga", 1_860_000, "29 Des 2025"),
+                ),
+            ),
+        )
     }
 
     fun play(songs: List<Song>, index: Int = 0) = player.play(songs, index)
@@ -592,6 +727,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         innerTube.album(entry.id).songs
                     com.app.euristic.data.BrowseEntry.Kind.PLAYLIST ->
                         innerTube.playlistSongs(entry.id)
+                    com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                        innerTube.podcast(entry.id).episodes
                     com.app.euristic.data.BrowseEntry.Kind.ARTIST -> emptyList()
                 }
             }.getOrDefault(emptyList())
@@ -643,6 +780,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun playSong(song: Song) = player.play(listOf(song), 0)
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {
+        if (song.isPodcastEpisode) {
+            // Episodes have no song lyrics; searching by episode title
+            // only wastes requests and can attach a wrong song's text.
+            lyricsJob?.cancel()
+            _lyrics.value = null
+            _lyricsLoading.value = false
+            return
+        }
         syncLyricsRepositoryFlags()
         lyricsJob?.cancel()
         lyricsTranslationJob?.cancel()
