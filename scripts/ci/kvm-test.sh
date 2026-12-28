@@ -245,6 +245,16 @@ tap_match() {
   [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local dump size w h
   dump="$(dump_ui last)"
+  # A system ANR dialog (wedged Quickstep) is the only window
+  # uiautomator dumps, so every tap target under it reads as missing:
+  # poster taps burned all scroll attempts under the dialog in
+  # 52286923188 (tail) because nothing dismissed it inside the loop.
+  # Dismiss once and re-dump; the tap gate itself is unchanged.
+  if grep -qiE "isn.t responding|is not responding|tidak merespons|无响应" \
+      "$dump" 2>/dev/null; then
+    dismiss_dialogs || true
+    dump="$(dump_ui last)"
+  fi
   size="$(screen_size)"; w="${size%x*}"; h="${size#*x}"
   [[ "$w" =~ ^[0-9]+$ ]] || w=0
   [[ "$h" =~ ^[0-9]+$ ]] || h=0
@@ -431,15 +441,23 @@ dismiss_anr_dialog() {
     # No "Euristic absent" condition: the dump includes the app UI
     # behind the dialog (mini-player title), which blocked this branch
     # forever in 52283495046 (Quickstep ANR over poster editor).
-    # Close on FIRST sighting, not after 2 Wait taps: the dialog covers
+    # Close on FIRST sighting, not after Wait taps: the dialog covers
     # the UI dump (locale proof FAIL in 52286923188 although Beranda
-    # was rendered) and Wait loops ate the fixture budget.
+    # was rendered) and Wait loops ate the fixture budget. Force-stop
+    # the launcher package instead of tapping "Close app": the tap
+    # raced the dialog window and left it up for whole phases (full
+    # locale + tail poster dumps are all the Quickstep dialog), while
+    # force-stop kills the wedged process and its dialog
+    # deterministically; the system restarts a clean launcher when
+    # HOME is next needed. Euristic itself is never force-stopped
+    # here (only launcher packages, only on a launcher ANR).
     if grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null; then
       record "anr-dialog" WARN \
-        "launcher ANR dialog; closing launcher app and relaunching Euristic"
-      tap_from_dump "$dump" '^Close app$|^Tutup aplikasi$|^关闭应用$' || \
-        adb shell input keyevent 4 >/dev/null 2>&1 || true
-      sleep 3
+        "launcher ANR dialog; force-stopping launcher and relaunching Euristic"
+      adb shell am force-stop com.android.launcher3 >/dev/null 2>&1 || true
+      adb shell am force-stop com.google.android.apps.nexuslauncher \
+        >/dev/null 2>&1 || true
+      sleep 2
       launch_app
       sleep 2
       return 0
