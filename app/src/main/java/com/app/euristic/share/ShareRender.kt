@@ -28,6 +28,8 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withRotation
+import androidx.core.graphics.withScale
+import androidx.core.graphics.withTranslation
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.core.net.toUri
@@ -2008,18 +2010,18 @@ object ShareRender {
     ) {
         if (size <= 0f) return
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        canvas.save()
-        canvas.translate(left, top)
-        canvas.scale(size / 512f, size / 512f)
-        logoPaths.forEachIndexed { index, (path, color) ->
-            if (index == logoPaths.lastIndex) {
-                path.fillType = Path.FillType.EVEN_ODD
+        canvas.withTranslation(left, top) {
+            withScale(size / 512f, size / 512f) {
+                logoPaths.forEachIndexed { index, (path, color) ->
+                    if (index == logoPaths.lastIndex) {
+                        path.fillType = Path.FillType.EVEN_ODD
+                    }
+                    paint.color = color
+                    paint.alpha = alpha.coerceIn(0, 255)
+                    drawPath(path, paint)
+                }
             }
-            paint.color = color
-            paint.alpha = alpha.coerceIn(0, 255)
-            canvas.drawPath(path, paint)
         }
-        canvas.restore()
     }
 
     internal fun drawWatermark(canvas: Canvas, width: Int, height: Int) {
