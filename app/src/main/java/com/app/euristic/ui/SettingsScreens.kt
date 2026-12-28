@@ -500,6 +500,7 @@ fun SettingsScreen(
                         "lyrics" -> stringResource(R.string.sec_lyrics)
                         "appearance" -> stringResource(R.string.sec_appearance)
                         "island" -> stringResource(R.string.sec_island_widget)
+                        "notifications" -> stringResource(R.string.sec_notifications)
                         "performance" -> stringResource(R.string.sec_performance)
                         "general" -> stringResource(R.string.sec_general)
                         "data" -> stringResource(R.string.sec_data_short)
