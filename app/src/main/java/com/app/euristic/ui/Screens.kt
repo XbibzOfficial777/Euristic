@@ -88,7 +88,7 @@ import com.woowla.compose.icon.collections.ionicons.ionicons.outline.MusicalNote
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Time
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     vm: AppViewModel,
     onOpenPlaylist: (Playlist) -> Unit,
     onSongMenu: (Song) -> Unit,

@@ -1435,11 +1435,14 @@ object PlaybackCache {
 @androidx.media3.common.util.UnstableApi
 private class VideoMergingMediaSourceFactory(
     private val dataSourceFactory: androidx.media3.datasource.DataSource.Factory,
-) : DefaultMediaSourceFactory(dataSourceFactory) {
+) : MediaSource.Factory {
+    // DefaultMediaSourceFactory is final; delegate non-video items.
+    private val delegate = DefaultMediaSourceFactory(dataSourceFactory)
+
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val uri = mediaItem.localConfiguration?.uri
         if (uri?.scheme != SongMediaItem.VIDEO_ITEM_SCHEME) {
-            return super.createMediaSource(mediaItem)
+            return delegate.createMediaSource(mediaItem)
         }
         val videoId = uri.pathSegments.getOrNull(1).orEmpty()
         val heightCap = uri.pathSegments.getOrNull(2)?.toIntOrNull()
@@ -1453,6 +1456,8 @@ private class VideoMergingMediaSourceFactory(
         )
         return MergingMediaSource(audio, video)
     }
+
+    override fun getSupportedTypes(): IntArray = delegate.supportedTypes
 }
 
 object SongMediaItem {

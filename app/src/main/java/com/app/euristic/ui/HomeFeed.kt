@@ -132,7 +132,7 @@ private data class HomePlayerUi(
 )
 
 @Composable
-fun RichHomeScreen(
+internal fun RichHomeScreen(
     vm: AppViewModel,
     onOpenPlaylist: (Playlist) -> Unit,
     onSongMenu: (Song) -> Unit,
@@ -237,6 +237,7 @@ fun RichHomeScreen(
     var showStreakSheet by rememberSaveable(fixtureStreakSheet, fixtureStreak) {
         mutableStateOf(fixtureStreakSheet || fixtureStreak != null)
     }
+    var busyEntryId by remember { mutableStateOf<String?>(null) }
     // Root-hosted card menu callbacks into this screen's state.
     androidx.compose.runtime.SideEffect {
         bridge.selectTaste = { tasteMode = it }
@@ -276,7 +277,6 @@ fun RichHomeScreen(
             .firstOrNull { it.accountName.isNotBlank() }?.accountName.orEmpty()
     }
     val accountName = fixture?.accountName ?: storedAccountName
-    var busyEntryId by remember { mutableStateOf<String?>(null) }
 
     // Fetch an entry's songs once, then run [onSongs]. Shared by tap
     // play and every entry-menu action (acak/antrean/simpan/unduh).
