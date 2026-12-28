@@ -175,6 +175,15 @@
     <string name="stats_top_artist">Artis teratas</string>
     <string name="about_version">Versi %1$s</string>
     <string name="about_body">Euristic adalah aplikasi musik original yang ditulis dari nol. Metrolist dan proyek lain di lisensi adalah referensi fitur dan desain, bukan kode.</string>
+    <string name="about_developer_title">Pengembang</string>
+    <string name="about_developer_role">Pengembang Euristic</string>
+    <string name="about_followers">%1$d pengikut · %2$d mengikuti · %3$d repositori</string>
+    <string name="about_profile_offline">Profil belum bisa dimuat. Ketuk untuk membuka GitHub.</string>
+    <string name="about_repo_title">Kode sumber di GitHub</string>
+    <string name="about_license_title">Lisensi sumber terbuka</string>
+    <string name="about_license_body">Euristic adalah perangkat lunak bebas dan sumber terbuka di bawah Lisensi MIT.</string>
+    <string name="about_credits_title">Referensi &amp; kredit</string>
+    <string name="about_credits_body">Metrolist, Auvalys, Vivi Music, dan proyek lain di daftar lisensi hanya referensi fitur dan desain — Euristic adalah kode original yang ditulis dari nol, bukan fork atau salinan.</string>
     <string name="now_playing">Sedang diputar</string>
     <string name="unknown_artist">Artis tidak dikenal</string>
     <string name="local_badge">Lokal</string>

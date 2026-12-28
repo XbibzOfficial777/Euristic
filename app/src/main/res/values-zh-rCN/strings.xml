@@ -175,6 +175,15 @@
     <string name="stats_top_artist">最常听艺人</string>
     <string name="about_version">版本 %1$s</string>
     <string name="about_body">Euristic 是从零编写的原创音乐应用。许可证中列出的 Metrolist 等项目仅为功能与设计参考，并非代码来源。</string>
+    <string name="about_developer_title">开发者</string>
+    <string name="about_developer_role">Euristic 开发者</string>
+    <string name="about_followers">%1$d 位关注者 · %2$d 正在关注 · %3$d 个仓库</string>
+    <string name="about_profile_offline">暂时无法加载资料。点按打开 GitHub。</string>
+    <string name="about_repo_title">GitHub 上的源代码</string>
+    <string name="about_license_title">开源许可证</string>
+    <string name="about_license_body">Euristic 是 MIT 许可证下的免费开源软件。</string>
+    <string name="about_credits_title">参考与致谢</string>
+    <string name="about_credits_body">Metrolist、Auvalys、Vivi Music 以及许可证列表中的其他项目仅为功能与设计参考——Euristic 是从零编写的原创代码，并非复刻或副本。</string>
     <string name="now_playing">正在播放</string>
     <string name="unknown_artist">未知艺人</string>
     <string name="local_badge">本地</string>

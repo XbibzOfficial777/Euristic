@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import com.app.euristic.data.QueueEndAction
 import com.app.euristic.data.QueuedSongAction
 import com.app.euristic.data.ShuffleOrderMode
 import com.app.euristic.data.DataSaverMode
+import com.app.euristic.data.DeveloperProfileStore
 import com.app.euristic.data.InnerTube
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,6 +87,7 @@ import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Applemusic
+import compose.icons.simpleicons.Github
 import compose.icons.simpleicons.Spotify
 import compose.icons.simpleicons.Youtubemusic
 import androidx.compose.material.icons.Icons
@@ -1819,6 +1822,125 @@ fun AboutScreen(
         Text(
             stringResource(R.string.about_body),
             style = MaterialTheme.typography.bodyLarge,
+        )
+        // ---- Developer: Xbibz Official Technology ID / GitHub profile ----
+        // Cached profile renders instantly (and offline); a stale or missing
+        // cache refreshes from the public GitHub API, no token. A failed
+        // refresh keeps the cache, or the placeholder below when there is
+        // no cache yet.
+        var profile by remember {
+            mutableStateOf(DeveloperProfileStore.cached(context)?.profile)
+        }
+        LaunchedEffect(Unit) {
+            val cached = DeveloperProfileStore.cached(context)
+            if (cached == null ||
+                DeveloperProfileStore.isStale(cached.fetchedAtMs, System.currentTimeMillis())
+            ) {
+                DeveloperProfileStore.fetch(context)?.let { profile = it }
+            }
+        }
+        fun openUrl(url: String) {
+            val _ = runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            SettingsSectionTitle(
+                stringResource(R.string.about_developer_title), "about_developer_title",
+            )
+        }
+        Row(
+            Modifier.liquidStretch().fillMaxWidth()
+                .clip(RoundedRectangle(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .glassTap { openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL) }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("about_developer"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val avatarUrl = profile?.avatarUrl.orEmpty()
+            if (avatarUrl.isNotBlank()) {
+                coil3.compose.AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = profile?.name,
+                    modifier = Modifier.size(56.dp).clip(CircleShape)
+                        .testTag("about_developer_avatar"),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            } else {
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceBright)
+                        .testTag("about_developer_avatar"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        DeveloperProfileStore.DEVELOPER_NAME.first().uppercase(),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile?.name ?: DeveloperProfileStore.DEVELOPER_NAME,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("about_developer_name"),
+                )
+                Text(
+                    "@" + DeveloperProfileStore.GITHUB_LOGIN + " · " +
+                        DeveloperProfileStore.DEVELOPER_NAME,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    profile?.bio?.takeIf { it.isNotBlank() }
+                        ?: stringResource(
+                            if (profile == null) {
+                                R.string.about_profile_offline
+                            } else {
+                                R.string.about_developer_role
+                            },
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("about_developer_bio"),
+                )
+                profile?.let {
+                    Text(
+                        stringResource(
+                            R.string.about_followers,
+                            it.followers, it.following, it.publicRepos,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("about_developer_followers"),
+                    )
+                }
+            }
+            Icon(
+                SimpleIcons.Github, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        SettingsRow(
+            SimpleIcons.Github, stringResource(R.string.about_repo_title),
+            "github.com/XbibzOfficial777/Euristic", "about_repo",
+        ) { openUrl(DeveloperProfileStore.REPO_URL) }
+        SettingsRow(
+            LucideIcons.Shield, stringResource(R.string.about_license_title),
+            stringResource(R.string.about_license_body), "about_license",
+        ) { openUrl(DeveloperProfileStore.LICENSE_URL) }
+        Row(Modifier.fillMaxWidth()) {
+            SettingsSectionTitle(
+                stringResource(R.string.about_credits_title), "about_credits_title",
+            )
+        }
+        Text(
+            stringResource(R.string.about_credits_body),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().testTag("about_credits"),
         )
         Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
             Text(stringResource(R.string.settings_licenses))

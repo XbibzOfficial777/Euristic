@@ -176,6 +176,15 @@
     <string name="stats_top_artist">Top artist</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_body">Euristic is an original music app, written from scratch. Metrolist and other projects listed in licenses were references for features and design, not code.</string>
+    <string name="about_developer_title">Developer</string>
+    <string name="about_developer_role">Developer of Euristic</string>
+    <string name="about_followers">%1$d followers · %2$d following · %3$d repositories</string>
+    <string name="about_profile_offline">Profile could not be loaded. Tap to open GitHub.</string>
+    <string name="about_repo_title">Source code on GitHub</string>
+    <string name="about_license_title">Open-source license</string>
+    <string name="about_license_body">Euristic is free and open-source software under the MIT License.</string>
+    <string name="about_credits_title">References &amp; credits</string>
+    <string name="about_credits_body">Metrolist, Auvalys, Vivi Music and the other projects in the licenses list were feature and design references only — Euristic is original code written from scratch, not a fork or copy.</string>
     <string name="now_playing">Now playing</string>
     <string name="unknown_artist">Unknown artist</string>
     <string name="local_badge">Local</string>
