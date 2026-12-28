@@ -1276,10 +1276,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                                 // direct write in this
                                                 // coroutine (no launch
                                                 // per move).
-                                                npMorph.snapTo(
-                                                    (1f - total.y.coerceAtLeast(0f) /
-                                                        collapsePx).coerceIn(0f, 1f),
-                                                )
+                                                scope.launch {
+                                                    npMorph.snapTo(
+                                                        (1f - total.y.coerceAtLeast(0f) /
+                                                            collapsePx).coerceIn(0f, 1f),
+                                                    )
+                                                }
                                             }
                                         } else {
                                             released = true
@@ -1304,10 +1306,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                                     // finish collapsing if
                                                     // back already flipped
                                                     // the intent mid-drag.
-                                                    settleMorph(
-                                                        if (collapse) 0f else 1f,
-                                                        -velocityY / collapsePx,
-                                                    )
+                                                    scope.launch {
+                                                        settleMorph(
+                                                            if (collapse) 0f else 1f,
+                                                            -velocityY / collapsePx,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1436,9 +1440,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 showNowPlaying = true
                             }
                             if (locked) {
-                                npMorph.snapTo(
-                                    (-total.y / collapsePx).coerceIn(0f, 1f),
-                                )
+                                scope.launch {
+                                    npMorph.snapTo(
+                                        (-total.y / collapsePx).coerceIn(0f, 1f),
+                                    )
+                                }
                             }
                         } else {
                             released = true
@@ -1451,12 +1457,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                             -total.y > 24.dp.toPx()))
                                 npMorphDragging = false
                                 if (expand) {
-                                    settleMorph(1f, -velocityY / collapsePx)
+                                    scope.launch { settleMorph(1f, -velocityY / collapsePx) }
                                 } else if (showNowPlaying) {
                                     npMorphReleaseVelocity = -velocityY / collapsePx
                                     showNowPlaying = false
                                 } else {
-                                    settleMorph(0f, -velocityY / collapsePx)
+                                    scope.launch { settleMorph(0f, -velocityY / collapsePx) }
                                 }
                             }
                         }

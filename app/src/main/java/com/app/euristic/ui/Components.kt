@@ -2287,8 +2287,8 @@ fun LiquidGlassSwitch(
                             val fingerDp = change.position.x / density
                             val finger = if (rtl) SWITCH_CONTAINER_W - fingerDp else fingerDp
                             dragSquash = if (reduceMotion) 0f else
-                                ((finger - thumbCenterX) / SWITCH_THUMB_TRAVEL * 0.16f)
-                                    .coerceIn(-0.14f, 0.14f)
+                                ((finger - thumbCenterX) / SWITCH_THUMB_TRAVEL * 0.26f)
+                                    .coerceIn(-0.22f, 0.22f)
                         }
                     }
                     if (!reduceMotion) {
