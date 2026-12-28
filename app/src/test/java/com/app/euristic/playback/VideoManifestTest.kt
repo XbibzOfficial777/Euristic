@@ -34,13 +34,15 @@ class VideoManifestTest {
 
     private fun stream(
         ladder: List<InnerTube.AdaptiveRendition>,
+        // Manifest audio is AAC/MP4 (real sidx); Opus/WebM indexRange
+        // is EBML Cues and must never enter a SegmentBase manifest.
         audio: InnerTube.AdaptiveRendition? = rendition(
-            251, 0, mime = "audio/webm", codecs = "opus",
+            140, 0, mime = "audio/mp4", codecs = "mp4a.40.2",
         ),
     ) = InnerTube.StreamInfo(
         url = "https://example.invalid/audio",
-        mimeType = "audio/webm",
-        bitrate = 136_000,
+        mimeType = "audio/mp4",
+        bitrate = 128_000,
         durationMs = 214_000,
         isVideo = true,
         isVideoAvailable = true,
@@ -60,7 +62,7 @@ class VideoManifestTest {
         assertTrue(mpd.indexOf("height=\"144\"") < mpd.indexOf("height=\"360\""))
         assertTrue(mpd.indexOf("height=\"360\"") < mpd.indexOf("height=\"720\""))
         assertTrue(mpd.contains("<AdaptationSet id=\"2\" contentType=\"audio\""))
-        assertTrue(mpd.contains("codecs=\"opus\""))
+        assertTrue(mpd.contains("codecs=\"mp4a.40.2\""))
         assertTrue(mpd.contains("indexRange=\"741-2000\""))
         assertTrue(mpd.contains("<Initialization range=\"0-740\"/>"))
         // URLs are XML-escaped.
@@ -120,25 +122,55 @@ class VideoManifestTest {
         )!!
         assertTrue(mpd.contains("startWithSAP=\"1\""))
         assertTrue(mpd.contains("mimeType=\"video/mp4\" codecs=\"avc1"))
-        assertTrue(mpd.contains("mimeType=\"audio/webm\" codecs=\"opus\""))
+        assertTrue(mpd.contains("mimeType=\"audio/mp4\" codecs=\"mp4a.40.2\""))
+    }
+
+    @Test
+    fun `manifest refuses webm ladder and opus audio`() {
+        // The 2026-12-28 black-video root cause: VP9/WebM and
+        // Opus/WebM indexRanges are EBML Cues, not sidx boxes, so a
+        // SegmentBase manifest carrying them loads no segments.
+        val webmLadder = stream(
+            listOf(
+                rendition(247, 720, mime = "video/webm", codecs = "vp9"),
+                rendition(244, 480, mime = "video/webm", codecs = "vp9"),
+            ),
+        )
+        assertNull(VideoManifest.build(webmLadder))
+        // Mixed ladder: WebM renditions are dropped, MP4 remains.
+        val mixed = VideoManifest.build(
+            stream(
+                listOf(
+                    rendition(136, 468),
+                    rendition(247, 720, mime = "video/webm", codecs = "vp9"),
+                ),
+            ),
+        )
+        assertNotNull(mixed)
+        assertTrue(!mixed!!.contains("vp9"))
+        assertTrue(mixed.contains("height=\"468\""))
+        // Opus-only audio: no manifest, merging fallback instead.
+        val opusAudio = stream(
+            listOf(rendition(136, 720)),
+            audio = rendition(251, 0, mime = "audio/webm", codecs = "opus"),
+        )
+        assertNull(VideoManifest.build(opusAudio))
     }
 
     @Test
     fun `manifest prefers aac dash audio over opus chosen audio`() {
         val aac = rendition(140, 0, mime = "audio/mp4", codecs = "mp4a.40.2")
+        val opusChosen = stream(
+            listOf(rendition(136, 720), rendition(160, 144)),
+            audio = rendition(251, 0, mime = "audio/webm", codecs = "opus"),
+        )
         val mpd = VideoManifest.build(
-            stream(listOf(rendition(136, 720), rendition(160, 144)))
-                .copy(dashAudioRendition = aac),
+            opusChosen.copy(dashAudioRendition = aac),
         )
         assertNotNull(mpd)
         mpd!!
         assertTrue(mpd.contains("contentType=\"audio\" mimeType=\"audio/mp4\""))
         assertTrue(mpd.contains("codecs=\"mp4a.40.2\""))
         assertTrue(!mpd.contains("opus"))
-        // Without an AAC rendition the chosen audio still feeds it.
-        val opusMpd = VideoManifest.build(
-            stream(listOf(rendition(136, 720))),
-        )
-        assertTrue(opusMpd!!.contains("codecs=\"opus\""))
     }
 }

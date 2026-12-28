@@ -621,6 +621,12 @@ class InnerTube(
         val hasRanges: Boolean
             get() = initStart >= 0 && initEnd >= initStart &&
                 indexStart >= 0 && indexEnd >= indexStart
+
+        /** ISO-BMFF container: indexRange is a real `sidx` box that
+         *  Media3 DASH SegmentBase can parse (WebM Cues cannot). */
+        val isMp4: Boolean
+            get() = mimeType.substringBefore(';').trim()
+                .endsWith("/mp4", ignoreCase = true)
     }
 
     data class StreamInfo(
@@ -669,10 +675,19 @@ class InnerTube(
          */
         val dashAudioRendition: AdaptiveRendition? = null,
     ) {
-        /** Audio rendition the DASH manifest should carry, if any. */
+        /**
+         * Audio rendition the DASH manifest should carry, if any.
+         * MP4 only: Media3's SegmentBase support parses an ISO-BMFF
+         * `sidx` box from indexRange, but a WebM/Opus indexRange
+         * points at EBML Cues — the chunk source then never loads a
+         * segment (black picture, endless buffering, audio from the
+         * other adaptation set still playing). No AAC rendition
+         * means no DASH ladder; merging progressive parts is the
+         * honest fallback.
+         */
         val manifestAudioRendition: AdaptiveRendition?
-            get() = dashAudioRendition?.takeIf { it.hasRanges }
-                ?: audioRendition?.takeIf { it.hasRanges }
+            get() = dashAudioRendition?.takeIf { it.hasRanges && it.isMp4 }
+                ?: audioRendition?.takeIf { it.hasRanges && it.isMp4 }
 
         /** True when a real ABR ladder can be built for this stream. */
         val hasAdaptiveLadder: Boolean
@@ -1166,12 +1181,21 @@ class InnerTube(
 
         val videoAvailable = videoOnly.isNotEmpty() || muxed.isNotEmpty() || dash.isNotBlank()
         val heightCap = maxVideoHeight.coerceAtLeast(144)
-        // Tallest adaptive video at or under the cap (360p on metered
-        // networks, 720p otherwise); the smallest above it only when the
-        // server offers nothing lower, so video still plays.
-        val adaptiveVideo = videoOnly.lastOrNull { it.optInt("height") in 1..heightCap }
-            ?: videoOnly.firstOrNull { it.optInt("height") > heightCap }
-            ?: videoOnly.firstOrNull()
+        // Merging/progressive video part: H.264 first (hardware decode
+        // everywhere), tallest at or under the cap. The old
+        // lastOrNull over a height-then-codec-rank sort picked the
+        // WORST codec at the tallest height (AV1 at 468p over AVC at
+        // 468p) — software decode, black/heavy picture on phones
+        // without AV1 hardware while audio played on.
+        val mergingRendition = selectMergingRendition(
+            videoOnly.map(::renditionOf), heightCap,
+        )
+        val adaptiveVideo = mergingRendition?.let { picked ->
+            videoOnly.firstOrNull {
+                it.optInt("itag") == picked.itag &&
+                    it.optString("url") == picked.url
+            }
+        }
 
         if (wantVideo && audio.isNotEmpty() && adaptiveVideo != null) {
             // The normal VISIONOS answer: adaptive audio + adaptive
@@ -1591,35 +1615,83 @@ class InnerTube(
             codecs.substringBefore('.').lowercase()
 
         /**
-         * ABR ladder from ranged adaptive video: ONE codec family,
-         * one rendition per height (highest bitrate wins), ascending.
-         * Mixing families in one AdaptationSet (the old pool when no
-         * H.264 existed: VP9 + AV1 + HEVC together) makes ABR switch
-         * container/codec mid-stream — decoder reinit, black frames,
-         * A/V desync. Family choice scores coverage first (tallest
-         * height up to the 720p ABR ceiling, then rendition count),
-         * with H.264 preferred on ties; an H.264 ladder that only
-         * reaches 144p must not beat a VP9 ladder reaching 720p.
+         * ABR ladder from ranged adaptive video: ONE MP4 codec
+         * family, one rendition per height (highest bitrate wins),
+         * ascending.
+         *
+         * MP4 only is a hard container rule, not a preference:
+         * Media3 DASH SegmentBase parses the indexRange as an
+         * ISO-BMFF `sidx` box. A WebM/VP9 indexRange points at EBML
+         * Cues, the segment index never parses, and the video chunk
+         * source loads nothing — black picture + endless buffering
+         * while the AAC audio set plays and position advances
+         * (device verdict 2026-12-28, music + podcast). The old
+         * coverage scoring picked VP9 in most real cases: a
+         * letterboxed AVC ladder topping at 704 scored below VP9's
+         * capped 720, and a 720p AVC ladder lost the rendition-count
+         * tie-break to VP9 reaching 1080.
+         *
+         * Within MP4, H.264 wins whenever offered (hardware decode
+         * on every target phone); AV1 only when no H.264 exists.
+         * No MP4 video at all returns empty, which routes playback
+         * to merging progressive parts instead of a broken manifest.
          */
         internal fun selectLadder(
             renditions: List<AdaptiveRendition>,
         ): List<AdaptiveRendition> {
             val ranged = renditions.filter {
-                it.hasRanges && it.height in 1..VideoQualityPolicy.LADDER_MAX_HEIGHT &&
+                it.hasRanges && it.isMp4 &&
+                    it.height in 1..VideoQualityPolicy.LADDER_MAX_HEIGHT &&
                     it.url.isNotBlank() && it.bitrate > 0
             }
             if (ranged.isEmpty()) return emptyList()
             val families = ranged.groupBy { codecFamily(it.codecs) }
-            val best = families.values.maxWithOrNull(
-                compareBy<List<AdaptiveRendition>> {
-                    it.maxOf { r -> r.height }
-                        .coerceAtMost(VideoQualityPolicy.AUTO_MAX_HEIGHT_WIFI)
-                }.thenBy { it.map { r -> r.height }.distinct().size }
-                    .thenBy { -codecFamilyRank(it.first().codecs) },
-            ) ?: return emptyList()
+            val best = families["avc1"]
+                ?: families.values.minByOrNull {
+                    codecFamilyRank(it.first().codecs)
+                }
+                ?: return emptyList()
             return best.groupBy { it.height }
                 .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
                 .sortedBy { it.height }
+        }
+
+        /**
+         * Single video part for the merging-progressive fallback (and
+         * the stream's videoUrl): H.264 first, then other MP4, then
+         * anything; tallest at or under [heightCap] within that
+         * family, smallest above it only when the family offers
+         * nothing lower. A playable 468p AVC part beats a 720p AV1
+         * part the phone must software-decode into a black screen.
+         */
+        internal fun selectMergingRendition(
+            renditions: List<AdaptiveRendition>,
+            heightCap: Int,
+        ): AdaptiveRendition? {
+            val usable = renditions.filter {
+                it.height > 0 && it.url.isNotBlank()
+            }
+            if (usable.isEmpty()) return null
+            val cap = heightCap.coerceAtLeast(144)
+            val families = usable.groupBy { codecFamily(it.codecs) }
+            val orderedFamilies = listOfNotNull(
+                families["avc1"],
+                families.entries
+                    .filter { it.key != "avc1" && it.value.any { r -> r.isMp4 } }
+                    .minByOrNull { codecFamilyRank(it.value.first().codecs) }
+                    ?.value,
+                families.entries
+                    .filter { it.key != "avc1" && it.value.none { r -> r.isMp4 } }
+                    .minByOrNull { codecFamilyRank(it.value.first().codecs) }
+                    ?.value,
+            )
+            for (family in orderedFamilies) {
+                val sorted = family.sortedBy { it.height }
+                val pick = sorted.lastOrNull { it.height <= cap }
+                    ?: sorted.firstOrNull()
+                if (pick != null) return pick
+            }
+            return null
         }
     }
 }

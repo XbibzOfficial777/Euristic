@@ -109,11 +109,14 @@ class MainActivity : ComponentActivity() {
                             it.physicalHeight == current.physicalHeight)
                 }
                 ?.maxByOrNull { it.refreshRate }
-            if (best != null && current != null &&
-                best.refreshRate > current.refreshRate + 1f
-            ) {
+            if (best != null) {
+                // Always assert the fastest same-resolution mode +
+                // refresh rate (120Hz on Redmi Note 13): setting it
+                // only when the current mode is slower lets the system
+                // drop back to 60Hz later and stay there.
                 window.attributes = window.attributes.apply {
                     preferredDisplayModeId = best.modeId
+                    preferredRefreshRate = best.refreshRate
                 }
             }
         }

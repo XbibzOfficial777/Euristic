@@ -6,10 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Glass toggle geometry contract (device screenshot: the old 46dp thumb
- * at low alpha read as a solid green-filled capsule). The clear thumb
- * must protrude past the track end and above/below it, and leave a
- * solid band of green track exposed beside it when ON.
+ * Glass toggle geometry + alpha contract. Device verdict 2026-12-28
+ * (Pengaturan lirik): thumb read as a solid green/gray filled oval
+ * with a white outline -- caused by a track-coloured "refracted
+ * core" capsule (alpha 0.25, inset 2.5dp, taller/wider than the
+ * track) compositing over the same-colour track, plus a full-size
+ * shadow capsule showing through. The clear thumb must protrude
+ * past the track end and above/below it, leave a solid band of
+ * green track exposed beside it when ON, and keep its interior
+ * paint near-zero on EVERY tier so the track shows through and
+ * protruding parts show the background.
  */
 class LiquidGlassSwitchTest {
 
@@ -69,5 +75,33 @@ class LiquidGlassSwitchTest {
         assertTrue(switchThumbScaleY(1f, 0.14f) < switchThumbScaleY(1f, 0f))
         // Pressed thumb still fits the 52dp touch target height.
         assertTrue(SWITCH_THUMB_H * switchThumbScaleY(1f, 0f) < 52f)
+    }
+
+    @Test fun thumbInteriorStaysClearOnEveryTier() {
+        // Rest: flat (MEDIUM/LOW) and gradient-top (FULL) both bening.
+        assertTrue(switchThumbFillAlpha(0f, rich = false) <= 0.04f)
+        assertTrue(switchThumbFillAlpha(0f, rich = true) <= 0.09f)
+        // Full press thickens the glass a little, never towards the
+        // old filled core (0.25 track colour over the same colour).
+        assertTrue(switchThumbFillAlpha(1f, rich = false) <= 0.07f)
+        assertTrue(switchThumbFillAlpha(1f, rich = true) <= 0.14f)
+        // Press still visibly changes the glass (refraction/specular
+        // brighten) even though the interior stays clear.
+        assertTrue(switchRefractionAlpha(1f) > switchRefractionAlpha(0f) + 0.15f)
+        assertTrue(switchSpecularAlpha(0f) <= 0.20f)
+        assertTrue(switchSpecularAlpha(1f) <= 0.34f)
+        assertTrue(switchSpecularAlpha(1f) > switchSpecularAlpha(0f))
+    }
+
+    @Test fun protrudingThumbPartsHaveNoTrackBehindThem() {
+        // The clear-glass proof on screen: thumb caps extend past the
+        // track on the resting side and above/below, where only the
+        // card background may show through the near-zero fill.
+        val trackLeft = (SWITCH_CONTAINER_W - SWITCH_TRACK_W) / 2f
+        val trackRight = trackLeft + SWITCH_TRACK_W
+        val thumbRightOn = SWITCH_THUMB_X_OFF + SWITCH_THUMB_TRAVEL + SWITCH_THUMB_W
+        assertTrue(thumbRightOn - trackRight >= 4f)
+        assertTrue(trackLeft - SWITCH_THUMB_X_OFF >= 4f)
+        assertTrue((SWITCH_THUMB_H - SWITCH_TRACK_H) / 2f >= 3f)
     }
 }

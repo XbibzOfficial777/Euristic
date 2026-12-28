@@ -101,18 +101,18 @@ fun <T> AnimatedDetailNav(
                     (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).apply {
                         targetContentZIndex = if (isForward) 1f else 0f
                     }
+                // Opaque slide, no crossfade: verdict 17:02 showed
+                // double-exposure with both screens' text readable
+                // stacked. Incoming sheet is opaque (below) and
+                // covers the parallaxing parent cleanly.
                 isForward ->
-                    (slideInHorizontally(slide) { it } +
-                        fadeIn(tween(240, easing = EuristicMotion.easing)) togetherWith
-                        slideOutHorizontally(slide) { -it / 4 } +
-                        fadeOut(tween(200, easing = EuristicMotion.easing))).apply {
+                    (slideInHorizontally(slide) { it } togetherWith
+                        slideOutHorizontally(slide) { -it / 6 }).apply {
                         targetContentZIndex = 1f
                     }
                 else ->
-                    (slideInHorizontally(slide) { -it / 4 } +
-                        fadeIn(tween(220, easing = EuristicMotion.easing)) togetherWith
-                        slideOutHorizontally(slide) { it } +
-                        fadeOut(tween(220, easing = EuristicMotion.easing))).apply {
+                    (slideInHorizontally(slide) { -it / 6 } togetherWith
+                        slideOutHorizontally(slide) { it }).apply {
                         targetContentZIndex = 0f
                     }
             }
@@ -120,7 +120,12 @@ fun <T> AnimatedDetailNav(
         contentKey = { it },
         label = label,
     ) { state ->
-        content(state)
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            content(state)
+        }
     }
 }
 

@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1370,10 +1370,10 @@ fun LiquidGlassNavbar(
                         val near = (1f - distance).coerceIn(0f, 1f)
                         // Magnified under the raised lens at rest too,
                         // growing further while pressed/dragged.
-                        val scale = 1f + near * (0.12f + 0.18f * press.value)
+                        val scale = 1f + near * (0.04f + 0.06f * press.value)
                         scaleX = scale
                         scaleY = scale
-                        translationY = -4.dp.toPx() * near * (0.4f + 0.6f * press.value)
+                        translationY = -1.5f.dp.toPx() * near * (0.4f + 0.6f * press.value)
                     }
                 // Bright-glass wash on the tab the lens is passing over
                 // while pressed/dragged (alpha only, no extra blur). The
@@ -1425,11 +1425,11 @@ fun LiquidGlassNavbar(
             // Rest lens stays inside its own tab (API29 settings
             // screenshot: the old 0.98-width/+12dp oval, especially with
             // press scale, read as a giant oval covering neighbours).
-            val lensWidth = itemWidth * 0.92f
+            val lensWidth = itemWidth * 0.88f
             // Raised oval: protrudes 3dp above and below the bar at rest,
             // more while dragged (scaleY below). Overflow draws because no
             // ancestor clips; the column padding/gap absorb the overhang.
-            val lensHeight = barHeight + 6.dp
+            val lensHeight = barHeight + 2.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1500,7 +1500,7 @@ fun LiquidGlassNavbar(
                                         ) + grabOffset)
                                             .coerceIn(0f, tabs.lastIndex.toFloat())
                                         val stretch = ((change.position.x - lastX) / 120f)
-                                            .coerceIn(-0.16f, 0.16f)
+                                            .coerceIn(-0.08f, 0.08f)
                                         // Direct state write in the gesture
                                         // coroutine: no launch, no Animatable
                                         // mutex between finger and lens.
@@ -1649,8 +1649,8 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
-                                            14.dp.toPx() * eff,
-                                            22.dp.toPx() * eff,
+                                            7.dp.toPx() * eff,
+                                            11.dp.toPx() * eff,
                                             depthEffect = false,
                                             // No chromatic aberration in the shader:
                                             // toggling it at press>0.02 switched the
@@ -1661,7 +1661,7 @@ fun LiquidGlassNavbar(
                                     }
                                 },
                                 highlight = {
-                                    Highlight.Default.copy(alpha = 0.30f + 0.35f * press.value)
+                                    Highlight.Default.copy(alpha = 0.22f + 0.18f * press.value)
                                 },
                                 shadow = {
                                     Shadow(
@@ -1692,8 +1692,8 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens else lens
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.16f * p) * (1f + squash)
-                                    scaleY = (1f + 0.10f * p) * (1f - squash * 0.55f)
+                                    scaleX = (1f + 0.06f * p) * (1f + squash * 0.5f)
+                                    scaleY = (1f + 0.04f * p) * (1f - squash * 0.3f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
@@ -1715,9 +1715,9 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens else lens
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                scaleX = (1f + 0.16f * press.value) * (1f + squash)
-                                scaleY = (1f + 0.10f * press.value) *
-                                    (1f - squash * 0.55f)
+                                scaleX = (1f + 0.06f * press.value) * (1f + squash * 0.5f)
+                                scaleY = (1f + 0.04f * press.value) *
+                                    (1f - squash * 0.3f)
                             }
                             .shadow(12.dp, LensShape)
                             .clip(LensShape)
@@ -2059,15 +2059,25 @@ private fun NavSearchIcon(tint: Color) {
  * track when ON / gray when OFF, clear glass CAPSULE thumb (44x38)
  * protruding past the track end it rests on and above/below the
  * 58x32 track, so a solid band of track colour stays exposed beside
- * the thumb. The thumb is BENING (clear), not frosted white: a pale
- * fill (alpha ~0.10) over a refracted core -- a magnified, lightened
- * band of the track colour clipped inside the capsule -- so the
- * green/gray reads through the glass saturated, defined by a bright
- * rim, specular highlight and soft shadow.
+ * the thumb. The thumb is BENING (clear), not frosted white and NOT
+ * filled with track colour: its interior paint is capped at alpha
+ * 0.035 flat / 0.09 gradient-top (see switchThumbFillAlpha), so the
+ * track passes through it uninterrupted and the parts protruding
+ * past the track show the card behind, exactly like clear glass.
+ * Definition comes only from the rim-light gradient, a thin
+ * refraction band hugging the perimeter and a faint specular.
+ * (Device verdict 2026-12-28: the previous "refracted core" -- a
+ * track-coloured capsule at alpha 0.25 inset 2.5dp inside the thumb,
+ * taller/wider than the track -- composited over the same-colour
+ * track into a solid green/gray oval with a hard inner edge, and
+ * painted track colour onto the dark card where the thumb protrudes.
+ * A full-size shadow capsule behind the thumb likewise showed
+ * through as a dark crescent. Both are gone; never re-add an
+ * interior fill or a behind-thumb shadow capsule.)
  *
  * Press/drag (reference video): the thumb GROWS (scaleX +14%,
- * scaleY +20% at full press), the refracted core magnifies taller
- * and brighter, and pulling stretches it toward the finger
+ * scaleY +20% at full press), the perimeter refraction band and
+ * chromatic fringe brighten, and pulling stretches it toward the finger
  * (squash-stretch); release snaps with a ~300ms spring (damping
  * 0.72, stiffness 420) carrying fling velocity, overshooting a
  * little before settling. Tap toggles, drag follows the finger with
@@ -2075,19 +2085,21 @@ private fun NavSearchIcon(tint: Color) {
  * cancels without toggling. Haptic on change, 70x52dp touch target,
  * TalkBack Role.Switch + toggleable state, keyboard focus + Enter.
  *
- * Aesthetic (patokan user, audit visual global): frosted glass,
- * soft lighting, muted palette + subtle gradients, layered depth
- * (track < refracted core < clear fill < rim/specular), clear
- * hierarchy, enough contrast to read state at a glance, no harsh
- * shadows / clutter / excessive brightness. Shadow is a flat
- * low-alpha offset capsule; rim/specular stay below full white.
+ * Aesthetic (patokan user, audit visual global): clear liquid
+ * glass, soft lighting, subtle gradients, layered depth
+ * (track < refraction band < rim-light/specular), clear hierarchy,
+ * enough contrast to read state at a glance, no harsh shadows /
+ * clutter / excessive brightness. Rim/specular stay below full
+ * white; the only shadow is a contact strip under the thumb.
  *
  * Cost (MEDIUM tier = Redmi Note 13 class): ONE drawBehind pass, no
  * backdrop blur/lens shader, no shadow layer, no child boxes.
  * fraction/press/squash are read only in the draw phase, so spring
- * and drag frames never recompose. FULL tier adds gradient sheen +
- * chromatic fringe arcs; MEDIUM/LOW draw the same glass with flat
- * fills and fewer strokes (fallback murah, same silhouette).
+ * and drag frames never recompose. Every tier draws the SAME clear
+ * thumb (same silhouette, same alpha caps); FULL only swaps the flat
+ * fill for a vertical gradient. The filled-oval look was therefore
+ * never a MEDIUM fallback -- the core/rim/specular paint was shared
+ * by all tiers, which is why it appeared unchanged on the phone.
  */
 // Switch geometry (dp), shared by the composable and its unit test.
 internal const val SWITCH_CONTAINER_W = 70f
@@ -2123,6 +2135,29 @@ internal fun switchThumbScaleX(press: Float, squash: Float): Float =
 internal fun switchThumbScaleY(press: Float, squash: Float): Float =
     1f + 0.20f * press - squash * 0.5f
 
+/**
+ * Clear-glass alpha contract, identical silhouette on every tier:
+ * the thumb interior must stay BENING so the green/gray track reads
+ * through it and protruding parts show the background. [rich] (FULL)
+ * only trades the flat fill for a gradient whose TOP stop is this
+ * alpha (mid/bottom stops are lower); press may thicken the glass a
+ * little but never towards opaque. Unit-tested caps: rest <= 0.09,
+ * full press <= 0.14 -- an interior fill anywhere near the old
+ * track-coloured core (alpha 0.25 over the same colour) is what made
+ * the thumb read as a solid filled oval on device.
+ */
+internal fun switchThumbFillAlpha(press: Float, rich: Boolean): Float =
+    if (rich) 0.09f + 0.05f * press else 0.035f + 0.03f * press
+
+/** Refraction lives ONLY in a thin band hugging the thumb perimeter
+ *  (stroke, never a filled capsule): faint at rest, stronger while
+ *  pressed/dragging, like the Kyant0 lens edge. */
+internal fun switchRefractionAlpha(press: Float): Float = 0.10f + 0.22f * press
+
+/** Specular highlight alpha: a faint sheen, not a solid white pill
+ *  (the old 0.36-alpha 5.5dp pill read as a grey/green bar). */
+internal fun switchSpecularAlpha(press: Float): Float = 0.20f + 0.14f * press
+
 @Composable
 fun LiquidGlassSwitch(
     checked: Boolean,
@@ -2139,8 +2174,9 @@ fun LiquidGlassSwitch(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val focusColor = MaterialTheme.colorScheme.primary
-    // Rich glass (gradients + chromatic fringe) only on FULL; MEDIUM
-    // (weak-GPU cap, e.g. Helio G99) and LOW get the flat-fill glass.
+    // FULL swaps the flat near-zero fill for a gradient; MEDIUM
+    // (weak-GPU cap, e.g. Helio G99) and LOW draw the identical clear
+    // thumb with the flat fill. Silhouette/alphas never differ by tier.
     val rich = DeviceTierDetector.tier(LocalContext.current) == DeviceTier.FULL
     val fraction = remember { Animatable(if (checked) 1f else 0f) }
     val press = remember { Animatable(0f) }
@@ -2336,7 +2372,7 @@ fun LiquidGlassSwitch(
                     )
                 }
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.20f),
+                    color = Color.White.copy(alpha = 0.12f),
                     topLeft = Offset(trackLeft + 0.5.dp.toPx(), trackTop + 0.5.dp.toPx()),
                     size = Size(trackW - 1.dp.toPx(), trackH - 1.dp.toPx()),
                     cornerRadius = trackRadius,
@@ -2362,36 +2398,34 @@ fun LiquidGlassSwitch(
                         ),
                     )
                 }
-                // Soft shadow (flat offset capsule, no shadow layer).
+                // Contact shadow ONLY under the bottom edge: a
+                // full-size shadow capsule behind a clear thumb
+                // shows through its interior as a dark crescent
+                // (device screenshot), so the shadow stays below
+                // the silhouette.
                 drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.11f + 0.05f * p),
-                    topLeft = Offset(thumbLeft, thumbTop + 2.5.dp.toPx()),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbRadius,
+                    color = Color.Black.copy(alpha = 0.10f + 0.04f * p),
+                    topLeft = Offset(
+                        centerX - thumbW * 0.39f,
+                        thumbTop + thumbH - 3.5.dp.toPx(),
+                    ),
+                    size = Size(thumbW * 0.78f, 7.dp.toPx()),
+                    cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx()),
                 )
                 clipPath(thumbPath) {
-                    // Refracted core: magnified track band inside the
-                    // clear capsule, taller/brighter while pressed --
-                    // the cheap stand-in for the Kyant0 lens pass.
-                    val coreH = trackH * (1.04f + 0.42f * p)
-                    drawRoundRect(
-                        color = lerp(trackColor, Color.White, 0.08f + 0.18f * p)
-                            .copy(alpha = 0.25f + 0.35f * p),
-                        topLeft = Offset(
-                            thumbLeft + 2.5.dp.toPx(),
-                            (size.height - coreH) / 2f,
-                        ),
-                        size = Size(thumbW - 5.dp.toPx(), coreH),
-                        cornerRadius = CornerRadius(coreH / 2f, coreH / 2f),
-                    )
-                    // Clear glass fill: bening, track stays saturated.
+                    // BENING interior: near-zero fill on every tier.
+                    // The track colour behind the thumb IS the thumb
+                    // colour; protruding parts show the card. No
+                    // track-coloured core capsule -- that composited
+                    // into a solid filled oval on device.
                     if (rich) {
+                        val topAlpha = switchThumbFillAlpha(p, rich = true)
                         drawRect(
                             brush = Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.20f + 0.08f * p),
-                                    Color.White.copy(alpha = 0.05f),
-                                    Color.White.copy(alpha = 0.14f + 0.06f * p),
+                                    Color.White.copy(alpha = topAlpha),
+                                    Color.White.copy(alpha = 0.015f),
+                                    Color.White.copy(alpha = topAlpha * 0.55f),
                                 ),
                                 startY = thumbTop,
                                 endY = thumbTop + thumbH,
@@ -2401,37 +2435,58 @@ fun LiquidGlassSwitch(
                         )
                     } else {
                         drawRect(
-                            color = Color.White.copy(alpha = 0.10f + 0.05f * p),
+                            color = Color.White.copy(
+                                alpha = switchThumbFillAlpha(p, rich = false),
+                            ),
                             topLeft = Offset(thumbLeft, thumbTop),
                             size = Size(thumbW, thumbH),
                         )
                     }
-                    // Specular highlight along the top of the glass.
+                    // Refraction band: a thin perimeter stroke tinted
+                    // by the track colour (lens edge), brightening
+                    // under the finger. Stroke only -- the interior
+                    // stays clear at rest and while pressed.
+                    val inset = 1.6.dp.toPx()
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.36f + 0.16f * p),
-                        topLeft = Offset(
-                            centerX - thumbW * 0.22f,
-                            thumbTop + 4.5.dp.toPx(),
+                        color = lerp(trackColor, Color.White, 0.35f)
+                            .copy(alpha = switchRefractionAlpha(p)),
+                        topLeft = Offset(thumbLeft + inset, thumbTop + inset),
+                        size = Size(thumbW - inset * 2f, thumbH - inset * 2f),
+                        cornerRadius = CornerRadius(
+                            (thumbH - inset * 2f) / 2f,
+                            (thumbH - inset * 2f) / 2f,
                         ),
-                        size = Size(thumbW * 0.44f, 5.5.dp.toPx()),
-                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                        style = Stroke(width = 2.4.dp.toPx()),
                     )
-                    // Bottom inner highlight: glass thickness.
+                    // Specular sheen along the top of the glass:
+                    // thin and faint, not a solid pill.
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.22f + 0.10f * p),
+                        color = Color.White.copy(alpha = switchSpecularAlpha(p)),
                         topLeft = Offset(
-                            centerX - thumbW * 0.25f,
-                            thumbTop + thumbH - 8.dp.toPx(),
+                            centerX - thumbW * 0.18f,
+                            thumbTop + 4.dp.toPx(),
                         ),
-                        size = Size(thumbW * 0.50f, 4.dp.toPx()),
+                        size = Size(thumbW * 0.36f, 3.5.dp.toPx()),
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
                     )
+                    // Bottom inner sheen: glass thickness.
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.10f + 0.08f * p),
+                        topLeft = Offset(
+                            centerX - thumbW * 0.20f,
+                            thumbTop + thumbH - 7.dp.toPx(),
+                        ),
+                        size = Size(thumbW * 0.40f, 3.dp.toPx()),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                    )
                 }
-                if (rich && p > 0.02f) {
+                if (p > 0.02f) {
                     // Chromatic fringe at the capsule ends while
-                    // pressed/dragging (FULL only; MEDIUM skips it).
+                    // pressed/dragging. Two arcs in the draw phase
+                    // are cheap enough for MEDIUM/LOW too -- press
+                    // refraction must not be a FULL-only look.
                     drawArc(
-                        color = Color(0xFF64D2FF).copy(alpha = 0.12f * p),
+                        color = Color(0xFF64D2FF).copy(alpha = 0.16f * p),
                         startAngle = 105f,
                         sweepAngle = 150f,
                         useCenter = false,
@@ -2440,7 +2495,7 @@ fun LiquidGlassSwitch(
                         style = Stroke(width = 1.6.dp.toPx()),
                     )
                     drawArc(
-                        color = Color(0xFFFF6482).copy(alpha = 0.10f * p),
+                        color = Color(0xFFFF6482).copy(alpha = 0.13f * p),
                         startAngle = -75f,
                         sweepAngle = 150f,
                         useCenter = false,
@@ -2449,20 +2504,23 @@ fun LiquidGlassSwitch(
                         style = Stroke(width = 1.6.dp.toPx()),
                     )
                 }
-                // Bright refraction rim + hairline definition.
+                // Rim light, not a uniform white outline: bright on
+                // top, faint at the sides, softer return at the
+                // bottom (iOS 26 glass edge). Brightens on press.
                 drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.10f),
-                    topLeft = Offset(thumbLeft - 0.5.dp.toPx(), thumbTop - 0.5.dp.toPx()),
-                    size = Size(thumbW + 1.dp.toPx(), thumbH + 1.dp.toPx()),
-                    cornerRadius = thumbRadius,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.78f),
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.60f + 0.20f * p),
+                            Color.White.copy(alpha = 0.16f + 0.10f * p),
+                            Color.White.copy(alpha = 0.38f + 0.14f * p),
+                        ),
+                        startY = thumbTop,
+                        endY = thumbTop + thumbH,
+                    ),
                     topLeft = Offset(thumbLeft, thumbTop),
                     size = Size(thumbW, thumbH),
                     cornerRadius = thumbRadius,
-                    style = Stroke(width = 1.2.dp.toPx()),
+                    style = Stroke(width = 1.1.dp.toPx()),
                 )
                 if (focused) {
                     drawRoundRect(
@@ -3055,7 +3113,7 @@ fun MiniPlayer(
             .testTag("mini_player"),
     ) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 5.dp),
+            modifier = Modifier.padding(start = 7.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Tap-to-open is ONLY this artwork+title area. It is a
@@ -3089,16 +3147,16 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Artwork(
-                    song, Modifier.size(48.dp), corner = 24,
+                    song, Modifier.size(40.dp), corner = 12,
                     requestPx = DeviceTierPolicy.miniArtworkPx(
                         DeviceTierDetector.tier(LocalContext.current),
                     ),
                 )
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        song.artist, style = MaterialTheme.typography.bodySmall,
+                        song.artist, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = Color(0xFF98989F),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -3121,20 +3179,20 @@ fun MiniPlayer(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                         tint = Color.White,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
             }
             IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
                 Icon(
-                    Icons.Rounded.SkipNext,
+                    Icons.Rounded.FastForward,
                     contentDescription = stringResource(R.string.next),
-                    tint = Color.White, modifier = Modifier.size(28.dp),
+                    tint = Color.White, modifier = Modifier.size(26.dp),
                 )
             }
         }
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(2.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 4.dp).height(2.dp)
                 .clip(Capsule())
                 .background(Color.White.copy(alpha = 0.18f)),
         ) {

@@ -267,7 +267,7 @@ class StreamResolveTest {
     }
 
     @Test
-    fun `ladder is one codec family with coverage winning over h264 stub`() {
+    fun `ladder is mp4 only because webm indexRange is cues not sidx`() {
         fun rendition(itag: Int, height: Int, codecs: String) =
             InnerTube.AdaptiveRendition(
                 itag = itag, url = "https://example.invalid/v$itag",
@@ -277,41 +277,99 @@ class StreamResolveTest {
                 initStart = 0, initEnd = 100, indexStart = 101, indexEnd = 500,
                 contentLength = 1_000_000,
             )
-        // Mixed VP9+AV1 with no H.264: one family only, never both.
-        val mixed = InnerTube.selectLadder(
+        // Device verdict 2026-12-28 (black video, audio advancing):
+        // a letterboxed AVC ladder topping at 704 lost the old
+        // coverage score to VP9, whose WebM indexRange is EBML Cues
+        // that Media3 DASH SegmentBase cannot parse as sidx. The
+        // ladder must be the AVC one even though VP9 reaches higher.
+        val letterbox = InnerTube.selectLadder(
             listOf(
-                rendition(247, 720, "vp09.00.31.08"),
-                rendition(244, 480, "vp09.00.30.08"),
+                rendition(137, 704, "avc1.640028"),
+                rendition(136, 468, "avc1.4d401f"),
+                rendition(248, 704, "vp9"),
+                rendition(271, 938, "vp9"),
+                rendition(399, 704, "av01.0.08M.08"),
+            ),
+        )
+        assertTrue(letterbox.all { it.codecs.startsWith("avc1") })
+        assertEquals(listOf(468, 704), letterbox.map { it.height })
+        // No H.264: AV1/MP4 (real sidx) is the ladder, never VP9.
+        val noAvc = InnerTube.selectLadder(
+            listOf(
+                rendition(247, 720, "vp9"),
                 rendition(399, 1080, "av01.0.08M.08"),
                 rendition(397, 480, "av01.0.04M.08"),
             ),
         )
-        assertTrue(mixed.all { it.codecs.startsWith("vp09") })
-        assertEquals(listOf(480, 720), mixed.map { it.height })
-        // H.264 reaching 720 beats VP9 reaching 720 (tie -> H.264).
-        val tie = InnerTube.selectLadder(
-            listOf(
-                rendition(136, 720, "avc1.64001f"),
-                rendition(134, 360, "avc1.4d401e"),
-                rendition(247, 720, "vp09.00.31.08"),
-                rendition(243, 360, "vp09.00.20.08"),
-            ),
+        assertTrue(noAvc.all { it.codecs.startsWith("av01") })
+        assertEquals(listOf(480, 1080), noAvc.map { it.height })
+        // VP9 only: no DASH ladder at all -> merging fallback.
+        assertTrue(
+            InnerTube.selectLadder(
+                listOf(rendition(247, 720, "vp9"), rendition(244, 480, "vp9")),
+            ).isEmpty(),
         )
-        assertTrue(tie.all { it.codecs.startsWith("avc1") })
-        // H.264 stub at 144p must not beat a VP9 ladder to 720p.
-        val stub = InnerTube.selectLadder(
-            listOf(
-                rendition(160, 144, "avc1.4d400c"),
-                rendition(247, 720, "vp09.00.31.08"),
-                rendition(244, 480, "vp09.00.30.08"),
-            ),
-        )
-        assertTrue(stub.all { it.codecs.startsWith("vp09") })
         // Unranged renditions never enter the ladder.
         assertTrue(
             InnerTube.selectLadder(
                 listOf(rendition(136, 720, "avc1.64001f").copy(indexEnd = -1)),
             ).isEmpty(),
         )
+    }
+
+    @Test
+    fun `merging part prefers avc over av1 at same height`() {
+        fun rendition(itag: Int, height: Int, codecs: String) =
+            InnerTube.AdaptiveRendition(
+                itag = itag, url = "https://example.invalid/v$itag",
+                mimeType = if (codecs.startsWith("vp")) "video/webm" else "video/mp4",
+                codecs = codecs, width = height * 16 / 9, height = height,
+                bitrate = height * 1000, fps = 30,
+                initStart = 0, initEnd = 100, indexStart = 101, indexEnd = 500,
+                contentLength = 1_000_000,
+            )
+        val parts = listOf(
+            rendition(136, 468, "avc1.4d401f"),
+            rendition(247, 468, "vp9"),
+            rendition(398, 468, "av01.0.04M.08"),
+            rendition(137, 704, "avc1.640028"),
+        )
+        // Cap 720: tallest AVC under the cap, not the AV1 part the
+        // old height-then-rank lastOrNull picked at 468.
+        assertEquals(137, InnerTube.selectMergingRendition(parts, 720)!!.itag)
+        // Cap 480: AVC 468 wins over same-height VP9/AV1.
+        assertEquals(136, InnerTube.selectMergingRendition(parts, 480)!!.itag)
+        // No AVC: MP4 (AV1) before WebM.
+        assertEquals(
+            398,
+            InnerTube.selectMergingRendition(
+                parts.filter { !it.codecs.startsWith("avc1") }, 720,
+            )!!.itag,
+        )
+    }
+
+    @Test
+    fun `manifest audio must be mp4 aac not opus webm`() {
+        fun audio(itag: Int, mime: String, codecs: String) =
+            InnerTube.AdaptiveRendition(
+                itag = itag, url = "https://example.invalid/a$itag",
+                mimeType = mime, codecs = codecs, bitrate = 128_000,
+                sampleRateHz = 48_000,
+                initStart = 0, initEnd = 100, indexStart = 101, indexEnd = 500,
+                contentLength = 1_000_000,
+            )
+        val opusOnly = InnerTube.StreamInfo(
+            url = "https://example.invalid/a251",
+            mimeType = "audio/webm", bitrate = 136_000,
+            durationMs = 214_000, isVideo = true,
+            audioRendition = audio(251, "audio/webm", "opus"),
+        )
+        // Opus/WebM indexRange is Cues, not sidx: no manifest audio,
+        // so no adaptive ladder and merging takes over.
+        assertNull(opusOnly.manifestAudioRendition)
+        val withAac = opusOnly.copy(
+            dashAudioRendition = audio(140, "audio/mp4", "mp4a.40.2"),
+        )
+        assertEquals(140, withAac.manifestAudioRendition!!.itag)
     }
 }

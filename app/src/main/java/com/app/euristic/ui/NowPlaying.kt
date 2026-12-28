@@ -21,9 +21,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +84,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -119,8 +122,26 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -216,6 +237,7 @@ private data class NpChromeState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val isVideoEnabled: Boolean = false,
+    val videoFrameRendered: Boolean = false,
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
 )
 
@@ -288,6 +310,7 @@ fun NowPlayingScreen(
                 shuffle = player.shuffle,
                 repeatMode = player.repeatMode,
                 isVideoEnabled = player.isVideoEnabled,
+                videoFrameRendered = player.videoFrameRendered,
                 videoQuality = player.videoQuality,
             )
         }.distinctUntilChanged()
@@ -835,7 +858,15 @@ fun NowPlayingScreen(
                             )
                         }
                     }
-                    if (state.resolving || videoPending || state.buffering) {
+                    // Spinner only for real waiting: resolving the
+                    // switch, genuine buffering, or no frame has
+                    // reached the surface yet (bounded by the
+                    // first-frame watchdog fallback). Once a frame
+                    // rendered and playback is READY, no spinner
+                    // ever overlays the picture.
+                    if (state.resolving || videoPending || state.buffering ||
+                        (state.isVideoEnabled && !state.videoFrameRendered)
+                    ) {
                         CircularProgressIndicator(color = Color.White)
                     }
                 }
@@ -1882,21 +1913,15 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = Triple(song.durationMs, false, 1f))
     val duration = state.first
-    // frameIntervalMs matches the 100ms bucket below: the loop itself
-    // used to wake at display rate (120/s) just to feed a 10/s bucket.
+    // Per-frame interpolated position, read ONLY in the seekbar's
+    // draw phase (and the 1 Hz label derivation below): the thumb
+    // glides at the display rate (120 Hz on the Note 13) with zero
+    // recomposition per frame. Paused, the loop stops entirely.
     val positionState = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         state.second, state.third,
-        frameIntervalMs = 100L,
+        frameIntervalMs = 0L,
     )
-    // Bucket to 100ms: reading the per-frame position here recomposed
-    // this whole leaf (Material slider included) at display rate --
-    // up to 120x/s on the Note 13 -- while the thumb moves <1px per
-    // 100ms on a 3-minute track. 10 recompositions/s, same motion.
-    val bucketedPosition by remember {
-        derivedStateOf { positionState.value / 100L * 100L }
-    }
-    val position = bucketedPosition
     // Time labels only change once a second; formatting + Text
     // recomposition per frame was pure allocation churn.
     val elapsedSec by remember { derivedStateOf { positionState.value / 1000L } }
@@ -1904,49 +1929,15 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
     val remainingLabel = remember(elapsedSec, duration) {
         "-" + formatDuration((duration - elapsedSec * 1000L).coerceAtLeast(0))
     }
-    var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
-    val progress = when {
-        sliderPosition >= 0f -> sliderPosition
-        duration > 0 -> position.toFloat() / duration
-        else -> 0f
-    }
-    // No heavy dark capsule wrap (verdict 2026-12-28): thin line +
-    // glass thumb directly over the artwork, times/badge below.
+    // No heavy dark capsule wrap (verdict 2026-12-28): elegant thin
+    // track + clear-glass capsule thumb directly over the artwork,
+    // times/badge below.
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Box(Modifier.fillMaxWidth()) {
-            if (sliderPosition >= 0f && duration > 0) {
-                // Scrub time label following the thumb.
-                Box(
-                    Modifier.fillMaxWidth(sliderPosition.coerceIn(0.02f, 0.98f)),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Text(
-                        formatDuration((sliderPosition * duration).toLong()),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        modifier = Modifier.clip(Capsule())
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                            .testTag("np_scrub_time"),
-                    )
-                }
-            }
-        }
-        EuristicSlider(
-            value = progress.coerceIn(0f, 1f),
-            onValueChange = { sliderPosition = it },
-            onValueChangeFinished = {
-                if (duration > 0 && sliderPosition >= 0f) {
-                    vm.player.seekTo((sliderPosition * duration).toLong())
-                }
-                sliderPosition = -1f
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.48f),
-            ),
-            modifier = Modifier.fillMaxWidth().height(30.dp).testTag("np_seek"),
+        GlassSeekBar(
+            positionState = positionState,
+            durationMs = duration,
+            onSeek = { targetMs -> vm.player.seekTo(targetMs) },
+            modifier = Modifier.fillMaxWidth().testTag("np_seek"),
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1963,6 +1954,428 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
                 color = Color.White.copy(alpha = 0.75f),
             )
         }
+    }
+}
+
+
+/**
+ * Clear-glass alpha caps for the seek thumb, mirroring the
+ * liquid-glass toggle contract: interior stays BENING (<= 0.09 at
+ * rest, <= 0.14 full press) so track/artwork read through it;
+ * refraction/specular brighten under the finger, never opaque.
+ */
+private fun seekThumbFillAlpha(press: Float): Float =
+    0.09f + 0.05f * press.coerceIn(0f, 1f)
+
+private fun seekRefractionAlpha(press: Float): Float =
+    0.10f + 0.22f * press.coerceIn(0f, 1f)
+
+private fun seekSpecularAlpha(press: Float): Float =
+    0.20f + 0.14f * press.coerceIn(0f, 1f)
+
+/**
+ * Clear-glass capsule seekbar (verdict 2026-12-28 17:05: the old
+ * thin white line + small flat white dot read cheap). Same visual
+ * contract as the liquid-glass toggle: BENING interior (alpha caps
+ * alpha caps below), refraction band hugging the
+ * perimeter, rim-light gradient, faint specular, contact shadow
+ * only under the bottom edge. The capsule springs bigger under the
+ * finger; the scrub time label follows the thumb.
+ *
+ * Cost: ONE drawBehind pass. Position, scrub fraction and press are
+ * read only in the draw/layer phase, so 120 Hz thumb motion and
+ * scrub frames never recompose; the label text re-derives once per
+ * second. No blur, no backdrop, no child boxes in the track.
+ */
+@Composable
+private fun GlassSeekBar(
+    positionState: State<Long>,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentDuration by rememberUpdatedState(durationMs)
+    // -1 = not scrubbing; otherwise the finger fraction 0..1.
+    val scrubFraction = remember { mutableFloatStateOf(-1f) }
+    var scrubbing by remember { mutableStateOf(false) }
+    val press = remember { Animatable(0f) }
+    var focused by remember { mutableStateOf(false) }
+    val interaction = remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource()
+    }
+    val isFocused by interaction.collectIsFocusedAsState()
+    LaunchedEffect(isFocused) { focused = isFocused }
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    var labelWidthPx by remember { mutableIntStateOf(0) }
+    // Label text bucketed to whole seconds: scrub frames move the
+    // label in the layer phase, text recomposes at most 1x/s.
+    val scrubSec by remember {
+        derivedStateOf {
+            val f = scrubFraction.floatValue
+            if (f < 0f || currentDuration <= 0L) -1L
+            else (f * currentDuration).toLong() / 1000L
+        }
+    }
+    Column(modifier) {
+        // Fixed-height label lane: no layout jump when scrub starts.
+        Box(Modifier.fillMaxWidth().height(24.dp)) {
+            if (scrubbing && scrubSec >= 0L) {
+                Text(
+                    formatDuration(scrubSec * 1000L),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .onSizeChanged { labelWidthPx = it.width }
+                        .graphicsLayer {
+                            // Layer phase only: follows the finger
+                            // without recomposing or relayout.
+                            val f = scrubFraction.floatValue.coerceIn(0f, 1f)
+                            val center = if (rtl) {
+                                (1f - f) * trackWidthPx
+                            } else {
+                                f * trackWidthPx
+                            }
+                            translationX = (center - labelWidthPx / 2f)
+                                .coerceIn(
+                                    0f,
+                                    (trackWidthPx - labelWidthPx)
+                                        .coerceAtLeast(0).toFloat(),
+                                )
+                            alpha = press.value.coerceIn(0f, 1f)
+                            val s = 0.9f + 0.1f * press.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(Capsule())
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .testTag("np_scrub_time"),
+                )
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(34.dp)
+                .onSizeChanged { trackWidthPx = it.width }
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = if (durationMs > 0L) {
+                            (positionState.value.toFloat() / durationMs)
+                                .coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        },
+                        range = 0f..1f,
+                    )
+                    setProgress { fraction ->
+                        if (currentDuration > 0L) {
+                            currentOnSeek(
+                                (fraction.coerceIn(0f, 1f) * currentDuration)
+                                    .toLong(),
+                            )
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+                .focusable(interactionSource = interaction)
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown ||
+                        currentDuration <= 0L
+                    ) {
+                        return@onKeyEvent false
+                    }
+                    val step = 5_000L
+                    val target = when (event.key) {
+                        Key.DirectionRight ->
+                            positionState.value + if (rtl) -step else step
+                        Key.DirectionLeft ->
+                            positionState.value + if (rtl) step else -step
+                        Key.MoveHome -> 0L
+                        Key.MoveEnd -> currentDuration
+                        else -> return@onKeyEvent false
+                    }
+                    currentOnSeek(target.coerceIn(0L, currentDuration))
+                    true
+                }
+                .pointerInput(rtl, reduceMotion) {
+                    val slop = viewConfiguration.touchSlop
+                    fun fractionAt(x: Float): Float {
+                        val raw = (x / size.width.toFloat()).coerceIn(0f, 1f)
+                        return if (rtl) 1f - raw else raw
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (currentDuration <= 0L) return@awaitEachGesture
+                        scrubbing = true
+                        scrubFraction.floatValue = fractionAt(down.position.x)
+                        if (reduceMotion) {
+                            scope.launch { press.snapTo(1f) }
+                        } else {
+                            scope.launch {
+                                press.animateTo(1f, spring(0.62f, 520f))
+                            }
+                        }
+                        var cancelled = false
+                        var up = false
+                        while (!up && !cancelled) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes
+                                .firstOrNull { it.id == down.id } ?: continue
+                            if (!change.pressed) {
+                                up = true
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            // Vertical takeover (NP drag-down morph):
+                            // cancel without seeking, consume nothing.
+                            if (kotlin.math.abs(dy) > slop &&
+                                kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f
+                            ) {
+                                cancelled = true
+                                break
+                            }
+                            change.consume()
+                            scrubFraction.floatValue =
+                                fractionAt(change.position.x)
+                        }
+                        val target = scrubFraction.floatValue
+                        scrubbing = false
+                        scrubFraction.floatValue = -1f
+                        if (reduceMotion) {
+                            scope.launch { press.snapTo(0f) }
+                        } else {
+                            scope.launch {
+                                press.animateTo(0f, spring(0.55f, 380f))
+                            }
+                        }
+                        if (up && !cancelled && target >= 0f &&
+                            currentDuration > 0L
+                        ) {
+                            currentOnSeek(
+                                (target * currentDuration).toLong()
+                                    .coerceIn(0L, currentDuration),
+                            )
+                        }
+                    }
+                }
+                .drawBehind {
+                    // Draw phase only: position/scrub/press reads
+                    // here invalidate drawing, never recomposition.
+                    val p = press.value.coerceIn(0f, 1f)
+                    val scrub = scrubFraction.floatValue
+                    val fraction = when {
+                        scrub >= 0f -> scrub
+                        durationMs > 0L ->
+                            (positionState.value.toFloat() / durationMs)
+                                .coerceIn(0f, 1f)
+                        else -> 0f
+                    }
+                    val centerY = size.height / 2f
+                    val trackH = (4f + 2.5f * p).dp.toPx()
+                    val trackRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                    // Soft dark underlay: the elegant track stays
+                    // readable on bright artwork without a heavy wrap.
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.20f),
+                        topLeft = Offset(0f, centerY - trackH / 2f - 1.dp.toPx()),
+                        size = Size(size.width, trackH + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(
+                            (trackH + 2.dp.toPx()) / 2f,
+                            (trackH + 2.dp.toPx()) / 2f,
+                        ),
+                    )
+                    // Inactive track: soft-contrast white gradient.
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.38f),
+                                Color.White.copy(alpha = 0.22f),
+                            ),
+                            startY = centerY - trackH / 2f,
+                            endY = centerY + trackH / 2f,
+                        ),
+                        topLeft = Offset(0f, centerY - trackH / 2f),
+                        size = Size(size.width, trackH),
+                        cornerRadius = trackRadius,
+                    )
+                    // Thumb geometry first: progress ends at its centre.
+                    val thumbW = 26.dp.toPx() * (1f + 0.28f * p)
+                    val thumbH = 16.dp.toPx() * (1f + 0.38f * p)
+                    val rawCenter = (if (rtl) 1f - fraction else fraction) *
+                        size.width
+                    val centerX = rawCenter.coerceIn(
+                        thumbW / 2f,
+                        (size.width - thumbW / 2f).coerceAtLeast(thumbW / 2f),
+                    )
+                    // Progress: white, gently graded, to the thumb.
+                    val progressEnd = if (rtl) {
+                        size.width - centerX
+                    } else {
+                        centerX
+                    }
+                    if (progressEnd > 0f) {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.97f),
+                                    Color.White.copy(alpha = 0.86f),
+                                ),
+                                startY = centerY - trackH / 2f,
+                                endY = centerY + trackH / 2f,
+                            ),
+                            topLeft = Offset(
+                                if (rtl) centerX else 0f,
+                                centerY - trackH / 2f,
+                            ),
+                            size = Size(progressEnd, trackH),
+                            cornerRadius = trackRadius,
+                        )
+                    }
+                    val thumbLeft = centerX - thumbW / 2f
+                    val thumbTop = centerY - thumbH / 2f
+                    val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
+                    val thumbPath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                left = thumbLeft,
+                                top = thumbTop,
+                                right = thumbLeft + thumbW,
+                                bottom = thumbTop + thumbH,
+                                cornerRadius = thumbRadius,
+                            ),
+                        )
+                    }
+                    // Contact shadow only under the bottom edge: a
+                    // full shadow capsule would show through the
+                    // clear interior as a dark crescent.
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.10f + 0.04f * p),
+                        topLeft = Offset(
+                            centerX - thumbW * 0.39f,
+                            thumbTop + thumbH - 3.dp.toPx(),
+                        ),
+                        size = Size(thumbW * 0.78f, 6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                    )
+                    clipPath(thumbPath) {
+                        // BENING interior: the track/artwork behind
+                        // the capsule is its colour; alpha caps are
+                        // the toggle's unit-tested contract.
+                        val topAlpha = seekThumbFillAlpha(p)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = topAlpha),
+                                    Color.White.copy(alpha = 0.015f),
+                                    Color.White.copy(alpha = topAlpha * 0.55f),
+                                ),
+                                startY = thumbTop,
+                                endY = thumbTop + thumbH,
+                            ),
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbW, thumbH),
+                        )
+                        // Refraction band: perimeter stroke only.
+                        val inset = 1.6.dp.toPx()
+                        drawRoundRect(
+                            color = Color.White
+                                .copy(alpha = seekRefractionAlpha(p)),
+                            topLeft = Offset(thumbLeft + inset, thumbTop + inset),
+                            size = Size(
+                                thumbW - inset * 2f,
+                                thumbH - inset * 2f,
+                            ),
+                            cornerRadius = CornerRadius(
+                                (thumbH - inset * 2f) / 2f,
+                                (thumbH - inset * 2f) / 2f,
+                            ),
+                            style = Stroke(width = 2.4.dp.toPx()),
+                        )
+                        // Specular sheen along the top of the glass.
+                        drawRoundRect(
+                            color = Color.White
+                                .copy(alpha = seekSpecularAlpha(p)),
+                            topLeft = Offset(
+                                centerX - thumbW * 0.18f,
+                                thumbTop + 3.dp.toPx(),
+                            ),
+                            size = Size(thumbW * 0.36f, 3.dp.toPx()),
+                            cornerRadius = CornerRadius(
+                                1.5.dp.toPx(), 1.5.dp.toPx(),
+                            ),
+                        )
+                        // Bottom inner sheen: glass thickness.
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.10f + 0.08f * p),
+                            topLeft = Offset(
+                                centerX - thumbW * 0.20f,
+                                thumbTop + thumbH - 6.dp.toPx(),
+                            ),
+                            size = Size(thumbW * 0.40f, 2.5.dp.toPx()),
+                            cornerRadius = CornerRadius(
+                                1.25.dp.toPx(), 1.25.dp.toPx(),
+                            ),
+                        )
+                    }
+                    if (p > 0.02f) {
+                        // Chromatic fringe at the capsule ends while
+                        // pressed/scrubbing (toggle recipe).
+                        drawArc(
+                            color = Color(0xFF64D2FF).copy(alpha = 0.16f * p),
+                            startAngle = 105f,
+                            sweepAngle = 150f,
+                            useCenter = false,
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbW, thumbH),
+                            style = Stroke(width = 1.6.dp.toPx()),
+                        )
+                        drawArc(
+                            color = Color(0xFFFF6482).copy(alpha = 0.13f * p),
+                            startAngle = -75f,
+                            sweepAngle = 150f,
+                            useCenter = false,
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbW, thumbH),
+                            style = Stroke(width = 1.6.dp.toPx()),
+                        )
+                    }
+                    // Rim light: bright top, faint sides, softer
+                    // return at the bottom. Brightens on press.
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.60f + 0.20f * p),
+                                Color.White.copy(alpha = 0.16f + 0.10f * p),
+                                Color.White.copy(alpha = 0.38f + 0.14f * p),
+                            ),
+                            startY = thumbTop,
+                            endY = thumbTop + thumbH,
+                        ),
+                        topLeft = Offset(thumbLeft, thumbTop),
+                        size = Size(thumbW, thumbH),
+                        cornerRadius = thumbRadius,
+                        style = Stroke(width = 1.1.dp.toPx()),
+                    )
+                    if (focused) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.7f),
+                            topLeft = Offset(-2.dp.toPx(), centerY - thumbH / 2f - 4.dp.toPx()),
+                            size = Size(size.width + 4.dp.toPx(), thumbH + 8.dp.toPx()),
+                            cornerRadius = CornerRadius(
+                                (thumbH + 8.dp.toPx()) / 2f,
+                                (thumbH + 8.dp.toPx()) / 2f,
+                            ),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    }
+                },
+        )
     }
 }
 

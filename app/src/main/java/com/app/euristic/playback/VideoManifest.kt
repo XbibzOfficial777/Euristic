@@ -18,7 +18,15 @@ object VideoManifest {
 
     fun build(stream: InnerTube.StreamInfo): String? {
         val audio = stream.manifestAudioRendition ?: return null
-        val ladder = stream.videoRenditions.filter { it.hasRanges && it.height > 0 }
+        // MP4 only, both sets: SegmentBase indexRange must be an
+        // ISO-BMFF sidx box. A WebM (VP9/Opus) indexRange is EBML
+        // Cues, which Media3 cannot parse as a segment index — the
+        // video chunk source then loads nothing and the picture
+        // stays black while audio plays. Refusing here routes the
+        // caller to merging progressive parts instead.
+        if (!audio.isMp4) return null
+        val ladder = stream.videoRenditions
+            .filter { it.hasRanges && it.height > 0 && it.isMp4 }
             .sortedBy { it.height }
         if (ladder.isEmpty() || stream.durationMs <= 0L) return null
         val durationSec = stream.durationMs / 1000.0

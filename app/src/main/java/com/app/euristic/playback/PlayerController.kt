@@ -73,6 +73,10 @@ data class PlayerState(
     val streamDurationMs: Long = 0L,
     val isVideoAvailable: Boolean = false,
     val isVideoEnabled: Boolean = false,
+    /** A real video frame reached the surface for the current item.
+     *  The Now Playing spinner keys off this + buffering, so a black
+     *  box with audio advancing never reads as "playing fine". */
+    val videoFrameRendered: Boolean = false,
     /** Actual video frame size once known (0 = unknown yet). */
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
@@ -472,6 +476,16 @@ class PlayerController(
     /** Last Now Playing surface, re-attached after a reconnect. */
     private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.SurfaceView>? =
         null
+    /** First-frame watchdog state for the current video item. The
+     *  service fallback only fires on a player ERROR; a picture path
+     *  that silently never renders (unparseable segment index,
+     *  decoder dropping frames) produces no error while audio
+     *  advances, so the controller bounds the black screen itself:
+     *  DASH -> merging -> honest audio, each stage recorded in
+     *  diagnostics. Armed only while a surface is attached. */
+    private var videoActiveSongId: String = ""
+    private var videoWatchdogDeadlineMs: Long = 0L
+    private var videoFallbackStage: Int = 0
     private var lastVideoQuality: VideoQuality? = null
     private var lastEffectiveVideoCap: Int = 0
     /** Recently played song ids, oldest first; feeds autoplay exclusion. */
@@ -515,9 +529,30 @@ class PlayerController(
             )
         }
 
+        override fun onRenderedFirstFrame() {
+            // Real picture on the surface: disarm the watchdog and
+            // let the spinner key off buffering alone from here.
+            videoWatchdogDeadlineMs = 0L
+            if (!_state.value.videoFrameRendered) {
+                _state.value = _state.value.copy(videoFrameRendered = true)
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             Log.w("EuristicPlayback", "controller error code=${error.errorCode} " +
                 "song=${_state.value.current?.id}")
+            if (_state.value.isVideoEnabled) {
+                // The service is already falling back (DASH->merging,
+                // decoder->audio) or the watchdog will; flashing a
+                // playback-error banner for a recovery in progress
+                // is noise. The fallback outcome sets the honest
+                // state (frame rendered, or video-unavailable).
+                _state.value = _state.value.copy(
+                    resolving = false,
+                    buffering = true,
+                )
+                return
+            }
             _state.value = _state.value.copy(
                 error = "playback_error_${error.errorCode}",
                 resolving = false,
@@ -553,8 +588,14 @@ class PlayerController(
                 recordRecent(song.id)
                 refreshQuality(song)
                 // New track: previous track's frame size must not
-                // size this track's surface/chip.
-                _state.value = _state.value.copy(videoWidth = 0, videoHeight = 0)
+                // size this track's surface/chip, and its watchdog
+                // stage must not carry over.
+                videoFallbackStage = 0
+                videoWatchdogDeadlineMs = 0L
+                _state.value = _state.value.copy(
+                    videoWidth = 0, videoHeight = 0,
+                    videoFrameRendered = false,
+                )
                 if (videoWanted && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
                 } else if (_state.value.isVideoEnabled && song.isLocal) {
@@ -672,7 +713,15 @@ class PlayerController(
             currentScheme == SongMediaItem.VIDEO_MERGE_SCHEME
         ) {
             videoWanted = true
-            _state.value = _state.value.copy(isVideoEnabled = true)
+            videoActiveSongId = player.currentMediaItem?.mediaId.orEmpty()
+            videoFallbackStage =
+                if (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME) 0 else 1
+            videoWatchdogDeadlineMs = System.currentTimeMillis() +
+                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
+            _state.value = _state.value.copy(
+                isVideoEnabled = true,
+                videoFrameRendered = false,
+            )
         }
         videoSurfaceRef?.get()?.let { surface ->
             val _ = runCatching { player.setVideoSurfaceView(surface) }
@@ -1017,6 +1066,22 @@ class PlayerController(
                 shuffle = player.shuffleModeEnabled,
             ),
         )
+        // Service-side decoder fallback swapped this song's video
+        // item back to the audio placeholder: mirror it in state so
+        // the pill/surface/chip stop claiming video is playing.
+        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
+        if (_state.value.isVideoEnabled &&
+            current?.id == videoActiveSongId &&
+            scheme == SongMediaItem.PLACEHOLDER_SCHEME
+        ) {
+            videoWatchdogDeadlineMs = 0L
+            _state.value = _state.value.copy(
+                isVideoEnabled = false,
+                videoFrameRendered = false,
+                videoWidth = 0, videoHeight = 0,
+                error = "video_unavailable",
+            )
+        }
         maybeUpdateRoute()
         saveQueueState(player, force = false)
         maybeAutoplayPrefetch()
@@ -1026,6 +1091,7 @@ class PlayerController(
     fun tick() {
         val player = controller ?: return
         if (!player.isConnected) return
+        checkVideoFirstFrameWatchdog(player)
         val position = player.currentPosition.coerceAtLeast(0)
         val duration = player.duration.takeIf { it > 0 } ?: _state.value.durationMs
         if (position != _state.value.positionMs || player.isPlaying != _state.value.isPlaying) {
@@ -1064,6 +1130,82 @@ class PlayerController(
         }
         maybeUpdateRoute()
         saveQueueState(player, force = false)
+    }
+
+    /**
+     * Bound the black screen: video item swapped in, surface
+     * attached, player wants to play, but no frame rendered within
+     * [VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS]. Stage 0 (DASH)
+     * degrades to merging progressive parts at the same position;
+     * stage 1 (merging/muxed) degrades honestly to audio with the
+     * video-unavailable notice. Paused playback just extends the
+     * deadline — a paused first frame is not a failure. Runs on the
+     * existing 2 Hz tick; disarmed (deadline 0) it is one compare.
+     */
+    private fun checkVideoFirstFrameWatchdog(player: MediaController) {
+        val deadline = videoWatchdogDeadlineMs
+        if (deadline <= 0L || !_state.value.isVideoEnabled) return
+        val song = _state.value.current ?: return
+        if (song.id != videoActiveSongId) return
+        if (!player.playWhenReady) {
+            videoWatchdogDeadlineMs =
+                System.currentTimeMillis() +
+                    VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
+            return
+        }
+        val due = VideoFallbackPolicy.firstFrameWatchdogDue(
+            nowMs = System.currentTimeMillis(),
+            deadlineMs = deadline,
+            playWhenReady = player.playWhenReady,
+            surfaceAttached = videoSurfaceRef?.get() != null,
+            frameRendered = _state.value.videoFrameRendered,
+        )
+        if (!due) return
+        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
+        if (videoFallbackStage == 0 &&
+            scheme == SongMediaItem.VIDEO_ITEM_SCHEME
+        ) {
+            videoFallbackStage = 1
+            videoWatchdogDeadlineMs = System.currentTimeMillis() +
+                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
+            Log.w("EuristicPlayback", "video no first frame song=${song.id} " +
+                "stage=dash; falling back to merging parts")
+            InnerTube.recordAttempt(
+                InnerTube.StreamAttempt(
+                    atMs = System.currentTimeMillis(),
+                    videoId = song.id,
+                    client = "VIDEO",
+                    outcome = "video_no_first_frame_dash_to_merging",
+                ),
+            )
+            val cap = lastEffectiveVideoCap.takeIf { it > 0 }
+                ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
+            swapCurrentItem(
+                player, song,
+                SongMediaItem.fromSong(song, mergeVideoHeightCap = cap),
+            )
+            player.prepare()
+            return
+        }
+        videoWatchdogDeadlineMs = 0L
+        Log.w("EuristicPlayback", "video no first frame song=${song.id} " +
+            "stage=$videoFallbackStage; falling back to audio")
+        InnerTube.recordAttempt(
+            InnerTube.StreamAttempt(
+                atMs = System.currentTimeMillis(),
+                videoId = song.id,
+                client = "VIDEO",
+                outcome = "video_no_first_frame_fallback_audio",
+            ),
+        )
+        _state.value = _state.value.copy(
+            isVideoEnabled = false,
+            videoFrameRendered = false,
+            videoWidth = 0, videoHeight = 0,
+            error = "video_unavailable",
+        )
+        swapCurrentItem(player, song, SongMediaItem.fromSong(song))
+        player.prepare()
     }
 
     private fun maybeUpdateRoute() {
@@ -1872,6 +2014,16 @@ class PlayerController(
         val already = videoSurfaceRef?.get() === view &&
             controller?.isConnected == true
         videoSurfaceRef = java.lang.ref.WeakReference(view)
+        // Surface (re)attached while video should be showing but no
+        // frame has rendered yet: (re)arm the first-frame watchdog
+        // from now, so time spent without a surface (mini-player)
+        // never counts against the picture path.
+        if (_state.value.isVideoEnabled && !_state.value.videoFrameRendered &&
+            videoWatchdogDeadlineMs <= 0L
+        ) {
+            videoWatchdogDeadlineMs = System.currentTimeMillis() +
+                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
+        }
         if (already) return
         withPlayer { it.setVideoSurfaceView(view) }
     }
@@ -1887,9 +2039,12 @@ class PlayerController(
             // back to audio while video is still resolving must win.
             videoApplyGeneration++
             videoWanted = false
+            videoWatchdogDeadlineMs = 0L
+            videoFallbackStage = 0
             _state.value = _state.value.copy(
                 isVideoEnabled = false, videoNotice = null,
                 videoWidth = 0, videoHeight = 0,
+                videoFrameRendered = false,
             )
             val song = _state.value.current ?: return
             withPlayer { player ->
@@ -2008,8 +2163,17 @@ class PlayerController(
                     val initial = stream.videoRenditions
                         .lastOrNull { it.height <= heightCap }
                         ?: stream.videoRenditions.firstOrNull()
+                    // Arm the first-frame watchdog for this item:
+                    // DASH starts at stage 0, merging/muxed at
+                    // stage 1 (next failure is honest audio).
+                    videoActiveSongId = song.id
+                    videoFallbackStage =
+                        if (stream.hasAdaptiveLadder) 0 else 1
+                    videoWatchdogDeadlineMs = System.currentTimeMillis() +
+                        VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
                     _state.value = _state.value.copy(
                         isVideoEnabled = true,
+                        videoFrameRendered = false,
                         isVideoAvailable = true,
                         videoWidth = initial?.width ?: stream.width,
                         videoHeight = initial?.height ?: stream.height,

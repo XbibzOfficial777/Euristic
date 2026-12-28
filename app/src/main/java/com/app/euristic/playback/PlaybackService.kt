@@ -147,6 +147,37 @@ object PlaybackRecordPolicy {
 }
 
 /**
+ * Pure video-failure policy. Unit-tested; the service/controller map
+ * these decisions onto item swaps. Decoder/format errors are
+ * deterministic for a codec family — retrying the same family only
+ * repeats the black screen — while IO errors may be transient.
+ */
+object VideoFallbackPolicy {
+    /** Media3 PlaybackException decoding range (4000s). */
+    fun isDecoderError(errorCode: Int): Boolean =
+        errorCode in 4000..4999
+
+    /**
+     * First-frame watchdog: video mode with an attached surface, the
+     * player wanting to play, and no rendered frame this long after
+     * the swap means the picture path is broken (unparseable segment
+     * index, decoder silently dropping frames) even though audio
+     * advances. Long enough for a slow first segment on mobile data,
+     * short enough that the user is not left staring at black.
+     */
+    const val FIRST_FRAME_TIMEOUT_MS = 12_000L
+
+    fun firstFrameWatchdogDue(
+        nowMs: Long,
+        deadlineMs: Long,
+        playWhenReady: Boolean,
+        surfaceAttached: Boolean,
+        frameRendered: Boolean,
+    ): Boolean = deadlineMs > 0L && nowMs >= deadlineMs &&
+        playWhenReady && surfaceAttached && !frameRendered
+}
+
+/**
  * Pure idle-polling policy. The service lives for hours in the background,
  * so every periodic loop must back off hard when there is nothing to do:
  * a 1 Hz wakeup that reads a file / parses a Song / hashes a cache key is
@@ -792,6 +823,24 @@ class EuristicPlaybackService : MediaLibraryService() {
      * same broken URL. Gives up after [MAX_STREAM_RETRIES] so the UI error
      * surface (with its own retry button) takes over.
      */
+    /**
+     * Honest video-failure record for Pengaturan > Diagnostik: what
+     * actually happened to the picture path (DASH->merging, decoder
+     * ->audio, no first frame), with the real Media3 error code.
+     * Same no-URL/no-token contract as stream attempts.
+     */
+    private fun recordVideoDiagnostic(videoId: String, outcome: String, errorCode: Int) {
+        InnerTube.recordAttempt(
+            InnerTube.StreamAttempt(
+                atMs = System.currentTimeMillis(),
+                videoId = videoId,
+                client = "VIDEO",
+                outcome = outcome,
+                detail = if (errorCode != 0) "media3=$errorCode" else "",
+            ),
+        )
+    }
+
     private fun retryAfterError(error: PlaybackException) {
         val exo = player ?: return
         val item = exo.currentMediaItem ?: return
@@ -813,9 +862,38 @@ class EuristicPlaybackService : MediaLibraryService() {
                 ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
             Log.w(TAG, "dash failed video=${song.id} code=${error.errorCode}; " +
                 "falling back to merging parts at=$position")
+            recordVideoDiagnostic(
+                song.id, "video_dash_fallback_merging", error.errorCode,
+            )
             exo.replaceMediaItem(
                 exo.currentMediaItemIndex,
                 SongMediaItem.fromSong(song, mergeVideoHeightCap = cap),
+            )
+            exo.seekTo(exo.currentMediaItemIndex, position)
+            exo.prepare()
+            if (wasPlaying) exo.play()
+            return
+        }
+        // Decoder/format failure on the merging (or muxed) video
+        // item: re-resolving the same codec family would black-screen
+        // again, so degrade honestly to audio at the same position.
+        // The controller sees the placeholder scheme for the song it
+        // put in video mode and flips the toggle back with the
+        // video-unavailable notice; diagnostics keep the real code.
+        if ((currentUri?.scheme == SongMediaItem.VIDEO_MERGE_SCHEME ||
+                currentUri?.scheme == "https" || currentUri?.scheme == "http") &&
+            VideoFallbackPolicy.isDecoderError(error.errorCode)
+        ) {
+            val position = exo.currentPosition.coerceAtLeast(0)
+            val wasPlaying = exo.playWhenReady
+            Log.w(TAG, "video decoder failed video=${song.id} " +
+                "code=${error.errorCode}; falling back to audio at=$position")
+            recordVideoDiagnostic(
+                song.id, "video_decoder_fallback_audio", error.errorCode,
+            )
+            exo.replaceMediaItem(
+                exo.currentMediaItemIndex,
+                SongMediaItem.fromSong(song),
             )
             exo.seekTo(exo.currentMediaItemIndex, position)
             exo.prepare()
@@ -1667,6 +1745,28 @@ object PlaybackCache {
  * the fallback when no ranged ladder exists or DASH fails. Every
  * other item keeps the default factory behaviour.
  */
+/**
+ * DASH load errors: parse failures (manifest, sidx segment index)
+ * never heal on retry, so they fail immediately into the merging
+ * fallback; transient IO segment errors get two retries.
+ */
+@androidx.media3.common.util.UnstableApi
+private class DashLoadErrorPolicy :
+    androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(2) {
+    override fun getRetryDelayMsFor(
+        loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo,
+    ): Long {
+        var cause: Throwable? = loadErrorInfo.exception
+        while (cause != null) {
+            if (cause is androidx.media3.common.ParserException) {
+                return C.TIME_UNSET
+            }
+            cause = cause.cause
+        }
+        return super.getRetryDelayMsFor(loadErrorInfo)
+    }
+}
+
 @androidx.media3.common.util.UnstableApi
 private class VideoMediaSourceFactory(
     private val dataSourceFactory: DataSource.Factory,
@@ -1681,6 +1781,11 @@ private class VideoMediaSourceFactory(
             SongMediaItem.VIDEO_ITEM_SCHEME -> {
                 val videoId = uri.pathSegments.getOrNull(1).orEmpty()
                 DashMediaSource.Factory(videoDataSourceFactory)
+                    // A manifest/segment-index parse failure is
+                    // deterministic: retrying it only prolongs the
+                    // black buffering screen before the merging
+                    // fallback. IO errors keep a short retry.
+                    .setLoadErrorHandlingPolicy(DashLoadErrorPolicy())
                     .createMediaSource(
                         MediaItem.fromUri(SongMediaItem.manifestUri(videoId)),
                     )

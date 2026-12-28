@@ -282,4 +282,64 @@ class PlaybackLogicTest {
             MediaButtonPolicy.favoriteDrawableRes(true) != MediaButtonPolicy.favoriteDrawableRes(false),
         )
     }
+
+    // ---- video fallback policy: decoder errors + first-frame watchdog ----
+
+    @Test
+    fun `decoder error range is deterministic fallback not retry`() {
+        // Media3 decoding codes (4000s): init/failed/unsupported.
+        assertTrue(VideoFallbackPolicy.isDecoderError(4001))
+        assertTrue(VideoFallbackPolicy.isDecoderError(4002))
+        assertTrue(VideoFallbackPolicy.isDecoderError(4004))
+        // IO / parsing / unspecified stay on the retry path.
+        assertFalse(VideoFallbackPolicy.isDecoderError(2000))
+        assertFalse(VideoFallbackPolicy.isDecoderError(3003))
+        assertFalse(VideoFallbackPolicy.isDecoderError(1000))
+    }
+
+    @Test
+    fun `first frame watchdog only fires armed playing attached unrendered`() {
+        val deadline = 12_000L
+        assertTrue(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                nowMs = deadline, deadlineMs = deadline,
+                playWhenReady = true, surfaceAttached = true,
+                frameRendered = false,
+            ),
+        )
+        // Before the deadline: slow first segment is not a failure.
+        assertFalse(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                nowMs = deadline - 1, deadlineMs = deadline,
+                playWhenReady = true, surfaceAttached = true,
+                frameRendered = false,
+            ),
+        )
+        // Paused, detached (mini-player), already rendered, or
+        // disarmed must never trigger a fallback.
+        assertFalse(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                deadline, deadline, playWhenReady = false,
+                surfaceAttached = true, frameRendered = false,
+            ),
+        )
+        assertFalse(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                deadline, deadline, playWhenReady = true,
+                surfaceAttached = false, frameRendered = false,
+            ),
+        )
+        assertFalse(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                deadline, deadline, playWhenReady = true,
+                surfaceAttached = true, frameRendered = true,
+            ),
+        )
+        assertFalse(
+            VideoFallbackPolicy.firstFrameWatchdogDue(
+                deadline, deadlineMs = 0L, playWhenReady = true,
+                surfaceAttached = true, frameRendered = false,
+            ),
+        )
+    }
 }
