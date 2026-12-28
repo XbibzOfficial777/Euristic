@@ -2428,11 +2428,17 @@ adb shell am start -a android.intent.action.VIEW \
 sleep 3
 dismiss_dialogs
 fixture_screen "84_eq_before" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
+# The battery-optimization prompt can appear late (triggered by the
+# local-playback fixture above) and overlay the EQ screen, hiding its
+# keywords from the dump and swallowing the band/preset taps. Dismiss
+# it (Later) before interacting; screenshot 84 already captured it.
+dismiss_dialogs
 # Change a band: drag across the slider area; then try preset + AutoEq taps.
 swipe_rel 0.25 0.45 0.65 0.45 500
 tap_match 'preset|Preset|预设' || true
 tap_match 'AutoEq' || true
 sleep 1
+dismiss_dialogs
 shot "85_eq_after_band_preset_autoeq"
 eq_dump="$(dump_ui 85_eq_after)"
 if grep -qiE 'eq_screen|equalizer|均衡器|AutoEq' "$eq_dump" 2>/dev/null; then
