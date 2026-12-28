@@ -4,11 +4,17 @@
 
 [English](README.md) · **Bahasa Indonesia** · [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/XbibzOfficial777/Euristic/actions/workflows/ci.yml/badge.svg)](https://github.com/XbibzOfficial777/Euristic/actions/workflows/ci.yml)
-[![Tes emulator KVM](https://github.com/XbibzOfficial777/Euristic/actions/workflows/kvm.yml/badge.svg)](https://github.com/XbibzOfficial777/Euristic/actions/workflows/kvm.yml)
-[![Rilis](https://github.com/XbibzOfficial777/Euristic/actions/workflows/release.yml/badge.svg)](https://github.com/XbibzOfficial777/Euristic/actions/workflows/release.yml)
-[![Lisensi: MIT](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
-[![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-green.svg)](#instal)
+<p align="center">
+  <a href="https://github.com/XbibzOfficial777/Euristic/actions/workflows/ci.yml"><img src="https://github.com/XbibzOfficial777/Euristic/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/XbibzOfficial777/Euristic/actions/workflows/kvm.yml"><img src="https://github.com/XbibzOfficial777/Euristic/actions/workflows/kvm.yml/badge.svg" alt="KVM emulator test"></a>
+  <a href="https://github.com/XbibzOfficial777/Euristic/actions/workflows/release.yml"><img src="https://github.com/XbibzOfficial777/Euristic/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://github.com/XbibzOfficial777/Euristic/releases"><img src="https://img.shields.io/github/v/release/XbibzOfficial777/Euristic?label=release" alt="Latest release"></a>
+  <a href="https://github.com/XbibzOfficial777/Euristic/releases"><img src="https://img.shields.io/github/downloads/XbibzOfficial777/Euristic/total?label=downloads" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-green.svg" alt="Android 8.0+ (API 26)">
+  <img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF.svg" alt="Kotlin 2.5">
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4.svg" alt="Jetpack Compose Material 3">
+</p>
 
 Euristic adalah **aplikasi musik original yang ditulis dari nol** (paket
 `com.app.euristic`) oleh Xbibz Official, dengan antarmuka kaca cair,
@@ -112,6 +118,29 @@ non-impor yang diperiksa audit ada di
 [scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)). Model berat (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC)
 dan sebagian besar katalog 30 font adalah **unduhan on-demand** agar APK
 tetap ringan.
+
+## Arsitektur
+
+Aplikasi satu modul Kotlin + Jetpack Compose (Material 3 Expressive).
+Pemutaran berjalan di Media3 ExoPlayer dalam layanan media-session
+foreground (pemutaran latar, Android Auto, widget). State disimpan di
+Room dan DataStore; aset berat (model ONNX, Kuromoji IPADIC, sebagian
+besar font) diunduh on-demand agar APK tetap ringan. Auto-updater
+bawaan memeriksa GitHub Releases, mengunduh APK sesuai ABI perangkat
+dengan transfer yang bisa dilanjutkan, memverifikasi ukuran, SHA-256,
+paket, versionCode dan sertifikat penandatangan, memasang lewat
+PackageInstaller, lalu menghapus APK unduhan setelah versi baru
+terpasang. Build rilis di-minify R8, resource di-shrink, di-split
+per-ABI plus universal, ditandatangani v2+v3+v4, dan diterbitkan hanya
+setelah gate CI zero-warning dan emulator KVM lulus pada commit sama.
+
+## Kontribusi
+
+Issue dan pull request diterima. Jaga perubahan kecil dan terverifikasi:
+CI menegakkan zero warning (Kotlin, lint, warning gate), unit test,
+audit pemakaian dependensi, dan cek emulator KVM. Tepat tiga bahasa UI
+(Indonesia, Inggris, Mandarin sederhana) — string baru masuk ke
+ketiganya. Jangan pernah commit secret, keystore, atau cookie sesi.
 
 ## Lisensi
 
