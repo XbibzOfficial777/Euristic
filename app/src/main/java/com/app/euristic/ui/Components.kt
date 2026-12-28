@@ -2630,8 +2630,13 @@ fun DynamicIslandPill(
 ) {
     Row(
         modifier = modifier.liquidStretch()
+            // Flat tint, NO backdrop blur: the pill is 88% black, so
+            // the blur behind it was invisible -- but it re-ran on
+            // every karaoke frame (the island sits over Now Playing
+            // lyrics), sampling the full-screen recorded layer each
+            // time. That was a whole blur pass per frame for nothing.
             .liquidGlass(
-                backdrop, shape = LensShape, lensAmountDp = 14f,
+                null, shape = LensShape, lensAmountDp = 14f,
                 tint = Color.Black.copy(alpha = 0.88f), chromatic = false,
                 refract = false,
             )
