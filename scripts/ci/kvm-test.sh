@@ -431,10 +431,12 @@ dismiss_anr_dialog() {
     # No "Euristic absent" condition: the dump includes the app UI
     # behind the dialog (mini-player title), which blocked this branch
     # forever in 52283495046 (Quickstep ANR over poster editor).
-    if [[ "$attempt" -ge 3 ]] \
-        && grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null; then
+    # Close on FIRST sighting, not after 2 Wait taps: the dialog covers
+    # the UI dump (locale proof FAIL in 52286923188 although Beranda
+    # was rendered) and Wait loops ate the fixture budget.
+    if grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null; then
       record "anr-dialog" WARN \
-        "launcher ANR dialog survived Wait taps; closing launcher app and relaunching Euristic"
+        "launcher ANR dialog; closing launcher app and relaunching Euristic"
       tap_from_dump "$dump" '^Close app$|^Tutup aplikasi$|^关闭应用$' || \
         adb shell input keyevent 4 >/dev/null 2>&1 || true
       sleep 3
@@ -473,6 +475,17 @@ dismiss_dialogs() {
   dismiss_anr_dialog && return 0
   local dump
   dump="$(dump_ui dialogs)"
+  # Battery-optimization prompt FIRST: its body also says "Allow
+  # Euristic to ignore battery optimization", so the permission branch
+  # below matched it and tapped the Allow label row (toggling the
+  # switch) instead of dismissing -- EQ gate FAIL in 52286923188.
+  if grep -qiE 'Keep playing in background|ignore battery optimization|tetap berputar di latar|mengabaikan optimasi baterai|保持后台播放|忽略电池优化' "$dump" 2>/dev/null; then
+    record "battery-dialog" WARN \
+      "battery prompt over app; tapping Later (see dumps/dialogs.xml)"
+    tap_from_dump "$dump" '^Later$|^Nanti$|^稍后$' || true
+    sleep 2
+    return 0
+  fi
   # Permission dialog for Euristic itself: Allow is what the harness
   # intends (grant_all_permissions normally pre-empts this entirely).
   if grep -qiE 'Allow Euristic|Izinkan Euristic|允许.*Euristic' "$dump" 2>/dev/null; then
