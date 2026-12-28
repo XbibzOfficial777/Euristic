@@ -270,8 +270,8 @@ pattern = re.compile(sys.argv[2], re.IGNORECASE)
 screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
 max_cy = screen_h * float(sys.argv[5]) if screen_h else 0
 for node in root.iter("node"):
-    haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
-    if pattern.search(haystack):
+    fields = [node.get(k, "") for k in ("text", "content-desc", "resource-id")]
+    if any(pattern.search(f) for f in fields):
         m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
@@ -342,8 +342,8 @@ except Exception:
 pattern = re.compile(sys.argv[2], re.IGNORECASE)
 screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
 for node in root.iter("node"):
-    haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
-    if pattern.search(haystack):
+    fields = [node.get(k, "") for k in ("text", "content-desc", "resource-id")]
+    if any(pattern.search(f) for f in fields):
         m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
