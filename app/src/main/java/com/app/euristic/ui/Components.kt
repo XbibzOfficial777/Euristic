@@ -2154,18 +2154,18 @@ internal fun switchThumbScaleY(press: Float, squash: Float): Float =
     1f + 0.20f * press - squash * 0.5f
 
 /**
- * Clear-glass alpha contract, identical silhouette on every tier:
- * the thumb interior must stay BENING so the green/gray track reads
- * through it and protruding parts show the background. [rich] (FULL)
- * only trades the flat fill for a gradient whose TOP stop is this
- * alpha (mid/bottom stops are lower); press may thicken the glass a
- * little but never towards opaque. Unit-tested caps: rest <= 0.09,
- * full press <= 0.14 -- an interior fill anywhere near the old
- * track-coloured core (alpha 0.25 over the same colour) is what made
- * the thumb read as a solid filled oval on device.
+ * iOS 26 liquid-glass toggle contract (Figma/Framer reference,
+ * verdict 2026-12-29): at REST the thumb is a solid opaque white
+ * capsule (normal size); while PRESSED/DRAGGED it grows and turns
+ * BENING (clear glass, the track refracts through it). [press] is
+ * spring-animated, so opacity and size transition together smoothly
+ * in both directions -- never a jump. Unit-tested: rest >= 0.95,
+ * full press <= 0.10, monotonic in between.
  */
-internal fun switchThumbFillAlpha(press: Float, rich: Boolean): Float =
-    if (rich) 0.09f + 0.05f * press else 0.035f + 0.03f * press
+internal fun switchThumbFillAlpha(press: Float, rich: Boolean): Float {
+    val clear = if (rich) 0.10f else 0.07f
+    return 0.97f + (clear - 0.97f) * press.coerceIn(0f, 1f)
+}
 
 /** Refraction lives ONLY in a thin band hugging the thumb perimeter
  *  (stroke, never a filled capsule): faint at rest, stronger while
@@ -2422,7 +2422,7 @@ fun LiquidGlassSwitch(
                 // (device screenshot), so the shadow stays below
                 // the silhouette.
                 drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.10f + 0.04f * p),
+                    color = Color.Black.copy(alpha = 0.16f - 0.06f * p),
                     topLeft = Offset(
                         centerX - thumbW * 0.39f,
                         thumbTop + thumbH - 3.5.dp.toPx(),
@@ -2442,8 +2442,12 @@ fun LiquidGlassSwitch(
                             brush = Brush.verticalGradient(
                                 listOf(
                                     Color.White.copy(alpha = topAlpha),
-                                    Color.White.copy(alpha = 0.015f),
-                                    Color.White.copy(alpha = topAlpha * 0.55f),
+                                    Color.White.copy(
+                                        alpha = topAlpha * (0.92f - 0.75f * p),
+                                    ),
+                                    Color.White.copy(
+                                        alpha = topAlpha * (0.88f - 0.45f * p),
+                                    ),
                                 ),
                                 startY = thumbTop,
                                 endY = thumbTop + thumbH,

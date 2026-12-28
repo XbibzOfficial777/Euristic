@@ -2486,6 +2486,35 @@ else
   record "foreground-service" WARN "foreground service not confirmed in dumpsys"
 fi
 
+# --- liquid-glass toggle pressed pose (iOS 26 reference) --------------------
+# Rest thumb is opaque (31g screenshot); holding it must grow + turn
+# bening. Hold via a same-point swipe in the background, screenshot
+# mid-hold, then let it release.
+fixture_screen "83a0_toggle_rest" "settings-toggle-on" \
+  'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
+toggle_dump="$(dump_ui "83a0_toggle_rest")"
+toggle_xy="$(python3 - "$toggle_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*switch_usb_dac"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*resource-id="[^"]*switch_usb_dac"', xml)
+print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}" if m else "")
+PYEOF
+)"
+if [[ -n "$toggle_xy" ]]; then
+  read -r toggle_x toggle_y <<<"$toggle_xy"
+  adb shell input swipe "$toggle_x" "$toggle_y" "$toggle_x" "$toggle_y" 2500 >/dev/null 2>&1 &
+  sleep 1
+  shot "83a1_toggle_pressed"
+  wait
+  sleep 1
+  shot "83a2_toggle_released"
+  record "toggle-pressed-pose" PASS "held switch screenshot captured (83a1 vs 83a0 rest)"
+else
+  record "toggle-pressed-pose" FAIL "switch_usb_dac bounds not found (see 83a0 dump)"
+fi
+
 # --- playlist detail 135 lagu (verdict HP 2026-12-29) -----------------------
 # Header must not squeeze into a vertical letter column; the title node
 # width in the dump proves it, screenshot shows Putar/Acak/Ganti nama/Hapus

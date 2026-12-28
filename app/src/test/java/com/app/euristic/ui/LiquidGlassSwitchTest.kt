@@ -77,14 +77,21 @@ class LiquidGlassSwitchTest {
         assertTrue(SWITCH_THUMB_H * switchThumbScaleY(1f, 0f) < 52f)
     }
 
-    @Test fun thumbInteriorStaysClearOnEveryTier() {
-        // Rest: flat (MEDIUM/LOW) and gradient-top (FULL) both bening.
-        assertTrue(switchThumbFillAlpha(0f, rich = false) <= 0.04f)
-        assertTrue(switchThumbFillAlpha(0f, rich = true) <= 0.09f)
-        // Full press thickens the glass a little, never towards the
-        // old filled core (0.25 track colour over the same colour).
-        assertTrue(switchThumbFillAlpha(1f, rich = false) <= 0.07f)
-        assertTrue(switchThumbFillAlpha(1f, rich = true) <= 0.14f)
+    @Test fun thumbOpaqueAtRestClearWhilePressed() {
+        // iOS 26 reference: rest = solid opaque thumb, pressed/dragged
+        // = bening clear glass over the track, spring in between.
+        assertTrue(switchThumbFillAlpha(0f, rich = false) >= 0.95f)
+        assertTrue(switchThumbFillAlpha(0f, rich = true) >= 0.95f)
+        assertTrue(switchThumbFillAlpha(1f, rich = false) <= 0.10f)
+        assertTrue(switchThumbFillAlpha(1f, rich = true) <= 0.10f)
+        assertTrue(
+            switchThumbFillAlpha(0.5f, rich = true) <
+                switchThumbFillAlpha(0f, rich = true),
+        )
+        assertTrue(
+            switchThumbFillAlpha(0.5f, rich = true) >
+                switchThumbFillAlpha(1f, rich = true),
+        )
         // Press still visibly changes the glass (refraction/specular
         // brighten) even though the interior stays clear.
         assertTrue(switchRefractionAlpha(1f) > switchRefractionAlpha(0f) + 0.15f)
