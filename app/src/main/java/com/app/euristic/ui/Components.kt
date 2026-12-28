@@ -2500,7 +2500,7 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
         }
     }
     Canvas(modifier.size(width = 22.dp, height = 16.dp).testTag("eq_bars")) {
-        val phase = phaseState.value
+        val phase = phaseState.floatValue
         val barWidth = size.width / 5f
         for (i in 0 until 4) {
             val level = if (isPlaying) 0.35f + 0.6f * abs(sin(phase + i * 1.3f)) else 0.25f
