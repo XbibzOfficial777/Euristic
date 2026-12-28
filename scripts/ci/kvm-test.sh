@@ -226,11 +226,19 @@ PY
   echo "$path"
 }
 
-# tap_match <regex> : tap center of first ON-SCREEN node whose text,
-# content-desc or resource-id matches regex (case-insensitive). Nodes in a
-# scrollable Column are composed (and dumped) below the fold; tapping their
-# off-screen center silently misses, so they are skipped here and callers
-# scroll + retry. Returns 1 if no on-screen match.
+# tap_match <regex> [max-center-y-fraction] : tap center of first
+# ON-SCREEN node whose text, content-desc or resource-id matches regex
+# (case-insensitive). Nodes in a scrollable Column are composed (and
+# dumped) below the fold; tapping their off-screen center silently
+# misses, so they are skipped here and callers scroll + retry. A node
+# clipped to a sliver at the fold (poster_save was [53,2253][527,2261],
+# 8px tall, in 52208555541) is likewise skipped: its center sits under
+# the floating mini-player/navbar, so the tap hit tab_library instead
+# of Save and no export ever ran (poster-export-file FAIL in both the
+# API29 quick and API35 tail jobs, while the share-sheet image export
+# through the same gallery path passed). Callers on feature screens
+# pass max-center-y-fraction (0.80) so the target must scroll clear of
+# that floating chrome before it is tapped. Returns 1 if no match.
 tap_match() {
   [[ "$EMULATOR_DEAD" == "1" ]] && return 1
   local dump size w h
@@ -239,7 +247,7 @@ tap_match() {
   [[ "$w" =~ ^[0-9]+$ ]] || w=0
   [[ "$h" =~ ^[0-9]+$ ]] || h=0
   local coords
-  coords="$(python3 - "$dump" "$1" "$w" "$h" <<'PY'
+  coords="$(python3 - "$dump" "$1" "$w" "$h" "${2:-1.0}" <<'PY'
 import re, sys
 import xml.etree.ElementTree as ET
 try:
@@ -248,6 +256,7 @@ except Exception:
     sys.exit(1)
 pattern = re.compile(sys.argv[2], re.IGNORECASE)
 screen_w, screen_h = int(sys.argv[3]), int(sys.argv[4])
+max_cy = screen_h * float(sys.argv[5]) if screen_h else 0
 for node in root.iter("node"):
     haystack = " ".join(node.get(k, "") for k in ("text", "content-desc", "resource-id"))
     if pattern.search(haystack):
@@ -255,7 +264,11 @@ for node in root.iter("node"):
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            if x2 - x1 < 24 or y2 - y1 < 24:
+                continue
             if screen_w and not (0 <= cx < screen_w and 0 <= cy < screen_h):
+                continue
+            if max_cy and cy > max_cy:
                 continue
             print(f"{cx} {cy}")
             sys.exit(0)
@@ -389,33 +402,79 @@ tap_from_dump() {
 }
 
 ANR_DIALOG_RE='isn.t responding|is not responding|tidak merespons|无响应'
-# dismiss_anr_dialog: a system ANR dialog (Pixel Launcher on API 35
-# google_apis) sits over the app, steals taps and makes screencap
-# return 0 bytes. Tap Wait (never Close app: killing the launcher
-# restarts it into another ANR). One dump, only when called.
+# dismiss_anr_dialog: a system ANR dialog (Quickstep/launcher on API 35
+# AOSP, swiftshader-saturated) sits over the app, steals taps, and is
+# the ONLY window uiautomator dumps, so every assert under it reads
+# the dialog instead of the app. In 52208555541 (light) the locale
+# proof rendered Beranda/Pustaka correctly UNDER a Quickstep dialog
+# (screenshot evidence) yet FAILed both locale checks, and the dialog
+# was still up after a single Wait tap. So: tap Wait, re-dump, repeat
+# (max 3). If a LAUNCHER dialog (Quickstep/Launcher, never Euristic
+# itself) survives two Waits, Close app it once: a wedged Quickstep
+# re-ANRs forever on Wait, while a fresh launcher process at least
+# gets a chance to answer; then relaunch Euristic. Returns 0 when a
+# dialog was present (handled or not), 1 when there was none.
 dismiss_anr_dialog() {
-  local dump
-  dump="$(dump_ui anr_check)"
-  if grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
-    record "anr-dialog" WARN "system ANR dialog dismissed via Wait (see dumps/anr_check.xml)"
+  local dump attempt saw_dialog=0
+  for attempt in 1 2 3; do
+    dump="$(dump_ui anr_check)"
+    if ! grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
+      [[ "$saw_dialog" == "1" ]] && return 0
+      return 1
+    fi
+    if [[ "$saw_dialog" == "0" ]]; then
+      saw_dialog=1
+      record "anr-dialog" WARN "system ANR dialog over app; dismissing (see dumps/anr_check.xml)"
+    fi
+    if [[ "$attempt" -ge 3 ]] \
+        && grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null \
+        && ! grep -qiE 'Euristic' "$dump" 2>/dev/null; then
+      record "anr-dialog" WARN \
+        "launcher ANR dialog survived Wait taps; closing launcher app and relaunching Euristic"
+      tap_from_dump "$dump" '^Close app$|^Tutup aplikasi$|^关闭应用$' || \
+        adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 3
+      launch_app
+      sleep 2
+      return 0
+    fi
     tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
       adb shell input keyevent 4 >/dev/null 2>&1 || true
     sleep 2
-    return 0
-  fi
-  return 1
+  done
+  return 0
+}
+
+# grant_all_permissions: every runtime permission the manifest declares.
+# install -g grants them, but pm clear (locale proof) revokes them;
+# re-granting only notifications/media left CAMERA ungranted, so the QR
+# fixture popped GrantPermissionsActivity, which stayed foreground and
+# swallowed the next am start after force-stop -- launch:zh-CN FAIL
+# (light) and process-death-restore FAIL (quick) in 52208555541, both
+# with the "Allow Euristic to take pictures" dialog in the screenshot
+# and no Start proc in logcat. Grant the full set every time.
+grant_all_permissions() {
+  local perm
+  for perm in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE \
+      WRITE_EXTERNAL_STORAGE CAMERA; do
+    adb shell pm grant "$PACKAGE" "android.permission.$perm" \
+      >/dev/null 2>&1 || true
+  done
 }
 
 # Dismiss one-time dialogs that legitimately appear (battery prompt after
-# first playback, ANR "Wait" on slow cold start) so they cannot block
-# taps. Single dump for both checks (was two tap_match dumps).
+# first playback, ANR on slow cold start, a stray permission request)
+# so they cannot block taps or swallow a relaunch.
 dismiss_dialogs() {
+  dismiss_anr_dialog && return 0
   local dump
   dump="$(dump_ui dialogs)"
-  if grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
-    record "anr-dialog" WARN "system ANR dialog dismissed via Wait (see dumps/dialogs.xml)"
-    tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
-      adb shell input keyevent 4 >/dev/null 2>&1 || true
+  # Permission dialog for Euristic itself: Allow is what the harness
+  # intends (grant_all_permissions normally pre-empts this entirely).
+  if grep -qiE 'Allow Euristic|Izinkan Euristic|允许.*Euristic' "$dump" 2>/dev/null; then
+    record "permission-dialog" WARN \
+      "runtime permission dialog over app; tapping Allow (see dumps/dialogs.xml)"
+    tap_from_dump "$dump" '^Allow$|^Izinkan$|^允许$' || true
     sleep 2
     return 0
   fi
@@ -568,13 +627,17 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
       record "screen:$name" PASS "fixture keywords matched on screen"
       break
     fi
-    # System ANR dialog over the fixture: dismiss once and re-check
-    # the same screen instead of scrolling/tapping under the dialog.
-    if [[ "$anr_retried" == "0" ]] && grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
-      anr_retried=1
-      record "anr-dialog:$name" WARN "system ANR dialog over fixture; dismissed via Wait"
-      tap_from_dump "$dump" '^Wait$|^Tunggu$|^等待$' || \
-        adb shell input keyevent 4 >/dev/null 2>&1 || true
+    # System ANR dialog over the fixture: dismiss it (Wait loop, and
+    # Close+relaunch for a wedged launcher) and re-open the fixture,
+    # instead of scrolling/tapping under the dialog. A single Wait
+    # left Quickstep's dialog up for the whole light job in
+    # 52208555541, turning every fixture assert into a WARN.
+    if [[ "$anr_retried" -lt 2 ]] && grep -qiE "$ANR_DIALOG_RE" "$dump" 2>/dev/null; then
+      anr_retried=$((anr_retried + 1))
+      record "anr-dialog:$name" WARN "system ANR dialog over fixture; dismissing and reopening fixture"
+      dismiss_anr_dialog || true
+      adb shell am start -a android.intent.action.VIEW \
+        -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
       sleep 2
       continue
     fi
@@ -647,6 +710,15 @@ set_locale() { # id-ID | en-US | zh-CN
   # run really renders in its language.
   adb shell am start -W -n "$ACTIVITY" --es euristic_language "$tag" >/dev/null 2>&1 || true
   sleep 2
+  # A leftover permission/ANR dialog can swallow that start entirely
+  # (no Start proc, launch FAIL -- zh-CN in 52208555541): clear any
+  # dialog and re-issue the start once if the process never came up.
+  dismiss_dialogs
+  if ! app_alive; then
+    adb shell am start -W -n "$ACTIVITY" --es euristic_language "$tag" >/dev/null 2>&1 || true
+    sleep 3
+    dismiss_dialogs
+  fi
 }
 
 # locale_default_proof: system English + cleared data (no explicit
@@ -660,19 +732,31 @@ locale_default_proof() {
     adb shell cmd locale set-app-locales "$PACKAGE" --locales "" >/dev/null 2>&1 || true
   fi
   adb shell pm clear "$PACKAGE" >/dev/null 2>&1 || true
-  # pm clear revokes runtime permissions; without re-granting, the
-  # photos/media permission dialog covers the first frame and the
-  # Beranda/Pustaka assert reads the dialog instead of the app.
-  adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-  adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&1 || true
-  adb shell pm grant "$PACKAGE" android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1 || true
+  # pm clear revokes ALL runtime permissions; re-grant the full set
+  # (CAMERA included -- see grant_all_permissions) or a permission
+  # dialog covers the first frame and the assert reads the dialog.
+  grant_all_permissions
   sleep 1
   launch_app
   sleep 5
-  dismiss_dialogs
+  # Poll instead of one dismiss + one dump: a Quickstep ANR dialog is
+  # the only window uiautomator dumps, so a single read under it
+  # FAILed this proof in 52208555541 even though the screenshot showed
+  # Beranda/Pustaka rendered correctly underneath. Dismiss (Wait loop /
+  # launcher close) and re-dump until the tabs are readable or ~30 s
+  # pass; the gate itself (exact tab texts) is unchanged.
+  local dump attempt
+  dump=""
+  for attempt in 1 2 3 4 5 6; do
+    dismiss_dialogs
+    dump="$(dump_ui "locale_default_id_system_en")"
+    if grep -q 'text="Beranda"' "$dump" 2>/dev/null \
+        && grep -q 'text="Pustaka"' "$dump" 2>/dev/null; then
+      break
+    fi
+    sleep 3
+  done
   shot "locale_default_id_system_en"
-  local dump
-  dump="$(dump_ui "locale_default_id_system_en")"
   if grep -q 'text="Beranda"' "$dump" 2>/dev/null \
       && grep -q 'text="Pustaka"' "$dump" 2>/dev/null \
       && ! grep -q 'text="Home"' "$dump" 2>/dev/null \
@@ -687,9 +771,17 @@ locale_default_proof() {
   sleep 1
   adb shell am start -W -n "$ACTIVITY" --es euristic_language en >/dev/null 2>&1 || true
   sleep 3
-  dismiss_dialogs
+  dump=""
+  for attempt in 1 2 3 4 5 6; do
+    dismiss_dialogs
+    dump="$(dump_ui "locale_manual_en")"
+    if grep -q 'text="Home"' "$dump" 2>/dev/null \
+        && grep -q 'text="Library"' "$dump" 2>/dev/null; then
+      break
+    fi
+    sleep 3
+  done
   shot "locale_manual_en"
-  dump="$(dump_ui "locale_manual_en")"
   if grep -q 'text="Home"' "$dump" 2>/dev/null \
       && grep -q 'text="Library"' "$dump" 2>/dev/null; then
     record "locale-manual-en" PASS "manual English choice renders Home/Library"
@@ -736,6 +828,11 @@ wait_for_stable_boot() {
   adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
   adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
   adb shell settings put secure spell_checker_enabled 0 >/dev/null 2>&1 || true
+  # No background-ANR dialogs: Quickstep ANRing behind Euristic on a
+  # swiftshader-saturated emulator must not cover the app under test
+  # (52208555541 light). Euristic's own ANRs still surface in the
+  # logcat gate, which is the real crash/ANR evidence.
+  adb shell settings put global anr_show_background 0 >/dev/null 2>&1 || true
   sleep 5
   dismiss_anr_dialog || true
   screen_size >/dev/null
@@ -777,8 +874,7 @@ else
   cat "$OUT_DIR/logs/install.log"
   exit 1
 fi
-adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&1 || true
+grant_all_permissions
 # Warm-up launch: first cold start on a fresh emulator (dexopt + AGSL
 # shader compile) can ANR on FocusEvent; warm it once, then clear logcat
 # so the ANR gate measures the real test flow, not install cold start.
@@ -855,6 +951,16 @@ run_locale() {
     adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
   fi
   sleep 3
+  if ! app_alive; then
+    # A dialog left foreground (permission/ANR) swallows am start after
+    # force-stop and the process never starts (zh-CN, 52208555541).
+    # Clear dialogs and relaunch before calling it a launch failure;
+    # a genuinely crashing app still FAILs below.
+    dismiss_dialogs
+    adb shell am start -n "$ACTIVITY" >/dev/null 2>&1 || true
+    sleep 4
+    dismiss_dialogs
+  fi
   if app_alive; then
     record "launch:$locale" PASS "process alive, $(foreground_package)"
   else
@@ -1692,10 +1798,13 @@ fixture_screen "80_poster_export" "poster-export" \
 # counts (a stale export from an earlier phase must not pass).
 poster_before="$(list_gallery_images | sort -u)"
 # Actually export: poster_save is at the bottom of the editor scroll
-# column, so scroll until it is on screen, then tap it.
+# column, so scroll until it is clear of the floating mini-player +
+# navbar (center above 80% height), then tap it. Tapping as soon as
+# its center entered the screen hit tab_library instead (52208555541
+# quick+tail: no EuristicExport log, tail screenshot is Pustaka).
 poster_saved=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if tap_match 'poster_save|Simpan poster|Save poster|保存海报'; then
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  if tap_match 'poster_save|Simpan poster|Save poster|保存海报' 0.80; then
     poster_saved=1
     break
   fi
@@ -2179,8 +2288,11 @@ fi
 # languages (eq_system_button string) + its testTag. Gate stays FAIL.
 eq_system_tapped=0
 panel_starts_before="$(adb_t 30 logcat -d 2>/dev/null | grep -c 'DISPLAY_AUDIO_EFFECT_CONTROL_PANEL.*cmp=' || true)"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  if tap_match 'Equalizer bawaan Android|Android built-in equalizer|Android 内置均衡器|eq_system_button'; then
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  # 0.80: same floating-chrome guard as poster_save -- a bottom-of-
+  # column button tapped while still under mini-player/navbar hits
+  # the navbar tab instead of the button.
+  if tap_match 'Equalizer bawaan Android|Android built-in equalizer|Android 内置均衡器|eq_system_button' 0.80; then
     eq_system_tapped=1
     break
   fi
@@ -2307,10 +2419,20 @@ sleep 2
 if app_alive; then record "online-restore" PASS "alive after connectivity returns"; else record "online-restore" FAIL "died after connectivity returns"; fi
 
 # Process death + restore: kill, relaunch, queue/UI must come back.
+# Clear dialogs first: a leftover GrantPermissionsActivity (CAMERA,
+# from the QR fixture) stays foreground across force-stop and swallows
+# the relaunch start, so no process ever starts (quick, 52208555541:
+# screenshot is the camera permission dialog over the launcher).
+dismiss_dialogs
 adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
 sleep 1
 launch_app
 sleep 3
+if ! app_alive; then
+  dismiss_dialogs
+  launch_app
+  sleep 3
+fi
 shot "92_process_death_restore"
 if app_alive; then record "process-death-restore" PASS "relaunched after force-stop"; else record "process-death-restore" FAIL "did not relaunch"; fi
 
@@ -2323,7 +2445,10 @@ sleep 1
 if app_alive; then record "back-gesture" PASS "alive after back from settings"; else record "back-gesture" FAIL "died on back"; fi
 
 # Short monkey stress (seeded, throttled): crashes surface in logcat gate.
-adb_t 90 shell monkey -p "$PACKAGE" --seed 42 --throttle 100 \
+# Seed flag is -s, not --seed: monkey rejected --seed as an unknown
+# option and exited instantly, so this "stress" never ran a single
+# event while still recording PASS (logcat, 52208555541 quick).
+adb_t 90 shell monkey -p "$PACKAGE" -s 42 --throttle 100 \
   --pct-syskeys 0 --pct-nav 10 --pct-majornav 10 200 >/dev/null 2>&1 || true
 sleep 2
 launch_app
