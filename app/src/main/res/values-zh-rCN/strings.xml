@@ -376,7 +376,11 @@
     <string name="error_episode_no_format">YouTube Music 没有为此单集提供可播放的音频格式。</string>
     <string name="np_video_unavailable_song">此歌曲没有可用视频。音频将继续播放。</string>
     <string name="np_video_metered_disabled">计费网络下视频不会自动播放。点按“视频”以 360p 播放。</string>
-    <string name="np_video_metered_lowres">计费网络：视频以 360p 播放。</string>
+    <string name="np_video_metered_lowres">计费网络：自动画质上限为 360p。</string>
+    <string name="settings_video_quality">视频画质</string>
+    <string name="settings_video_quality_body">自动模式随网络调整；固定分辨率保持不变</string>
+    <string name="np_video_quality">视频画质 %1$s</string>
+    <string name="video_quality_auto_body">随网速调整，Wi-Fi 最高 720p，计费网络最高 360p</string>
     <string name="np_video_fullscreen">全屏</string>
     <string name="np_video_exit_fullscreen">退出全屏</string>
     <string name="np_speed">播放速度 %1$s</string>

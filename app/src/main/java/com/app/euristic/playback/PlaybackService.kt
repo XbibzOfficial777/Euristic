@@ -19,6 +19,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -32,6 +34,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
@@ -45,6 +51,7 @@ import com.app.euristic.R
 import com.app.euristic.data.DataSaverMode
 import com.app.euristic.data.EuristicSettings
 import com.app.euristic.data.StreamBitrateRequest
+import com.app.euristic.data.VideoQualityPolicy
 import com.app.euristic.data.InnerTube
 import com.app.euristic.data.LibraryStore
 import com.app.euristic.data.LocalLibrary
@@ -263,6 +270,13 @@ class EuristicPlaybackService : MediaLibraryService() {
     private var lastLyricResult: com.app.euristic.lyrics.LyricsResult? = null
     private var lastLyricMissAtMs: Long = 0L
     private var retryCount: Int = 0
+    /** Persona UA of the last resolved video stream; DASH segment
+     *  requests carry no headers of their own, so the data-source
+     *  resolver stamps this onto googlevideo segment specs. */
+    @Volatile private var lastVideoUserAgent: String = ""
+    /** Songs whose DASH source already failed once and fell back to
+     *  merging progressive parts; cleared when the track changes. */
+    private val dashFallbackSongs = ConcurrentHashMap.newKeySet<String>()
     private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
     private val lastClientByVideo = ConcurrentHashMap<String, String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -292,6 +306,30 @@ class EuristicPlaybackService : MediaLibraryService() {
         val resolvingDataSource = ResolvingDataSource.Factory(defaultDataSource) { dataSpec ->
             resolveDataSpec(dataSpec)
         }
+        // DASH segments are plain googlevideo URLs: give them the same
+        // stable per-itag cache key and persona UA the progressive
+        // parts get, so spans are shared between modes and segment
+        // fetches are not rejected for a mismatched user-agent.
+        val segmentDataSource = ResolvingDataSource.Factory(resolvingDataSource) { dataSpec ->
+            val url = dataSpec.uri.toString()
+            val cacheKey = VideoManifest.googleVideoCacheKey(url)
+            if (cacheKey == null || dataSpec.key != null) {
+                dataSpec
+            } else {
+                val builder = dataSpec.buildUpon().setKey(cacheKey)
+                if (lastVideoUserAgent.isNotBlank()) {
+                    builder.setHttpRequestHeaders(
+                        mapOf("User-Agent" to lastVideoUserAgent),
+                    )
+                }
+                builder.build()
+            }
+        }
+        // Manifest URIs are served from a locally generated MPD (see
+        // VideoManifest); everything else goes through the chain above.
+        val videoDataSource = DataSource.Factory {
+            VideoDataSource(segmentDataSource) { videoId -> videoManifestBytes(videoId) }
+        }
 
         // Presisi: 32-bit float enables Media3 float output (the DAC's
         // final conversion stays the device's; UI says so). Read once at
@@ -311,8 +349,33 @@ class EuristicPlaybackService : MediaLibraryService() {
                 initialSettings?.playbackPrecision ==
                     com.app.euristic.data.PlaybackPrecision.FLOAT32,
             )
+        // Real ABR: adaptive track selection over the DASH ladder.
+        // Downshift reacts to a draining buffer (shorter decrease
+        // window than the default), upshift stays conservative so a
+        // brief bandwidth spike does not bounce the rendition.
+        val trackSelector = DefaultTrackSelector(
+            this,
+            AdaptiveTrackSelection.Factory(
+                /* minDurationForQualityIncreaseMs= */ 10_000,
+                /* maxDurationForQualityDecreaseMs= */ 15_000,
+                /* minDurationToRetainAfterDiscardMs= */ 25_000,
+                /* bandwidthFraction= */ 0.75f,
+            ),
+        )
+        // Initial ABR estimate by network: OTOMATIS starts near its
+        // ceiling on Wi-Fi and low on metered data, then the meter
+        // takes over from real segment throughput.
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(this)
+            .setInitialBitrateEstimate(
+                if (isMeteredNetwork()) 700_000L else 4_000_000L,
+            )
+            .build()
         val exo = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(VideoMergingMediaSourceFactory(resolvingDataSource))
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(bandwidthMeter)
+            .setMediaSourceFactory(
+                VideoMediaSourceFactory(segmentDataSource, videoDataSource),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -324,6 +387,10 @@ class EuristicPlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player = exo
+        // Settings may have emitted before the player existed; apply
+        // the persisted video-quality ceiling now so the first DASH
+        // item is already constrained (OTOMATIS metered cap included).
+        initialSettings?.let { applyVideoTrackParams(it, isMeteredNetwork()) }
 
         val sessionActivity = PendingIntent.getActivity(
             this,
@@ -392,6 +459,66 @@ class EuristicPlaybackService : MediaLibraryService() {
         )
         artworkSizePx = DataSaverPolicy.artworkSizePx(settings.dataSaver, metered)
         if (settings.dataSaver == DataSaverMode.ON) artworkSizePx = 256
+        applyVideoTrackParams(settings, metered)
+    }
+
+    /**
+     * Map the video-quality choice onto the track selector. This is
+     * the live ABR control: changing quality in Settings or on the
+     * Now Playing card, or flipping Wi-Fi<->metered under OTOMATIS,
+     * re-constrains the ladder in place — no item swap, no position
+     * loss, the selector down/upshifts at the next segment boundary.
+     */
+    private fun applyVideoTrackParams(settings: EuristicSettings, metered: Boolean) {
+        val exo = player ?: return
+        val maxHeight = VideoQualityPolicy.maxHeight(settings.videoQuality, metered)
+        val minHeight = VideoQualityPolicy.minHeight(settings.videoQuality)
+        val current = exo.trackSelectionParameters
+        if (current.maxVideoHeight == maxHeight && current.minVideoHeight == minHeight) {
+            return
+        }
+        exo.trackSelectionParameters = current.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
+            .setMinVideoSize(0, minHeight)
+            .build()
+        Log.i(TAG, "video quality=${settings.videoQuality} metered=$metered " +
+            "maxHeight=$maxHeight minHeight=$minHeight")
+    }
+
+    /**
+     * Generated DASH manifest for [videoId], resolved on the loader
+     * thread through the same cached resolve the controller used to
+     * enable video (full ladder; ceilings live in the track selector).
+     * Throws when the stream has no ranged ladder, which the error
+     * path turns into the merging-progressive fallback.
+     */
+    private fun videoManifestBytes(videoId: String): ByteArray {
+        val excluded = failedClients[videoId]?.toSet().orEmpty()
+        val stream = try {
+            runBlocking {
+                withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                    innerTube.resolveStream(
+                        videoId,
+                        streamRequest.targetBps,
+                        streamRequest.capBps,
+                        wantVideo = true,
+                        excludedClients = excluded,
+                        maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            throw IOException(e.message ?: "stream_unavailable", e)
+        } ?: throw IOException("stream_resolve_timeout")
+        if (stream.userAgent.isNotBlank()) lastVideoUserAgent = stream.userAgent
+        IdlePollPolicy.trimToMax(lastClientByVideo, 256)
+        lastClientByVideo[videoId] = stream.clientName
+        val manifest = VideoManifest.build(stream)
+            ?: throw IOException("video_no_adaptive_ladder")
+        Log.i(TAG, "video manifest video=$videoId renditions=" +
+            "${stream.videoRenditions.size} heights=" +
+            stream.videoRenditions.joinToString(",") { it.height.toString() })
+        return manifest.toByteArray(Charsets.UTF_8)
     }
 
     /**
@@ -514,7 +641,10 @@ class EuristicPlaybackService : MediaLibraryService() {
                         streamRequest.capBps,
                         wantVideo = isVideoPart || isAudioPart,
                         excludedClients = excluded,
-                        maxVideoHeight = heightCap,
+                        // Full ladder: one cache entry shared with the
+                        // controller resolve and the DASH manifest;
+                        // the ceiling picks the part below.
+                        maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
                     )
                 }
             }
@@ -524,16 +654,30 @@ class EuristicPlaybackService : MediaLibraryService() {
         } ?: throw IOException("stream_resolve_timeout")
         IdlePollPolicy.trimToMax(lastClientByVideo, 256)
         lastClientByVideo[videoId] = stream.clientName
+        if (stream.userAgent.isNotBlank()) lastVideoUserAgent = stream.userAgent
         // The video part of a merging source reads the adaptive
         // video-only URL (or the muxed URL when that is all the server
         // offered); the audio part and plain items read the audio URL.
         // Both parts resolve through the same cached resolveStream call.
-        val partUrl = if (isVideoPart) stream.videoUrl.ifBlank { stream.url } else stream.url
-        if (partUrl.isBlank()) throw IOException("video_unavailable")
-        val partItag = if (isVideoPart && stream.videoItag != 0) {
-            stream.videoItag
+        // Merging fallback part: tallest ladder rendition at or under
+        // the item's ceiling (smallest above it only when the source
+        // offers nothing lower), else the resolved video part.
+        val videoPart = if (isVideoPart) {
+            stream.videoRenditions.lastOrNull { it.height <= heightCap }
+                ?: stream.videoRenditions.firstOrNull()
         } else {
-            stream.itag
+            null
+        }
+        val partUrl = when {
+            videoPart != null -> videoPart.url
+            isVideoPart -> stream.videoUrl.ifBlank { stream.url }
+            else -> stream.url
+        }
+        if (partUrl.isBlank()) throw IOException("video_unavailable")
+        val partItag = when {
+            videoPart != null && videoPart.itag != 0 -> videoPart.itag
+            isVideoPart && stream.videoItag != 0 -> stream.videoItag
+            else -> stream.itag
         }
         val builder = dataSpec.buildUpon()
             .setUri(partUrl.toUri())
@@ -560,6 +704,11 @@ class EuristicPlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             retryCount = 0
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                // A genuinely new track may try DASH again; our own
+                // fallback swap (playlist-changed) must not clear this.
+                dashFallbackSongs.clear()
+            }
             lastLyricLine = ""
             scheduleRecordPlay(mediaItem, reason)
             updateWidget()
@@ -604,7 +753,31 @@ class EuristicPlaybackService : MediaLibraryService() {
         val song = SongMediaItem.toSong(item)
         Log.w(TAG, "player error code=${error.errorCode} video=${song.id} " +
             "client=${lastClientByVideo[song.id]} retry=$retryCount")
-        if (song.isLocal || retryCount >= MAX_STREAM_RETRIES) return
+        if (song.isLocal) return
+        // A DASH source that fails (manifest/segment rejection) falls
+        // back once to merging the progressive audio+video parts at
+        // the same position, so video mode degrades instead of dying;
+        // only a failure of that fallback enters the generic retry.
+        val currentUri = item.localConfiguration?.uri
+        if (currentUri?.scheme == SongMediaItem.VIDEO_ITEM_SCHEME &&
+            dashFallbackSongs.add(song.id)
+        ) {
+            val position = exo.currentPosition.coerceAtLeast(0)
+            val wasPlaying = exo.playWhenReady
+            val cap = currentUri.pathSegments.getOrNull(2)?.toIntOrNull()
+                ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
+            Log.w(TAG, "dash failed video=${song.id} code=${error.errorCode}; " +
+                "falling back to merging parts at=$position")
+            exo.replaceMediaItem(
+                exo.currentMediaItemIndex,
+                SongMediaItem.fromSong(song, mergeVideoHeightCap = cap),
+            )
+            exo.seekTo(exo.currentMediaItemIndex, position)
+            exo.prepare()
+            if (wasPlaying) exo.play()
+            return
+        }
+        if (retryCount >= MAX_STREAM_RETRIES) return
         retryCount++
         lastClientByVideo[song.id]?.let { client ->
             IdlePollPolicy.trimToMax(failedClients, 256)
@@ -1425,36 +1598,48 @@ object PlaybackCache {
 }
 
 /**
- * Media source factory that turns a video item
- * (eurvideo-item://stream/<id>/<heightCap>) into a merging source of
- * the adaptive audio part + adaptive video part. YouTube Music's
- * working clients serve video only as separate adaptive formats, so
- * without merging there is no playable video at all. Every other item
- * keeps the default factory behaviour.
+ * Media source factory for video items. A video item
+ * (eurvideo-item://stream/<id>/<heightCap>) becomes a DASH source over
+ * the locally generated manifest (full adaptive ladder; the track
+ * selector enforces the quality ceiling), so Media3 ABR moves between
+ * renditions with bandwidth/buffer health. A merge item
+ * (eurvideo-merge://...) merges the progressive audio+video parts —
+ * the fallback when no ranged ladder exists or DASH fails. Every
+ * other item keeps the default factory behaviour.
  */
 @androidx.media3.common.util.UnstableApi
-private class VideoMergingMediaSourceFactory(
-    private val dataSourceFactory: androidx.media3.datasource.DataSource.Factory,
+private class VideoMediaSourceFactory(
+    private val dataSourceFactory: DataSource.Factory,
+    private val videoDataSourceFactory: DataSource.Factory,
 ) : MediaSource.Factory {
     // DefaultMediaSourceFactory is final; delegate non-video items.
     private val delegate = DefaultMediaSourceFactory(dataSourceFactory)
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val uri = mediaItem.localConfiguration?.uri
-        if (uri?.scheme != SongMediaItem.VIDEO_ITEM_SCHEME) {
-            return delegate.createMediaSource(mediaItem)
+        return when (uri?.scheme) {
+            SongMediaItem.VIDEO_ITEM_SCHEME -> {
+                val videoId = uri.pathSegments.getOrNull(1).orEmpty()
+                DashMediaSource.Factory(videoDataSourceFactory)
+                    .createMediaSource(
+                        MediaItem.fromUri(SongMediaItem.manifestUri(videoId)),
+                    )
+            }
+            SongMediaItem.VIDEO_MERGE_SCHEME -> {
+                val videoId = uri.pathSegments.getOrNull(1).orEmpty()
+                val heightCap = uri.pathSegments.getOrNull(2)?.toIntOrNull()
+                    ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
+                val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
+                val audio = progressive.createMediaSource(
+                    MediaItem.fromUri(SongMediaItem.audioPartUri(videoId, heightCap)),
+                )
+                val video = progressive.createMediaSource(
+                    MediaItem.fromUri(SongMediaItem.videoPartUri(videoId, heightCap)),
+                )
+                MergingMediaSource(audio, video)
+            }
+            else -> delegate.createMediaSource(mediaItem)
         }
-        val videoId = uri.pathSegments.getOrNull(1).orEmpty()
-        val heightCap = uri.pathSegments.getOrNull(2)?.toIntOrNull()
-            ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
-        val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
-        val audio = progressive.createMediaSource(
-            MediaItem.fromUri(SongMediaItem.audioPartUri(videoId, heightCap)),
-        )
-        val video = progressive.createMediaSource(
-            MediaItem.fromUri(SongMediaItem.videoPartUri(videoId, heightCap)),
-        )
-        return MergingMediaSource(audio, video)
     }
 
     override fun getSupportedTypes(): IntArray = delegate.supportedTypes
@@ -1474,9 +1659,70 @@ private class VideoMergingMediaSourceFactory(
     }
 }
 
+/**
+ * Data source for the DASH source: manifest URIs are served from the
+ * generated MPD bytes (resolved on the loader thread); segment URIs
+ * delegate to the resolving/cache chain unchanged.
+ */
+@androidx.media3.common.util.UnstableApi
+private class VideoDataSource(
+    private val segmentFactory: DataSource.Factory,
+    private val manifestProvider: (String) -> ByteArray,
+) : BaseDataSource(false) {
+    private var delegate: DataSource? = null
+    private var manifestBytes: ByteArray? = null
+    private var manifestPosition: Int = 0
+    private var openedUri: Uri? = null
+
+    override fun open(dataSpec: DataSpec): Long {
+        openedUri = dataSpec.uri
+        transferInitializing(dataSpec)
+        return if (dataSpec.uri.scheme == SongMediaItem.MANIFEST_SCHEME) {
+            val videoId = dataSpec.uri.pathSegments.getOrNull(1).orEmpty()
+            val bytes = manifestProvider(videoId)
+            manifestBytes = bytes
+            manifestPosition = dataSpec.position.toInt().coerceIn(0, bytes.size)
+            transferStarted(dataSpec)
+            (bytes.size - manifestPosition).toLong()
+        } else {
+            val source = segmentFactory.createDataSource()
+            delegate = source
+            // The delegate reports its own transfer events.
+            source.open(dataSpec)
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        delegate?.let { return it.read(buffer, offset, length) }
+        val bytes = manifestBytes ?: return C.RESULT_END_OF_INPUT
+        if (length == 0) return 0
+        val remaining = bytes.size - manifestPosition
+        if (remaining <= 0) return C.RESULT_END_OF_INPUT
+        val count = minOf(length, remaining)
+        bytes.copyInto(buffer, offset, manifestPosition, manifestPosition + count)
+        manifestPosition += count
+        bytesTransferred(count)
+        return count
+    }
+
+    override fun getUri(): Uri? = delegate?.uri ?: openedUri
+
+    override fun close() {
+        delegate?.close()
+        delegate = null
+        if (manifestBytes != null) {
+            manifestBytes = null
+            transferEnded()
+        }
+        openedUri = null
+    }
+}
+
 object SongMediaItem {
     const val PLACEHOLDER_SCHEME = "euristic"
     const val VIDEO_ITEM_SCHEME = "eurvideo-item"
+    const val VIDEO_MERGE_SCHEME = "eurvideo-merge"
+    const val MANIFEST_SCHEME = "eurvideo-manifest"
     const val AUDIO_PART_SCHEME = "eurvideo-audio"
     const val VIDEO_PART_SCHEME = "eurvideo-video"
     const val EXTRA_SOURCE = "euristic_source"
@@ -1497,6 +1743,12 @@ object SongMediaItem {
     fun videoItemUri(songId: String, heightCap: Int): String =
         "$VIDEO_ITEM_SCHEME://stream/$songId/$heightCap"
 
+    fun mergeItemUri(songId: String, heightCap: Int): String =
+        "$VIDEO_MERGE_SCHEME://stream/$songId/$heightCap"
+
+    fun manifestUri(songId: String): String =
+        "$MANIFEST_SCHEME://stream/$songId"
+
     fun audioPartUri(songId: String, heightCap: Int): String =
         "$AUDIO_PART_SCHEME://stream/$songId/$heightCap"
 
@@ -1511,9 +1763,12 @@ object SongMediaItem {
         streamUrl: String = "",
         artworkSizePx: Int = 0,
         videoHeightCap: Int = 0,
+        mergeVideoHeightCap: Int = 0,
     ): MediaItem {
         val uri = when {
             streamUrl.isNotBlank() -> streamUrl
+            mergeVideoHeightCap > 0 && !song.isLocal ->
+                mergeItemUri(song.id, mergeVideoHeightCap)
             videoHeightCap > 0 && !song.isLocal -> videoItemUri(song.id, videoHeightCap)
             song.isLocal && song.localUri.isNotBlank() -> song.localUri
             else -> placeholderUri(song.id)

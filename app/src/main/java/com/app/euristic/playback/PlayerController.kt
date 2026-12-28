@@ -24,6 +24,8 @@ import com.app.euristic.data.SettingsStore
 import com.app.euristic.data.Song
 import com.app.euristic.data.StreamBitrateRequest
 import com.app.euristic.data.StreamQuality
+import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoQualityPolicy
 import com.app.euristic.data.downloadFileName
 import com.app.euristic.lyrics.ChorusFallback
 import com.app.euristic.lyrics.LyricLine
@@ -76,6 +78,8 @@ data class PlayerState(
     val videoHeight: Int = 0,
     /** Stable notice code (e.g. metered low-res video), not an error. */
     val videoNotice: String? = null,
+    /** Persisted video-quality choice (OTOMATIS = ABR default). */
+    val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
     /** User volume level (0..1), independent of sleep/crossfade fades. */
     val volume: Float = 1f,
     val outputRouteLabel: String = "",
@@ -451,6 +455,12 @@ class PlayerController(
     private var autoplayFailedKey: String = ""
     private var autoplayEndRetryKey: String = ""
     private var lastAutoplayEnabled: Boolean? = null
+    /** Bumped on every video on/off/apply so a slow resolve can never
+     *  resurrect video after the user already switched back to audio
+     *  (or to another track). */
+    private var videoApplyGeneration = 0L
+    private var lastVideoQuality: VideoQuality? = null
+    private var lastEffectiveVideoCap: Int = 0
     /** Recently played song ids, oldest first; feeds autoplay exclusion. */
     private val recentPlayedIds = ArrayDeque<String>()
 
@@ -512,6 +522,15 @@ class PlayerController(
             applyEffectiveVolume()
             mediaItem?.let { item ->
                 val song = SongMediaItem.toSong(item)
+                // PLAYLIST_CHANGED is our own Audio<->Video / quality
+                // swap of the same track, not a new track: re-applying
+                // video here looped replace->transition->replace, so
+                // playback restarted at the captured position forever
+                // and the play was counted again each time.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    return@let
+                }
+                videoApplyGeneration++
                 recordRecent(song.id)
                 refreshQuality(song)
                 if (_state.value.isVideoEnabled && !song.isLocal) {
@@ -702,9 +721,30 @@ class PlayerController(
                             PlaybackParameters(settings.playbackSpeed.coerceIn(0.5f, 2f), 1f)
                     }
                     if (lastPersistedSpeed == null) lastPersistedSpeed = settings.playbackSpeed
+                    // Video quality: one persisted choice for Settings
+                    // and the Now Playing card. On a DASH item the
+                    // service re-constrains ABR live (no swap, position
+                    // untouched); a merging/muxed fallback item has a
+                    // single rendition, so it is re-applied at the
+                    // exact same position with the new ceiling.
+                    val qualityWas = lastVideoQuality
+                    lastVideoQuality = settings.videoQuality
+                    if (_state.value.videoQuality != settings.videoQuality) {
+                        _state.value = _state.value.copy(
+                            videoQuality = settings.videoQuality,
+                        )
+                    }
+                    if (qualityWas != null && qualityWas != settings.videoQuality &&
+                        _state.value.isVideoEnabled
+                    ) {
+                        reapplyVideoIfFallback()
+                    }
                     if (settings.videoEnabled && !_state.value.isVideoEnabled) {
                         _state.value.current?.takeIf { !it.isLocal }?.let { song ->
-                            if (StreamQuality.videoAllowed(context.isMeteredNetwork(), false)) {
+                            if (VideoQualityPolicy.autoStartAllowed(
+                                    context.isMeteredNetwork(), userInitiated = false,
+                                )
+                            ) {
                                 applyVideoForCurrent(song, userInitiated = false)
                             }
                         }
@@ -745,7 +785,33 @@ class PlayerController(
                     context.isWifi(),
                 ),
             )
+            // OTOMATIS ceiling flips with metered state: DASH ABR is
+            // re-constrained by the service; a fallback item needs a
+            // same-position re-apply to honour the new ceiling.
+            if (_state.value.isVideoEnabled && settings.videoQuality.isAuto) {
+                val cap = VideoQualityPolicy.maxHeight(
+                    settings.videoQuality, context.isMeteredNetwork(),
+                )
+                if (cap != lastEffectiveVideoCap) reapplyVideoIfFallback()
+            }
         }
+    }
+
+    /** True when the current item is the adaptive DASH video source. */
+    private fun currentItemIsDashVideo(): Boolean =
+        controller?.currentMediaItem?.localConfiguration?.uri?.scheme ==
+            SongMediaItem.VIDEO_ITEM_SCHEME
+
+    /**
+     * Quality/network ceiling changed while a non-ABR fallback item
+     * (merging parts or muxed) is playing: re-apply video so the new
+     * rendition is picked, preserving position/play state/speed.
+     * DASH items need nothing here — ABR parameters already moved.
+     */
+    private fun reapplyVideoIfFallback() {
+        if (currentItemIsDashVideo()) return
+        val song = _state.value.current?.takeIf { !it.isLocal } ?: return
+        applyVideoForCurrent(song, userInitiated = true, force = true)
     }
 
     private fun onStreamRequestChanged(request: StreamBitrateRequest) {
@@ -801,12 +867,7 @@ class PlayerController(
                 )
                 return@launch
             }
-            val index = exo.currentMediaItemIndex
-            val position = exo.currentPosition.coerceAtLeast(0)
-            val wasPlaying = exo.playWhenReady
-            exo.replaceMediaItem(index, SongMediaItem.fromSong(song))
-            exo.seekTo(index, position)
-            if (wasPlaying) exo.play()
+            val position = swapCurrentItem(exo, song, SongMediaItem.fromSong(song))
             lastQualitySongId = song.id
             _state.value = _state.value.copy(
                 streamQualityLabel = stream.qualityLabel,
@@ -819,6 +880,40 @@ class PlayerController(
                 "target=${request.targetBps} cap=${request.capBps} " +
                 "itag=${stream.itag} bitrate=${stream.bitrate} at=$position")
         }
+    }
+
+    /**
+     * Replace the current item with [item] (same song/episode, other
+     * mode or format) without restarting it: the exact position and
+     * playWhenReady are captured at swap time — after any resolve, so
+     * playback that continued during the resolve is not rewound — and
+     * restored on the new item. Speed/pitch are player parameters and
+     * survive the swap, so podcast speed is preserved as-is.
+     * Returns the position swapped at, or -1 when [song] is no longer
+     * current.
+     */
+    private fun swapCurrentItem(
+        player: MediaController,
+        song: Song,
+        item: MediaItem,
+    ): Long {
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until player.mediaItemCount ||
+            player.getMediaItemAt(index).mediaId != song.id
+        ) {
+            return -1L
+        }
+        val plan = VideoQualityPolicy.modeSwitchPlan(
+            currentPositionMs = player.currentPosition,
+            durationMs = player.duration.takeIf { it > 0 } ?: song.durationMs,
+            playWhenReady = player.playWhenReady,
+        )
+        player.replaceMediaItem(index, item)
+        player.seekTo(index, plan.positionMs)
+        if (plan.playWhenReady) player.play() else player.pause()
+        Log.i("EuristicPlayback", "mode switch song=${song.id} " +
+            "at=${plan.positionMs} playing=${plan.playWhenReady}")
+        return plan.positionMs
     }
 
     /** Run [action] now if connected, otherwise queue it until connected. */
@@ -1701,13 +1796,6 @@ class PlayerController(
         }
 
     /**
-     * Toggle video for the current song. Video is off by default and never
-     * auto-enables on a metered network; an explicit user toggle always wins.
-     * Only a progressive (muxed) stream can replace the audio item in place;
-     * adaptive-only video stays available-but-disabled rather than breaking
-     * audio (no DASH module is bundled).
-     */
-    /**
      * Sleep timer lives in the playback service (fade-out + pause survive
      * the UI process); the UI only sends the custom command. State is set
      * optimistically and confirmed by the service session extras.
@@ -1739,19 +1827,16 @@ class PlayerController(
 
     fun setVideoEnabled(enabled: Boolean, userInitiated: Boolean = true) {
         if (!enabled) {
+            // Invalidate any in-flight video resolve first: switching
+            // back to audio while video is still resolving must win.
+            videoApplyGeneration++
             _state.value = _state.value.copy(isVideoEnabled = false, videoNotice = null)
             val song = _state.value.current ?: return
             withPlayer { player ->
-                val index = player.currentMediaItemIndex
-                if (index in 0 until player.mediaItemCount &&
-                    player.getMediaItemAt(index).mediaId == song.id
-                ) {
-                    val position = player.currentPosition
-                    val wasPlaying = player.isPlaying
-                    player.replaceMediaItem(index, SongMediaItem.fromSong(song))
-                    player.seekTo(index, position)
-                    if (wasPlaying) player.play()
-                }
+                // Same position, same play state (playWhenReady, so a
+                // switch made while video was buffering keeps playing
+                // instead of landing paused), same speed.
+                swapCurrentItem(player, song, SongMediaItem.fromSong(song))
             }
             return
         }
@@ -1766,10 +1851,23 @@ class PlayerController(
         applyVideoForCurrent(song, userInitiated)
     }
 
-    private fun applyVideoForCurrent(song: Song, userInitiated: Boolean) {
+    /**
+     * Switch the current song/episode to video at the exact position
+     * it has reached when the resolve lands (audio keeps playing
+     * meanwhile, nothing is rewound). With a ranged adaptive ladder
+     * the item is DASH and Media3 ABR owns rendition choice under the
+     * quality ceiling; without one, merging progressive parts (or a
+     * muxed format) at the ceiling is the fallback. Podcast episodes
+     * take this same path, so position, queue, downloads and speed
+     * behave identically.
+     */
+    private fun applyVideoForCurrent(
+        song: Song,
+        userInitiated: Boolean,
+        force: Boolean = false,
+    ) {
         val metered = context.isMeteredNetwork()
-        val heightCap = StreamQuality.videoHeightCap(metered, userInitiated)
-        if (heightCap <= 0) {
+        if (!VideoQualityPolicy.autoStartAllowed(metered, userInitiated)) {
             // Auto-enable (settings / next track) never burns metered
             // data on video; say so plainly instead of failing silently.
             _state.value = _state.value.copy(
@@ -1777,16 +1875,36 @@ class PlayerController(
             )
             return
         }
+        // Already on a video item for this track (repeat, settings
+        // re-emit): nothing to swap, ABR parameters are already live.
+        val currentScheme =
+            controller?.currentMediaItem?.localConfiguration?.uri?.scheme
+        if (!force && _state.value.isVideoEnabled &&
+            (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME ||
+                currentScheme == SongMediaItem.VIDEO_MERGE_SCHEME)
+        ) {
+            return
+        }
+        val quality = latestSettings?.videoQuality ?: _state.value.videoQuality
+        val heightCap = VideoQualityPolicy.maxHeight(quality, metered)
+        lastEffectiveVideoCap = heightCap
+        val generation = ++videoApplyGeneration
         scope.launch {
             val stream = runCatching {
                 withContext(Dispatchers.IO) {
                     val request = streamRequestProvider()
+                    // Resolve the full ladder once; the ceiling is a
+                    // track-selector constraint, not a resolve input,
+                    // so quality/network changes never re-resolve and
+                    // the service manifest hits this same cache entry.
                     innerTube.resolveStream(
                         song.id, request.targetBps, request.capBps, wantVideo = true,
-                        maxVideoHeight = heightCap,
+                        maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
                     )
                 }
             }.getOrNull()
+            // Superseded by audio switch / track change / newer apply.
+            if (generation != videoApplyGeneration) return@launch
             if (_state.value.current?.id != song.id) return@launch
             if (stream == null || !stream.isVideo) {
                 // Honest fallback: audio keeps playing untouched, the
@@ -1800,32 +1918,27 @@ class PlayerController(
                 return@launch
             }
             withPlayer { player ->
-                val index = player.currentMediaItemIndex
-                if (index in 0 until player.mediaItemCount &&
-                    player.getMediaItemAt(index).mediaId == song.id
-                ) {
-                    val position = player.currentPosition.coerceAtLeast(0)
-                    val wasPlaying = player.playWhenReady
-                    // Adaptive video: a video item, and the service
-                    // merges the audio part with the video part. Muxed
-                    // only (no separate video part): play that single
-                    // format directly instead of merging it with itself.
-                    player.replaceMediaItem(
-                        index,
-                        if (stream.videoUrl.isNotBlank()) {
-                            SongMediaItem.fromSong(song, videoHeightCap = heightCap)
-                        } else {
-                            SongMediaItem.fromSong(song, streamUrl = stream.url)
-                        },
-                    )
-                    player.seekTo(index, position)
-                    if (wasPlaying) player.play()
+                val item = when {
+                    stream.hasAdaptiveLadder ->
+                        SongMediaItem.fromSong(song, videoHeightCap = heightCap)
+                    stream.videoUrl.isNotBlank() ->
+                        SongMediaItem.fromSong(song, mergeVideoHeightCap = heightCap)
+                    else -> SongMediaItem.fromSong(song, streamUrl = stream.url)
+                }
+                if (swapCurrentItem(player, song, item) >= 0L) {
+                    val initial = stream.videoRenditions
+                        .lastOrNull { it.height <= heightCap }
+                        ?: stream.videoRenditions.firstOrNull()
                     _state.value = _state.value.copy(
                         isVideoEnabled = true,
                         isVideoAvailable = true,
-                        videoWidth = stream.width,
-                        videoHeight = stream.height,
-                        videoNotice = if (metered) "video_metered_lowres" else null,
+                        videoWidth = initial?.width ?: stream.width,
+                        videoHeight = initial?.height ?: stream.height,
+                        videoNotice = if (metered && quality.isAuto) {
+                            "video_metered_lowres"
+                        } else {
+                            null
+                        },
                         error = null,
                         streamQualityLabel = stream.qualityLabel,
                         streamQualityCode = stream.qualityCode,

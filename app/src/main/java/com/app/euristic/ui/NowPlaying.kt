@@ -153,6 +153,7 @@ import androidx.media3.common.Player
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.Song
+import com.app.euristic.data.VideoQuality
 import com.app.euristic.data.formatDuration
 import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.lyrics.LyricsFixture
@@ -213,6 +214,7 @@ private data class NpChromeState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val isVideoEnabled: Boolean = false,
+    val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
 )
 
 @Composable
@@ -251,6 +253,7 @@ fun NowPlayingScreen(
                 shuffle = player.shuffle,
                 repeatMode = player.repeatMode,
                 isVideoEnabled = player.isVideoEnabled,
+                videoQuality = player.videoQuality,
             )
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = NpChromeState())
@@ -865,6 +868,7 @@ fun NowPlayingScreen(
                 )
             }
             } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.clip(Capsule())
                     .background(Color.White.copy(alpha = 0.14f))
@@ -894,7 +898,92 @@ fun NowPlayingScreen(
                         vm.player.setVideoEnabled(true)
                     }
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            // Video quality chip: same persisted choice as Settings.
+            // Picking while video plays re-constrains ABR live in the
+            // service — no restart, position/speed untouched. The
+            // label shows the rendition actually playing under
+            // OTOMATIS so the adaptation is visible, not claimed.
+            var qualityMenuOpen by remember(song.id) { mutableStateOf(false) }
+            val quality = state.videoQuality
+            val qualityLabel = if (quality.isAuto) {
+                stringResource(R.string.pb_quality_auto)
+            } else {
+                quality.label
+            }
+            val actualLabel = if (videoMode && state.videoHeight > 0 &&
+                (quality.isAuto || state.videoHeight != quality.height)
+            ) {
+                " \u2022 ${state.videoHeight}p"
+            } else {
+                ""
+            }
+            Box {
+                Row(
+                    Modifier.clip(Capsule())
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .glassTap { qualityMenuOpen = true }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("np_video_quality_chip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        qualityLabel + actualLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White, maxLines = 1,
+                    )
                 }
+                DropdownMenu(
+                    expanded = qualityMenuOpen,
+                    onDismissRequest = { qualityMenuOpen = false },
+                    modifier = Modifier.testTag("np_video_quality_menu"),
+                ) {
+                    VideoQuality.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        if (option.isAuto) {
+                                            stringResource(R.string.pb_quality_auto)
+                                        } else {
+                                            option.label
+                                        },
+                                    )
+                                    if (option.isAuto) {
+                                        Text(
+                                            stringResource(
+                                                R.string.video_quality_auto_body,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (option == quality) {
+                                        Icons.Rounded.CheckCircle
+                                    } else {
+                                        Icons.Rounded.RadioButtonUnchecked
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                qualityMenuOpen = false
+                                vm.updateSettings { it.copy(videoQuality = option) }
+                            },
+                            modifier = Modifier.testTag(
+                                "np_video_quality_$option",
+                            ),
+                        )
+                    }
+                }
+            }
+            }
             }
             Spacer(Modifier.height(12.dp))
         }

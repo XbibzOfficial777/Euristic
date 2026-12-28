@@ -376,7 +376,11 @@
     <string name="error_episode_no_format">YouTube Music tidak menawarkan format audio yang bisa diputar untuk episode ini.</string>
     <string name="np_video_unavailable_song">Video tidak tersedia untuk lagu ini. Audio tetap diputar.</string>
     <string name="np_video_metered_disabled">Video tidak diputar otomatis di jaringan hemat data. Ketuk Video untuk memutar 360p.</string>
-    <string name="np_video_metered_lowres">Jaringan hemat data: video diputar 360p.</string>
+    <string name="np_video_metered_lowres">Jaringan metered: kualitas otomatis dibatasi maks 360p.</string>
+    <string name="settings_video_quality">Kualitas video</string>
+    <string name="settings_video_quality_body">Otomatis menyesuaikan jaringan; pilihan tetap tidak berubah</string>
+    <string name="np_video_quality">Kualitas video %1$s</string>
+    <string name="video_quality_auto_body">Menyesuaikan kecepatan jaringan, maks 720p di Wi-Fi dan 360p di data metered</string>
     <string name="np_video_fullscreen">Layar penuh</string>
     <string name="np_video_exit_fullscreen">Keluar layar penuh</string>
     <string name="np_speed">Kecepatan putar %1$s</string>

@@ -377,7 +377,11 @@
     <string name="error_episode_no_format">YouTube Music did not offer a playable audio format for this episode.</string>
     <string name="np_video_unavailable_song">Video is not available for this song. Audio keeps playing.</string>
     <string name="np_video_metered_disabled">Video does not auto-play on metered networks. Tap Video to play 360p.</string>
-    <string name="np_video_metered_lowres">Metered network: video is playing at 360p.</string>
+    <string name="np_video_metered_lowres">Metered network: automatic quality is capped at 360p.</string>
+    <string name="settings_video_quality">Video quality</string>
+    <string name="settings_video_quality_body">Automatic adapts to your network; a fixed height stays put</string>
+    <string name="np_video_quality">Video quality %1$s</string>
+    <string name="video_quality_auto_body">Adapts to network speed, max 720p on Wi-Fi and 360p on metered data</string>
     <string name="np_video_fullscreen">Fullscreen</string>
     <string name="np_video_exit_fullscreen">Exit fullscreen</string>
     <string name="np_speed">Playback speed %1$s</string>

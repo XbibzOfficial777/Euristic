@@ -1,0 +1,104 @@
+package com.app.euristic.playback
+
+import com.app.euristic.data.InnerTube
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Generated DASH manifest + segment cache identity. */
+class VideoManifestTest {
+
+    private fun rendition(
+        itag: Int,
+        height: Int,
+        mime: String = "video/mp4",
+        codecs: String = "avc1.64001f",
+    ) = InnerTube.AdaptiveRendition(
+        itag = itag,
+        url = "https://rr1.googlevideo.com/videoplayback?id=abc&itag=$itag&sig=x%3D",
+        mimeType = mime,
+        codecs = codecs,
+        width = height * 16 / 9,
+        height = height,
+        bitrate = height * 1000,
+        fps = 30,
+        sampleRateHz = if (height == 0) 48_000 else 0,
+        initStart = 0,
+        initEnd = 740,
+        indexStart = 741,
+        indexEnd = 2000,
+        contentLength = 10_000_000,
+    )
+
+    private fun stream(
+        ladder: List<InnerTube.AdaptiveRendition>,
+        audio: InnerTube.AdaptiveRendition? = rendition(
+            251, 0, mime = "audio/webm", codecs = "opus",
+        ),
+    ) = InnerTube.StreamInfo(
+        url = "https://example.invalid/audio",
+        mimeType = "audio/webm",
+        bitrate = 136_000,
+        durationMs = 214_000,
+        isVideo = true,
+        isVideoAvailable = true,
+        videoRenditions = ladder,
+        audioRendition = audio,
+    )
+
+    @Test
+    fun `manifest carries whole ladder and audio with segment ranges`() {
+        val mpd = VideoManifest.build(
+            stream(listOf(rendition(136, 720), rendition(134, 360), rendition(160, 144))),
+        )
+        assertNotNull(mpd)
+        mpd!!
+        assertTrue(mpd.contains("mediaPresentationDuration=\"PT214.0S\""))
+        // Ascending height order regardless of input order.
+        assertTrue(mpd.indexOf("height=\"144\"") < mpd.indexOf("height=\"360\""))
+        assertTrue(mpd.indexOf("height=\"360\"") < mpd.indexOf("height=\"720\""))
+        assertTrue(mpd.contains("<AdaptationSet id=\"2\" contentType=\"audio\""))
+        assertTrue(mpd.contains("codecs=\"opus\""))
+        assertTrue(mpd.contains("indexRange=\"741-2000\""))
+        assertTrue(mpd.contains("<Initialization range=\"0-740\"/>"))
+        // URLs are XML-escaped.
+        assertTrue(mpd.contains("id=abc&amp;itag=136"))
+        assertTrue(!mpd.contains("id=abc&itag"))
+    }
+
+    @Test
+    fun `manifest is null without ladder audio ranges or duration`() {
+        assertNull(VideoManifest.build(stream(emptyList())))
+        assertNull(
+            VideoManifest.build(
+                stream(listOf(rendition(134, 360)), audio = null),
+            ),
+        )
+        val unranged = rendition(134, 360).copy(initStart = -1, indexEnd = -1)
+        assertNull(VideoManifest.build(stream(listOf(unranged))))
+        assertNull(
+            VideoManifest.build(
+                stream(listOf(rendition(134, 360))).copy(durationMs = 0),
+            ),
+        )
+    }
+
+    @Test
+    fun `googlevideo cache key is stable per video and itag`() {
+        assertEquals(
+            "euristic:yt:abc123:136",
+            VideoManifest.googleVideoCacheKey(
+                "https://rr2---sn.googlevideo.com/videoplayback" +
+                    "?expire=1&id=abc123&itag=136&sig=zzz",
+            ),
+        )
+        assertNull(VideoManifest.googleVideoCacheKey("https://example.invalid/x?id=a&itag=1"))
+        assertNull(
+            VideoManifest.googleVideoCacheKey(
+                "https://rr1.googlevideo.com/videoplayback?expire=1",
+            ),
+        )
+    }
+}

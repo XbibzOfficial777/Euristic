@@ -177,6 +177,8 @@ data class EuristicSettings(
     val streakAnimation: Boolean = true,
     val dynamicIsland: Boolean = true,
     val videoEnabled: Boolean = false,
+    /** Video quality (Settings + Now Playing card); OTOMATIS = ABR. */
+    val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
     val shareVolume: Boolean = false,
     // --- Pengaturan Pemutaran (referensi video 2026-12-28) ---
     val qualityPreset: QualityPreset = QualityPreset.JERNIH,
@@ -302,6 +304,7 @@ class SettingsStore(private val context: Context) {
         val streakAnimation = booleanPreferencesKey("streak_animation")
         val dynamicIsland = booleanPreferencesKey("dynamic_island")
         val videoEnabled = booleanPreferencesKey("video_enabled")
+        val videoQuality = stringPreferencesKey("video_quality")
         val shareVolume = booleanPreferencesKey("share_volume")
         val uiParityV11 = booleanPreferencesKey("ui_parity_v11")
         val qualityPreset = stringPreferencesKey("quality_preset")
@@ -390,6 +393,7 @@ class SettingsStore(private val context: Context) {
         streakAnimation = this[Keys.streakAnimation] ?: true,
         dynamicIsland = this[Keys.dynamicIsland] ?: true,
         videoEnabled = this[Keys.videoEnabled] ?: false,
+        videoQuality = enumOr(this[Keys.videoQuality], VideoQuality.OTOMATIS),
         shareVolume = this[Keys.shareVolume] ?: false,
         qualityPreset = enumOr(this[Keys.qualityPreset], QualityPreset.JERNIH),
         wifiQuality = enumOr(this[Keys.wifiQuality], NetworkQuality.TINGGI),
@@ -492,6 +496,7 @@ class SettingsStore(private val context: Context) {
                 p[Keys.streakAnimation] = next.streakAnimation
                 p[Keys.dynamicIsland] = next.dynamicIsland
                 p[Keys.videoEnabled] = next.videoEnabled
+                p[Keys.videoQuality] = next.videoQuality.name
                 p[Keys.shareVolume] = next.shareVolume
                 p[Keys.qualityPreset] = next.qualityPreset.name
                 p[Keys.wifiQuality] = next.wifiQuality.name

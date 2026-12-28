@@ -75,6 +75,7 @@ import com.app.euristic.data.NetworkQuality
 import com.app.euristic.data.OtherAppAudio
 import com.app.euristic.data.PlaybackPrecision
 import com.app.euristic.data.QualityPreset
+import com.app.euristic.data.VideoQuality
 import com.app.euristic.data.QueueEndAction
 import com.app.euristic.data.QueuedSongAction
 import com.app.euristic.data.ShuffleOrderMode
@@ -1318,6 +1319,19 @@ fun SettingsScreen(
                     stringResource(R.string.settings_video_body),
                     checked = settings.videoEnabled, testTag = "switch_video",
                 ) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
+                // Same persisted choice as the Now Playing card chip.
+                // OTOMATIS (default) is real ABR: rendition follows
+                // bandwidth/buffer, capped on metered networks.
+                val videoAutoLabel = stringResource(R.string.pb_quality_auto)
+                ChoiceRow(
+                    title = stringResource(R.string.settings_video_quality),
+                    options = VideoQuality.entries.map { it to null },
+                    selected = settings.videoQuality,
+                    testTag = "settings_video_quality",
+                    labelFor = { quality ->
+                        if (quality.isAuto) videoAutoLabel else quality.label
+                    },
+                ) { value -> vm.updateSettings { it.copy(videoQuality = value) } }
             }
         }
 

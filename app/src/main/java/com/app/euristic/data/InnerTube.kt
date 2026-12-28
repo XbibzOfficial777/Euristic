@@ -596,6 +596,33 @@ class InnerTube(
 
     // ------------------------------------------------------------------ streams
 
+    /**
+     * One adaptive format with the byte ranges a DASH SegmentBase
+     * manifest needs (init + sidx index). Only formats carrying both
+     * ranges become renditions; without them ABR seeking cannot map
+     * time to bytes and the progressive merging fallback is used.
+     */
+    data class AdaptiveRendition(
+        val itag: Int,
+        val url: String,
+        val mimeType: String,
+        val codecs: String,
+        val width: Int = 0,
+        val height: Int = 0,
+        val bitrate: Int = 0,
+        val fps: Int = 0,
+        val sampleRateHz: Int = 0,
+        val initStart: Long = -1L,
+        val initEnd: Long = -1L,
+        val indexStart: Long = -1L,
+        val indexEnd: Long = -1L,
+        val contentLength: Long = 0L,
+    ) {
+        val hasRanges: Boolean
+            get() = initStart >= 0 && initEnd >= initStart &&
+                indexStart >= 0 && indexEnd >= indexStart
+    }
+
     data class StreamInfo(
         val url: String,
         val mimeType: String,
@@ -621,7 +648,20 @@ class InnerTube(
          *  [isVideo] and [videoUrl] is set; 0 for muxed/audio-only. */
         val videoItag: Int = 0,
         val videoContentLength: Long = 0L,
+        /**
+         * Full adaptive video ladder (ascending height, one rendition
+         * per height, H.264 when offered) for Media3 ABR via a locally
+         * generated DASH manifest. Empty when the client served no
+         * ranged adaptive video; [videoUrl] merging is the fallback.
+         */
+        val videoRenditions: List<AdaptiveRendition> = emptyList(),
+        /** The chosen audio format as a DASH rendition, when ranged. */
+        val audioRendition: AdaptiveRendition? = null,
     ) {
+        /** True when a real ABR ladder can be built for this stream. */
+        val hasAdaptiveLadder: Boolean
+            get() = isVideo && videoRenditions.isNotEmpty() &&
+                audioRendition?.hasRanges == true
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         // Label from the audio codec, not the container mime: a muxed
         // fallback is video/mp4 but its audio is AAC, and its bitrate
@@ -937,6 +977,56 @@ class InnerTube(
             .sortedBy { it.optInt("height") }
         val muxed = progressive.filter { it.optString("mimeType").startsWith("video/") }
             .sortedBy { it.optInt("height") }
+        fun renditionOf(format: JSONObject): AdaptiveRendition {
+            val mime = format.optString("mimeType")
+            fun range(key: String): Pair<Long, Long> {
+                val obj = format.optJSONObject(key)
+                val start = obj?.optString("start")?.toLongOrNull() ?: -1L
+                val end = obj?.optString("end")?.toLongOrNull() ?: -1L
+                return start to end
+            }
+            val (initStart, initEnd) = range("initRange")
+            val (indexStart, indexEnd) = range("indexRange")
+            return AdaptiveRendition(
+                itag = format.optInt("itag"),
+                url = format.optString("url"),
+                mimeType = mime.substringBefore(';').trim(),
+                codecs = Regex("codecs=\"([^\"]+)\"").find(mime)
+                    ?.groupValues?.get(1)?.substringBefore(',')?.trim().orEmpty(),
+                width = format.optInt("width"),
+                height = format.optInt("height"),
+                bitrate = effectiveBitrate(format),
+                fps = format.optInt("fps"),
+                sampleRateHz = format.optString("audioSampleRate").toIntOrNull() ?: 0,
+                initStart = initStart,
+                initEnd = initEnd,
+                indexStart = indexStart,
+                indexEnd = indexEnd,
+                contentLength = format.optString("contentLength").toLongOrNull() ?: 0L,
+            )
+        }
+
+        /**
+         * ABR ladder: ranged adaptive video up to 1080p, one rendition
+         * per height (highest bitrate wins). H.264 only when offered —
+         * hardware decode on every target phone and no mid-stream codec
+         * switch; VP9/AV1 software decode would burn battery for the
+         * same heights. Quality ceilings are NOT applied here: the
+         * track selector enforces them live, so changing quality or
+         * network never needs a re-resolve.
+         */
+        fun videoLadder(): List<AdaptiveRendition> {
+            val ranged = videoOnly.map(::renditionOf).filter {
+                it.hasRanges && it.height in 1..VideoQualityPolicy.LADDER_MAX_HEIGHT &&
+                    it.url.isNotBlank() && it.bitrate > 0
+            }
+            val h264 = ranged.filter { it.codecs.startsWith("avc1") }
+            val pool = if (h264.isNotEmpty()) h264 else ranged
+            return pool.groupBy { it.height }
+                .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
+                .sortedBy { it.height }
+        }
+
         val videoAvailable = videoOnly.isNotEmpty() || muxed.isNotEmpty() || dash.isNotBlank()
         val heightCap = maxVideoHeight.coerceAtLeast(144)
         // Tallest adaptive video at or under the cap (360p on metered
@@ -983,6 +1073,9 @@ class InnerTube(
                 videoItag = adaptiveVideo.optInt("itag"),
                 videoContentLength = adaptiveVideo.optString("contentLength")
                     .toLongOrNull() ?: 0L,
+                videoRenditions = videoLadder(),
+                audioRendition = renditionOf(chosenAudio)
+                    .takeIf { it.hasRanges && it.url.isNotBlank() },
             )
         }
 

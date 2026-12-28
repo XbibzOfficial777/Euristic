@@ -1,0 +1,103 @@
+package com.app.euristic.data
+
+/**
+ * Video quality choice (Settings + Now Playing card share this one
+ * persisted value). [OTOMATIS] is the default: Media3 adaptive track
+ * selection (ABR) moves between the real renditions as bandwidth and
+ * buffer health change. A fixed height pins the selection to that
+ * rendition when the source offers it (nearest below otherwise, never
+ * a fabricated upscale).
+ */
+enum class VideoQuality(val height: Int) {
+    OTOMATIS(0),
+    P144(144),
+    P240(240),
+    P360(360),
+    P480(480),
+    P720(720),
+    P1080(1080),
+    ;
+
+    val isAuto: Boolean get() = this == OTOMATIS
+
+    /** "720p" for a fixed choice; "" for OTOMATIS (UI localizes it). */
+    val label: String get() = if (isAuto) "" else "${height}p"
+}
+
+/**
+ * Pure video-quality + mode-switch logic. Unit-tested; the service maps
+ * [maxHeight]/[minHeight] onto Media3 TrackSelectionParameters and the
+ * controller maps [ModeSwitchPlan] onto replace+seek.
+ */
+object VideoQualityPolicy {
+    /** OTOMATIS ceiling on an unmetered network (perf/data balance). */
+    const val AUTO_MAX_HEIGHT_WIFI = 720
+
+    /** OTOMATIS ceiling on a metered network: ABR may still go lower
+     *  when the link lags, it just never climbs past this. */
+    const val AUTO_MAX_HEIGHT_METERED = 360
+
+    /** Tallest rendition ever put in the adaptive ladder. */
+    const val LADDER_MAX_HEIGHT = 1080
+
+    /**
+     * Highest rendition ABR may select for [quality]. OTOMATIS is
+     * capped by the network (metered = [AUTO_MAX_HEIGHT_METERED]); an
+     * explicit fixed choice is the user's own call and is respected
+     * even on metered data.
+     */
+    fun maxHeight(quality: VideoQuality, metered: Boolean): Int = when {
+        quality.isAuto && metered -> AUTO_MAX_HEIGHT_METERED
+        quality.isAuto -> AUTO_MAX_HEIGHT_WIFI
+        else -> quality.height
+    }
+
+    /**
+     * Lowest rendition ABR may select. OTOMATIS has no floor (lag or a
+     * draining buffer must be free to drop to 144p); a fixed choice
+     * floors at its own height so the selector prefers exactly that
+     * rendition and only falls below when the source lacks it.
+     */
+    fun minHeight(quality: VideoQuality): Int =
+        if (quality.isAuto) 0 else quality.height
+
+    /**
+     * Whether video may start without an explicit tap (settings
+     * auto-enable / next track). Metered data never auto-starts video,
+     * whatever the quality choice; an explicit tap always may.
+     */
+    fun autoStartAllowed(metered: Boolean, userInitiated: Boolean): Boolean =
+        userInitiated || !metered
+
+    /**
+     * One Audio<->Video (or quality) item swap, planned from the live
+     * player facts. Position is preserved exactly (clamped into the
+     * known duration), and play state follows playWhenReady — not
+     * isPlaying, which is false while buffering and used to leave the
+     * song paused after a switch made during a stall. Speed/pitch are
+     * player-level parameters and survive replaceMediaItem untouched,
+     * so podcast speed needs no restoring here.
+     */
+    data class ModeSwitchPlan(
+        val positionMs: Long,
+        val playWhenReady: Boolean,
+    )
+
+    fun modeSwitchPlan(
+        currentPositionMs: Long,
+        durationMs: Long,
+        playWhenReady: Boolean,
+    ): ModeSwitchPlan {
+        val position = currentPositionMs.coerceAtLeast(0L)
+        val clamped = if (durationMs > 0L) {
+            // Seeking to the exact end would end the track instead of
+            // continuing it in the other mode.
+            position.coerceAtMost((durationMs - END_GUARD_MS).coerceAtLeast(0L))
+        } else {
+            position
+        }
+        return ModeSwitchPlan(clamped, playWhenReady)
+    }
+
+    private const val END_GUARD_MS = 250L
+}

@@ -289,4 +289,59 @@ class PodcastVideoTest {
         assertEquals(360, StreamQuality.videoHeightCap(metered = true, userInitiated = true))
         assertEquals(0, StreamQuality.videoHeightCap(metered = true, userInitiated = false))
     }
+
+    @Test
+    fun `adaptive ladder keeps ranged h264 renditions one per height`() {
+        fun ranged(itag: Int, mime: String, height: Int, bitrate: Int) =
+            """{"itag": $itag, "mimeType": "$mime", "bitrate": $bitrate,
+             "url": "https://example.invalid/v$itag", "width": ${height * 16 / 9},
+             "height": $height, "fps": 30, "contentLength": "9000000",
+             "initRange": {"start": "0", "end": "740"},
+             "indexRange": {"start": "741", "end": "2000"}}"""
+        val adaptive = listOf(
+            """{"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"",
+             "bitrate": 136000, "url": "https://example.invalid/audio251",
+             "contentLength": "3600000", "audioSampleRate": "48000",
+             "initRange": {"start": "0", "end": "200"},
+             "indexRange": {"start": "201", "end": "900"}}""",
+            ranged(160, "video/mp4; codecs=\"avc1.4d400c\"", 144, 100_000),
+            ranged(134, "video/mp4; codecs=\"avc1.4d401e\"", 360, 300_000),
+            // Same height, lower bitrate: deduped away.
+            ranged(243, "video/webm; codecs=\"vp9\"", 360, 250_000),
+            // VP9-only height: dropped while H.264 exists (HW decode).
+            ranged(244, "video/webm; codecs=\"vp9\"", 480, 600_000),
+            ranged(136, "video/mp4; codecs=\"avc1.64001f\"", 720, 1_200_000),
+            ranged(137, "video/mp4; codecs=\"avc1.640028\"", 1080, 2_500_000),
+            // Above the ladder ceiling.
+            ranged(271, "video/mp4; codecs=\"avc1.640033\"", 1440, 6_000_000),
+        ).joinToString(",")
+        val stream = innerTube.pickStream(
+            playerJson(adaptive), 0, 0, wantVideo = true, visionOs,
+            maxVideoHeight = 1080,
+        )
+        assertNotNull(stream)
+        stream!!
+        assertTrue(stream.hasAdaptiveLadder)
+        assertEquals(
+            listOf(144, 360, 720, 1080),
+            stream.videoRenditions.map { it.height },
+        )
+        assertEquals(134, stream.videoRenditions[1].itag)
+        assertEquals(251, stream.audioRendition?.itag)
+        assertTrue(stream.audioRendition!!.hasRanges)
+    }
+
+    @Test
+    fun `unranged formats give no ladder but merging fallback remains`() {
+        val stream = innerTube.pickStream(
+            playerJson(adaptiveAv), 0, 0, wantVideo = true, visionOs,
+            maxVideoHeight = 720,
+        )
+        assertNotNull(stream)
+        stream!!
+        assertTrue(stream.isVideo)
+        assertFalse(stream.hasAdaptiveLadder)
+        assertTrue(stream.videoRenditions.isEmpty())
+        assertEquals("https://example.invalid/video720", stream.videoUrl)
+    }
 }

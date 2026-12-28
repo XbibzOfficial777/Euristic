@@ -63,6 +63,7 @@ object SettingsBackup {
         .put("streakAnimation", s.streakAnimation)
         .put("dynamicIsland", s.dynamicIsland)
         .put("videoEnabled", s.videoEnabled)
+        .put("videoQuality", s.videoQuality.name)
         .put("shareVolume", s.shareVolume)
         .put("qualityPreset", s.qualityPreset.name)
         .put("wifiQuality", s.wifiQuality.name)
@@ -175,6 +176,7 @@ object SettingsBackup {
             streakAnimation = bool("streakAnimation", base.streakAnimation),
             dynamicIsland = bool("dynamicIsland", base.dynamicIsland),
             videoEnabled = bool("videoEnabled", base.videoEnabled),
+            videoQuality = enumOr(str("videoQuality", ""), base.videoQuality),
             shareVolume = bool("shareVolume", base.shareVolume),
             qualityPreset = enumOr(str("qualityPreset", ""), base.qualityPreset),
             wifiQuality = enumOr(str("wifiQuality", ""), base.wifiQuality),
