@@ -1718,15 +1718,27 @@ private fun NavSearchIcon(tint: Color) {
 
 /**
  * The one global toggle for the whole app (streak sheet reference):
- * bright-green track when ON / gray when OFF, and a translucent glass
- * CAPSULE thumb (42x34, clearly wider than tall) protruding 3dp past the
- * track ends and 2dp above/below it. The thumb glass stays low-alpha so
- * the track colour reads through it; the capsule is defined by its bright
- * refraction rim, specular highlight and shadow, never by a near-opaque
- * white fill (that read as a giant pale-green circle on device).
+ * bright-green track when ON / gray when OFF, and a clear glass CAPSULE
+ * thumb (40x38) protruding 4dp past the track end it rests on and 3dp
+ * above/below the 58x32 track, so a solid band of green track stays
+ * exposed beside the thumb. The thumb is frosted-clear glass: a pale
+ * white fill (alpha ~0.4-0.6) lets the green track read through it as a
+ * tint, but never saturates it -- the previous 46x38 thumb at alpha
+ * ~0.14-0.38 covered most of the track and read on device as a solid
+ * green-filled capsule. Bright refraction rim, specular highlight and
+ * shadow define the capsule edge.
  * Tap or drag, spring settle ~300ms with squash, haptic on change,
- * 66x48dp touch target, TalkBack Role.Switch + toggleable state + click.
+ * 70x52dp touch target, TalkBack Role.Switch + toggleable state + click.
  */
+// Switch geometry (dp), shared by the composable and its unit test.
+internal const val SWITCH_CONTAINER_W = 70f
+internal const val SWITCH_TRACK_W = 58f
+internal const val SWITCH_TRACK_H = 32f
+internal const val SWITCH_THUMB_W = 40f
+internal const val SWITCH_THUMB_H = 38f
+internal const val SWITCH_THUMB_X_OFF = 2f
+internal const val SWITCH_THUMB_TRAVEL = 26f
+
 @Composable
 fun LiquidGlassSwitch(
     checked: Boolean,
@@ -1765,7 +1777,7 @@ fun LiquidGlassSwitch(
     val squash = (pressSquash + dragSquash).coerceIn(-0.16f, 0.16f)
     Box(
         modifier = modifier
-            .size(width = 70.dp, height = 52.dp)
+            .size(width = SWITCH_CONTAINER_W.dp, height = 52.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics {
                 role = Role.Switch
@@ -1797,7 +1809,7 @@ fun LiquidGlassSwitch(
             }
             .pointerInput(enabled, rtl) {
                 if (!enabled) return@pointerInput
-                val travelPx = 20.dp.toPx()
+                val travelPx = SWITCH_THUMB_TRAVEL.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { dragging = true; pressed = true },
                     onHorizontalDrag = { change, dragAmount ->
@@ -1828,33 +1840,36 @@ fun LiquidGlassSwitch(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Track 54x30 centred in the 66x48 target.
+        // Track 58x32 centred in the 70x52 target.
         Box(
             Modifier
                 .align(Alignment.Center)
-                .width(56.dp)
-                .height(32.dp)
+                .width(SWITCH_TRACK_W.dp)
+                .height(SWITCH_TRACK_H.dp)
                 .clip(Capsule())
                 .background(trackColor)
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.12f),
                             Color.Transparent,
                             Color.Black.copy(alpha = 0.16f),
                         ),
                     ),
                 ),
         )
-        // Glass capsule thumb 42x34: protrudes past the track on every side.
+        // Clear glass capsule thumb 40x38: protrudes past the track end
+        // and above/below it; the exposed green band beside it (22dp
+        // when ON) is what reads as "on", the thumb stays pale glass.
         Box(
             modifier = Modifier
                 .offset {
-                    val x = 2f + fraction.value * 20f
-                    IntOffset(x = (if (rtl) 24f - x else x).dp.roundToPx(), y = 0)
+                    val x = SWITCH_THUMB_X_OFF + fraction.value * SWITCH_THUMB_TRAVEL
+                    val mirrored = SWITCH_CONTAINER_W - SWITCH_THUMB_W - x
+                    IntOffset(x = (if (rtl) mirrored else x).dp.roundToPx(), y = 0)
                 }
                 .align(Alignment.CenterStart)
-                .size(width = 46.dp, height = 38.dp)
+                .size(width = SWITCH_THUMB_W.dp, height = SWITCH_THUMB_H.dp)
                 .graphicsLayer {
                     scaleX = 1f + squash
                     scaleY = 1f - squash * 0.45f
@@ -1864,23 +1879,44 @@ fun LiquidGlassSwitch(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.38f),
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.62f),
+                            Color.White.copy(alpha = 0.40f),
+                            Color.White.copy(alpha = 0.54f),
                         ),
                     ),
                 )
-                .border(1.5.dp, Color.White.copy(alpha = 0.65f), Capsule()),
+                // Refraction: clearer at the capsule ends, frosted in
+                // the middle, so the track tints the edges only.
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.05f),
+                            Color.White.copy(alpha = 0.22f),
+                            Color.White.copy(alpha = 0.05f),
+                        ),
+                    ),
+                )
+                .border(1.2.dp, Color.White.copy(alpha = 0.90f), Capsule()),
             contentAlignment = Alignment.TopCenter,
         ) {
             // Specular highlight along the top of the glass.
             Box(
                 Modifier
-                    .padding(top = 4.dp)
-                    .width(24.dp)
-                    .height(7.dp)
+                    .padding(top = 5.dp)
+                    .width(18.dp)
+                    .height(6.dp)
                     .clip(Capsule())
-                    .background(Color.White.copy(alpha = 0.45f)),
+                    .background(Color.White.copy(alpha = 0.55f)),
+            )
+            // Bottom inner highlight: glass thickness at the lower rim.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp)
+                    .width(20.dp)
+                    .height(4.dp)
+                    .clip(Capsule())
+                    .background(Color.White.copy(alpha = 0.35f)),
             )
         }
     }

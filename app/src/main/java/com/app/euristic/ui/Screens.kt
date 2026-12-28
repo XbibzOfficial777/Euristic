@@ -239,7 +239,9 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
         modifier = Modifier.testTag("streak_sheet"),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,6 +307,7 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
                 StreakStat(streak.musicDays.toString(), stringResource(R.string.streak_music_days))
                 StreakStat(streak.recoveryLeft.toString(), stringResource(R.string.streak_recovery))
             }
+            StreakFlameGallery(streak = streak, animate = settings.streakAnimation)
             Text(
                 stringResource(R.string.streak_info),
                 style = MaterialTheme.typography.bodySmall,

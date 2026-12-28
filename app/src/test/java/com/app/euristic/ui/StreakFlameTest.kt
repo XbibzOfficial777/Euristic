@@ -90,4 +90,72 @@ class StreakFlameTest {
         )
         assertEquals(StreakFlameState.EXTINGUISHED, padam.flameState)
     }
+
+    @Test fun galleryStatusCurrentReachedLocked() {
+        // Lit at 20 days (Fresh Beat), longest also 20: lower levels
+        // reached, Fresh Beat current, Blue Heat and up locked.
+        fun status(level: StreakLevel, current: Int, longest: Int, state: StreakFlameState) =
+            streakGalleryStatus(level, current, longest, state)
+        assertEquals(
+            StreakGalleryStatus.REACHED,
+            status(StreakLevel.COLD, 20, 20, StreakFlameState.LIT),
+        )
+        assertEquals(
+            StreakGalleryStatus.REACHED,
+            status(StreakLevel.WARM_VIBE, 20, 20, StreakFlameState.LIT),
+        )
+        assertEquals(
+            StreakGalleryStatus.CURRENT,
+            status(StreakLevel.FRESH_BEAT, 20, 20, StreakFlameState.LIT),
+        )
+        assertEquals(
+            StreakGalleryStatus.LOCKED,
+            status(StreakLevel.BLUE_HEAT, 20, 20, StreakFlameState.LIT),
+        )
+        assertEquals(
+            StreakGalleryStatus.LOCKED,
+            status(StreakLevel.PRISM_LEGEND, 20, 20, StreakFlameState.LIT),
+        )
+        // At-risk keeps the burning level current.
+        assertEquals(
+            StreakGalleryStatus.CURRENT,
+            status(StreakLevel.BLUE_HEAT, 45, 45, StreakFlameState.AT_RISK),
+        )
+        // Extinguished after a 45-day best: grey is current, levels up
+        // to Blue Heat stay reached/unlocked, Mythic+ locked.
+        assertEquals(
+            StreakGalleryStatus.CURRENT,
+            status(StreakLevel.COLD, 0, 45, StreakFlameState.EXTINGUISHED),
+        )
+        assertEquals(
+            StreakGalleryStatus.REACHED,
+            status(StreakLevel.BLUE_HEAT, 0, 45, StreakFlameState.EXTINGUISHED),
+        )
+        assertEquals(
+            StreakGalleryStatus.LOCKED,
+            status(StreakLevel.MYTHIC_VIBE, 0, 45, StreakFlameState.EXTINGUISHED),
+        )
+        // Never listened: grey current, everything else locked.
+        assertEquals(
+            StreakGalleryStatus.CURRENT,
+            status(StreakLevel.COLD, 0, 0, StreakFlameState.COLD),
+        )
+        assertEquals(
+            StreakGalleryStatus.LOCKED,
+            status(StreakLevel.TORCH, 0, 0, StreakFlameState.COLD),
+        )
+        // Exactly one current flame in every scenario.
+        for ((current, longest, state) in listOf(
+            Triple(0, 0, StreakFlameState.COLD),
+            Triple(3, 3, StreakFlameState.LIT),
+            Triple(120, 120, StreakFlameState.LIT),
+            Triple(0, 75, StreakFlameState.EXTINGUISHED),
+            Triple(10, 60, StreakFlameState.AT_RISK),
+        )) {
+            val currents = StreakLevel.entries.count {
+                status(it, current, longest, state) == StreakGalleryStatus.CURRENT
+            }
+            assertEquals("current=$current state=$state", 1, currents)
+        }
+    }
 }

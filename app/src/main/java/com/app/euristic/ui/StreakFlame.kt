@@ -2,7 +2,9 @@ package com.app.euristic.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,12 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -459,6 +469,9 @@ fun StreakFlame(
         grey -> 0
         size < 36.dp -> minOf(streakFlameParticleCount(level), 6)
         state == StreakFlameState.AT_RISK -> streakFlameParticleCount(level) / 2
+        // Gallery cells (~52dp): several flames share the sheet, so cap
+        // embers harder than the single hero flame.
+        size < 56.dp -> minOf(streakFlameParticleCount(level), 10)
         else -> streakFlameParticleCount(level)
     }
 
@@ -594,6 +607,206 @@ private class FlameBrushes(
 
 /** Frozen pose for reduce-motion / toggle off / grey: mid-morph, embers up. */
 private const val STATIC_TIME_MS = 900L
+
+/** How one gallery flame relates to the user's real streak. */
+internal enum class StreakGalleryStatus { CURRENT, REACHED, LOCKED }
+
+/**
+ * Gallery status per level. "Reached" uses the longest streak ever, so a
+ * level earned before a reset stays unlocked; only the flame burning
+ * right now (or the grey one, when cold/extinguished) is CURRENT, and
+ * levels past the longest streak are LOCKED.
+ */
+internal fun streakGalleryStatus(
+    level: StreakLevel,
+    currentDays: Int,
+    longestDays: Int,
+    state: StreakFlameState,
+): StreakGalleryStatus {
+    val grey = state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED
+    if (level == StreakLevel.COLD) {
+        return if (grey) StreakGalleryStatus.CURRENT else StreakGalleryStatus.REACHED
+    }
+    if (!grey && level == StreakLevel.forStreak(currentDays)) {
+        return StreakGalleryStatus.CURRENT
+    }
+    val best = StreakLevel.forStreak(maxOf(currentDays, longestDays))
+    return if (level.ordinal <= best.ordinal) {
+        StreakGalleryStatus.REACHED
+    } else {
+        StreakGalleryStatus.LOCKED
+    }
+}
+
+internal fun streakFlameRangeRes(level: StreakLevel): Int = when (level) {
+    StreakLevel.COLD -> R.string.streak_flame_range_0
+    StreakLevel.TORCH -> R.string.streak_flame_range_1
+    StreakLevel.WARM_VIBE -> R.string.streak_flame_range_2
+    StreakLevel.FRESH_BEAT -> R.string.streak_flame_range_3
+    StreakLevel.BLUE_HEAT -> R.string.streak_flame_range_4
+    StreakLevel.MYTHIC_VIBE -> R.string.streak_flame_range_5
+    StreakLevel.PRISM_LEGEND -> R.string.streak_flame_range_6
+}
+
+/**
+ * Gallery of every flame type inside the streak sheet (tap the streak
+ * card/flame on Beranda): grey extinguished, Torch 1-7, Warm Vibe 8-14,
+ * Fresh Beat 15-29, Blue Heat 30-59, Mythic 60-99, Prism 100+. The
+ * current flame is ringed in its accent colour with a "current" badge;
+ * not-yet-reached flames are dimmed, static and lock-badged. Reached
+ * flames animate through the shared [StreakFlame] clock contract
+ * (30fps cap, stops off-screen/background, static on reduce-motion).
+ */
+@Composable
+internal fun StreakFlameGallery(streak: StreakStats, animate: Boolean) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.testTag("streak_gallery"),
+    ) {
+        Text(
+            stringResource(R.string.streak_gallery_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        StreakLevel.entries.chunked(2).forEach { rowLevels ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowLevels.forEach { level ->
+                    StreakGalleryCell(
+                        level = level,
+                        streak = streak,
+                        animate = animate,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowLevels.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakGalleryCell(
+    level: StreakLevel,
+    streak: StreakStats,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val state = streak.flameState
+    val status = streakGalleryStatus(level, streak.current, streak.longest, state)
+    val locked = status == StreakGalleryStatus.LOCKED
+    val current = status == StreakGalleryStatus.CURRENT
+    val cellState = when {
+        level == StreakLevel.COLD ->
+            if (state == StreakFlameState.COLD) state else StreakFlameState.EXTINGUISHED
+        current -> state
+        else -> StreakFlameState.LIT
+    }
+    val name = stringResource(
+        if (level == StreakLevel.COLD && state != StreakFlameState.COLD) {
+            R.string.streak_flame_extinguished
+        } else {
+            streakFlameNameRes(level)
+        },
+    )
+    val range = stringResource(streakFlameRangeRes(level))
+    val badge = when {
+        current -> R.string.streak_gallery_current
+        locked -> R.string.streak_gallery_locked
+        level != StreakLevel.COLD -> R.string.streak_gallery_reached
+        else -> null
+    }
+    val badgeText = badge?.let { stringResource(it) }
+    val accent = streakFlameAccent(level, cellState)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = if (current) 2.dp else 1.dp,
+                color = if (current) {
+                    accent
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                },
+                shape = RoundedCornerShape(18.dp),
+            )
+            .graphicsLayer { alpha = if (locked) 0.45f else 1f }
+            .padding(12.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription =
+                    listOfNotNull(name, range, badgeText).joinToString(", ")
+            }
+            .testTag("streak_gallery_${level.name.lowercase()}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box {
+            StreakFlame(
+                days = level.minStreak,
+                state = cellState,
+                // Locked flames stay a still, dimmed pose; reached and
+                // current flames burn (shared 30fps/visibility clock).
+                animate = animate && !locked,
+                size = 52.dp,
+            )
+            if (locked) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            minLines = 2,
+        )
+        Text(
+            range,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (badge != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (current) accent.copy(alpha = 0.18f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    if (locked) Icons.Rounded.Lock else Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Spacer(Modifier.height(22.dp))
+        }
+    }
+}
 
 /**
  * Debug-only fixture gallery (euristic://fixture/flame): every level at

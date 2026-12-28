@@ -922,6 +922,10 @@ run_locale() {
     fixture_screen "${tag}_03d_flame_padam" "flame-padam" \
       'streak_sheet|Api padam|streak_level_name' 0 notap
     fixture_screen "${tag}_03d_flame_gallery" "flame" 'flame_fixture' 0 notap
+    # Flame-types gallery inside the streak sheet (current/reached/
+    # locked badges) + the glass toggles below it: scroll the sheet.
+    fixture_screen "${tag}_03d_streak_gallery" "flame-20" \
+      'streak_gallery|Jenis api' 4 notap
     # Rich Beranda (video referensi 4): fully populated fixture feed,
     # screenshot per scroll band so every section is evidenced:
     # tanggal/Acak/streak/Selera, Belum selesai/Milik kamu/Kenalan baru,
