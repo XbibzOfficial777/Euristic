@@ -197,8 +197,14 @@ jobs:
           emulator-boot-timeout: 360
           # -memory/-cores: default AVD RAM starves Pixel Launcher +
           # GMS next to swiftshader AGSL rendering (launcher ANR).
+          # 6144 (runner has 16 GB): at 4096 the API 35 full/tail
+          # emulators died mid-suite three runs in a row
+          # (52291872334, 52298082654, 52301717120 -- device vanished
+          # from adb, empty logcat, no app FATAL) while light and
+          # API 29 (no AGSL) passed; the heavy suites need the RAM
+          # headroom for swiftshader liquid-glass rendering.
           # -no-snapshot: no snapshot save/load churn on fresh AVDs.
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 4 -memory 4096 -partition-size 4096 -camera-back none -camera-front none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 4 -memory 6144 -partition-size 4096 -camera-back none -camera-front none
           script: bash scripts/ci/kvm-test.sh
 
       # Non-PASS checks + phase timings in the job log, so a failure
