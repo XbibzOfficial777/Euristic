@@ -788,7 +788,7 @@ private fun StreakGalleryCell(
         .coerceAtLeast(0)
     val badgeText = when {
         current -> stringResource(R.string.streak_gallery_current)
-        locked -> stringResource(R.string.streak_gallery_days_left, daysLeft)
+        locked -> androidx.compose.ui.res.pluralStringResource(R.plurals.streak_gallery_days_left, daysLeft, daysLeft)
         else -> stringResource(R.string.streak_gallery_reached)
     }
     val accent = streakFlameAccent(level, StreakFlameState.LIT)

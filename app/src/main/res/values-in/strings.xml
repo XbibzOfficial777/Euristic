@@ -227,7 +227,7 @@
     <string name="streak_gallery_current">Api kamu sekarang</string>
     <string name="streak_gallery_locked">Terkunci</string>
     <string name="streak_gallery_reached">Terbuka</string>
-    <string name="streak_gallery_days_left">%1$d hari lagi</string>
+    <plurals name="streak_gallery_days_left"><item quantity="other">%1$d hari lagi</item></plurals>
     <string name="streak_gallery_subtitle">Api berganti warna dan bentuk seiring streak bertambah.</string>
     <string name="streak_flame_range_9">730 hari</string>
     <string name="streak_flame_range_8">365 hari</string>

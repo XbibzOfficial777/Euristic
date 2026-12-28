@@ -227,7 +227,7 @@
     <string name="streak_gallery_current">你现在的火焰</string>
     <string name="streak_gallery_locked">未解锁</string>
     <string name="streak_gallery_reached">已解锁</string>
-    <string name="streak_gallery_days_left">还差%1$d天</string>
+    <plurals name="streak_gallery_days_left"><item quantity="other">还差%1$d天</item></plurals>
     <string name="streak_gallery_subtitle">火焰会随着连续记录增长而改变颜色和形状。</string>
     <string name="streak_flame_range_9">730天</string>
     <string name="streak_flame_range_8">365天</string>
