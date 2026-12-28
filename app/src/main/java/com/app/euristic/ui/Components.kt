@@ -191,14 +191,14 @@ private fun fringeBrush(center: Offset, alpha: Float, tint: Color? = null): Brus
 private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     drawContent()
     val p = press().coerceIn(0f, 1f)
-    val rimWidth = (1.0f + 0.8f * p).dp.toPx()
+    val rimWidth = (0.8f + 0.5f * p).dp.toPx()
     val inset = rimWidth / 2f
     val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
     val radius = rimSize.minDimension / 2f
     drawRoundRect(
         brush = fringeBrush(
             center = Offset(size.width / 2f, size.height / 2f),
-            alpha = 0.04f + 0.24f * p,
+            alpha = 0.03f + 0.15f * p,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
@@ -1264,6 +1264,11 @@ fun LiquidGlassNavbar(
     val lens = remember { Animatable(fixturePosition ?: 0f) }
     val press = remember { Animatable(if (fixturePosition != null) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
+    // Release snap owns the lens until it settles: the pager sync below
+    // must not snapTo() over it (releasing back on the SAME tab left the
+    // pager unmoved, so the sync teleported the lens home instantly
+    // instead of springing -- ref9 snap spring).
+    var snapping by remember { mutableStateOf(false) }
     // Finger down on the bar (before drag slop): lens already grows and
     // the tab under the finger highlights, iOS-style.
     var pressing by remember { mutableStateOf(false) }
@@ -1280,8 +1285,8 @@ fun LiquidGlassNavbar(
     val glass = backdrop != null && glassEffectsSupported
     val tabsBackdrop = rememberLayerBackdrop { drawContent() }
 
-    LaunchedEffect(dragging, reduceMotion, fixturePosition) {
-        if (dragging || fixturePosition != null) return@LaunchedEffect
+    LaunchedEffect(dragging, snapping, reduceMotion, fixturePosition) {
+        if (dragging || snapping || fixturePosition != null) return@LaunchedEffect
         snapshotFlow { currentPager() }.collect { position ->
             lens.snapTo(position)
         }
@@ -1316,10 +1321,10 @@ fun LiquidGlassNavbar(
                         val near = (1f - distance).coerceIn(0f, 1f)
                         // Magnified under the raised lens at rest too,
                         // growing further while pressed/dragged.
-                        val scale = 1f + near * (0.10f + 0.14f * press.value)
+                        val scale = 1f + near * (0.12f + 0.18f * press.value)
                         scaleX = scale
                         scaleY = scale
-                        translationY = -3.dp.toPx() * near * (0.4f + 0.6f * press.value)
+                        translationY = -4.dp.toPx() * near * (0.4f + 0.6f * press.value)
                     }
                 // Bright-glass wash on the tab the lens is passing over
                 // while pressed/dragged (alpha only, no extra blur). The
@@ -1477,7 +1482,17 @@ fun LiquidGlassNavbar(
                                 if (dragStarted) {
                                     dragging = false
                                     if (cancelled) {
-                                        scope.launch { lens.animateTo(currentPager()) }
+                                        scope.launch {
+                                            snapping = true
+                                            try {
+                                                lens.animateTo(
+                                                    currentPager(),
+                                                    spring(0.92f, 260f),
+                                                )
+                                            } finally {
+                                                snapping = false
+                                            }
+                                        }
                                     } else {
                                         val target = dragNearest
                                             .coerceIn(0, tabs.lastIndex)
@@ -1489,13 +1504,15 @@ fun LiquidGlassNavbar(
                                             if (reduceMotion) {
                                                 lens.snapTo(target.toFloat())
                                             } else {
-                                                lens.animateTo(
-                                                    target.toFloat(),
-                                                    spring(
-                                                        Spring.DampingRatioMediumBouncy,
-                                                        Spring.StiffnessMediumLow,
-                                                    ),
-                                                )
+                                                snapping = true
+                                                try {
+                                                    lens.animateTo(
+                                                        target.toFloat(),
+                                                        spring(0.88f, 300f),
+                                                    )
+                                                } finally {
+                                                    snapping = false
+                                                }
                                             }
                                         }
                                     }
@@ -1651,9 +1668,11 @@ fun LiquidGlassNavbar(
             }
         }
         // Separate circular glass search button, diameter = bar height.
+        // ANCHORED (ref9): the circle never translates/scales; only the
+        // magnifier glyph inside follows/distorts with the gesture and
+        // springs back (AnchoredSearchIcon). No liquidStretch here.
         Box(
             modifier = Modifier
-                .liquidStretch()
                 .size(barHeight)
                 .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false)
                 .clip(CircleShape)
@@ -1661,7 +1680,10 @@ fun LiquidGlassNavbar(
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
-            NavSearchIcon(Color.White)
+            AnchoredSearchIcon(
+                tint = Color.White,
+                fixturePose = fixturePosition != null,
+            )
         }
     }
 }
@@ -1726,7 +1748,7 @@ fun LandscapeNavRail(
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
-            NavSearchIcon(Color.White)
+            AnchoredSearchIcon(tint = Color.White, fixturePose = false)
         }
     }
 }
@@ -1796,6 +1818,148 @@ private fun NavIcon(tab: Tab, tint: Color) {
         }
     }
 }
+
+/**
+ * Anchored search glyph (ref9 "referensi button pencari gerak"): the
+ * round button stays exactly in place; only this magnifier moves and
+ * distorts inside it -- pulled toward the finger (rubber-banded,
+ * capped well inside the circle), handle rotating with the drag
+ * direction, lens elongating along the pull and squashing across it --
+ * then springs back to rest on release. Observation-only Initial pass
+ * like [liquidStretch]: never consumes moves, tap stays with the
+ * button's glassTap/clickable, and a big drag released inside consumes
+ * the UP so it cannot fire a wrong search. All state is read in the
+ * icon's graphicsLayer, so gesture frames recompose nothing and add
+ * no blur/layout -- one layer transform on a 27dp canvas (Redmi tier).
+ * [fixturePose] freezes a mid-gesture pose for the KVM navbar fixture
+ * screenshot (button anchored, glyph displaced/distorted).
+ */
+@Composable
+private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(if (fixturePose) 1f else 0f) }
+    val dragX = remember { Animatable(if (fixturePose) 0.55f else 0f) }
+    val dragY = remember { Animatable(if (fixturePose) -0.30f else 0f) }
+    LaunchedEffect(fixturePose) {
+        if (fixturePose) {
+            press.snapTo(1f)
+            dragX.snapTo(0.55f)
+            dragY.snapTo(-0.30f)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(reduceMotion, fixturePose) {
+                if (fixturePose) return@pointerInput
+                val cancelPx = maxOf(viewConfiguration.touchSlop * 3f, 44.dp.toPx())
+                var tracked: PointerId? = null
+                var down = Offset.Zero
+                var maxExcursion = 0f
+                fun springBack() {
+                    scope.launch { press.animateTo(0f, spring(0.55f, 330f)) }
+                    scope.launch { dragX.animateTo(0f, spring(0.48f, 290f)) }
+                    scope.launch { dragY.animateTo(0f, spring(0.48f, 290f)) }
+                }
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = if (tracked != null) {
+                            event.changes.firstOrNull { it.id == tracked }
+                        } else {
+                            event.changes.firstOrNull {
+                                it.pressed && !it.previousPressed
+                            }
+                        }
+                        if (change != null) {
+                            when {
+                                tracked == null && change.pressed -> {
+                                    tracked = change.id
+                                    down = change.position
+                                    maxExcursion = 0f
+                                    if (!reduceMotion) {
+                                        scope.launch { dragX.snapTo(0f) }
+                                        scope.launch { dragY.snapTo(0f) }
+                                        scope.launch {
+                                            press.animateTo(1f, spring(0.58f, 430f))
+                                        }
+                                    }
+                                    haptics.performHapticFeedback(
+                                        HapticFeedbackType.SegmentTick,
+                                    )
+                                }
+                                change.pressed -> {
+                                    val delta = change.position - down
+                                    maxExcursion = maxOf(
+                                        maxExcursion, delta.getDistance(),
+                                    )
+                                    if (!reduceMotion) {
+                                        // Glyph follows the finger inside
+                                        // the anchored circle; the button
+                                        // itself never moves.
+                                        val nx = liquidRubber(
+                                            delta.x, size.width.toFloat(),
+                                        )
+                                        val ny = liquidRubber(
+                                            delta.y, size.height.toFloat(),
+                                        )
+                                        scope.launch { dragX.snapTo(nx) }
+                                        scope.launch { dragY.snapTo(ny) }
+                                    }
+                                }
+                                else -> {
+                                    val margin = 8.dp.toPx()
+                                    val inside = change.position.x in
+                                        -margin..(size.width + margin) &&
+                                        change.position.y in
+                                        -margin..(size.height + margin)
+                                    if (maxExcursion > cancelPx && inside) {
+                                        change.consume()
+                                    }
+                                    tracked = null
+                                    if (!reduceMotion) springBack()
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.graphicsLayer {
+                if (!reduceMotion || fixturePose) {
+                    val dx = dragX.value
+                    val dy = dragY.value
+                    translationX = dx * 8.dp.toPx()
+                    translationY = dy * 8.dp.toPx()
+                    rotationZ = searchIconRotation(dx, dy)
+                    scaleX = searchIconScaleX(press.value, dx, dy)
+                    scaleY = searchIconScaleY(press.value, dx, dy)
+                }
+            },
+        ) {
+            NavSearchIcon(tint)
+        }
+    }
+}
+
+/** Handle rotation following the pull: right/up tilts one way, left/down
+ *  the other, capped so the glyph never spins inside its circle. */
+internal fun searchIconRotation(dragX: Float, dragY: Float): Float =
+    ((dragX - dragY) * 16f).coerceIn(-22f, 22f)
+
+/** Glyph distortion: press grows it slightly, a horizontal pull
+ *  elongates the lens sideways, a vertical pull squashes it. */
+internal fun searchIconScaleX(press: Float, dragX: Float, dragY: Float): Float =
+    (1f + 0.08f * press + abs(dragX) * 0.14f - abs(dragY) * 0.05f)
+        .coerceIn(0.92f, 1.24f)
+
+internal fun searchIconScaleY(press: Float, dragX: Float, dragY: Float): Float =
+    (1f + 0.08f * press + abs(dragY) * 0.12f - abs(dragX) * 0.05f)
+        .coerceIn(0.92f, 1.22f)
 
 @Composable
 private fun NavSearchIcon(tint: Color) {
@@ -2196,6 +2360,10 @@ fun LikeHeartButton(
     burst: Boolean = false,
     testTag: String = "like_button",
     background: Color = Color.Transparent,
+    // Mini-player (ref9): transport buttons stay anchored during the
+    // content slide -- no stretch/translation, only the heart's own
+    // outline->red animation inside the fixed button.
+    anchored: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     IconButton(
@@ -2208,7 +2376,8 @@ fun LikeHeartButton(
                 )
             }
         },
-        modifier = modifier.liquidStretch().clip(CircleShape)
+        modifier = (if (anchored) modifier else modifier.liquidStretch())
+            .clip(CircleShape)
             .background(background).testTag(testTag),
     ) {
         AnimatedLikeHeart(
@@ -2305,7 +2474,7 @@ internal fun miniContentAlpha(
         if (maxXPx > 0f) abs(offset.x) / maxXPx else 0f,
         if (maxUpPx > 0f) abs(offset.y) / maxUpPx else 0f,
     ).coerceIn(0f, 1f)
-    return 1f - travel * 0.45f
+    return 1f - travel * 0.65f
 }
 
 /**
@@ -2445,7 +2614,7 @@ fun MiniPlayer(
                 // Hard visual cap for the CONTENT inside the anchored
                 // capsule: it can slide/crossfade, never leave the
                 // capsule or move the container/buttons.
-                val maxXPx = 56.dp.toPx()
+                val maxXPx = 72.dp.toPx()
                 val maxUpPx = 30.dp.toPx()
                 val maxDownPx = 6.dp.toPx()
                 val openPx = 56.dp.toPx()
@@ -2614,7 +2783,7 @@ fun MiniPlayer(
                     .graphicsLayer {
                         // Layer-phase reads only: drag/enter frames
                         // never recompose the capsule or buttons.
-                        val enterPx = with(contentDensity) { 36.dp.toPx() }
+                        val enterPx = with(contentDensity) { 64.dp.toPx() }
                         translationX = dragOffset.x + miniContentEnterOffsetPx(
                             enterProgress.value,
                             pendingEnterDirection,
@@ -2623,11 +2792,12 @@ fun MiniPlayer(
                         translationY = dragOffset.y
                         alpha = miniContentAlpha(
                             dragOffset,
-                            with(contentDensity) { 56.dp.toPx() },
+                            with(contentDensity) { 72.dp.toPx() },
                             with(contentDensity) { 30.dp.toPx() },
-                        ) * (0.35f + 0.65f * enterProgress.value)
+                        ) * (0.15f + 0.85f * enterProgress.value)
                     }
-                    .liquidStretch()
+                    // No liquidStretch: the slide above is the only
+                    // content transform (ref9); stretch double-moved it.
                     .glassTap { onOpen() }
                     .testTag("mini_player_open"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2650,11 +2820,12 @@ fun MiniPlayer(
                 iconSize = 24.dp,
                 burst = true,
                 testTag = "mini_player_favorite",
+                anchored = true,
             )
             if (resolving) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
-                IconButton(onClick = onToggle, modifier = Modifier.liquidStretch().testTag("mini_player_toggle")) {
+                IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
                     Icon(
                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
@@ -2663,7 +2834,7 @@ fun MiniPlayer(
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.liquidStretch().testTag("mini_player_next")) {
+            IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
                 Icon(
                     Icons.Rounded.SkipNext,
                     contentDescription = stringResource(R.string.next),

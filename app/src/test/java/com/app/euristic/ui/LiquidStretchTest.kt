@@ -50,4 +50,26 @@ class LiquidStretchTest {
         val squashed = liquidScale(0f, 0f, 0.24f, 0.64f, 0.24f)
         assertTrue(squashed < 1f && squashed >= 0.90f)
     }
+
+    // Ref9 anchored search button: button never moves, only the glyph
+    // rotates/distorts inside it and returns to identity at rest.
+    @Test
+    fun `search glyph is identity at rest and distorts with pull`() {
+        assertEquals(0f, searchIconRotation(0f, 0f), 0.0001f)
+        assertEquals(1f, searchIconScaleX(0f, 0f, 0f), 0.0001f)
+        assertEquals(1f, searchIconScaleY(0f, 0f, 0f), 0.0001f)
+        // Pull right: handle tilts, lens elongates sideways, squashes Y.
+        assertTrue(searchIconRotation(0.55f, 0f) > 5f)
+        assertTrue(searchIconScaleX(1f, 0.55f, 0f) > 1.12f)
+        assertTrue(searchIconScaleY(0f, 0.55f, 0f) < 1f)
+        // Pull left mirrors the tilt; extreme pulls stay capped.
+        assertEquals(
+            searchIconRotation(0.55f, 0f),
+            -searchIconRotation(-0.55f, 0f),
+            0.0001f,
+        )
+        assertTrue(searchIconRotation(1f, -1f) <= 22f)
+        assertTrue(searchIconScaleX(1f, 1f, 0f) <= 1.24f)
+        assertTrue(searchIconScaleY(1f, 0f, 1f) <= 1.22f)
+    }
 }

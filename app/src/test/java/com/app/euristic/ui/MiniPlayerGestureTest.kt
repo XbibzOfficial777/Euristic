@@ -198,24 +198,24 @@ class MiniPlayerGestureTest {
         // At rest fully opaque; at either cap faded but still visible.
         assertEquals(1f, miniContentAlpha(Offset.Zero, maxX, maxUp), 0.001f)
         assertEquals(
-            0.55f,
+            0.35f,
             miniContentAlpha(Offset(-maxX, 0f), maxX, maxUp),
             0.001f,
         )
         assertEquals(
-            0.55f,
+            0.35f,
             miniContentAlpha(Offset(0f, -maxUp), maxX, maxUp),
             0.001f,
         )
         // Half travel = half the fade, monotonic in between.
         val half = miniContentAlpha(Offset(maxX / 2f, 0f), maxX, maxUp)
-        assertTrue(half in 0.55f..1f)
-        assertEquals(0.775f, half, 0.001f)
+        assertTrue(half in 0.35f..1f)
+        assertEquals(0.675f, half, 0.001f)
     }
 
     @Test
     fun `incoming content enters from swipe side and settles at zero`() {
-        val distance = 108f // 36dp at density 3
+        val distance = 192f // 64dp at density 3
         // Swipe-left/next: new content starts right, springs to rest.
         assertEquals(distance, miniContentEnterOffsetPx(0f, 1, distance), 0.001f)
         assertEquals(0f, miniContentEnterOffsetPx(1f, 1, distance), 0.001f)

@@ -1010,7 +1010,30 @@ run_locale() {
   else
     record "gfxinfo:navbar-drag:$locale" WARN "no gfxinfo summary (see logs/gfxinfo-${tag}-navbar-drag.txt)"
   fi
-  # Frozen mid-drag lens pose (fringe may show faintly while dragging).
+  # Ref9 anchored search button: drag ON the round button and shoot
+  # MID-gesture (background swipe) -- the circle must stay anchored,
+  # only the magnifier glyph displaced/distorted inside it; release
+  # outside must not open search. Then the frozen fixture pose below
+  # shows the same glyph pose deterministically next to the lens.
+  search_size="$(screen_size)"; sw="${search_size%x*}"; sh="${search_size#*x}"
+  adb shell input swipe \
+    "$(python3 -c "print(int($sw * 0.905))")" "$(python3 -c "print(int($sh * 0.94))")" \
+    "$(python3 -c "print(int($sw * 0.79))")" "$(python3 -c "print(int($sh * 0.905))")" \
+    1600 >/dev/null 2>&1 &
+  search_swipe_pid=$!
+  sleep 0.8
+  shot "${tag}_03a_search_glyph_drag"
+  wait "$search_swipe_pid" 2>/dev/null || true
+  sleep 1
+  shot "${tag}_03a2_search_glyph_settled"
+  search_dump="$(dump_ui "${tag}_03a2_search_glyph_settled")"
+  if grep -q 'search_screen' "$search_dump" 2>/dev/null; then
+    record "search-glyph-drag:$locale" WARN "drag on search button opened search"
+  else
+    record "search-glyph-drag:$locale" PASS "glyph drag frame shot, search not opened"
+  fi
+  # Frozen mid-drag lens pose (fringe may show faintly while dragging;
+  # search glyph frozen displaced inside its anchored circle, ref9).
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
   fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap
