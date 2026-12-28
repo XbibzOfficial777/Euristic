@@ -53,6 +53,10 @@ data class SemVer(val major: Int, val minor: Int, val patch: Int) : Comparable<S
 }
 
 object UpdateLogic {
+    // vX.Y.Z with a prerelease suffix, e.g. v1.2.0-beta.1.
+    private val PRERELEASE_TAG =
+        Regex("""v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})-.+""")
+
     const val RELEASE_PACKAGE: String = "com.app.euristic"
     const val UNIVERSAL_ABI: String = "universal"
     const val SUMS_ASSET_NAME: String = "SHA256SUMS"
@@ -146,8 +150,10 @@ object UpdateLogic {
         if (tag.isEmpty()) return MetadataResult.Err(UpdateError.INVALID_METADATA)
         val version = SemVer.parseTag(tag)
             ?: return MetadataResult.Err(
-                // A suffix like v1.2.0-beta is a prerelease in all but flag.
-                if (tag.contains('-')) UpdateError.PRERELEASE
+                // A suffix like v1.2.0-beta is a prerelease in all but
+                // flag; a non-semver tag that merely contains a dash
+                // ("release-1") is malformed metadata, not a prerelease.
+                if (PRERELEASE_TAG.matches(tag)) UpdateError.PRERELEASE
                 else UpdateError.INVALID_METADATA,
             )
         val assetsJson = root.optJSONArray("assets")
