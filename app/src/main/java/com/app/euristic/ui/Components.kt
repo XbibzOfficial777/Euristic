@@ -1431,7 +1431,7 @@ fun LiquidGlassNavbar(
                                         // queueing between finger and lens at
                                         // 120Hz input; snapTo itself never
                                         // waits for a frame.
-                                        squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
+                                        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { squash.snapTo(squash.value * 0.55f + stretch * 0.45f) }
                                         val nearest = nearestTab(pos, tabs.size)
                                         if (nearest != dragNearest) {
                                             dragNearest = nearest
@@ -1439,7 +1439,7 @@ fun LiquidGlassNavbar(
                                                 HapticFeedbackType.SegmentTick,
                                             )
                                         }
-                                        lens.snapTo(pos)
+                                        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { lens.snapTo(pos) }
                                     }
                                     lastX = change.position.x
                                 }
@@ -2229,12 +2229,11 @@ fun MiniPlayer(
             return
         }
         snapJob = dragScope.launch {
-            animate(
-                from,
+            val anim = Animatable(from, Offset.VectorConverter)
+            anim.animateTo(
                 Offset.Zero,
-                Offset.VectorConverter,
                 spring(dampingRatio = 0.9f, stiffness = 450f),
-            ) { value, _ -> dragOffset = value }
+            ) { dragOffset = value }
         }
     }
     Column(
