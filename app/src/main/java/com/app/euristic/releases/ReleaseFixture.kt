@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import com.app.euristic.R
 import com.app.euristic.data.BrowseEntry
 import com.app.euristic.data.FollowedArtist
@@ -69,7 +70,7 @@ object ReleaseFixture {
     /** Euristic emblem on a solid ground, standing in for cover art. */
     private fun fixtureArtwork(context: Context): Bitmap {
         val size = 720
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.rgb(0x3A, 0x1F, 0x2E))
         val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {

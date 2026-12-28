@@ -1446,9 +1446,9 @@ private fun SavedEntryRow(
     onOpenPlaylist: (Playlist) -> Unit,
     onPlaylistMenu: (Playlist) -> Unit,
     onOpenArtistSong: (Song) -> Unit,
-    onOpenArtistEntry: (BrowseEntry) -> Unit = {},
     onSongMenu: (Song) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenArtistEntry: (BrowseEntry) -> Unit = {},
 ) {
     when (entry) {
         is SavedEntry.PlaylistEntry -> LibraryPlaylistRow(
