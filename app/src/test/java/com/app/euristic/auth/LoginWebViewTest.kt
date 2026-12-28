@@ -67,4 +67,109 @@ class LoginWebViewTest {
             ),
         )
     }
+
+    @Test
+    fun `spotify uses desktop ua and accounts root not web player`() {
+        val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
+            "Chrome/124.0.6367.82 Mobile Safari/537.36"
+        val ua = loginUserAgent(MusicService.SPOTIFY, defaultUa)
+        assertEquals(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/124.0.6367.82 Safari/537.36",
+            ua,
+        )
+        assertFalse(ua.contains("Mobile"))
+        assertFalse(ua.contains("Android"))
+        // Google/Apple keep the mobile Chrome UA.
+        assertTrue(loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa).contains("Mobile"))
+        assertTrue(loginUserAgent(MusicService.APPLE_MUSIC, defaultUa).contains("Mobile"))
+        // Root entry: no continue into the black web-player shell.
+        assertEquals("https://accounts.spotify.com/", MusicService.SPOTIFY.loginUrl)
+        assertFalse(MusicService.SPOTIFY.loginUrl.contains("open.spotify.com"))
+    }
+
+    @Test
+    fun `spotify main frame allows idp and captcha challenge hosts`() {
+        listOf(
+            "accounts.spotify.com", "challenge.spotify.com",
+            "accounts.google.com", "myaccount.google.com",
+            "www.facebook.com", "m.facebook.com", "web.facebook.com",
+            "l.facebook.com", "appleid.apple.com",
+            "client-api.arkoselabs.com", "geo.captcha-delivery.com",
+            "www.google.com", "www.recaptcha.net",
+        ).forEach { host ->
+            assertTrue(
+                host,
+                isAllowedLoginNavigation(MusicService.SPOTIFY, "https", host, true),
+            )
+        }
+        assertFalse(
+            isAllowedLoginNavigation(
+                MusicService.SPOTIFY, "https", "evil.example.com", true,
+            ),
+        )
+    }
+
+    @Test
+    fun `blocked reporting only for https main frame`() {
+        assertTrue(shouldReportBlockedNavigation("https", true, allowed = false))
+        // spotify:// app hand-off and subframes stay silent.
+        assertFalse(shouldReportBlockedNavigation("spotify", true, allowed = false))
+        assertFalse(shouldReportBlockedNavigation("https", false, allowed = false))
+        assertFalse(shouldReportBlockedNavigation("https", true, allowed = true))
+    }
+
+    @Test
+    fun `http bot wall and server errors are reported usable 4xx are not`() {
+        assertTrue(isLoginHttpError(403))
+        assertTrue(isLoginHttpError(429))
+        assertTrue(isLoginHttpError(500))
+        assertTrue(isLoginHttpError(503))
+        assertFalse(isLoginHttpError(200))
+        assertFalse(isLoginHttpError(400))
+        assertFalse(isLoginHttpError(401))
+        assertFalse(isLoginHttpError(404))
+    }
+
+    @Test
+    fun `webview error codes map to diagnostic kinds`() {
+        assertEquals(LoginErrorKind.HOST_LOOKUP, loginErrorKindForWebViewCode(-2))
+        assertEquals(LoginErrorKind.TIMEOUT, loginErrorKindForWebViewCode(-8))
+        assertEquals(LoginErrorKind.SSL, loginErrorKindForWebViewCode(-11))
+        assertEquals(LoginErrorKind.NETWORK, loginErrorKindForWebViewCode(-6))
+        assertEquals(LoginErrorKind.NETWORK, loginErrorKindForWebViewCode(-7))
+        assertEquals(LoginErrorKind.UNKNOWN, loginErrorKindForWebViewCode(-1))
+    }
+
+    @Test
+    fun `blank probe parse threshold and reload then fail`() {
+        assertEquals(123, parseLoginProbeScore("123"))
+        assertEquals(0, parseLoginProbeScore("0"))
+        assertEquals(-1, parseLoginProbeScore("null"))
+        assertEquals(-1, parseLoginProbeScore(null))
+        assertTrue(isLoginPageBlank(0))
+        assertTrue(isLoginPageBlank(20))
+        assertFalse(isLoginPageBlank(21))
+        // Probe failure must not count as blank.
+        assertFalse(isLoginPageBlank(-1))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(7, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(8, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(8, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(15, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.FAIL, loginBlankAction(16, alreadyReloaded = true))
+    }
+
+    @Test
+    fun `cookie expiry covers domain cookies like sp_dc`() {
+        val headers = cookieExpiryHeaders("sp_dc", "accounts.spotify.com")
+        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/"))
+        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/; Domain=accounts.spotify.com"))
+        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/; Domain=.spotify.com"))
+        assertEquals(
+            listOf("sp_dc=; Max-Age=0; Path=/"),
+            cookieExpiryHeaders("sp_dc", ""),
+        )
+    }
 }

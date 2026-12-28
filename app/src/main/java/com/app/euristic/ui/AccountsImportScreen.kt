@@ -78,8 +78,15 @@ import com.app.euristic.R
 import com.app.euristic.auth.AccountSessions
 import com.app.euristic.auth.AccountState
 import com.app.euristic.auth.AccountStatus
+import com.app.euristic.auth.LOGIN_BLANK_PROBE_JS
+import com.app.euristic.auth.LoginBlankAction
+import com.app.euristic.auth.LoginErrorKind
+import com.app.euristic.auth.LoginLoadError
 import com.app.euristic.auth.MusicService
 import com.app.euristic.auth.createLoginWebView
+import com.app.euristic.auth.isLoginPageBlank
+import com.app.euristic.auth.loginBlankAction
+import com.app.euristic.auth.parseLoginProbeScore
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
 import com.app.euristic.data.ImportTrack
@@ -200,6 +207,19 @@ internal fun syncErrorMessageRes(code: String): Int = when (code) {
     "apple_no_token" -> R.string.sync_unavailable_apple_token
     "apple_needs_developer_token" -> R.string.sync_unavailable_apple_dev_token
     else -> R.string.sync_error_generic
+}
+
+/** Login WebView failure kind -> localized diagnostic string (id/en/zh). */
+internal fun loginErrorMessageRes(kind: LoginErrorKind): Int = when (kind) {
+    LoginErrorKind.NETWORK -> R.string.login_error_network
+    LoginErrorKind.HOST_LOOKUP -> R.string.login_error_host
+    LoginErrorKind.TIMEOUT -> R.string.login_error_timeout
+    LoginErrorKind.SSL -> R.string.login_error_ssl
+    LoginErrorKind.HTTP -> R.string.login_error_http
+    LoginErrorKind.BLOCKED -> R.string.login_error_blocked
+    LoginErrorKind.RENDERER_GONE -> R.string.login_error_renderer
+    LoginErrorKind.BLANK_PAGE -> R.string.login_error_blank
+    LoginErrorKind.UNKNOWN -> R.string.login_load_failed
 }
 
 /**
@@ -1275,11 +1295,16 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
  * Full-screen login for every provider, same chrome: title + host, Tutup,
  * a determinate progress bar plus a centered "Memuat…" overlay until the
  * first page actually renders (Apple's form can take ~25s; a silent blank
- * page reads as broken), and an Indonesian error + Coba lagi state on
- * load failure, SSL failure, or a 30s first-load timeout. Popup windows
- * (Spotify captcha / social login) open as a child overlay with its own
- * Tutup instead of hijacking the opener. Session capture also polls after
- * the first page finishes, because Spotify/Apple set their session cookie
+ * page reads as broken), and a visible diagnostic + Coba lagi state on
+ * every failure: network/DNS/timeout, SSL, HTTP bot-wall, blocked host,
+ * renderer death, 30s first-load timeout, and a finished-but-blank page
+ * (probed in-page; auto-reloaded once cache-free, then reported). Retry
+ * always builds a fresh WebView; "Hapus sesi tersimpan & coba lagi" also
+ * expires the profile cookies, for a half-session that redirects past
+ * the form into a blank page on every attempt. Popup windows (Spotify
+ * captcha / social login) open as a child overlay with its own Tutup
+ * instead of hijacking the opener. Session capture also polls after the
+ * first page finishes, because Spotify/Apple set their session cookie
  * inside their SPA without a full navigation to trigger onPageFinished.
  */
 @Composable
@@ -1289,21 +1314,41 @@ private fun LoginDialog(
     onSessionCaptured: () -> Unit,
     capture: () -> Boolean,
 ) {
+    val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
-    var loadFailed by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<LoginLoadError?>(null) }
     var firstPageFinished by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var currentHost by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var childWebView by remember { mutableStateOf<WebView?>(null) }
+    // Bumping this recreates the WebView (fresh renderer + cache-free
+    // first load); retrying on the same view reproduced blank pages
+    // from a dead renderer or poisoned cache/profile state.
+    var webViewGeneration by remember { mutableIntStateOf(0) }
 
-    fun retry() {
-        loadFailed = false
+    fun reportError(error: LoginLoadError) {
+        loading = false
+        loadError = error
+        // Host + code only: never URLs (auth params), never cookies.
+        android.util.Log.w(
+            "EuristicLogin",
+            "service=${service.name} kind=${error.kind} " +
+                "code=${error.code} host=${error.host}",
+        )
+    }
+
+    fun retry(clearSavedSession: Boolean = false) {
+        if (clearSavedSession) {
+            AccountSessions.clearWebViewCookies(context, service)
+        }
+        val _ = runCatching { webView?.clearCache(true) }
+        loadError = null
         loading = true
         firstPageFinished = false
         progress = 0
         childWebView = null
-        webView?.loadUrl(service.loginUrl)
+        webViewGeneration++
     }
 
     // SPA session poll: only after the first real page, so a stale cookie
@@ -1321,12 +1366,74 @@ private fun LoginDialog(
     }
     // First load that neither finishes nor errors (hung connection,
     // provider stall) becomes error + retry instead of blank forever.
-    LaunchedEffect(service, firstPageFinished, loadFailed) {
-        if (firstPageFinished || loadFailed) return@LaunchedEffect
+    LaunchedEffect(service, firstPageFinished, loadError, webViewGeneration) {
+        if (firstPageFinished || loadError != null) return@LaunchedEffect
         delay(30_000)
-        if (!firstPageFinished) {
-            loading = false
-            loadFailed = true
+        if (!firstPageFinished && loadError == null) {
+            reportError(
+                LoginLoadError(
+                    LoginErrorKind.TIMEOUT,
+                    host = runCatching { service.loginUrl.toUri().host.orEmpty() }
+                        .getOrDefault(""),
+                ),
+            )
+        }
+    }
+    // Finished-but-blank detection (Spotify "kosong hitam": onPageFinished
+    // fired, body empty, no error, no timeout ever fired again). Probe
+    // visible text/control counts once a second; a blank episode gets one
+    // cache-free reload, then the visible blank-page diagnostic. Content
+    // resets the episode, so later SPA transitions are watched too. The
+    // probe reads counts only, never form values.
+    LaunchedEffect(service, firstPageFinished, webViewGeneration) {
+        if (!firstPageFinished) return@LaunchedEffect
+        delay(1_500)
+        var emptyProbes = 0
+        var alreadyReloaded = false
+        var probeScore: Int? = null
+        while (true) {
+            val view = webView ?: break
+            if (loadError != null) break
+            if (childWebView != null) {
+                // Captcha/social popup is in front; the opener behind it
+                // must not be reloaded out from under the flow.
+                delay(1_000)
+                continue
+            }
+            probeScore = null
+            val _ = runCatching {
+                view.evaluateJavascript(LOGIN_BLANK_PROBE_JS) { raw ->
+                    probeScore = parseLoginProbeScore(raw)
+                }
+            }
+            delay(1_000)
+            val score = probeScore ?: continue
+            if (!isLoginPageBlank(score)) {
+                emptyProbes = 0
+                alreadyReloaded = false
+                continue
+            }
+            emptyProbes++
+            when (loginBlankAction(emptyProbes, alreadyReloaded)) {
+                LoginBlankAction.WAIT -> Unit
+                LoginBlankAction.RELOAD -> {
+                    alreadyReloaded = true
+                    android.util.Log.w(
+                        "EuristicLogin",
+                        "service=${service.name} blank page, reloading host=$currentHost",
+                    )
+                    val _ = runCatching { view.clearCache(true) }
+                    view.loadUrl(service.loginUrl)
+                    // Give the reload time to paint before counting again.
+                    delay(3_000)
+                }
+                LoginBlankAction.FAIL -> {
+                    reportError(
+                        LoginLoadError(LoginErrorKind.BLANK_PAGE, host = currentHost),
+                    )
+                    break
+                }
+            }
         }
     }
     Dialog(
@@ -1389,28 +1496,50 @@ private fun LoginDialog(
                         Text(stringResource(R.string.close))
                     }
                 }
-                if (loading && !loadFailed) {
+                if (loading && loadError == null) {
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0, 100) / 100f },
                         modifier = Modifier.fillMaxWidth().testTag("login_progress"),
                     )
                 }
-                if (loadFailed) {
+                loadError?.let { error ->
                     Column(
                         Modifier.fillMaxWidth().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            stringResource(R.string.login_load_failed),
+                            stringResource(loginErrorMessageRes(error.kind)),
                             modifier = Modifier.testTag("login_error"),
                         )
-                        OutlinedButton(
-                            onClick = { retry() },
-                            modifier = Modifier.testTag("login_retry"),
-                        ) { Text(stringResource(R.string.retry)) }
+                        if (error.host.isNotBlank() || error.code != 0) {
+                            Text(
+                                stringResource(
+                                    R.string.login_error_detail,
+                                    error.host.ifBlank { service.displayName },
+                                    error.code,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("login_error_detail"),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { retry() },
+                                modifier = Modifier.weight(1f).testTag("login_retry"),
+                            ) { Text(stringResource(R.string.retry)) }
+                            OutlinedButton(
+                                onClick = { retry(clearSavedSession = true) },
+                                modifier = Modifier.weight(1f)
+                                    .testTag("login_clear_session_retry"),
+                            ) {
+                                Text(stringResource(R.string.login_clear_session_retry))
+                            }
+                        }
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
+                    key(webViewGeneration) {
                     AndroidView(
                         factory = { ctx ->
                             createLoginWebView(
@@ -1419,7 +1548,9 @@ private fun LoginDialog(
                                 onPageStarted = { url ->
                                     if (!url.startsWith("about:")) {
                                         loading = true
-                                        loadFailed = false
+                                        // A fresh navigation supersedes the
+                                        // previous diagnostic.
+                                        loadError = null
                                         currentHost = runCatching {
                                             url.toUri().host.orEmpty()
                                         }.getOrDefault("")
@@ -1441,12 +1572,25 @@ private fun LoginDialog(
                                         if (capture()) onSessionCaptured()
                                     }
                                 },
-                                // Render process died: close instead of
-                                // leaving a dead WebView in the dialog.
-                                onRenderProcessGone = onDismiss,
-                                onLoadError = {
-                                    loading = false
-                                    loadFailed = true
+                                // Render process died: show the diagnostic
+                                // + retry (which builds a fresh WebView)
+                                // instead of silently closing the dialog.
+                                onRenderProcessGone = {
+                                    webView = null
+                                    reportError(
+                                        LoginLoadError(
+                                            LoginErrorKind.RENDERER_GONE,
+                                            host = currentHost,
+                                        ),
+                                    )
+                                },
+                                onLoadError = { error -> reportError(error) },
+                                onBlockedNavigation = { host ->
+                                    reportError(
+                                        LoginLoadError(
+                                            LoginErrorKind.BLOCKED, host = host,
+                                        ),
+                                    )
                                 },
                                 onChildWindow = { child -> childWebView = child },
                                 onCloseChildWindow = {
@@ -1467,7 +1611,8 @@ private fun LoginDialog(
                             view.destroy()
                         },
                     )
-                    if (!firstPageFinished && !loadFailed) {
+                    }
+                    if (!firstPageFinished && loadError == null) {
                         Column(
                             Modifier.fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surface)

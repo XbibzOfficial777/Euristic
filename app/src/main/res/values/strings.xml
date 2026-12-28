@@ -1045,6 +1045,16 @@
     <string name="search_history_remove">Remove from history</string>
     <string name="menu_unpin_library">Remove from Library</string>
     <string name="login_load_failed">The login page could not load. Check your connection, then retry.</string>
+    <string name="login_error_network">The connection to the login page was lost. Check your network, then retry.</string>
+    <string name="login_error_host">The login server could not be reached (DNS). Check your network or VPN, then retry.</string>
+    <string name="login_error_timeout">The login page took too long to load. Check your connection, then retry.</string>
+    <string name="login_error_ssl">The login page certificate could not be verified, so loading was stopped for your safety.</string>
+    <string name="login_error_http">The login server refused the page (possibly a bot check). Wait a moment, then retry.</string>
+    <string name="login_error_blocked">The login page tried to open a site that is not allowed here, so it was blocked.</string>
+    <string name="login_error_renderer">The login page crashed and was closed. Retry to open a fresh page.</string>
+    <string name="login_error_blank">The login page loaded but stayed blank. Retry, or clear the saved session and retry.</string>
+    <string name="login_error_detail">Details: %1$s (code %2$d)</string>
+    <string name="login_clear_session_retry">Clear saved session &amp; retry</string>
     <string name="pb_quality">Quality</string>
     <string name="pb_quality_auto">Automatic</string>
     <string name="pb_quality_custom">Custom</string>
