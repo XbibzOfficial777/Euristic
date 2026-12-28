@@ -621,16 +621,20 @@ class PlayerController(
                 player.repeatMode = persisted.repeatMode
                 player.playbackParameters = PlaybackParameters(persisted.speed, persisted.pitch)
                 player.prepare()
-                // "Saat aplikasi dibuka": Lanjutkan antrean resumes the
-                // restored queue; Tunggu (and unknown-yet settings) stays
-                // paused until the choice is known.
-                when (latestSettings?.appOpenAction) {
-                    com.app.euristic.data.AppOpenAction.RESUME_QUEUE -> player.play()
-                    com.app.euristic.data.AppOpenAction.WAIT -> player.pause()
-                    null -> {
-                        player.pause()
-                        restoredAwaitingOpenChoice = true
-                    }
+                // "Saat aplikasi dibuka": never autoplay on start. The
+                // restored queue stays paused until the user presses
+                // play; only an explicitly picked Lanjutkan antrean
+                // (AppOpenPolicy — the default is Tunggu) resumes it.
+                // Unknown-yet settings also stay paused, then the first
+                // settings emission decides via restoredAwaitingOpenChoice.
+                if (com.app.euristic.data.AppOpenPolicy.shouldResumeOnOpen(
+                        latestSettings?.appOpenAction,
+                    )
+                ) {
+                    player.play()
+                } else {
+                    player.pause()
+                    if (latestSettings == null) restoredAwaitingOpenChoice = true
                 }
             }
         }
@@ -692,8 +696,9 @@ class PlayerController(
                     applyEffectiveVolume()
                     if (restoredAwaitingOpenChoice) {
                         restoredAwaitingOpenChoice = false
-                        if (settings.appOpenAction ==
-                            com.app.euristic.data.AppOpenAction.RESUME_QUEUE
+                        if (com.app.euristic.data.AppOpenPolicy.shouldResumeOnOpen(
+                                settings.appOpenAction,
+                            )
                         ) {
                             controller?.let { if (it.mediaItemCount > 0) it.play() }
                         }

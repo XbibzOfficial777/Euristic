@@ -82,6 +82,37 @@ enum class ShuffleOrderMode { SMART, PLAIN }
 enum class QueuedSongAction { MOVE, ADD_AGAIN }
 enum class BetweenSongs { INSTANT, TIGHT, BLEND }
 enum class AppOpenAction { RESUME_QUEUE, WAIT }
+
+/**
+ * "Saat aplikasi dibuka": opening the app must NOT start music by
+ * itself. The restored queue stays paused until the user presses play,
+ * unless the user explicitly picked "Lanjutkan antrean" in Settings.
+ *
+ * One-time migration: the old default was RESUME_QUEUE and every
+ * settings write persisted all keys, so a stored RESUME_QUEUE from
+ * before this fix is indistinguishable from an explicit choice — it
+ * was materialized by any incidental settings change. Until a choice
+ * is recorded under the new explicit-choice flag, the stored value is
+ * therefore ignored and WAIT wins; the first settings write after the
+ * fix records the flag, so a RESUME_QUEUE picked from then on (or
+ * restored from a backup) is honored. A pre-fix explicit RESUME_QUEUE
+ * must be picked once more — the price of guaranteeing no autoplay.
+ */
+object AppOpenPolicy {
+    val DEFAULT: AppOpenAction = AppOpenAction.WAIT
+
+    fun resolve(stored: String?, explicitChoiceRecorded: Boolean): AppOpenAction =
+        if (!explicitChoiceRecorded) {
+            DEFAULT
+        } else {
+            enumOr(stored, DEFAULT)
+        }
+
+    /** Only an explicit RESUME_QUEUE may play on open; unknown = wait. */
+    fun shouldResumeOnOpen(action: AppOpenAction?): Boolean =
+        action == AppOpenAction.RESUME_QUEUE
+}
+
 enum class BluetoothAction { WAIT, PLAY }
 enum class QueueEndAction { SIMILAR, STOP }
 enum class OtherAppAudio { KEEP_PLAYING, PAUSE }
@@ -190,7 +221,7 @@ data class EuristicSettings(
     val playbackPrecision: PlaybackPrecision = PlaybackPrecision.BIT16,
     val loudnessMode: LoudnessMode = LoudnessMode.ORIGINAL,
     val preferUsbDac: Boolean = false,
-    val appOpenAction: AppOpenAction = AppOpenAction.RESUME_QUEUE,
+    val appOpenAction: AppOpenAction = AppOpenPolicy.DEFAULT,
     val bluetoothAction: BluetoothAction = BluetoothAction.WAIT,
     val queueEndAction: QueueEndAction = QueueEndAction.SIMILAR,
     val otherAppAudio: OtherAppAudio = OtherAppAudio.KEEP_PLAYING,
@@ -317,6 +348,10 @@ class SettingsStore(private val context: Context) {
         val loudnessMode = stringPreferencesKey("loudness_mode")
         val preferUsbDac = booleanPreferencesKey("prefer_usb_dac")
         val appOpenAction = stringPreferencesKey("app_open_action")
+        // Set on the first settings write after the no-autoplay fix;
+        // before that a stored app_open_action cannot be trusted as an
+        // explicit choice (see AppOpenPolicy).
+        val appOpenExplicit = booleanPreferencesKey("app_open_explicit_v1")
         val bluetoothAction = stringPreferencesKey("bluetooth_action")
         val queueEndAction = stringPreferencesKey("queue_end_action")
         val otherAppAudio = stringPreferencesKey("other_app_audio")
@@ -408,7 +443,10 @@ class SettingsStore(private val context: Context) {
         playbackPrecision = enumOr(this[Keys.playbackPrecision], PlaybackPrecision.BIT16),
         loudnessMode = enumOr(this[Keys.loudnessMode], LoudnessMode.ORIGINAL),
         preferUsbDac = this[Keys.preferUsbDac] ?: false,
-        appOpenAction = enumOr(this[Keys.appOpenAction], AppOpenAction.RESUME_QUEUE),
+        appOpenAction = AppOpenPolicy.resolve(
+            stored = this[Keys.appOpenAction],
+            explicitChoiceRecorded = this[Keys.appOpenExplicit] == true,
+        ),
         bluetoothAction = enumOr(this[Keys.bluetoothAction], BluetoothAction.WAIT),
         queueEndAction = enumOr(
             this[Keys.queueEndAction],
@@ -508,6 +546,11 @@ class SettingsStore(private val context: Context) {
                 p[Keys.loudnessMode] = next.loudnessMode.name
                 p[Keys.preferUsbDac] = next.preferUsbDac
                 p[Keys.appOpenAction] = next.appOpenAction.name
+                // From now on the stored value is a real choice: reads
+                // before this write resolved to WAIT, so RESUME_QUEUE
+                // here can only come from the Settings picker or a
+                // backup restore (see AppOpenPolicy).
+                p[Keys.appOpenExplicit] = true
                 p[Keys.bluetoothAction] = next.bluetoothAction.name
                 p[Keys.queueEndAction] = next.queueEndAction.name
                 // Keep the legacy autoplay flag in sync with queue-end.
