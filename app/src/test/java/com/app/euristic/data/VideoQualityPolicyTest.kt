@@ -77,4 +77,12 @@ class VideoQualityPolicyTest {
             VideoQualityPolicy.modeSwitchPlan(500_000L, 0L, true).positionMs,
         )
     }
+
+    @Test
+    fun `quality chip only in video mode or while video resolves`() {
+        // Audio mode: no stray "144p" chip beside the Audio pill.
+        assertFalse(VideoQualityPolicy.qualityChipVisible(false, false))
+        assertTrue(VideoQualityPolicy.qualityChipVisible(true, false))
+        assertTrue(VideoQualityPolicy.qualityChipVisible(false, true))
+    }
 }

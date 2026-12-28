@@ -657,11 +657,27 @@ class InnerTube(
         val videoRenditions: List<AdaptiveRendition> = emptyList(),
         /** The chosen audio format as a DASH rendition, when ranged. */
         val audioRendition: AdaptiveRendition? = null,
+        /**
+         * AAC (mp4a) audio rendition for the DASH manifest when the
+         * chosen audio format is Opus/WebM. The video ladder is H.264
+         * MP4 with sidx indexes; an Opus/WebM audio set (Cues index,
+         * different container family) is the fragile half of a mixed
+         * manifest on device decoders, while AAC/MP4 + H.264/MP4 is
+         * the combination every client persona itself plays. Audio
+         * mode and the merging fallback keep the chosen (Opus) format
+         * untouched — this only feeds the generated manifest.
+         */
+        val dashAudioRendition: AdaptiveRendition? = null,
     ) {
+        /** Audio rendition the DASH manifest should carry, if any. */
+        val manifestAudioRendition: AdaptiveRendition?
+            get() = dashAudioRendition?.takeIf { it.hasRanges }
+                ?: audioRendition?.takeIf { it.hasRanges }
+
         /** True when a real ABR ladder can be built for this stream. */
         val hasAdaptiveLadder: Boolean
             get() = isVideo && videoRenditions.isNotEmpty() &&
-                audioRendition?.hasRanges == true
+                manifestAudioRendition != null
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         // Label from the audio codec, not the container mime: a muxed
         // fallback is video/mp4 but its audio is AAC, and its bitrate
@@ -714,6 +730,16 @@ class InnerTube(
         }
         val _ = runCatching { webRemixVersion() }
         val errors = mutableListOf<InnerTubeException>()
+        // A wantVideo resolve that only got audio from one client is
+        // NOT a success: personas differ per egress (one may serve
+        // SABR/cipher-only video while the next serves a plain
+        // adaptive ladder), so keep trying every client and only
+        // fall back to the audio-only answer when none had video.
+        // Accepting the first audio-only answer is why the Video
+        // toggle reported unavailable on device while other clients
+        // had a playable ladder. The fallback is never cached under
+        // the video key, so it cannot poison later attempts.
+        var audioOnlyFallback: StreamInfo? = null
         var rotatedVisitor = false
         var clients = PLAYER_CLIENTS.filter { it.name !in excludedClients }
         while (true) {
@@ -760,6 +786,21 @@ class InnerTube(
                                 contentLength = stream.videoContentLength,
                             ),
                         )
+                    if (wantVideo && !stream.isVideo) {
+                        recordAttempt(
+                            StreamAttempt(
+                                atMs = startedAt, videoId = videoId, client = client.name,
+                                outcome = "video_no_direct_format", playability = status,
+                                itag = stream.itag, mimeType = stream.mimeType,
+                                bitrate = stream.bitrate,
+                                detail = formatSummary(json),
+                            ),
+                        )
+                        if (audioOnlyFallback == null && probe(stream)) {
+                            audioOnlyFallback = stream
+                        }
+                        throw InnerTubeException("video_no_direct_format")
+                    }
                     if (!probe(stream) || !videoProbeOk) {
                         recordAttempt(
                             StreamAttempt(
@@ -806,6 +847,13 @@ class InnerTube(
             // the same visitor only extends the block.
             val botWalled = errors.any { it.code == "stream_login_required" } &&
                 errors.none { it.code == "stream_probe_failed" }
+            if (audioOnlyFallback != null) {
+                // Every client was tried; none served direct video.
+                // Hand back the honest audio-only stream (uncached
+                // under the video key) so the caller can say video
+                // is unavailable without touching audio playback.
+                return audioOnlyFallback
+            }
             if (!rotatedVisitor && botWalled && excludedClients.isEmpty()) {
                 rotatedVisitor = true
                 cachedVisitorData = null
@@ -841,15 +889,23 @@ class InnerTube(
         val adaptive = streaming.optJSONArray("adaptiveFormats")
         var direct = 0
         var cipher = 0
+        var videoDirect = 0
+        var videoCipher = 0
         if (adaptive != null) {
             for (i in 0 until adaptive.length()) {
                 val f = adaptive.optJSONObject(i) ?: continue
-                if (!f.optString("mimeType").startsWith("audio/")) continue
-                if (f.optString("url").isNotBlank()) direct++ else cipher++
+                val mime = f.optString("mimeType")
+                val hasUrl = f.optString("url").isNotBlank()
+                when {
+                    mime.startsWith("audio/") -> if (hasUrl) direct++ else cipher++
+                    mime.startsWith("video/") ->
+                        if (hasUrl) videoDirect++ else videoCipher++
+                }
             }
         }
         val sabr = if (streaming.optString("serverAbrStreamingUrl").isNotBlank()) " sabr=yes" else ""
-        return "audioDirect=$direct audioCipher=$cipher$sabr"
+        return "audioDirect=$direct audioCipher=$cipher " +
+            "videoDirect=$videoDirect videoCipher=$videoCipher$sabr"
     }
 
     /** Song info sheet data: views/description plus best audio format facts. */
@@ -1027,6 +1083,31 @@ class InnerTube(
                 .sortedBy { it.height }
         }
 
+        /**
+         * Best ranged AAC audio format for the DASH manifest (see
+         * [StreamInfo.dashAudioRendition]). Same target/cap policy as
+         * the chosen audio format, restricted to audio/mp4 so the
+         * manifest stays one container family with sidx indexes.
+         * Null when the client served no ranged AAC (manifest then
+         * uses the chosen audio rendition as before).
+         */
+        fun dashAudioRendition(
+            targetBps: Int,
+            capBps: Int,
+        ): AdaptiveRendition? {
+            val aac = audio.filter {
+                it.optString("mimeType").startsWith("audio/mp4")
+            }
+            if (aac.isEmpty()) return null
+            val picked = aac[
+                StreamQuality.pickIndex(
+                    aac.map { effectiveBitrate(it) }, targetBps, capBps,
+                )
+            ]
+            return renditionOf(picked)
+                .takeIf { it.hasRanges && it.url.isNotBlank() }
+        }
+
         val videoAvailable = videoOnly.isNotEmpty() || muxed.isNotEmpty() || dash.isNotBlank()
         val heightCap = maxVideoHeight.coerceAtLeast(144)
         // Tallest adaptive video at or under the cap (360p on metered
@@ -1076,6 +1157,9 @@ class InnerTube(
                 videoRenditions = videoLadder(),
                 audioRendition = renditionOf(chosenAudio)
                     .takeIf { it.hasRanges && it.url.isNotBlank() },
+                dashAudioRendition = dashAudioRendition(
+                    targetBitrateBps, capBitrateBps,
+                ),
             )
         }
 
@@ -1347,6 +1431,7 @@ class InnerTube(
         private val RECORDED_CODES = setOf(
             "stream_login_required", "stream_age_restricted", "stream_unplayable",
             "stream_unavailable", "stream_no_direct_format", "stream_probe_failed",
+            "video_no_direct_format",
         )
         private val TOKENLESS_CLIENTS = setOf("VISIONOS", "IOS_PRODUCER")
 
@@ -1378,7 +1463,9 @@ class InnerTube(
                 videoId, targetBitrateBps, capBitrateBps, wantVideo, maxVideoHeight,
             )
             val hit = streamCache[key] ?: return null
-            if (!hit.isFresh()) {
+            if (!hit.isFresh() || (wantVideo && !hit.isVideo)) {
+                // An audio-only entry under a video key (older build)
+                // must never satisfy a video resolve for its whole TTL.
                 streamCache.remove(key, hit)
                 return null
             }

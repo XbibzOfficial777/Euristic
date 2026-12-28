@@ -313,9 +313,15 @@ class EuristicPlaybackService : MediaLibraryService() {
         val segmentDataSource = ResolvingDataSource.Factory(resolvingDataSource) { dataSpec ->
             val url = dataSpec.uri.toString()
             val cacheKey = VideoManifest.googleVideoCacheKey(url)
-            if (cacheKey == null || dataSpec.key != null) {
+            if (cacheKey == null) {
                 dataSpec
             } else {
+                // Always override: the DASH chunk source may already
+                // carry a key (representation/BaseURL identity), and
+                // keeping it would skip both the stable per-itag
+                // cache identity and the persona user-agent below,
+                // so segments fetched with the app UA under an
+                // expiring-URL key instead of the minted persona.
                 val builder = dataSpec.buildUpon().setKey(cacheKey)
                 if (lastVideoUserAgent.isNotBlank()) {
                     builder.setHttpRequestHeaders(

@@ -101,4 +101,23 @@ class VideoManifestTest {
             ),
         )
     }
+
+    @Test
+    fun `manifest prefers aac dash audio over opus chosen audio`() {
+        val aac = rendition(140, 0, mime = "audio/mp4", codecs = "mp4a.40.2")
+        val mpd = VideoManifest.build(
+            stream(listOf(rendition(136, 720), rendition(160, 144)))
+                .copy(dashAudioRendition = aac),
+        )
+        assertNotNull(mpd)
+        mpd!!
+        assertTrue(mpd.contains("contentType=\"audio\" mimeType=\"audio/mp4\""))
+        assertTrue(mpd.contains("codecs=\"mp4a.40.2\""))
+        assertTrue(!mpd.contains("opus"))
+        // Without an AAC rendition the chosen audio still feeds it.
+        val opusMpd = VideoManifest.build(
+            stream(listOf(rendition(136, 720))),
+        )
+        assertTrue(opusMpd!!.contains("codecs=\"opus\""))
+    }
 }

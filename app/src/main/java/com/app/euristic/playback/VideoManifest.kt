@@ -17,7 +17,7 @@ import com.app.euristic.data.InnerTube
 object VideoManifest {
 
     fun build(stream: InnerTube.StreamInfo): String? {
-        val audio = stream.audioRendition?.takeIf { it.hasRanges } ?: return null
+        val audio = stream.manifestAudioRendition ?: return null
         val ladder = stream.videoRenditions.filter { it.hasRanges && it.height > 0 }
             .sortedBy { it.height }
         if (ladder.isEmpty() || stream.durationMs <= 0L) return null
@@ -54,8 +54,10 @@ object VideoManifest {
         }
         out.append("</AdaptationSet>\n")
 
-        // Audio adaptation set: exactly the format the audio-quality
-        // policy picked, so video mode sounds identical to audio mode.
+        // Audio adaptation set: the AAC rendition when the client
+        // served one (same container family + sidx as the H.264
+        // ladder), otherwise exactly the format the audio-quality
+        // policy picked. See StreamInfo.dashAudioRendition.
         val audioMime = audio.mimeType.ifBlank { "audio/mp4" }
         out.append("<AdaptationSet id=\"2\" contentType=\"audio\" mimeType=\"")
             .append(escape(audioMime)).append("\" segmentAlignment=\"true\"")

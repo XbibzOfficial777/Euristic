@@ -70,6 +70,15 @@ object VideoQualityPolicy {
         userInitiated || !metered
 
     /**
+     * The quality chip belongs to Video mode only: in Audio mode it
+     * read as a stray "144p" badge next to the Audio pill (user
+     * verdict). Visible while video plays or is still resolving
+     * after the tap, so the choice can be changed mid-switch.
+     */
+    fun qualityChipVisible(videoMode: Boolean, videoPending: Boolean): Boolean =
+        videoMode || videoPending
+
+    /**
      * One Audio<->Video (or quality) item swap, planned from the live
      * player facts. Position is preserved exactly (clamped into the
      * known duration), and play state follows playWhenReady — not

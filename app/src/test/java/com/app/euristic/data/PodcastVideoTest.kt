@@ -344,4 +344,35 @@ class PodcastVideoTest {
         assertTrue(stream.videoRenditions.isEmpty())
         assertEquals("https://example.invalid/video720", stream.videoUrl)
     }
+
+    @Test
+    fun `dash manifest audio is ranged aac while chosen audio stays opus`() {
+        fun ranged(itag: Int, mime: String, height: Int, bitrate: Int) =
+            """{"itag": $itag, "mimeType": "${mime.replace("\"", "\\\"")}", "bitrate": $bitrate,
+             "url": "https://example.invalid/f$itag", "width": ${height * 16 / 9},
+             "height": $height, "fps": 30, "contentLength": "9000000",
+             "audioSampleRate": "48000",
+             "initRange": {"start": "0", "end": "740"},
+             "indexRange": {"start": "741", "end": "2000"}}"""
+        val adaptive = listOf(
+            ranged(251, "audio/webm; codecs=\"opus\"", 0, 136_000),
+            ranged(140, "audio/mp4; codecs=\"mp4a.40.2\"", 0, 128_000),
+            ranged(134, "video/mp4; codecs=\"avc1.4d401e\"", 360, 300_000),
+            ranged(136, "video/mp4; codecs=\"avc1.64001f\"", 720, 1_200_000),
+        ).joinToString(",")
+        val stream = innerTube.pickStream(
+            playerJson(adaptive), 160_000, 0, wantVideo = true, visionOs,
+            maxVideoHeight = 1080,
+        )
+        assertNotNull(stream)
+        stream!!
+        assertTrue(stream.isVideo)
+        assertTrue(stream.hasAdaptiveLadder)
+        // Audio mode / merging keep the policy-picked Opus format.
+        assertEquals(251, stream.itag)
+        assertEquals(251, stream.audioRendition?.itag)
+        // The generated DASH manifest carries AAC/MP4 instead.
+        assertEquals(140, stream.dashAudioRendition?.itag)
+        assertEquals(140, stream.manifestAudioRendition?.itag)
+    }
 }
