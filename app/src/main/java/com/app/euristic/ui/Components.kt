@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -2571,7 +2572,7 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
     }
     Canvas(
         modifier.size(width = 22.dp, height = 16.dp)
-            .androidx.compose.ui.layout.onGloballyPositioned { coords ->
+            .onGloballyPositioned { coords ->
                 val b = coords.boundsInWindow()
                 val visible = coords.isAttached &&
                     b.right > 0f && b.bottom > 0f &&
