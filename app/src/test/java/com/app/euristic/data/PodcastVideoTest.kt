@@ -293,7 +293,7 @@ class PodcastVideoTest {
     @Test
     fun `adaptive ladder keeps ranged h264 renditions one per height`() {
         fun ranged(itag: Int, mime: String, height: Int, bitrate: Int) =
-            """{"itag": $itag, "mimeType": "$mime", "bitrate": $bitrate,
+            """{"itag": $itag, "mimeType": "${mime.replace("\"", "\\\"")}", "bitrate": $bitrate,
              "url": "https://example.invalid/v$itag", "width": ${height * 16 / 9},
              "height": $height, "fps": 30, "contentLength": "9000000",
              "initRange": {"start": "0", "end": "740"},
