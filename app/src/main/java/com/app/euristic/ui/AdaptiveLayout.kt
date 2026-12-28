@@ -39,4 +39,7 @@ internal val LocalWideLandscape = compositionLocalOf { false }
 
 /** Content columns for list/grid surfaces in each shell. */
 internal fun adaptiveColumns(wideLandscape: Boolean): Int =
-    if (wideLandscape) 2 else 1
+    // 3 in wide landscape (was 2): at ~760dp content width rows were
+    // ~370dp of mostly empty card; 3 columns use the wide grid like
+    // the reference and keep rows compact.
+    if (wideLandscape) 3 else 1

@@ -871,16 +871,19 @@ fun LibraryScreen(
             }
         ) {
             item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(16.dp)
-                        .testTag("library_sync_card"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                // Compact card, ONE sync button (verdict 2026-12-28
+                // landscape: giant empty card + duplicate grey/white
+                // "Sinkronkan sekarang" -- ProviderSyncRow's own
+                // outlined button plus this card's filled one).
+                // Status text only per provider; the single button
+                // syncs all. Wide landscape: status left, button
+                // right, so the wide card is filled, not empty.
+                val syncStatus: @Composable () -> Unit = {
                     Text(
                         stringResource(R.string.sync_title),
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     connectedSources.sortedBy { it.ordinal }.forEach { source ->
                         Text(
@@ -901,12 +904,48 @@ fun LibraryScreen(
                             onSyncNow = {
                                 vm.syncAccount(source, force = true, manual = true)
                             },
+                            showSyncButton = false,
                         )
                     }
+                }
+                val syncButton: @Composable () -> Unit = {
                     Button(
                         onClick = { vm.syncAllAccounts(force = true, manual = true) },
                         modifier = Modifier.liquidStretch().testTag("library_sync_all"),
-                    ) { Text(stringResource(R.string.sync_now)) }
+                    ) {
+                        Text(
+                            stringResource(R.string.sync_now),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (wideLandscape) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                            .testTag("library_sync_card"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) { syncStatus() }
+                        syncButton()
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(16.dp)
+                            .testTag("library_sync_card"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        syncStatus()
+                        syncButton()
+                    }
                 }
             }
         }
@@ -1093,14 +1132,8 @@ fun LibraryScreen(
                             },
                         ),
                     )
-                    if (connectedSources.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                vm.syncAllAccounts(force = true, manual = true)
-                            },
-                            modifier = Modifier.liquidStretch().testTag("library_empty_sync"),
-                        ) { Text(stringResource(R.string.sync_now)) }
-                    }
+                    // No sync button here: when connected, the sync
+                    // card above already carries the single one.
                     TextButton(
                         onClick = onOpenAccounts,
                         modifier = Modifier.liquidStretch().testTag("library_empty_import"),

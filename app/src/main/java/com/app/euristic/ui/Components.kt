@@ -2260,10 +2260,14 @@ internal fun miniDragSoftClamp(
 }
 
 /**
- * Visual card offset for a locked drag. Horizontal follows the finger
- * soft-clamped to [maxXPx] (card can never be flung off-screen);
- * vertical follows upward soft-clamped to [maxUpPx], with only a
- * resisting nudge downward so it never overlaps the navbar.
+ * Visual CONTENT offset for a locked drag (verdict 2026-12-28 13:41:
+ * the capsule container + transport buttons stay anchored and never
+ * translate; only the song content -- artwork/title/artist -- slides
+ * and crossfades INSIDE the clipped capsule, then snaps back).
+ * Horizontal follows the finger soft-clamped to [maxXPx]; vertical
+ * follows upward soft-clamped to [maxUpPx] (a short lift toward the
+ * open threshold, content stays inside the capsule), with only a
+ * resisting nudge downward.
  */
 internal fun miniDragVisualOffset(
     total: Offset,
@@ -2286,6 +2290,36 @@ internal fun miniDragVisualOffset(
         },
     )
 }
+
+/**
+ * Content crossfade while sliding inside the anchored capsule: fully
+ * opaque at rest, fading as it approaches either travel cap so the
+ * swap to the next song reads as a crossfade, never a hard cut.
+ */
+internal fun miniContentAlpha(
+    offset: Offset,
+    maxXPx: Float,
+    maxUpPx: Float,
+): Float {
+    val travel = maxOf(
+        if (maxXPx > 0f) abs(offset.x) / maxXPx else 0f,
+        if (maxUpPx > 0f) abs(offset.y) / maxUpPx else 0f,
+    ).coerceIn(0f, 1f)
+    return 1f - travel * 0.45f
+}
+
+/**
+ * Enter offset for the incoming song's content after a swipe track
+ * change: starts [distancePx] to the side the swipe came from
+ * ([direction] +1 = from the right after swipe-left/next, -1 = from
+ * the left after swipe-right/previous, 0 = crossfade in place) and
+ * springs to 0 as [progress] goes 0 -> 1. Capsule never moves.
+ */
+internal fun miniContentEnterOffsetPx(
+    progress: Float,
+    direction: Int,
+    distancePx: Float,
+): Float = (1f - progress.coerceIn(0f, 1f)) * direction * distancePx
 
 /**
  * Release decision from finger travel (not the clamped visual) plus a
@@ -2358,8 +2392,29 @@ fun MiniPlayer(
     val currentReduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     // Read only inside graphicsLayer below: drag frames move the layer
     // without recomposing the pill.
+    // Content-only drag offset: applied to the artwork/title row's
+    // graphicsLayer below, NEVER to this capsule container or the
+    // transport buttons (anchored, verdict 2026-12-28 13:41).
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var snapJob by remember { mutableStateOf<Job?>(null) }
+    // Incoming-song content slide/crossfade after a track change.
+    var pendingEnterDirection by remember { mutableIntStateOf(0) }
+    val enterProgress = remember { Animatable(1f) }
+    var firstSong by remember { mutableStateOf(true) }
+    LaunchedEffect(song.id) {
+        if (firstSong) {
+            firstSong = false
+            return@LaunchedEffect
+        }
+        if (currentReduceMotion) {
+            enterProgress.snapTo(1f)
+            pendingEnterDirection = 0
+            return@LaunchedEffect
+        }
+        enterProgress.snapTo(0f)
+        enterProgress.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 340f))
+        pendingEnterDirection = 0
+    }
     val dragScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     fun snapBack() {
@@ -2375,7 +2430,7 @@ fun MiniPlayer(
             val anim = Animatable(from, Offset.VectorConverter)
             anim.animateTo(
                 Offset.Zero,
-                spring(dampingRatio = 0.9f, stiffness = 450f),
+                spring(dampingRatio = 0.92f, stiffness = 380f),
             ) { dragOffset = value }
         }
     }
@@ -2387,11 +2442,12 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .pointerInput(Unit) {
-                // Hard visual cap: card follows, but can never slide
-                // away off-screen however far the finger travels.
-                val maxXPx = 48.dp.toPx()
-                val maxUpPx = 168.dp.toPx()
-                val maxDownPx = 8.dp.toPx()
+                // Hard visual cap for the CONTENT inside the anchored
+                // capsule: it can slide/crossfade, never leave the
+                // capsule or move the container/buttons.
+                val maxXPx = 56.dp.toPx()
+                val maxUpPx = 30.dp.toPx()
+                val maxDownPx = 6.dp.toPx()
                 val openPx = 56.dp.toPx()
                 val trackPx = 56.dp.toPx()
                 val flingPxPerSec = 700.dp.toPx()
@@ -2501,12 +2557,16 @@ fun MiniPlayer(
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.SegmentTick,
                                             )
+                                            // New content enters from the
+                                            // right, inside the capsule.
+                                            pendingEnterDirection = 1
                                             currentOnNext()
                                         }
                                         MiniDragAction.PREVIOUS -> {
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.SegmentTick,
                                             )
+                                            pendingEnterDirection = -1
                                             currentOnPrevious()
                                         }
                                         MiniDragAction.NONE -> Unit
@@ -2531,13 +2591,10 @@ fun MiniPlayer(
                     }
                 }
             }
-            .graphicsLayer {
-                translationX = dragOffset.x
-                translationY = dragOffset.y
-                val lift = (-dragOffset.y / 140.dp.toPx()).coerceIn(0f, 1f)
-                scaleX = 1f + lift * 0.03f
-                scaleY = 1f + lift * 0.03f
-            }
+            // NO graphicsLayer translation/scale on the capsule:
+            // container + buttons stay anchored in portrait and
+            // landscape; only the content row below moves, clipped
+            // by this capsule shape.
             .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false, refract = false)
             .clip(Capsule())
             .testTag("mini_player"),
@@ -2551,8 +2608,25 @@ fun MiniPlayer(
             // a heart/play/next tap can never also fire onOpen. A drag
             // that locks an axis consumes moves in Initial (above),
             // which cancels this tap via glassTap's Final-pass check.
+            val contentDensity = LocalDensity.current
             Row(
                 modifier = Modifier.weight(1f)
+                    .graphicsLayer {
+                        // Layer-phase reads only: drag/enter frames
+                        // never recompose the capsule or buttons.
+                        val enterPx = with(contentDensity) { 36.dp.toPx() }
+                        translationX = dragOffset.x + miniContentEnterOffsetPx(
+                            enterProgress.value,
+                            pendingEnterDirection,
+                            enterPx,
+                        )
+                        translationY = dragOffset.y
+                        alpha = miniContentAlpha(
+                            dragOffset,
+                            with(contentDensity) { 56.dp.toPx() },
+                            with(contentDensity) { 30.dp.toPx() },
+                        ) * (0.35f + 0.65f * enterProgress.value)
+                    }
                     .liquidStretch()
                     .glassTap { onOpen() }
                     .testTag("mini_player_open"),

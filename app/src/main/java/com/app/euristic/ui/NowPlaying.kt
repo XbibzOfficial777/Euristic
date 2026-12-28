@@ -553,22 +553,34 @@ fun NowPlayingScreen(
             transitionSpec = {
                 // Lyrics enter/exit: slide up + fade + slight scale
                 // (verdict 2026-12-28: no visible transition before).
-                val enter = fadeIn(androidx.compose.animation.core.tween(260)) +
-                    androidx.compose.animation.slideInVertically(
-                        androidx.compose.animation.core.spring(0.85f, 320f),
-                    ) { it / 8 } +
-                    androidx.compose.animation.scaleIn(
-                        androidx.compose.animation.core.spring(0.85f, 320f),
-                        initialScale = 0.97f,
+                val enter = if (reduceMotion) {
+                    fadeIn(androidx.compose.animation.core.tween(0))
+                } else {
+                    fadeIn(
+                        androidx.compose.animation.core.tween(
+                            280, easing = EuristicMotion.easing,
+                        ),
+                    ) + androidx.compose.animation.slideInVertically(
+                        androidx.compose.animation.core.spring(0.94f, 260f),
+                    ) { it / 10 } + androidx.compose.animation.scaleIn(
+                        androidx.compose.animation.core.spring(0.94f, 260f),
+                        initialScale = 0.985f,
                     )
-                val exit = fadeOut(androidx.compose.animation.core.tween(200)) +
-                    androidx.compose.animation.slideOutVertically(
-                        androidx.compose.animation.core.tween(220),
-                    ) { it / 10 } +
-                    androidx.compose.animation.scaleOut(
-                        androidx.compose.animation.core.tween(220),
-                        targetScale = 0.98f,
+                }
+                val exit = if (reduceMotion) {
+                    fadeOut(androidx.compose.animation.core.tween(0))
+                } else {
+                    fadeOut(
+                        androidx.compose.animation.core.tween(
+                            220, easing = EuristicMotion.easing,
+                        ),
+                    ) + androidx.compose.animation.slideOutVertically(
+                        androidx.compose.animation.core.spring(0.95f, 300f),
+                    ) { it / 12 } + androidx.compose.animation.scaleOut(
+                        androidx.compose.animation.core.spring(0.95f, 300f),
+                        targetScale = 0.99f,
                     )
+                }
                 enter togetherWith exit
             },
             label = "nowPlayingContent",
@@ -1037,29 +1049,33 @@ fun NowPlayingScreen(
                     translationX = swipeOffsetPx * 0.45f
                 },
             ) {
-                Text(song.title, style = MaterialTheme.typography.headlineMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        song.artist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.liquidStretch()
-                            .clip(RoundedRectangle(8.dp))
-                            .glassTap(enabled = swipeDir == 0) { onOpenArtist(song) }
-                            .padding(vertical = 2.dp)
-                            .testTag("np_artist"),
-                    )
-                    if (song.album.isNotBlank()) {
-                        Text(
-                            " • ${song.album}",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                // Long titles wrap to 2 lines at a stepped-down size
+                // instead of a hard 1-line ellipsis cut (verdict
+                // 2026-12-28: judul terpotong aneh).
+                Text(
+                    song.title,
+                    style = if (song.title.length > 30) {
+                        MaterialTheme.typography.headlineSmall
+                    } else {
+                        MaterialTheme.typography.headlineMedium
+                    },
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                // Artist + album as ONE ellipsizing text: two sibling
+                // texts squeezed each other (album collapsed to a
+                // 1-char ellipsis when the artist was long).
+                Text(
+                    if (song.album.isBlank()) song.artist
+                    else "${song.artist} • ${song.album}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.liquidStretch()
+                        .clip(RoundedRectangle(8.dp))
+                        .glassTap(enabled = swipeDir == 0) { onOpenArtist(song) }
+                        .padding(vertical = 2.dp)
+                        .testTag("np_artist"),
+                )
                 if (!showLyrics) NpLyricUnderTitle(vm) { showLyrics = true }
             }
             swipeNeighbour?.let { neighbour ->
@@ -1074,8 +1090,15 @@ fun NowPlayingScreen(
                             swipeOffsetPx * 0.2f
                     }.testTag("np_swipe_neighbour_title"),
                 ) {
-                    Text(neighbour.title, style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        neighbour.title,
+                        style = if (neighbour.title.length > 30) {
+                            MaterialTheme.typography.headlineSmall
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        },
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         if (neighbour.album.isBlank()) {
                             neighbour.artist

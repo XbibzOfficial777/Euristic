@@ -6,7 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -336,7 +338,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             } else {
                 pagerState.animateScrollToPage(
                     index,
-                    animationSpec = androidx.compose.animation.core.spring(0.9f, 260f),
+                    // Softer glide (was 0.9/260: full-page slide snapped).
+                    animationSpec = androidx.compose.animation.core.spring(0.95f, 210f),
                 )
             }
         }
@@ -744,7 +747,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         bottom = if (wideLandscape) {
             // No bottom navbar: only the bottom-right capsule (62dp +
             // margins) needs clearing, and only on the right side.
-            navBarInset + if (current != null && !showNowPlaying) 96.dp else 28.dp
+            // 112 (was 96): the capsule + its shadow still covered the
+            // last landscape card (screenshot verdict 2026-12-28).
+            navBarInset + if (current != null && !showNowPlaying) 112.dp else 28.dp
         } else {
             navBarInset + navbarExtra +
                 if (current != null && !showNowPlaying) 200.dp else 128.dp
@@ -867,7 +872,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         Crossfade(
                             targetState = selectedTab,
                             animationSpec = androidx.compose.animation.core.tween(
-                                if (settings.reduceMotion) 0 else 220,
+                                if (settings.reduceMotion) 0 else 280,
+                                easing = EuristicMotion.easing,
                             ),
                             modifier = Modifier.fillMaxSize().statusBarsPadding()
                                 .testTag("main_crossfade"),
@@ -886,8 +892,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                         (pagerState.currentPage - page) +
                                             pagerState.currentPageOffsetFraction,
                                     ).coerceIn(0f, 1f)
-                                    alpha = 1f - 0.35f * offset
-                                    val scale = 1f - 0.03f * offset
+                                    // Subtle depth only: stronger alpha/scale
+                                    // made text shimmer mid-swipe (kaku).
+                                    alpha = 1f - 0.18f * offset
+                                    val scale = 1f - 0.015f * offset
                                     scaleX = scale
                                     scaleY = scale
                                 },
@@ -1063,23 +1071,29 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     fadeIn(androidx.compose.animation.core.tween(0))
                 } else {
                     slideInVertically(
-                        animationSpec = androidx.compose.animation.core.spring(0.88f, 340f),
-                    ) { it } + fadeIn(androidx.compose.animation.core.tween(180)) +
-                        scaleIn(
-                            androidx.compose.animation.core.spring(0.88f, 340f),
-                            initialScale = 0.96f,
-                        )
+                        animationSpec = androidx.compose.animation.core.spring(0.94f, 250f),
+                    ) { it } + fadeIn(
+                        androidx.compose.animation.core.tween(
+                            260, easing = EuristicMotion.easing,
+                        ),
+                    ) + scaleIn(
+                        androidx.compose.animation.core.spring(0.94f, 250f),
+                        initialScale = 0.985f,
+                    )
                 },
                 exit = if (settings.reduceMotion) {
                     fadeOut(androidx.compose.animation.core.tween(0))
                 } else {
                     slideOutVertically(
-                        animationSpec = androidx.compose.animation.core.spring(0.92f, 400f),
-                    ) { it } + fadeOut(androidx.compose.animation.core.tween(150)) +
-                        scaleOut(
-                            androidx.compose.animation.core.spring(0.92f, 400f),
-                            targetScale = 0.96f,
-                        )
+                        animationSpec = androidx.compose.animation.core.spring(0.95f, 290f),
+                    ) { it } + fadeOut(
+                        androidx.compose.animation.core.tween(
+                            200, easing = EuristicMotion.easing,
+                        ),
+                    ) + scaleOut(
+                        androidx.compose.animation.core.spring(0.95f, 290f),
+                        targetScale = 0.985f,
+                    )
                 },
             ) {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1116,10 +1130,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // and the output/share/menu capsule (verdict 2026-12-28
         // 10:04). Over settings/detail screens it covered the screen
         // title too, so route must be Main as well.
-        if ((fixtureIsland || settings.dynamicIsland) &&
-            !showNowPlaying && !lyricsCardOpen &&
-            route == Route.Main &&
-            (current != null || fixtureIsland)
+        // Chrome never pops: island/mini/navbar/rail slide+fade with
+        // the same spring as Now Playing (they used to vanish/appear
+        // instantly, on top of the NP exit slide -- verdict kaku).
+        AnimatedVisibility(
+            visible = (fixtureIsland || settings.dynamicIsland) &&
+                !showNowPlaying && !lyricsCardOpen &&
+                route == Route.Main &&
+                (current != null || fixtureIsland),
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = if (settings.reduceMotion) fadeIn(androidx.compose.animation.core.tween(0))
+            else slideInVertically(androidx.compose.animation.core.spring(0.94f, 300f)) { -it } +
+                fadeIn(androidx.compose.animation.core.tween(220, easing = EuristicMotion.easing)),
+            exit = if (settings.reduceMotion) fadeOut(androidx.compose.animation.core.tween(0))
+            else slideOutVertically(androidx.compose.animation.core.spring(0.95f, 320f)) { -it } +
+                fadeOut(androidx.compose.animation.core.tween(160, easing = EuristicMotion.easing)),
         ) {
             IslandLeaf(
                 vm = vm,
@@ -1128,7 +1153,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureTitle = fixtureTitle,
                 currentTitle = current?.title.orEmpty(),
                 onOpen = { if (current != null) showNowPlaying = true },
-                modifier = Modifier.align(Alignment.TopCenter)
+                modifier = Modifier
                     .statusBarsPadding().padding(top = 6.dp, start = 84.dp, end = 84.dp),
             )
         }
@@ -1137,35 +1162,87 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // mini-player bottom-right, zero backdrop-blur surfaces
         // (backdrop = null -> flat tint). Portrait chrome below is
         // unchanged.
-        if (wideLandscape && !showNowPlaying && route != Route.Ambient) {
+        if (wideLandscape) {
+          AnimatedVisibility(
+            visible = !showNowPlaying && route != Route.Ambient,
+            modifier = Modifier.align(Alignment.CenterStart),
+            enter = if (settings.reduceMotion) fadeIn(androidx.compose.animation.core.tween(0))
+            else slideInHorizontally(androidx.compose.animation.core.spring(0.94f, 300f)) { -it } +
+                fadeIn(androidx.compose.animation.core.tween(220, easing = EuristicMotion.easing)),
+            exit = if (settings.reduceMotion) fadeOut(androidx.compose.animation.core.tween(0))
+            else slideOutHorizontally(androidx.compose.animation.core.spring(0.95f, 320f)) { -it } +
+                fadeOut(androidx.compose.animation.core.tween(160, easing = EuristicMotion.easing)),
+          ) {
             LandscapeNavRail(
                 selectedIndex = selectedTab,
                 onSelect = { goTab(it) },
                 onSearch = { navigate(Route.Search()) },
                 reduceMotion = settings.reduceMotion,
-                modifier = Modifier.align(Alignment.CenterStart)
+                modifier = Modifier
                     .statusBarsPadding()
                     .padding(start = 10.dp),
             )
+          }
+          AnimatedVisibility(
+            visible = !showNowPlaying && route != Route.Ambient && current != null,
+            modifier = Modifier.align(Alignment.BottomEnd),
+            // Fade only: the mini-player capsule stays anchored and
+            // never translates (verdict 2026-12-28 13:41), even while
+            // Now Playing opens/closes over it.
+            enter = fadeIn(
+                androidx.compose.animation.core.tween(
+                    if (settings.reduceMotion) 0 else 240,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+            exit = fadeOut(
+                androidx.compose.animation.core.tween(
+                    if (settings.reduceMotion) 0 else 200,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+          ) {
             current?.let { currentSong ->
                 MiniPlayerLeaf(
                     vm = vm,
                     backdrop = null,
                     song = currentSong,
                     onOpen = { showNowPlaying = true },
-                    modifier = Modifier.align(Alignment.BottomEnd)
+                    modifier = Modifier
                         .navigationBarsPadding()
                         .padding(end = 16.dp, bottom = 12.dp)
-                        .fillMaxWidth(0.66f)
-                        .widthIn(max = 600.dp),
+                        // Narrower capsule: 66%/600dp covered most of
+                        // the landscape card row underneath it.
+                        .fillMaxWidth(0.52f)
+                        .widthIn(max = 480.dp),
                 )
             }
+          }
         }
 
         // Mini player + navbar (glass siblings above the recorded layer).
-        if (!wideLandscape && !showNowPlaying && route != Route.Ambient) {
+        if (!wideLandscape) {
+          AnimatedVisibility(
+            visible = !showNowPlaying && route != Route.Ambient,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            // Fade only: the mini-player capsule stays anchored and
+            // never translates (verdict 2026-12-28 13:41), even while
+            // Now Playing opens/closes over it.
+            enter = fadeIn(
+                androidx.compose.animation.core.tween(
+                    if (settings.reduceMotion) 0 else 240,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+            exit = fadeOut(
+                androidx.compose.animation.core.tween(
+                    if (settings.reduceMotion) 0 else 200,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+          ) {
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                Modifier.fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 15.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(11.dp),
@@ -1189,6 +1266,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     modifier = Modifier.padding(horizontal = 3.dp),
                 )
             }
+          }
         }
 
         SnackbarHost(
@@ -1595,7 +1673,7 @@ fun SongContextMenu(
         closing = true
         menuScope.launch {
             // Cover the spring's visible settle before unmounting.
-            delay(230)
+            delay(260)
             onDismiss()
         }
     }
@@ -1607,12 +1685,12 @@ fun SongContextMenu(
     // panel; the glass is cheapPanelGlass (no per-frame backdrop
     // re-sample beyond its reduced blur/lens).
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared && !closing) 1f else 0.82f,
+        targetValue = if (appeared && !closing) 1f else 0.88f,
         animationSpec = if (reduceMotion) {
             androidx.compose.animation.core.tween(0)
         } else {
             androidx.compose.animation.core.spring(
-                dampingRatio = 0.82f, stiffness = 380f,
+                dampingRatio = 0.88f, stiffness = EuristicMotion.MENU_STIFFNESS,
             )
         },
         label = "contextMenuScale",

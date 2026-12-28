@@ -154,22 +154,25 @@ fun PlaylistContextMenu(
         }
         closing = true
         menuScope.launch {
-            delay(150)
+            delay(240)
             onDismiss()
         }
     }
     LaunchedEffect(Unit) { appeared = true }
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared && !closing) 1f else 0.94f,
-        animationSpec = androidx.compose.animation.core.tween(
-            if (reduceMotion) 0 else 160,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing,
-        ),
+        targetValue = if (appeared && !closing) 1f else 0.90f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(0.88f, EuristicMotion.MENU_STIFFNESS)
+        },
         label = "playlistContextScale",
     )
     val panelAlpha = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appeared && !closing) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 140),
+        animationSpec = androidx.compose.animation.core.tween(
+            if (reduceMotion) 0 else 200, easing = EuristicMotion.easing,
+        ),
         label = "playlistContextAlpha",
     )
 

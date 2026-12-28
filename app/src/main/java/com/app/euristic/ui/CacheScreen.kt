@@ -162,25 +162,52 @@ fun CacheScreen(
 
         // --- Download management ---
         SectionCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    stringResource(R.string.downloads_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (tasks.isNotEmpty()) {
-                    Row {
-                        TextButton(
-                            onClick = { vm.downloads.pauseAll() },
-                            modifier = Modifier.liquidStretch().testTag("download_pause_all"),
-                        ) { Text(stringResource(R.string.download_pause_all)) }
-                        TextButton(
-                            onClick = { vm.downloads.resumeAll() },
-                            modifier = Modifier.liquidStretch().testTag("download_resume_all"),
-                        ) { Text(stringResource(R.string.download_resume)) }
-                        TextButton(
-                            onClick = { vm.downloads.cancelAll(); refresh() },
-                            modifier = Modifier.liquidStretch().testTag("download_cancel_all"),
-                        ) { Text(stringResource(R.string.download_cancel_all)) }
+            // Title on its own row; actions in equal thirds below.
+            // One SpaceBetween row squeezed title + 3 long labels
+            // ("Batalkan semua") into stacked vertical text.
+            Text(
+                stringResource(R.string.downloads_title),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            if (tasks.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = { vm.downloads.pauseAll() },
+                        modifier = Modifier.weight(1f).liquidStretch()
+                            .testTag("download_pause_all"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.download_pause_all),
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    TextButton(
+                        onClick = { vm.downloads.resumeAll() },
+                        modifier = Modifier.weight(1f).liquidStretch()
+                            .testTag("download_resume_all"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.download_resume),
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    TextButton(
+                        onClick = { vm.downloads.cancelAll(); refresh() },
+                        modifier = Modifier.weight(1f).liquidStretch()
+                            .testTag("download_cancel_all"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.download_cancel_all),
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
                     }
                 }
             }

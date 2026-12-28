@@ -10,15 +10,18 @@ import org.junit.Test
  * 2026-12-28: button taps also opened Now Playing; swipes dragged the
  * card unbounded off-screen). Tap ownership is structural (open tap is
  * a sibling of the buttons, not their ancestor) and needs a device;
- * the axis/clamp/release math is pinned here. Px values use density 3
- * (48dp = 144px etc.), matching the constants in MiniPlayer.
+ * the axis/clamp/release math is pinned here. Px values use density 3,
+ * matching the constants in MiniPlayer. Verdict 2026-12-28 13:41:
+ * the capsule container + buttons stay anchored -- the visual offset
+ * below is the CONTENT's (artwork/title/artist) inside the clipped
+ * capsule, capped at 56dp horizontal / 30dp up, then it snaps back.
  */
 class MiniPlayerGestureTest {
 
     private val slop = 24f
-    private val maxX = 144f
-    private val maxUp = 504f
-    private val maxDown = 24f
+    private val maxX = 168f // 56dp content cap
+    private val maxUp = 90f // 30dp content lift cap
+    private val maxDown = 18f // 6dp
     private val openPx = 168f
     private val trackPx = 168f
     private val fling = 2100f
@@ -77,10 +80,10 @@ class MiniPlayerGestureTest {
     @Test
     fun `vertical visual follows up clamped, down only nudges`() {
         val up = miniDragVisualOffset(
-            Offset(50f, -150f), MiniDragAxis.VERTICAL, maxX, maxUp, maxDown,
+            Offset(50f, -45f), MiniDragAxis.VERTICAL, maxX, maxUp, maxDown,
         )
         assertEquals(0f, up.x, 0.001f)
-        assertEquals(-150f, up.y, 0.001f)
+        assertEquals(-45f, up.y, 0.001f)
 
         val farUp = miniDragVisualOffset(
             Offset(0f, -5000f), MiniDragAxis.VERTICAL, maxX, maxUp, maxDown,
@@ -188,5 +191,56 @@ class MiniPlayerGestureTest {
             -miniDragSoftClamp(-300f, 144f, 216f),
             0.001f,
         )
+    }
+
+    @Test
+    fun `content crossfades as it slides inside anchored capsule`() {
+        // At rest fully opaque; at either cap faded but still visible.
+        assertEquals(1f, miniContentAlpha(Offset.Zero, maxX, maxUp), 0.001f)
+        assertEquals(
+            0.55f,
+            miniContentAlpha(Offset(-maxX, 0f), maxX, maxUp),
+            0.001f,
+        )
+        assertEquals(
+            0.55f,
+            miniContentAlpha(Offset(0f, -maxUp), maxX, maxUp),
+            0.001f,
+        )
+        // Half travel = half the fade, monotonic in between.
+        val half = miniContentAlpha(Offset(maxX / 2f, 0f), maxX, maxUp)
+        assertTrue(half in 0.55f..1f)
+        assertEquals(0.775f, half, 0.001f)
+    }
+
+    @Test
+    fun `incoming content enters from swipe side and settles at zero`() {
+        val distance = 108f // 36dp at density 3
+        // Swipe-left/next: new content starts right, springs to rest.
+        assertEquals(distance, miniContentEnterOffsetPx(0f, 1, distance), 0.001f)
+        assertEquals(0f, miniContentEnterOffsetPx(1f, 1, distance), 0.001f)
+        // Swipe-right/previous: mirrored.
+        assertEquals(-distance, miniContentEnterOffsetPx(0f, -1, distance), 0.001f)
+        assertEquals(0f, miniContentEnterOffsetPx(1f, -1, distance), 0.001f)
+        // No swipe (auto-advance): crossfade in place, no slide.
+        assertEquals(0f, miniContentEnterOffsetPx(0f, 0, distance), 0.001f)
+        // Overshoot progress is clamped, never past rest.
+        assertEquals(0f, miniContentEnterOffsetPx(1.5f, 1, distance), 0.001f)
+    }
+
+    @Test
+    fun `content offset never exceeds capsule caps however far finger goes`() {
+        for (travel in listOf(200f, 1000f, 10000f)) {
+            val left = miniDragVisualOffset(
+                Offset(-travel, 0f), MiniDragAxis.HORIZONTAL,
+                maxX, maxUp, maxDown,
+            )
+            assertTrue(left.x >= -maxX)
+            val up = miniDragVisualOffset(
+                Offset(0f, -travel), MiniDragAxis.VERTICAL,
+                maxX, maxUp, maxDown,
+            )
+            assertTrue(up.y >= -maxUp)
+        }
     }
 }

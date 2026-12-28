@@ -1527,13 +1527,23 @@ private fun LoginDialog(
                             OutlinedButton(
                                 onClick = { retry() },
                                 modifier = Modifier.weight(1f).testTag("login_retry"),
-                            ) { Text(stringResource(R.string.retry)) }
+                            ) {
+                                Text(
+                                    stringResource(R.string.retry),
+                                    maxLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
                             OutlinedButton(
                                 onClick = { retry(clearSavedSession = true) },
                                 modifier = Modifier.weight(1f)
                                     .testTag("login_clear_session_retry"),
                             ) {
-                                Text(stringResource(R.string.login_clear_session_retry))
+                                Text(
+                                    stringResource(R.string.login_clear_session_retry),
+                                    maxLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
                             }
                         }
                     }

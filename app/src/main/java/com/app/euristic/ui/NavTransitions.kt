@@ -7,6 +7,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -32,6 +33,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+/**
+ * One motion language (verdict 2026-12-28 13:39: transitions felt
+ * stiff/kaku). Root cause: springs were very stiff (340-420) so a
+ * full-width slide finished in ~200ms with maximum velocity on the
+ * first frame, while the paired fade was a shorter tween on a
+ * different curve -- the two desynced and the cut read as a snap.
+ * Softer springs (stiffness 210-300, damping 0.94-0.95, settle
+ * ~320-420ms) with the fade stretched to match and one shared
+ * emphasized-decelerate easing give a glide that still never blocks
+ * input. Layer-phase only (offset/alpha/scale): no layout, no blur.
+ */
+internal object EuristicMotion {
+    /** Emphasized decelerate: fast start, long soft landing. */
+    val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    const val DETAIL_STIFFNESS = 260f
+    const val OVERLAY_STIFFNESS = 240f
+    const val MENU_STIFFNESS = 300f
+    const val DAMPING = 0.95f
+}
 
 /**
  * Shared detail navigation motion (verdict 18:52: opening Favorites had no
@@ -71,8 +92,8 @@ fun <T> AnimatedDetailNav(
         transitionSpec = {
             val isForward = forward ?: (depth(targetState) >= depth(initialState))
             val slide = spring(
-                dampingRatio = 0.92f,
-                stiffness = 420f,
+                dampingRatio = EuristicMotion.DAMPING,
+                stiffness = EuristicMotion.DETAIL_STIFFNESS,
                 visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
             )
             when {
@@ -81,13 +102,17 @@ fun <T> AnimatedDetailNav(
                         targetContentZIndex = if (isForward) 1f else 0f
                     }
                 isForward ->
-                    (slideInHorizontally(slide) { it } + fadeIn(tween(180)) togetherWith
-                        slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(160))).apply {
+                    (slideInHorizontally(slide) { it } +
+                        fadeIn(tween(240, easing = EuristicMotion.easing)) togetherWith
+                        slideOutHorizontally(slide) { -it / 4 } +
+                        fadeOut(tween(200, easing = EuristicMotion.easing))).apply {
                         targetContentZIndex = 1f
                     }
                 else ->
-                    (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(160)) togetherWith
-                        slideOutHorizontally(slide) { it } + fadeOut(tween(180))).apply {
+                    (slideInHorizontally(slide) { -it / 4 } +
+                        fadeIn(tween(220, easing = EuristicMotion.easing)) togetherWith
+                        slideOutHorizontally(slide) { it } +
+                        fadeOut(tween(220, easing = EuristicMotion.easing))).apply {
                         targetContentZIndex = 0f
                     }
             }
@@ -119,16 +144,21 @@ fun AnimatedDetailOverlay(
         enter = if (reduceMotion) {
             fadeIn(tween(0))
         } else {
-            slideInVertically(spring(dampingRatio = 0.92f, stiffness = 380f)) { it } +
-                fadeIn(tween(180)) +
-                scaleIn(spring(dampingRatio = 0.92f, stiffness = 380f), initialScale = 0.98f)
+            slideInVertically(
+                spring(EuristicMotion.DAMPING, EuristicMotion.OVERLAY_STIFFNESS),
+            ) { it } +
+                fadeIn(tween(240, easing = EuristicMotion.easing)) +
+                scaleIn(
+                    spring(EuristicMotion.DAMPING, EuristicMotion.OVERLAY_STIFFNESS),
+                    initialScale = 0.99f,
+                )
         },
         exit = if (reduceMotion) {
             fadeOut(tween(0))
         } else {
-            slideOutVertically(spring(dampingRatio = 0.94f, stiffness = 420f)) { it } +
-                fadeOut(tween(160)) +
-                scaleOut(spring(dampingRatio = 0.94f, stiffness = 420f), targetScale = 0.98f)
+            slideOutVertically(spring(0.95f, 290f)) { it } +
+                fadeOut(tween(200, easing = EuristicMotion.easing)) +
+                scaleOut(spring(0.95f, 290f), targetScale = 0.99f)
         },
     ) {
         Box(
@@ -168,12 +198,14 @@ fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
             onBack()
             // Ease the preview transform out while the pop transition
             // runs, so commit does not jump from shrunken to full size.
-            scope.launch { progress.animateTo(0f, tween(220)) }
+            scope.launch {
+                progress.animateTo(0f, spring(EuristicMotion.DAMPING, 260f))
+            }
         } catch (cancelled: CancellationException) {
             scope.launch {
                 progress.animateTo(
                     0f,
-                    spring(dampingRatio = 0.85f, stiffness = 380f),
+                    spring(dampingRatio = 0.88f, stiffness = 300f),
                 )
             }
         }
@@ -225,7 +257,7 @@ fun AnimatedDetailDialog(
         closing = true
         shown = false
         scope.launch {
-            kotlinx.coroutines.delay(260)
+            kotlinx.coroutines.delay(320)
             onCloseRequest()
         }
     }
@@ -257,12 +289,12 @@ fun androidx.compose.foundation.lazy.LazyItemScope.detailAnimateItem(
     Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
 } else {
     Modifier.animateItem(
-        fadeInSpec = tween(180),
+        fadeInSpec = tween(220, easing = EuristicMotion.easing),
         placementSpec = spring(
-            dampingRatio = 0.92f,
-            stiffness = 420f,
+            dampingRatio = EuristicMotion.DAMPING,
+            stiffness = 300f,
             visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
         ),
-        fadeOutSpec = tween(160),
+        fadeOutSpec = tween(180, easing = EuristicMotion.easing),
     )
 }

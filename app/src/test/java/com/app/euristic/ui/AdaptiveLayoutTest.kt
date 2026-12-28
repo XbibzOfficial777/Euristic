@@ -22,8 +22,8 @@ class AdaptiveLayoutTest {
         assertFalse(isWideLandscape(800, 800))
     }
 
-    @Test fun adaptiveColumnsDoubleInWideLandscape() {
+    @Test fun adaptiveColumnsTripleInWideLandscape() {
         assertEquals(1, adaptiveColumns(wideLandscape = false))
-        assertEquals(2, adaptiveColumns(wideLandscape = true))
+        assertEquals(3, adaptiveColumns(wideLandscape = true))
     }
 }
