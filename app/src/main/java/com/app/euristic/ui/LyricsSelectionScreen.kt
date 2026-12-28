@@ -120,9 +120,11 @@ fun LyricsSelectionScreen(
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     // Only the current song is read; whole-state collection
     // recomposed this editor on every 500ms position tick.
-    val song by remember(vm) {
+    val currentSong by remember(vm) {
         vm.playerState.map { it.current }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
+    // Local val so null checks smart-cast (delegated property cannot).
+    val song = currentSong
     val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
     var selected by remember(song?.id) { mutableStateOf<Set<Int>>(emptySet()) }

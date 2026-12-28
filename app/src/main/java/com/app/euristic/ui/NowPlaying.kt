@@ -1342,9 +1342,11 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
     // Line changes are derived (recompose per line, not per frame);
     // the word fill reads a 50ms-bucketed position inside NpLyricLine,
     // so its AnnotatedString rebuilds 20x/s instead of at display rate.
-    val currentLine by remember(lyrics) {
+    val currentLineState by remember(lyrics) {
         derivedStateOf { lyrics?.lineAt(positionState.value) }
     }
+    // Local val so the null check below smart-casts.
+    val currentLine = currentLineState
     val fillPosition = remember {
         derivedStateOf { positionState.value / 50L * 50L }
     }
