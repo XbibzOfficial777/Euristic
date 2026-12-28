@@ -798,6 +798,11 @@ locale_default_proof() {
   dump=""
   for attempt in 1 2 3 4 5 6; do
     dismiss_dialogs
+    # pm clear freezes the package briefly; a launch inside that
+    # window dies with "Package is currently frozen" and the dump
+    # reads the launcher (52329295609). Relaunch while app is down;
+    # the Beranda/Pustaka gate itself is unchanged.
+    app_alive || launch_app
     dump="$(dump_ui "locale_default_id_system_en")"
     if grep -q 'text="Beranda"' "$dump" 2>/dev/null \
         && grep -q 'text="Pustaka"' "$dump" 2>/dev/null; then
