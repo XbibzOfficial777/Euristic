@@ -1,9 +1,9 @@
 package com.app.euristic.ui
 
 import android.app.Activity
-import android.os.Build
-import android.view.WindowInsets
-import android.view.WindowInsetsController
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,17 +98,17 @@ fun LyricsSettingsScreen(
     DisposableEffect(settings.lyricsFullscreen) {
         val window = (view.context as? Activity)?.window
         if (settings.lyricsFullscreen && window != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.insetsController?.let { controller ->
-                    controller.hide(WindowInsets.Type.statusBars())
-                    controller.systemBarsBehavior =
-                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            WindowCompat.getInsetsController(window, window.decorView)
+                .apply {
+                    hide(WindowInsetsCompat.Type.statusBars())
+                    systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
-            }
         }
         onDispose {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window?.insetsController?.show(WindowInsets.Type.statusBars())
+            window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+                    .show(WindowInsetsCompat.Type.statusBars())
             }
         }
     }

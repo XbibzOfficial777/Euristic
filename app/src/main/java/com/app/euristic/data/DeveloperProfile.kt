@@ -1,5 +1,6 @@
 package com.app.euristic.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.app.euristic.util.Http
 import com.app.euristic.util.readTextLimited
@@ -99,10 +100,11 @@ object DeveloperProfileStore {
                 if (!response.isSuccessful) return@use null
                 val raw = response.body?.readTextLimited(256L * 1024) ?: return@use null
                 val profile = parse(JSONObject(raw)) ?: return@use null
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(KEY_JSON, raw)
-                    .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
-                    .apply()
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit {
+                        putString(KEY_JSON, raw)
+                        putLong(KEY_FETCHED_AT, System.currentTimeMillis())
+                    }
                 profile
             }
         }.getOrNull()

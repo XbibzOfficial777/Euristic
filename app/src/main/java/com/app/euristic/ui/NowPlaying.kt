@@ -1,10 +1,10 @@
 package com.app.euristic.ui
 
 import android.app.Activity
-import android.os.Build
 import android.view.SurfaceView
-import android.view.WindowInsets
-import android.view.WindowInsetsController
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -1242,11 +1242,18 @@ fun NowPlayingScreen(
         ) {
             val activity = npContext as? Activity
             DisposableEffect(activity) {
-                val controller = activity?.window?.insetsController
-                controller?.hide(WindowInsets.Type.systemBars())
+                // WindowCompat: works below API 30 too (the platform
+                // insetsController needs API 30, minSdk is 26).
+                val window = activity?.window
+                val controller = window?.let {
+                    WindowCompat.getInsetsController(it, it.decorView)
+                }
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
                 controller?.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                onDispose { controller?.show(WindowInsets.Type.systemBars()) }
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                onDispose {
+                    controller?.show(WindowInsetsCompat.Type.systemBars())
+                }
             }
             Box(
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1747,18 +1754,18 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val lyricsView = LocalView.current
     DisposableEffect(settings.lyricsFullscreen) {
         val window = (lyricsView.context as? Activity)?.window
-        if (settings.lyricsFullscreen && window != null &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-        ) {
-            window.insetsController?.let { controller ->
-                controller.hide(WindowInsets.Type.systemBars())
-                controller.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
+        if (settings.lyricsFullscreen && window != null) {
+            WindowCompat.getInsetsController(window, window.decorView)
+                .apply {
+                    hide(WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
         }
         onDispose {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window?.insetsController?.show(WindowInsets.Type.systemBars())
+            window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }

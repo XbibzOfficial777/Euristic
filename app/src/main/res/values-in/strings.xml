@@ -177,7 +177,7 @@
     <string name="about_body">Euristic adalah aplikasi musik original yang ditulis dari nol. Metrolist dan proyek lain di lisensi adalah referensi fitur dan desain, bukan kode.</string>
     <string name="about_developer_title">Pengembang</string>
     <string name="about_developer_role">Pengembang Euristic</string>
-    <string name="about_followers">%1$d pengikut · %2$d mengikuti · %3$d repositori</string>
+    <string name="about_followers">Pengikut %1$d · Mengikuti %2$d · Repositori %3$d</string>
     <string name="about_profile_offline">Profil belum bisa dimuat. Ketuk untuk membuka GitHub.</string>
     <string name="about_repo_title">Kode sumber di GitHub</string>
     <string name="about_license_title">Lisensi sumber terbuka</string>

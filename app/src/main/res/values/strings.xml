@@ -178,7 +178,7 @@
     <string name="about_body">Euristic is an original music app, written from scratch. Metrolist and other projects listed in licenses were references for features and design, not code.</string>
     <string name="about_developer_title">Developer</string>
     <string name="about_developer_role">Developer of Euristic</string>
-    <string name="about_followers">%1$d followers · %2$d following · %3$d repositories</string>
+    <string name="about_followers">Followers %1$d · Following %2$d · Repositories %3$d</string>
     <string name="about_profile_offline">Profile could not be loaded. Tap to open GitHub.</string>
     <string name="about_repo_title">Source code on GitHub</string>
     <string name="about_license_title">Open-source license</string>

@@ -177,7 +177,7 @@
     <string name="about_body">Euristic 是从零编写的原创音乐应用。许可证中列出的 Metrolist 等项目仅为功能与设计参考，并非代码来源。</string>
     <string name="about_developer_title">开发者</string>
     <string name="about_developer_role">Euristic 开发者</string>
-    <string name="about_followers">%1$d 位关注者 · %2$d 正在关注 · %3$d 个仓库</string>
+    <string name="about_followers">关注者 %1$d · 正在关注 %2$d · 仓库 %3$d</string>
     <string name="about_profile_offline">暂时无法加载资料。点按打开 GitHub。</string>
     <string name="about_repo_title">GitHub 上的源代码</string>
     <string name="about_license_title">开源许可证</string>
