@@ -1395,10 +1395,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // (Components.kt MiniPlayer, other worker): expose its
         // internal dragOffset via onDragProgress(Float) so the
         // content slide and the morph share one offset -- see report.
-        val screenHeightDp = LocalConfiguration.current.screenHeightDp
+        val screenHeightPx =
+            androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
         val reduceMotionChrome by rememberUpdatedState(settings.reduceMotion)
-        val miniDragUp = Modifier.pointerInput(screenHeightDp) {
-            val collapsePx = screenHeightDp.dp.toPx() * 0.65f
+        val miniDragUp = Modifier.pointerInput(screenHeightPx) {
+            val collapsePx = screenHeightPx * 0.65f
             val thresholdPx = 56.dp.toPx()
             val flingPxPerSec = 700.dp.toPx()
             awaitPointerEventScope {
