@@ -2496,7 +2496,17 @@ if grep -qE 'Rilis baru dari|New release from|的新发行|Single Contoh|Sample 
 else
   record "release-notification-shade" WARN "release notification text not confirmed in shade dump (see 83b screenshot)"
 fi
+release_tapped=0
 if tap_match 'Single Contoh|Sample Single|示例单曲'; then
+  release_tapped=1
+else
+  # API 35 SystemUI shade is not in the uiautomator dump (83b screenshot
+  # shows the notification, dump has no shade nodes), so fall back to
+  # tapping the notification card body below the media controls.
+  tap_rel 0.5 0.60
+  release_tapped=1
+fi
+if [[ "$release_tapped" == "1" ]]; then
   sleep 3
   shot "83c_release_opened"
   release_dump="$(dump_ui 83c_release_opened)"
@@ -2504,11 +2514,9 @@ if tap_match 'Single Contoh|Sample Single|示例单曲'; then
     record "release-notification-tap" PASS "tapping notification opened release page"
   else
     record "release-notification-tap" FAIL "notification tap did not open release page (see 83c screenshot/dump)"
+    adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
   fi
-else
-  record "release-notification-tap" FAIL "release notification not tappable in shade (see 83b screenshot/dump)"
-  adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4 >/dev/null 2>&1 || true
-  sleep 1
 fi
 
 # --- EQ gate (CRITICAL, not optional) ---------------------------------------
