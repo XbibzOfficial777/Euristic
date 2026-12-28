@@ -1050,7 +1050,7 @@
     <string name="pb_grant_permission">Berikan izin</string>
     <string name="pb_permission_granted">Berizin</string>
     <string name="pb_permission_off">Mati</string>
-    <string name="pb_overlay_guide">Ketuk untuk membuka halaman Euristic, lalu aktifkan "Tampilkan di atas aplikasi lain". Kalau yang terbuka daftar aplikasi, pilih Euristic dulu.</string>
+    <string name="pb_overlay_guide">Ketuk untuk membuka halaman Euristic, lalu aktifkan "Tampilkan di atas aplikasi lain”. Kalau yang terbuka daftar aplikasi, pilih Euristic dulu.</string>
     <string name="pb_app_closed">Saat aplikasi ditutup</string>
     <string name="pb_stop_music">Hentikan musik</string>
     <string name="pb_sleep_timer">Jam tidur</string>

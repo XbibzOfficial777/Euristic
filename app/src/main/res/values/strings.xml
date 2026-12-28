@@ -1061,7 +1061,7 @@
     <string name="pb_grant_permission">Grant permission</string>
     <string name="pb_permission_granted">Granted</string>
     <string name="pb_permission_off">Off</string>
-    <string name="pb_overlay_guide">Tap to open Euristic's page, then turn on "Display over other apps". If a list opens instead, pick Euristic first.</string>
+    <string name="pb_overlay_guide">Tap to open Euristic's page, then turn on "Display over other apps”. If a list opens instead, pick Euristic first.</string>
     <string name="pb_app_closed">When the app is closed</string>
     <string name="pb_stop_music">Stop the music</string>
     <string name="pb_sleep_timer">Sleep timer</string>
