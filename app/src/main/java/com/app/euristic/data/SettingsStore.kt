@@ -206,7 +206,7 @@ data class EuristicSettings(
     val lyricsTranslationLanguage: String = "id",
     val showStreak: Boolean = true,
     val streakAnimation: Boolean = true,
-    val dynamicIsland: Boolean = true,
+    val dynamicIsland: Boolean = false,
     val videoEnabled: Boolean = false,
     /** Video quality (Settings + Now Playing card); OTOMATIS = ABR. */
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
@@ -334,6 +334,10 @@ class SettingsStore(private val context: Context) {
         val showStreak = booleanPreferencesKey("show_streak")
         val streakAnimation = booleanPreferencesKey("streak_animation")
         val dynamicIsland = booleanPreferencesKey("dynamic_island")
+        // Set on the first settings write after the island-default-off
+        // fix; before that a stored dynamic_island=true is the old
+        // materialized default, not an explicit user choice.
+        val dynamicIslandExplicit = booleanPreferencesKey("dynamic_island_explicit_v1")
         val videoEnabled = booleanPreferencesKey("video_enabled")
         val videoQuality = stringPreferencesKey("video_quality")
         val shareVolume = booleanPreferencesKey("share_volume")
@@ -426,7 +430,11 @@ class SettingsStore(private val context: Context) {
         lyricsTranslationLanguage = this[Keys.lyricsTranslationLanguage] ?: "id",
         showStreak = this[Keys.showStreak] ?: true,
         streakAnimation = this[Keys.streakAnimation] ?: true,
-        dynamicIsland = this[Keys.dynamicIsland] ?: true,
+        dynamicIsland = if (this[Keys.dynamicIslandExplicit] == true) {
+            this[Keys.dynamicIsland] ?: false
+        } else {
+            false
+        },
         videoEnabled = this[Keys.videoEnabled] ?: false,
         videoQuality = enumOr(this[Keys.videoQuality], VideoQuality.OTOMATIS),
         shareVolume = this[Keys.shareVolume] ?: false,
@@ -533,6 +541,7 @@ class SettingsStore(private val context: Context) {
                 p[Keys.showStreak] = next.showStreak
                 p[Keys.streakAnimation] = next.streakAnimation
                 p[Keys.dynamicIsland] = next.dynamicIsland
+                p[Keys.dynamicIslandExplicit] = true
                 p[Keys.videoEnabled] = next.videoEnabled
                 p[Keys.videoQuality] = next.videoQuality.name
                 p[Keys.shareVolume] = next.shareVolume

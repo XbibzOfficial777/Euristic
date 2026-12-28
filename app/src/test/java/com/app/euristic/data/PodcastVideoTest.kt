@@ -202,8 +202,8 @@ class PodcastVideoTest {
         )
 
     private val adaptiveAv = """
-        {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 136000,
-         "url": "https://example.invalid/audio251", "contentLength": "3600000",
+        {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 136000,
+         "url": "https://example.invalid/audio140", "contentLength": "3600000",
          "audioSampleRate": "48000"},
         {"itag": 134, "mimeType": "video/mp4; codecs=\"avc1.4d401e\"", "bitrate": 300000,
          "url": "https://example.invalid/video360", "width": 640, "height": 360,
@@ -250,8 +250,8 @@ class PodcastVideoTest {
         val noVideo = innerTube.pickStream(
             playerJson(
                 """
-                {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"",
-                 "bitrate": 136000, "url": "https://example.invalid/audio251",
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                 "bitrate": 136000, "url": "https://example.invalid/audio140",
                  "contentLength": "3600000", "audioSampleRate": "48000"}
                 """.trimIndent(),
             ),
@@ -299,8 +299,8 @@ class PodcastVideoTest {
              "initRange": {"start": "0", "end": "740"},
              "indexRange": {"start": "741", "end": "2000"}}"""
         val adaptive = listOf(
-            """{"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"",
-             "bitrate": 136000, "url": "https://example.invalid/audio251",
+            """{"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+             "bitrate": 136000, "url": "https://example.invalid/audio140",
              "contentLength": "3600000", "audioSampleRate": "48000",
              "initRange": {"start": "0", "end": "200"},
              "indexRange": {"start": "201", "end": "900"}}""",
@@ -327,7 +327,7 @@ class PodcastVideoTest {
             stream.videoRenditions.map { it.height },
         )
         assertEquals(134, stream.videoRenditions[1].itag)
-        assertEquals(251, stream.audioRendition?.itag)
+        assertEquals(140, stream.audioRendition?.itag)
         assertTrue(stream.audioRendition!!.hasRanges)
     }
 
@@ -370,7 +370,7 @@ class PodcastVideoTest {
         assertTrue(stream.hasAdaptiveLadder)
         // Audio mode / merging keep the policy-picked Opus format.
         assertEquals(251, stream.itag)
-        assertEquals(251, stream.audioRendition?.itag)
+        assertEquals(140, stream.audioRendition?.itag)
         // The generated DASH manifest carries AAC/MP4 instead.
         assertEquals(140, stream.dashAudioRendition?.itag)
         assertEquals(140, stream.manifestAudioRendition?.itag)

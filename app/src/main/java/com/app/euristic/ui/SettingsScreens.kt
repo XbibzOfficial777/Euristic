@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
@@ -84,7 +83,6 @@ import com.app.euristic.data.ShuffleOrderMode
 import com.app.euristic.data.DataSaverMode
 import com.app.euristic.data.DeveloperProfileStore
 import com.app.euristic.data.InnerTube
-import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -1857,10 +1855,6 @@ fun AboutScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    // Accompanist Drawable Painter renders the adaptive launcher icon.
-    val iconDrawable = remember(context) {
-        runCatching { ContextCompat.getDrawable(context, R.mipmap.ic_launcher) }.getOrNull()
-    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(24.dp).testTag("about_screen"),
@@ -1882,28 +1876,10 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .clip(RoundedRectangle(20.dp)).testTag("about_header"),
         )
-        if (iconDrawable != null) {
-            Image(
-                painter = rememberDrawablePainter(drawable = iconDrawable),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.size(112.dp).clip(RoundedRectangle(28.dp)).testTag("about_icon"),
-            )
-        } else {
-            Image(
-                painter = painterResource(R.drawable.euristic_icon),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.size(112.dp).clip(RoundedRectangle(28.dp)).testTag("about_icon"),
-            )
-        }
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
         Text(
             stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            stringResource(R.string.about_body),
-            style = MaterialTheme.typography.bodyLarge,
         )
         // ---- Developer: Xbibz Official Technology ID / GitHub profile ----
         // Cached profile renders instantly (and offline); a stale or missing
