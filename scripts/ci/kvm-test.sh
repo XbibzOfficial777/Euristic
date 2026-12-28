@@ -428,9 +428,11 @@ dismiss_anr_dialog() {
       saw_dialog=1
       record "anr-dialog" WARN "system ANR dialog over app; dismissing (see dumps/anr_check.xml)"
     fi
+    # No "Euristic absent" condition: the dump includes the app UI
+    # behind the dialog (mini-player title), which blocked this branch
+    # forever in 52283495046 (Quickstep ANR over poster editor).
     if [[ "$attempt" -ge 3 ]] \
-        && grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null \
-        && ! grep -qiE 'Euristic' "$dump" 2>/dev/null; then
+        && grep -qiE 'Quickstep|Launcher' "$dump" 2>/dev/null; then
       record "anr-dialog" WARN \
         "launcher ANR dialog survived Wait taps; closing launcher app and relaunching Euristic"
       tap_from_dump "$dump" '^Close app$|^Tutup aplikasi$|^关闭应用$' || \
