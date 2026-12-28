@@ -74,6 +74,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { /* Local library reloads on next resume; nothing blocking here. */ }
 
+    // Held so onDestroy can cancel it: a locale recreate inside the
+    // 1.4 s window otherwise fires this on the destroyed instance,
+    // whose launcher is already unregistered (FATAL, KVM 52319476376).
+    private val permissionRunnable = Runnable { requestRuntimePermissions() }
+
     /**
      * Wrap resources in the effective language before anything inflates.
      * This is a ComponentActivity (not AppCompatActivity), so AppCompat
@@ -178,7 +183,7 @@ class MainActivity : ComponentActivity() {
         // Permission prompt after the splash, not over it: launching it
         // before setContent put a system dialog on top of the intro and
         // delayed the first frame on a fresh install.
-        window.decorView.postDelayed({ requestRuntimePermissions() }, 1_400L)
+        window.decorView.postDelayed(permissionRunnable, 1_400L)
         setContent {
             val vm: AppViewModel = viewModel()
             EuristicRoot(
@@ -188,6 +193,11 @@ class MainActivity : ComponentActivity() {
                 reduceMotionAtLaunch = reduceMotionAtLaunch,
             )
         }
+    }
+
+    override fun onDestroy() {
+        window.decorView.removeCallbacks(permissionRunnable)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -247,6 +257,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestRuntimePermissions() {
+        if (isFinishing || isDestroyed) return
         val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=

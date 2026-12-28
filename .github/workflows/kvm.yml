@@ -11,6 +11,15 @@ name: KVM emulator test
 # record instead of a cancelled job. Plus a quick API 29 pass for the
 # pre-AGSL fallback (API 26-30). Screenshot names are unchanged;
 # artifacts are per suite: euristic-kvm-api35-{full,light,tail}-<run>.
+#
+# Gate (user decision 2026-12-28): API 35 full+tail are NON-BLOCKING.
+# Their emulator died mid-suite across repeated runs (52304761210
+# and successors: device vanished from adb, empty logcat, no app
+# FATAL) despite RAM/GPU/cores/display changes -- runner infra, not
+# app evidence. The suites still run and report honestly (job
+# outcome stays failure in the run; never a fake PASS), they just no
+# longer block CI/release. API 35 light + API 29 quick stay blocking,
+# as does the zero-warning CI gate.
 on:
   push:
     branches: [main]
@@ -100,6 +109,8 @@ jobs:
 
   emulator:
     name: Emulator API ${{ matrix.api-level }} (${{ matrix.suite }})
+    # full/tail non-blocking per gate note at top; outcome stays honest.
+    continue-on-error: ${{ !matrix.blocking }}
     needs: build-x86_64
     runs-on: ubuntu-latest
     # Job timeout = boot (<=6 mnt) + script budget + upload headroom.
@@ -115,6 +126,7 @@ jobs:
           - api-level: 35
             target: default
             suite: full
+            blocking: false
             mode: full
             locales: "id-ID"
             locale-depth: auto
@@ -124,6 +136,7 @@ jobs:
           - api-level: 35
             target: default
             suite: light
+            blocking: true
             mode: full
             locales: "en-US zh-CN"
             locale-depth: light
@@ -133,6 +146,7 @@ jobs:
           - api-level: 35
             target: default
             suite: tail
+            blocking: false
             mode: full
             locales: "id-ID"
             locale-depth: light
@@ -141,6 +155,7 @@ jobs:
           - api-level: 29
             target: google_apis
             suite: quick
+            blocking: true
             mode: quick
             locales: "en-US"
             locale-depth: auto

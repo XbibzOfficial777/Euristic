@@ -1,6 +1,9 @@
 name: Release
 
-# A release is published ONLY after CI + KVM are green on the same commit.
+# A release is published ONLY after CI (zero-warning) + blocking KVM
+# (API 35 light, API 29 quick) are green on the same commit. API 35
+# full/tail run non-blocking per user decision 2026-12-28 (emulator
+# infra deaths, see kvm.yml gate note); their failure stays visible.
 # Flow: CI (signed, strict toolchain) + KVM -> build signed splits ->
 # verify 5 APKs -> draft release -> validate assets -> publish.
 on:
