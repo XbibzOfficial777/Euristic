@@ -2486,6 +2486,27 @@ else
   record "foreground-service" WARN "foreground service not confirmed in dumpsys"
 fi
 
+# --- playlist detail 135 lagu (verdict HP 2026-12-29) -----------------------
+# Header must not squeeze into a vertical letter column; the title node
+# width in the dump proves it, screenshot shows Putar/Acak/Ganti nama/Hapus
+# (id tail) or Play/Shuffle/Rename/Delete (en quick).
+fixture_screen "83a_playlist_detail" "playlist-detail" \
+  'song_list_title|song_list_count|135' 0 notap
+playlist_detail_dump="$(dump_ui "83a_playlist_detail")"
+if python3 - "$playlist_detail_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*song_list_title"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*resource-id="[^"]*song_list_title"', xml)
+sys.exit(0 if m and int(m.group(3)) - int(m.group(1)) > 400 else 1)
+PYEOF
+then
+  record "playlist-detail-header" PASS "135-song playlist title node wide, no vertical squeeze"
+else
+  record "playlist-detail-header" FAIL "playlist title squeezed/missing (see 83a screenshot/dump)"
+fi
+
 # --- new-release notification fixture ---------------------------------------
 # Debug fixture seeds a followed fixture artist with an old baseline and
 # runs the production checker against a fake artist page, so the posted
@@ -2526,7 +2547,7 @@ if tap_match 'Single Contoh|Sample Single|示例单曲'; then
   grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null && release_opened=1
 fi
 if [[ "$release_opened" == "0" ]]; then
-  for probe_y in 0.48 0.60 0.30; do
+  for probe_y in 0.48 0.60 0.42 0.55 0.30; do
     adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
     sleep 2
     tap_rel 0.5 "$probe_y"
