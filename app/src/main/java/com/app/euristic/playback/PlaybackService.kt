@@ -12,6 +12,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -502,6 +504,15 @@ class EuristicPlaybackService : MediaLibraryService() {
      * the next resolve without waiting for a settings edit.
      */
     private fun applyNetworkPolicy(settings: EuristicSettings) {
+        // ExoPlayer is main-thread only. Network callbacks are
+        // registered on the main handler below, but keep this guard
+        // so no future caller can crash the process from a binder /
+        // connectivity thread (KVM 52278779301: FATAL EXCEPTION
+        // ConnectivityThread in applyVideoTrackParams).
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            scope.launch { applyNetworkPolicy(settings) }
+            return
+        }
         val metered = isMeteredNetwork()
         streamRequest = DataSaverPolicy.qualityRequest(
             settings, metered, isWifi(),
@@ -670,7 +681,13 @@ class EuristicPlaybackService : MediaLibraryService() {
             }
         }
         audioDeviceCallback = callback
-        val _ = runCatching { am.registerAudioDeviceCallback(callback, null) }
+        // Explicit main handler: the callback touches ExoPlayer,
+        // which must only be accessed on the main thread.
+        val _ = runCatching {
+            am.registerAudioDeviceCallback(
+                callback, Handler(Looper.getMainLooper()),
+            )
+        }
     }
 
     private fun publishSessionExtras(audioSessionId: Int) {
@@ -955,8 +972,14 @@ class EuristicPlaybackService : MediaLibraryService() {
             }
         }
         networkCallback = callback
+        // Main handler is load-bearing: without it callbacks arrive
+        // on ConnectivityThread and applyNetworkPolicy touching
+        // ExoPlayer crashes the whole process.
         val _ = runCatching {
-            cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder().build(), callback,
+                Handler(Looper.getMainLooper()),
+            )
         }
     }
 

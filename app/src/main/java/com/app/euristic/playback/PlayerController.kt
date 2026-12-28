@@ -9,6 +9,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.media3.common.MediaItem
@@ -866,7 +868,13 @@ class PlayerController(
             }
         }
         networkCallback = callback
-        val _ = runCatching { cm.registerDefaultNetworkCallback(callback) }
+        // Main handler for consistency with the playback service:
+        // recomputeStreamRequest ultimately touches player state.
+        val _ = runCatching {
+            cm.registerDefaultNetworkCallback(
+                callback, Handler(Looper.getMainLooper()),
+            )
+        }
     }
 
     private fun recomputeStreamRequest() {
