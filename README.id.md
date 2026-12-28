@@ -11,31 +11,13 @@
 [![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-green.svg)](#instal)
 
 Euristic adalah **aplikasi musik original yang ditulis dari nol** (paket
-`com.app.euristic`) dengan antarmuka kaca cair, lirik sinkron, impor
-playlist, pemutaran lokal/FLAC, pemutaran latar, dan Android Auto.
-Metrolist dan proyek lain di [Kredit & referensi](#kredit--referensi)
-hanyalah **referensi fitur dan desain — bukan kode**. Euristic bukan fork
-atau rebrand.
+`com.app.euristic`) oleh Xbibz Official, dengan antarmuka kaca cair,
+lirik sinkron, impor playlist, pemutaran lokal/FLAC, pemutaran latar,
+dan Android Auto.
 
-> **Status:** 1.0.0 sedang disiapkan. Fitur di bawah adalah cakupan yang
-> dituju; belum ada klaim teruji sebelum run ID CI + KVM GitHub Actions
-> yang hijau dicatat di sini (saat ini **TBD**).
-> Build, tes, lint, dan debugging hanya berjalan **di GitHub Actions**.
-
-## Tangkapan layar
-
-Tangkapan layar berasal dari artefak workflow emulator KVM
-(`euristic-kvm-api35-<run-id>`), dalam Bahasa Indonesia, Inggris, dan
-Mandarin sederhana, terang dan gelap. Akan dipasang di sini setelah run
-KVM hijau pertama — placeholder, run ID **TBD**:
-
-| Beranda + streak | Geser navbar | Sedang Diputar | Lirik |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
-
-| Antrean | Editor poster | Pengaturan | Equalizer |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
+> **Rilis terbaru: 1.1.2.** Build, tes, lint, dan debugging hanya
+> berjalan **di GitHub Actions**; rilis diterbitkan hanya setelah gate
+> CI dan emulator KVM lulus pada commit yang sama.
 
 ## Fitur
 
@@ -77,6 +59,18 @@ KVM hijau pertama — placeholder, run ID **TBD**:
   radio, aksi antrean, dan lagu serupa.
 - **Panel keluaran** — keluaran/volume, dengar bersama (batasnya
   dinyatakan jujur bila tidak ada server), dan timer tidur.
+- **Podcast & video** — pencarian podcast dan pemutaran episode; mode
+  Audio/Video tetap sinkron, dengan kualitas video adaptif (Otomatis)
+  sebagai bawaan.
+- **Cadangan** — ekspor/impor dalam satu berkas `.euristic` (kompresi
+  maksimum); cadangan JSON lama tetap bisa diimpor.
+- **Pembaruan otomatis bawaan** — memeriksa rilis baru secara realtime
+  tanpa perlu menutup aplikasi, mengunduh APK yang sesuai arsitektur
+  perangkat dengan dukungan resume (keluar aplikasi atau koneksi putus
+  tidak mengulang unduhan dari awal), memverifikasi SHA-256 dan
+  sertifikat penandatangan sebelum memasang, menampilkan progres di
+  notifikasi, dan menghapus APK hasil unduhan secara otomatis setelah
+  versi terbaru terpasang.
 
 ## Instal
 
@@ -85,14 +79,17 @@ dan verifikasi dengan `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 
 | APK | Untuk siapa |
 |---|---|
-| `Euristic-1.0.0-arm64-v8a.apk` | Mayoritas ponsel modern, **termasuk Redmi Note 13** |
-| `Euristic-1.0.0-armeabi-v7a.apk` | Ponsel ARM 32-bit lama |
-| `Euristic-1.0.0-x86_64.apk` | Emulator dan tablet x86_64 |
-| `Euristic-1.0.0-x86.apk` | Emulator/perangkat x86 lama |
-| `Euristic-1.0.0-universal.apk` | Semua perangkat (unduhan lebih besar) |
+| `Euristic-1.1.2-arm64-v8a.apk` | Mayoritas ponsel modern, **termasuk Redmi Note 13** |
+| `Euristic-1.1.2-armeabi-v7a.apk` | Ponsel ARM 32-bit lama |
+| `Euristic-1.1.2-x86_64.apk` | Emulator dan tablet x86_64 |
+| `Euristic-1.1.2-x86.apk` | Emulator/perangkat x86 lama |
+| `Euristic-1.1.2-universal.apk` | Semua perangkat (unduhan lebih besar) |
 
 Butuh Android 8.0 (API 26) atau lebih baru. APK split memakai versionCode
-1001–1004 (basis 100 + offset ABI); universal 1000.
+1121–1124 (basis 112 × 10 + offset ABI); universal 1120, jadi instalasi
+universal selalu bisa memperbarui ke split ABI-nya. Setelah instalasi
+pertama, pembaruan otomatis bawaan menjaga Euristic tetap terbaru —
+unduhan manual hanya perlu untuk instalasi baru.
 
 ## Cara build
 
@@ -115,13 +112,6 @@ non-impor yang diperiksa audit ada di
 [scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)). Model berat (ONNX MODNet/Real-ESRGAN, Kuromoji IPADIC)
 dan sebagian besar katalog 30 font adalah **unduhan on-demand** agar APK
 tetap ringan.
-
-## Kredit & referensi
-
-Referensi fitur/UX dan kredit data (Vivi-music, Metrolist, ArchiveTune,
-Monochrome, AutoEq, klien gaya InnerTube, resolusi tautan gaya
-Kurl/Redomi, penyedia lirik) dikreditkan di sini. Referensi bukan
-berarti kode disalin.
 
 ## Lisensi
 

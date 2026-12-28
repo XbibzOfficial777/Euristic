@@ -227,6 +227,8 @@ dependencies {
     // on sideloaded/GitHub installs, where Play does not deliver it;
     // without it the profile only applies via Play/install-dm.
     implementation(libs.androidx.profileinstaller)
+    // Auto-updater periodic background check (network-constrained).
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.camera.core)

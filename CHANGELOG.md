@@ -4,11 +4,41 @@ All notable changes to Euristic are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
-> Verified on commit f143f70: CI run 52033489789 and KVM run
-> 52033489704 (API 35: 285 PASS / 4 WARN / 0 FAIL; API 29: 82 PASS /
-> 3 WARN / 0 FAIL). See [docs/QA.md](docs/QA.md) for evidence and the
-> honest manual-test limits (real account login, Android Auto head
-> unit, lockscreen, physical device).
+
+## [1.1.2] - 2026-12-28
+
+### Added
+- Built-in auto-update: real-time release checks without restarting the
+  app, APK matched to the device architecture, resumable downloads that
+  survive leaving the app or losing connection, SHA-256 and signing
+  certificate verification before install, progress notification, and
+  automatic deletion of the downloaded APK once the new version is
+  installed.
+- Podcasts: search, podcast pages and episode playback, with
+  Audio/Video position kept in sync.
+- Video: adaptive quality (Auto by default) with an MP4 quality ladder,
+  and the quality chip shown only in Video mode.
+- Backup export/import as a single `.euristic` file with maximum
+  compression; older JSON backups still import.
+- Landscape layout with an icon rail and bottom-right player capsule;
+  the highest display refresh rate the device offers (up to 120 Hz) is
+  requested.
+- About screen: developer banner and profile, donation and source
+  links, and the open-source licenses list.
+- Lyrics translation and display modes, home header collapse, and
+  artwork swipe to change tracks in Now Playing.
+
+### Fixed
+- Playback crash from network/audio callbacks running off the main
+  thread.
+- Spotify login showing a blank black page; login form, session and
+  profile handling audited end to end.
+- Music no longer autoplays when the app is opened (default: wait).
+- Clear liquid-glass toggles with refraction and spring snap; navbar
+  lens ghosting, mini-player slide and morph transitions, glass
+  seekbar, and the floating lyrics island (off by default) polished.
+- Performance: device-tier glass reduction for weaker GPUs, lighter
+  idle polling, faster startup with a baseline profile.
 
 ## [1.1.1] - 2026-12-27
 
@@ -18,7 +48,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   Resolution now starts with VISIONOS direct audio and an IOS_PRODUCER
   muxed fallback, sends a coherent visitorData (body + header), rotates
   the visitor once on a bot wall, and maps playability reasons to specific
-  localized errors. See docs/PLAYBACK-AUDIT.md.
+  localized errors.
 - Error banner appeared in English on an Indonesian locale (startup reset
   AppCompat locales); blank language setting now follows the system.
 - QR camera kept running after leaving the scanner; fixture deep links
@@ -33,23 +63,23 @@ versions follow [Semantic Versioning](https://semver.org/).
   process-death restore, back gesture, monkey stress.
 
 ### Changed
-- Optimization audit (docs/AUDIT-OPTIMASI.md): locale resources trimmed to
+- Optimization audit: locale resources trimmed to
   en/in/zh-CN, idle polling slowed (crossfade loop, UI tick), downloads
   use the stream persona user-agent.
 
 ## [1.1.0] - 2026-12-27
 
 ### Changed
-- UI parity redesign matching the user's reference video/screenshots:
+- UI redesign:
   near-black blue-gray #0D1114 theme with dynamic artwork tint by
   default (dynamic color off
   for chrome, one-time migration for existing installs), grouped settings
   index (Playback/Lyrics, Appearance/Dynamic Island & widget/Performance,
   General/Data, Music sources, Euristic info), grouped library list,
-  compact liquid-glass navbar lens, reference-sized green glass toggles,
+  compact liquid-glass navbar lens, green glass toggles,
   black Dynamic Island pill that no longer covers screen titles, bare
   white Now Playing transport, left-aligned large lyrics by default, and
-  no broken chip wrapping. See docs/UI-PARITY.md.
+  no broken chip wrapping.
 
 ### Fixed
 - Playback: every song failed to play. ANDROID_MUSIC answers
@@ -65,20 +95,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   ServiceLogin for YouTube Music, accounts.spotify.com, Apple login);
   connected rows show the real profile photo and account name.
 
-## [Unreleased]
-
-### Added
-- GitHub Actions only build/test/lint/KVM/release pipeline with a
-  zero-warning gate, dependency-use audit, APK verification
-  (package/ABI/versionCode/signing/16 KB alignment) and SHA256SUMS.
-- Documentation: README in English, Bahasa Indonesia and Simplified
-  Chinese; library mapping, references, QA checklist and release guide.
-
 ## [1.0.0] - 2026-12-27
 
 First public release of Euristic, an original music app written from
-scratch (package `com.app.euristic`). Metrolist and other projects in
-[docs/REFERENCES.md](docs/REFERENCES.md) were feature/UX references only.
+scratch (package `com.app.euristic`) by Xbibz Official.
 
 ### Added
 - Splash screen and a draggable liquid-glass bottom navbar

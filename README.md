@@ -11,31 +11,13 @@
 [![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-green.svg)](#install)
 
 Euristic is an **original music app written from scratch** (package
-`com.app.euristic`) with a liquid-glass interface, synced lyrics, playlist
-import, local/FLAC playback, background playback and Android Auto.
-Metrolist and the other projects credited under
-[Credits & references](#credits--references) were feature and design
-**references only — not code**. Euristic is not a fork or rebrand.
+`com.app.euristic`) by Xbibz Official, with a liquid-glass interface,
+synced lyrics, playlist import, local/FLAC playback, background playback
+and Android Auto.
 
-> **Status:** 1.0.0 is in preparation. Features below describe the intended
-> scope; nothing is claimed tested until green GitHub Actions CI + KVM run
-> IDs are recorded here (currently **TBD**).
-> Builds, tests, lint and debugging run **only in GitHub Actions**.
-
-## Screenshots
-
-Screenshots come from the KVM emulator workflow artifacts
-(`euristic-kvm-api35-<run-id>`), in Indonesian, English and Simplified
-Chinese, light and dark. They will be embedded here after the first green
-KVM run — placeholder, run ID **TBD**:
-
-| Home + streak | Navbar drag | Now Playing | Lyrics |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
-
-| Queue | Poster editor | Settings | Equalizer |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
+> **Latest release: 1.1.2.** Builds, tests, lint and debugging run
+> **only in GitHub Actions**; a release is published only after the CI
+> and KVM emulator gates pass on the same commit.
 
 ## Features
 
@@ -76,6 +58,17 @@ KVM run — placeholder, run ID **TBD**:
   radio, queue actions and similar songs.
 - **Output panel** — output/volume, listen-together (limits are stated
   honestly when no server is available) and sleep timer.
+- **Podcasts & video** — podcast search and episode playback; Audio/Video
+  modes stay in sync, with adaptive (Auto) video quality by default.
+- **Backup** — export/import as a single `.euristic` file (maximum
+  compression); older JSON backups still import.
+- **Built-in auto-update** — checks for new releases in real time
+  without restarting the app, downloads the APK matching your device
+  architecture with resume support (leaving the app or losing connection
+  does not restart the download), verifies SHA-256 and the signing
+  certificate before installing, shows progress in a notification, and
+  deletes the downloaded APK automatically once the new version is
+  installed.
 
 ## Install
 
@@ -84,15 +77,17 @@ and verify with `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 
 | APK | Who should install it |
 |---|---|
-| `Euristic-1.0.0-arm64-v8a.apk` | Most modern phones, **including Redmi Note 13** |
-| `Euristic-1.0.0-armeabi-v7a.apk` | Older 32-bit ARM phones |
-| `Euristic-1.0.0-x86_64.apk` | Emulators and x86_64 tablets |
-| `Euristic-1.0.0-x86.apk` | Old x86 emulators/devices |
-| `Euristic-1.0.0-universal.apk` | Any device (larger download) |
+| `Euristic-1.1.2-arm64-v8a.apk` | Most modern phones, **including Redmi Note 13** |
+| `Euristic-1.1.2-armeabi-v7a.apk` | Older 32-bit ARM phones |
+| `Euristic-1.1.2-x86_64.apk` | Emulators and x86_64 tablets |
+| `Euristic-1.1.2-x86.apk` | Old x86 emulators/devices |
+| `Euristic-1.1.2-universal.apk` | Any device (larger download) |
 
 Requires Android 8.0 (API 26) or newer. Split APKs carry versionCode
-1001–1004 (base 100 + ABI offset); universal is 1000, so updating between
-split and universal works in the documented direction.
+1121–1124 (base 112 × 10 + ABI offset); universal is 1120, so a universal
+install can always update to its ABI split. After the first install, the
+built-in auto-update keeps Euristic current on its own — manual downloads
+are only needed for a fresh install.
 
 ## How it is built
 
@@ -118,13 +113,6 @@ the 30-font catalog are **on-demand downloads** to keep the APK light.
 Summary: Compose Material 3, Media3, Coil, OkHttp, DataStore, Room3,
 Dagger, protobuf, CameraX + ZXing + libyuv, ONNX Runtime, MaterialKolor,
 Lucide/Simple Icons/Material Symbols, AutoEq data.
-
-## Credits & references
-
-Feature/UX references and data credits (Vivi-music, Metrolist,
-ArchiveTune, Monochrome, AutoEq, InnerTube-style clients, Kurl/Redomi-style
-link resolution, lyrics providers) are credited here. Reference does
-not mean copied code.
 
 ## License
 

@@ -28,8 +28,7 @@ def main() -> int:
     lines.append("")
     lines.append(
         "Euristic is an original music app written from scratch "
-        "(package `com.app.euristic`). Metrolist and the other projects in "
-        "`docs/REFERENCES.md` were feature/UX references only, not code."
+        "(package `com.app.euristic`)."
     )
     lines.append("")
     lines.append(f"- CI run: {ci_url}")
@@ -45,6 +44,17 @@ def main() -> int:
     lines.append("")
     lines.append("## Highlights")
     lines.append("")
+    lines.append("- Built-in auto-update: realtime checks without restarting the app, "
+                 "the APK matching your device architecture, resumable downloads that "
+                 "survive leaving the app or a dropped connection, SHA-256 and signing-"
+                 "certificate verification before install, progress notification, and "
+                 "automatic deletion of the old APK after the new version is installed. "
+                 "The full changelog is shown inside the app.")
+    lines.append("- Podcasts and music videos with adaptive (Otomatis) quality and "
+                 "position-synced Audio/Video switching; ultra-compressed `.euristic` backup.")
+    lines.append("- Fixes: playback crash, blank Spotify login, autoplay on open, "
+                 "clear-glass toggle, navbar lens ghost, mini-player morph and glass seekbar, "
+                 "Dynamic Island off by default, smoother performance up to 120 Hz.")
     lines.append("- Draggable liquid-glass bottom navbar, splash screen, "
                  "Material 3 Expressive UI in Indonesian, English, and Simplified Chinese.")
     lines.append("- Word/line-synced lyrics with provider fallback, full lyrics settings, "
@@ -56,6 +66,16 @@ def main() -> int:
     lines.append("")
     lines.append("## Sorotan (Bahasa Indonesia)")
     lines.append("")
+    lines.append("- Auto-update bawaan: cek realtime tanpa restart app, APK sesuai arsitektur "
+                 "perangkat, download bisa lanjut setelah keluar app atau koneksi putus, "
+                 "verifikasi SHA-256 dan sertifikat penandatangan sebelum pasang, notifikasi "
+                 "progres, dan file APK lama otomatis terhapus setelah versi baru terpasang. "
+                 "Changelog lengkap tampil di dalam app.")
+    lines.append("- Podcast dan video musik dengan kualitas adaptif (Otomatis) dan "
+                 "perpindahan Audio/Video sinkron posisi; backup `.euristic` ultra-terkompresi.")
+    lines.append("- Perbaikan: crash playback, login Spotify kosong, autoplay saat dibuka, "
+                 "toggle kaca bening, ghost lensa navbar, morph mini-player dan seekbar kaca, "
+                 "Dynamic Island mati secara default, performa lebih mulus sampai 120 Hz.")
     lines.append("- Navbar kaca cair yang bisa digeser, splash screen, UI Material 3 "
                  "Expressive dalam Bahasa Indonesia, Inggris, dan Mandarin sederhana.")
     lines.append("- Lirik sinkron per kata/baris dengan fallback penyedia, pengaturan "
@@ -67,6 +87,14 @@ def main() -> int:
     lines.append("")
     lines.append("## 亮点（简体中文）")
     lines.append("")
+    lines.append("- 内置自动更新：无需重启应用即可实时检查、自动选择与设备架构匹配的 APK、"
+                 "离开应用或断网后可断点续传、安装前校验 SHA-256 与签名证书、进度通知，"
+                 "新版本安装后自动删除旧 APK。完整更新日志直接在应用内显示。")
+    lines.append("- 播客与音乐视频支持自适应（Otomatis）画质，音频/视频切换位置同步；"
+                 "超高压缩 `.euristic` 备份。")
+    lines.append("- 修复：播放崩溃、Spotify 登录空白、打开即自动播放、透明玻璃开关、"
+                 "导航栏透镜重影、迷你播放器变形与玻璃进度条、灵动岛默认关闭、"
+                 "最高 120 Hz 更流畅。")
     lines.append("- 可拖动的液态玻璃底部导航栏、启动画面、Material 3 Expressive 界面，"
                  "支持印尼语、英语和简体中文。")
     lines.append("- 逐词/逐行同步歌词与多来源回退、完整的歌词设置、悬浮歌词胶囊、"

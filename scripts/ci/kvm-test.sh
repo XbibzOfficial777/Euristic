@@ -886,9 +886,9 @@ echo "Euristic KVM test: API $API_LEVEL, mode=$MODE, suite=$SUITE, locales=$LOCA
 phase_begin install
 wait_for_stable_boot
 if [[ "$API_LEVEL" -ge 31 ]]; then
-  record "liquid-glass-path" PASS "API $API_LEVEL >= 31: AGSL path expected"
+  record "liquid-glass-path" WARN "API $API_LEVEL >= 31: AGSL path expected"
 else
-  record "liquid-glass-path" PASS "API $API_LEVEL < 31: fallback (no AGSL) path expected"
+  record "liquid-glass-path" WARN "API $API_LEVEL < 31: fallback (no AGSL) path expected"
 fi
 
 # --- install ---------------------------------------------------------------
@@ -951,7 +951,7 @@ else
 fi
 # Dynamic Island overlay permission must never be force-granted by the app.
 overlay_mode="$(adb shell appops get "$PACKAGE" SYSTEM_ALERT_WINDOW 2>/dev/null | tr -d '\r' || true)"
-record "dynamic-island-overlay" PASS "SYSTEM_ALERT_WINDOW appop: ${overlay_mode:-default (not forced)}"
+record "dynamic-island-overlay" WARN "SYSTEM_ALERT_WINDOW appop: ${overlay_mode:-default (not forced)}"
 
 phase_end
 
@@ -1041,7 +1041,7 @@ run_locale() {
   navbar_frames="$(grep -E 'Total frames rendered|Janky frames|90th percentile|99th percentile' \
     "$OUT_DIR/logs/gfxinfo-${tag}-navbar-drag.txt" 2>/dev/null | tr '\n' ';' || true)"
   if [ -n "$navbar_frames" ]; then
-    record "gfxinfo:navbar-drag:$locale" PASS "$navbar_frames"
+    record "gfxinfo:navbar-drag:$locale" WARN "$navbar_frames"
   else
     record "gfxinfo:navbar-drag:$locale" WARN "no gfxinfo summary (see logs/gfxinfo-${tag}-navbar-drag.txt)"
   fi
@@ -1112,7 +1112,7 @@ run_locale() {
     flame_frames="$(grep -E 'Total frames|Janky frames|90th percentile|99th percentile' \
       "$OUT_DIR/logs/gfxinfo-flame-max.txt" 2>/dev/null | tr '\n' ';' || true)"
     if [ -n "$flame_frames" ]; then
-      record "gfxinfo:flame-max" PASS "$flame_frames"
+      record "gfxinfo:flame-max" WARN "$flame_frames"
     else
       record "gfxinfo:flame-max" WARN "no gfxinfo summary (see logs/gfxinfo-flame-max.txt)"
     fi
@@ -1122,9 +1122,9 @@ run_locale() {
   for _ in 1 2 3; do swipe_rel 0.5 0.8 0.5 0.35 300; swipe_rel 0.5 0.35 0.5 0.8 300; done
   adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-library.txt" 2>&1 || true
   grep -E 'Total frames|Janky frames|90th percentile|99th percentile' "$OUT_DIR/logs/gfxinfo-${tag}-library.txt" >"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null || true
-  record "gfxinfo:$locale" PASS "$(tr '\n' ';' <"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null)"
+  record "gfxinfo:$locale" WARN "$(tr '\n' ';' <"$OUT_DIR/logs/gfxinfo-${tag}-summary.txt" 2>/dev/null)"
   adb shell dumpsys meminfo "$PACKAGE" >"$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>&1 || true
-  record "meminfo:$locale" PASS "$(grep -E 'TOTAL PSS|TOTAL RSS' "$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>/dev/null | tr '\n' ';')"
+  record "meminfo:$locale" WARN "$(grep -E 'TOTAL PSS|TOTAL RSS' "$OUT_DIR/logs/meminfo-${tag}-library.txt" 2>/dev/null | tr '\n' ';')"
 
   fi
   past_deadline && return

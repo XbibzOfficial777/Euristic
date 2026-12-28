@@ -49,6 +49,22 @@ private val LIBRARIES = listOf(
     LicenseEntry("ONNX Runtime", "MIT", "https://github.com/microsoft/onnxruntime"),
     LicenseEntry("libyuv (crow-misia)", "Apache-2.0 / BSD", "https://github.com/crow-misia/libyuv-android"),
     LicenseEntry("DataStore / Protocol Buffers", "Apache-2.0 / BSD-3-Clause", "https://developer.android.com/topic/libraries/architecture/datastore"),
+    LicenseEntry("AutoEq preset data", "MIT", "https://github.com/jaakkopasanen/AutoEq"),
+    LicenseEntry("Guava", "Apache-2.0", "https://github.com/google/guava"),
+    LicenseEntry("Dagger", "Apache-2.0", "https://github.com/google/dagger"),
+    LicenseEntry("Accompanist DrawablePainter", "Apache-2.0", "https://github.com/google/accompanist"),
+    LicenseEntry("AndroidX Room", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/room"),
+    LicenseEntry("AndroidX SQLite", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/sqlite"),
+    LicenseEntry("AndroidX AppCompat", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/appcompat"),
+    LicenseEntry("Material Components for Android", "Apache-2.0", "https://github.com/material-components/material-components-android"),
+    LicenseEntry("AndroidX Lifecycle", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/lifecycle"),
+    LicenseEntry("AndroidX Splashscreen", "Apache-2.0", "https://developer.android.com/develop/ui/views/launch/splash-screen"),
+    LicenseEntry("AndroidX ProfileInstaller", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/profileinstaller"),
+    LicenseEntry("AndroidX WorkManager", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/work"),
+    LicenseEntry("Poko", "Apache-2.0", "https://github.com/drewhamilton/Poko"),
+    LicenseEntry("kotlinx-atomicfu", "Apache-2.0", "https://github.com/Kotlin/kotlinx-atomicfu"),
+    LicenseEntry("kotlinx-serialization", "Apache-2.0", "https://github.com/Kotlin/kotlinx.serialization"),
+    LicenseEntry("kotlinx-coroutines", "Apache-2.0", "https://github.com/Kotlin/kotlinx.coroutines"),
 )
 
 private val ICONS = listOf(
@@ -57,24 +73,6 @@ private val ICONS = listOf(
     LicenseEntry("Simple Icons", "CC0-1.0", "https://simpleicons.org"),
     LicenseEntry("Material Symbols Rounded", "Apache-2.0", "https://github.com/google/material-design-icons"),
     LicenseEntry("Material Icons", "Apache-2.0", "https://github.com/google/material-design-icons"),
-)
-
-private val REFERENCES = listOf(
-    LicenseEntry("Metrolist / MetrolistGroup", "GPL-3.0 · reference", "https://github.com/MetrolistGroup/Metrolist"),
-    LicenseEntry("Vivi Music (vivizzz007Z)", "reference", "https://github.com/vivizzz007Z"),
-    LicenseEntry("ArchiveTune / Rukamori", "reference", "https://github.com/rukamori"),
-    LicenseEntry("Monochrome", "reference", "https://github.com/monochrome-music"),
-    LicenseEntry("InnerTubeX", "reference", "https://github.com/MetrolistGroup/InnerTubeX"),
-    LicenseEntry("Kurl (John Shields)", "reference", "https://github.com/JohnShields"),
-    LicenseEntry("Redomi (acszo)", "reference", "https://github.com/acszo"),
-    LicenseEntry("Auvalys", "design reference", ""),
-    LicenseEntry("SimpMusic (maxrave-dev)", "lyrics API", "https://simpmusic.org"),
-    LicenseEntry("LRCLib (tranxuanthang)", "lyrics API", "https://lrclib.net"),
-    LicenseEntry("lrc.red", "lyrics API", "https://lrc.red"),
-    LicenseEntry("LyricsPlus (Ibra Al Tabian)", "lyrics API", "https://github.com/ibratabian17/LyricsPlus"),
-    LicenseEntry("Better Lyrics / Unison (Boidushya)", "lyrics API", "https://betterlyrics.org"),
-    LicenseEntry("MyMemory (Translated)", "translation API", "https://mymemory.translated.net"),
-    LicenseEntry("AutoEq (Jaakko Pasanen)", "MIT", "https://github.com/jaakkopasanen/AutoEq"),
 )
 
 @Composable
@@ -108,7 +106,6 @@ fun LicensesScreen(
         "icons" -> ICONS
         "fonts" -> fontEntries
         "models" -> modelEntries
-        "references" -> REFERENCES
         else -> LIBRARIES
     }
 
@@ -118,14 +115,12 @@ fun LicensesScreen(
         onBack = onBack,
         bottomPadding = bottomPadding,
     ) {
-        BodyText(stringResource(R.string.about_body))
         ChoiceChips(
             options = listOf(
                 "libraries" to "Libraries",
                 "icons" to "Icons",
                 "fonts" to stringResource(R.string.settings_font),
                 "models" to "Models and data",
-                "references" to "Euristic",
             ),
             selected = category,
             testTagPrefix = "licenses_category",

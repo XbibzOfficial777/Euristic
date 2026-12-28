@@ -43,15 +43,32 @@ class SecureStore(context: Context) {
         return generator.generateKey()
     }
 
-    fun put(name: String, value: String) {
-        val _ = runCatching {
+    /**
+     * True only once the secret is durably in place. Writes a temp file in
+     * the same directory and renames it over the target, so a crash or IO
+     * error mid-write leaves the previous secret intact instead of a
+     * truncated one; failures return false, never silently claim success.
+     */
+    fun put(name: String, value: String): Boolean {
+        var temp: File? = null
+        return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val iv = cipher.iv
             val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
             val payload = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
                 Base64.encodeToString(encrypted, Base64.NO_WRAP)
-            File(dir, "$name.secret").writeText(payload)
+            dir.mkdirs()
+            // Unique temp: concurrent puts must not share a scratch file.
+            val tmp = File.createTempFile("put-", ".tmp", dir).also { temp = it }
+            tmp.writeText(payload)
+            tmp.renameTo(File(dir, "$name.secret"))
+        } catch (e: Exception) {
+            false
+        } finally {
+            // No-op after a successful rename (path already moved);
+            // removes the scratch file on every failure path.
+            temp?.delete()
         }
     }
 

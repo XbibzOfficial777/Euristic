@@ -100,9 +100,7 @@ import compose.icons.simpleicons.Youtubemusic
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pause
@@ -111,7 +109,6 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
 import compose.icons.lucideicons.Activity
 import compose.icons.lucideicons.Database
@@ -1144,62 +1141,9 @@ fun SettingsScreen(
                     selected = settings.bluetoothAction,
                     testTag = "settings_bluetooth",
                 ) { value -> vm.updateSettings { it.copy(bluetoothAction = value) } }
-                SettingsDivider()
-                PlaybackValueRow(
-                    Icons.Rounded.WbSunny, stringResource(R.string.pb_morning),
-                    value = stringResource(R.string.pb_not_yet),
-                    testTag = "settings_morning",
-                ) { vm.showMessageRes(R.string.pb_not_available) }
-                SettingsDivider()
-                PlaybackValueRow(
-                    Icons.Rounded.CalendarMonth, stringResource(R.string.pb_routines),
-                    value = stringResource(R.string.pb_not_yet),
-                    testTag = "settings_routines",
-                ) { vm.showMessageRes(R.string.pb_not_available) }
             }
         }
         item {
-            val context = LocalContext.current
-            var overlayGranted by remember {
-                mutableStateOf(android.provider.Settings.canDrawOverlays(context))
-            }
-            // Refresh on return from the system permission page: reading
-            // canDrawOverlays right after startActivity (old code) always
-            // showed the stale pre-grant value.
-            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
-                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                        overlayGranted =
-                            android.provider.Settings.canDrawOverlays(context)
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
-            // Deep link straight to Euristic's own overlay page; some
-            // OEMs reject/ignore the package URI, so fall back to the
-            // app list (the guide text tells the user to pick Euristic).
-            val openOverlaySettings = {
-                val direct = runCatching {
-                    context.startActivity(
-                        Intent(
-                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            "package:${context.packageName}".toUri(),
-                        ),
-                    )
-                }
-                if (direct.isFailure) {
-                    val _ = runCatching {
-                        context.startActivity(
-                            Intent(
-                                android.provider.Settings
-                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
-                            ),
-                        )
-                    }
-                }
-            }
             val sleepEndMs by remember(vm) {
                 vm.playerState.map { it.sleepTimerEndMs }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(initialValue = null)
@@ -1240,33 +1184,6 @@ fun SettingsScreen(
                     selected = settings.otherAppAudio,
                     testTag = "settings_other_app",
                 ) { value -> vm.updateSettings { it.copy(otherAppAudio = value) } }
-                SettingsDivider()
-                PlaybackValueRow(
-                    Icons.Rounded.Fullscreen, stringResource(R.string.pb_fullscreen),
-                    value = stringResource(
-                        if (overlayGranted) {
-                            R.string.pb_permission_granted
-                        } else {
-                            R.string.pb_permission_off
-                        },
-                    ),
-                    body = stringResource(R.string.pb_fullscreen_body) + "\n" +
-                        stringResource(R.string.pb_overlay_guide),
-                    testTag = "settings_fullscreen",
-                ) { openOverlaySettings() }
-                SettingsDivider()
-                PlaybackValueRow(
-                    LucideIcons.Shield, stringResource(R.string.pb_grant_permission),
-                    value = stringResource(
-                        if (overlayGranted) {
-                            R.string.pb_permission_granted
-                        } else {
-                            R.string.pb_permission_off
-                        },
-                    ),
-                    body = stringResource(R.string.pb_overlay_guide),
-                    testTag = "settings_grant_permission",
-                ) { openOverlaySettings() }
                 SettingsDivider()
                 GlassDropdownRow(
                     icon = Icons.Rounded.Close,
@@ -1850,6 +1767,13 @@ private fun <T> ChoiceRow(
     }
 }
 
+private fun updatePercent(downloadedBytes: Long, totalBytes: Long): Int =
+    if (totalBytes > 0L) {
+        (downloadedBytes * 100L / totalBytes).toInt().coerceIn(0, 100)
+    } else {
+        0
+    }
+
 @Composable
 fun AboutScreen(
     onBack: () -> Unit, onOpenLicenses: () -> Unit,
@@ -1900,6 +1824,62 @@ fun AboutScreen(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Manual update check: always opens the update sheet, and the
+        // row subtitle mirrors the live state so the result (checking,
+        // up to date, downloading) is visible here too, never silent.
+        // The label projection is distinct, so download ticks only
+        // recompose this row when the shown percent actually changes.
+        val updateManager = remember(context) {
+            com.app.euristic.update.UpdateManager.get(context)
+        }
+        val updateLabel by remember(updateManager) {
+            updateManager.state.map { state ->
+                when (state) {
+                    com.app.euristic.update.UpdateState.Checking -> "checking"
+                    com.app.euristic.update.UpdateState.UpToDate -> "uptodate"
+                    is com.app.euristic.update.UpdateState.Available ->
+                        "available:" + state.info.versionName
+                    is com.app.euristic.update.UpdateState.Downloading ->
+                        "downloading:" + updatePercent(
+                            state.downloadedBytes, state.totalBytes,
+                        )
+                    is com.app.euristic.update.UpdateState.Paused ->
+                        "downloading:" + updatePercent(
+                            state.downloadedBytes, state.totalBytes,
+                        )
+                    is com.app.euristic.update.UpdateState.Downloaded -> "downloaded"
+                    com.app.euristic.update.UpdateState.Installing -> "installing"
+                    is com.app.euristic.update.UpdateState.Failed -> "failed"
+                    com.app.euristic.update.UpdateState.Idle -> "idle"
+                }
+            }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = "idle")
+        SettingsRow(
+            LucideIcons.Download, stringResource(R.string.update_check),
+            when {
+                updateLabel == "checking" -> stringResource(R.string.update_checking)
+                updateLabel == "uptodate" -> stringResource(R.string.update_up_to_date)
+                updateLabel.startsWith("available:") -> stringResource(
+                    R.string.update_about_available,
+                    updateLabel.substringAfter(':'),
+                )
+                updateLabel.startsWith("downloading:") -> stringResource(
+                    R.string.update_about_downloading,
+                    updateLabel.substringAfter(':').toIntOrNull() ?: 0,
+                )
+                updateLabel == "downloaded" ->
+                    stringResource(R.string.update_downloaded_title)
+                updateLabel == "installing" -> stringResource(R.string.update_installing)
+                updateLabel == "failed" -> stringResource(R.string.update_failed_title)
+                else -> stringResource(
+                    R.string.about_version, BuildConfig.VERSION_NAME,
+                )
+            },
+            "about_check_update",
+        ) {
+            updateManager.check(true)
+            UpdateUi.requestOpen()
+        }
         // ---- Developer: Xbibz Official Technology ID / GitHub profile ----
         // Cached profile renders instantly (and offline); a stale or missing
         // cache refreshes from the public GitHub API, no token. A failed
@@ -2014,16 +1994,6 @@ fun AboutScreen(
             LucideIcons.Shield, stringResource(R.string.about_license_title),
             stringResource(R.string.about_license_body), "about_license",
         ) { openUrl(DeveloperProfileStore.LICENSE_URL) }
-        Row(Modifier.fillMaxWidth()) {
-            SettingsSectionTitle(
-                stringResource(R.string.about_credits_title), "about_credits_title",
-            )
-        }
-        Text(
-            stringResource(R.string.about_credits_body),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth().testTag("about_credits"),
-        )
         Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
             Text(stringResource(R.string.settings_licenses))
         }

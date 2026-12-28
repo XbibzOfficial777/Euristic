@@ -10,30 +10,12 @@
 [![许可证: MIT](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 [![平台: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-green.svg)](#安装)
 
-Euristic 是一款**从零编写的原创音乐应用**（包名 `com.app.euristic`），
-拥有液态玻璃界面、同步歌词、歌单导入、本地/FLAC 播放、后台播放与
-Android Auto。[致谢与参考](#致谢与参考) 中致谢的
-Metrolist 等项目仅为功能与设计**参考——不是代码来源**。Euristic 不是
-任何项目的分支或换皮。
+Euristic 是一款由 Xbibz Official **从零编写的原创音乐应用**
+（包名 `com.app.euristic`），拥有液态玻璃界面、同步歌词、歌单导入、
+本地/FLAC 播放、后台播放与 Android Auto。
 
-> **状态：** 1.0.0 正在准备中。以下功能为目标范围；在绿色 GitHub
-> Actions CI + KVM 运行 ID 记录到此处之前
-> （目前为 **TBD**），不声称已测试。构建、测试、lint 与调试**仅在
-> GitHub Actions 中运行**。
-
-## 截图
-
-截图来自 KVM 模拟器工作流产物（`euristic-kvm-api35-<run-id>`），包含
-印尼语、英语与简体中文，以及浅色/深色模式。首次 KVM 绿色运行后将嵌入
-此处——占位，运行 ID **TBD**：
-
-| 首页 + 连续天数 | 导航栏拖动 | 正在播放 | 歌词 |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
-
-| 队列 | 海报编辑器 | 设置 | 均衡器 |
-|---|---|---|---|
-| TBD | TBD | TBD | TBD |
+> **最新版本：1.1.2。** 构建、测试、lint 与调试**仅在 GitHub Actions
+> 中运行**；只有同一提交的 CI 与 KVM 模拟器门禁全部通过后才会发布。
 
 ## 功能
 
@@ -70,6 +52,14 @@ Metrolist 等项目仅为功能与设计**参考——不是代码来源**。Eur
   队列操作与相似歌曲。
 - **输出面板** — 输出/音量、一起听（无服务器时诚实说明限制）与
   睡眠定时器。
+- **播客与视频** — 播客搜索与单集播放；音频/视频模式保持同步，
+  视频画质默认自适应（自动）。
+- **备份** — 导出/导入为单个 `.euristic` 文件（最高压缩）；
+  旧版 JSON 备份仍可导入。
+- **内置自动更新** — 实时检查新版本，无需重启应用；下载与设备架构
+  匹配的 APK 并支持断点续传（退出应用或断网不会从头重下）；安装前
+  校验 SHA-256 与签名证书；通知栏显示进度；新版本安装完成后自动
+  删除已下载的 APK。
 
 ## 安装
 
@@ -78,14 +68,16 @@ Metrolist 等项目仅为功能与设计**参考——不是代码来源**。Eur
 
 | APK | 适合谁 |
 |---|---|
-| `Euristic-1.0.0-arm64-v8a.apk` | 大多数现代手机，**包括 Redmi Note 13** |
-| `Euristic-1.0.0-armeabi-v7a.apk` | 较旧的 32 位 ARM 手机 |
-| `Euristic-1.0.0-x86_64.apk` | 模拟器与 x86_64 平板 |
-| `Euristic-1.0.0-x86.apk` | 旧 x86 模拟器/设备 |
-| `Euristic-1.0.0-universal.apk` | 任意设备（下载体积更大） |
+| `Euristic-1.1.2-arm64-v8a.apk` | 大多数现代手机，**包括 Redmi Note 13** |
+| `Euristic-1.1.2-armeabi-v7a.apk` | 较旧的 32 位 ARM 手机 |
+| `Euristic-1.1.2-x86_64.apk` | 模拟器与 x86_64 平板 |
+| `Euristic-1.1.2-x86.apk` | 旧 x86 模拟器/设备 |
+| `Euristic-1.1.2-universal.apk` | 任意设备（下载体积更大） |
 
 需要 Android 8.0（API 26）或更高。分 ABI APK 的 versionCode 为
-1001–1004（基数 100 + ABI 偏移）；通用版为 1000。
+1121–1124（基数 112 × 10 + ABI 偏移）；通用版为 1120，因此通用版
+安装始终可以更新到对应的 ABI 分包。首次安装后，内置自动更新会
+保持 Euristic 为最新版本——手动下载仅用于全新安装。
 
 ## 构建方式
 
@@ -107,12 +99,6 @@ compileSdk 37.1、targetSdk 37、minSdk 26。
 [scripts/ci/library-mapping.md](scripts/ci/library-mapping.md)）。重型模型
 （ONNX MODNet/Real-ESRGAN、Kuromoji IPADIC）与 30 字体目录的大部分
 为**按需下载**，以保持 APK 轻量。
-
-## 致谢与参考
-
-功能/UX 参考与数据致谢（Vivi-music、Metrolist、ArchiveTune、
-Monochrome、AutoEq、InnerTube 风格客户端、Kurl/Redomi 风格链接解析、
-歌词提供方）在此致谢。参考不等于复制代码。
 
 ## 许可证
 

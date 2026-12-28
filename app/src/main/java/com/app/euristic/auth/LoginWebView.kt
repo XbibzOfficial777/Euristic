@@ -225,12 +225,15 @@ object AccountSessions {
     fun sessionFingerprint(context: Context, service: MusicService): String =
         sessionFingerprintOf(service, mergedCookieHeader(context, service))
 
-    /** Capture session cookies for the service domains only. True if session found. */
+    /**
+     * Capture session cookies for the service domains only. True only if a
+     * session was found AND stored; a failed write must not read as a
+     * successful login.
+     */
     fun capture(context: Context, store: SecureStore, service: MusicService): Boolean {
         val header = mergedCookieHeader(context, service)
         if (!hasSession(service, header)) return false
-        store.put(service.secureKey, filterCookies(service, header))
-        return true
+        return store.put(service.secureKey, filterCookies(service, header))
     }
 }
 

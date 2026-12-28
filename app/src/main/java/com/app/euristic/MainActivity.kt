@@ -52,6 +52,8 @@ import com.app.euristic.ui.EuristicTheme
 import com.app.euristic.ui.LiquidGlassSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
+import com.app.euristic.ui.UpdateSheetHost
+import com.app.euristic.ui.UpdateUi
 import com.app.euristic.ui.SplashIntroOverlay
 import com.app.euristic.ui.cacheSplashReduceMotion
 import com.app.euristic.ui.cachedSplashReduceMotion
@@ -167,6 +169,7 @@ class MainActivity : ComponentActivity() {
         }
         applyDebugLanguageFixture(intent)
         rootIntent = parseIntent(intent)
+        handleOpenUpdateExtra(intent)
         // Intro only on a fresh launch: not on recreate (language change,
         // process-death restore) and not on KVM fixture screens, whose
         // screenshots must be deterministic.
@@ -192,6 +195,23 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         applyDebugLanguageFixture(intent)
         rootIntent = parseIntent(intent)
+        handleOpenUpdateExtra(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Realtime update detection: returning to the app re-checks
+        // (throttled inside the manager) without a restart.
+        val _ = runCatching {
+            com.app.euristic.update.UpdateManager.get(this).onAppForeground()
+        }
+    }
+
+    /** Notification tap: open the update sheet over whatever is showing. */
+    private fun handleOpenUpdateExtra(intent: Intent?) {
+        if (intent?.getBooleanExtra("euristic_open_update", false) == true) {
+            UpdateUi.requestOpen()
+        }
     }
 
     /**
@@ -382,6 +402,9 @@ private fun EuristicRoot(
                 }
                 if (rootReady) RootScreen(vm = vm, intent = intent)
                 BatteryPrompt(vm = vm)
+                // Update sheet host: auto-opens once per new version;
+                // the splash intro below still covers it on cold start.
+                UpdateSheetHost()
                 if (showSplashIntro) {
                     SplashIntroOverlay(
                         // The launch-time decision wins for this launch; a

@@ -59,3 +59,11 @@
 -keep class com.atilika.kuromoji.** { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# Auto-updater: WorkManager persists the worker class name in its database,
+# and the download service / install receiver are entered from the manifest
+# and PendingIntents; keep their names stable under R8.
+-keep class com.app.euristic.update.UpdateCheckWorker { *; }
+-keep class com.app.euristic.update.UpdateDownloadService { *; }
+-keep class com.app.euristic.update.UpdateInstallReceiver { *; }
+-keepnames enum com.app.euristic.update.UpdateError
