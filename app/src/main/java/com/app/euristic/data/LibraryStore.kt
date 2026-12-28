@@ -36,7 +36,13 @@ class LibraryStore private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val dir = File(appContext.filesDir, "library").apply { mkdirs() }
     private val legacyFile = File(dir, "library.json")
-    private val database: EuristicDatabase = EuristicDatabase.create(appContext)
+    // Lazy: Room builder + generated impl class-loading happened in
+    // AppViewModel construction on the main thread before the first
+    // frame. First touch is loadFromRoom on the IO scope below (or a
+    // later persist, also IO), so startup never pays for it.
+    private val database: EuristicDatabase by lazy {
+        EuristicDatabase.create(appContext)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val generation = AtomicCounter()
@@ -51,9 +57,10 @@ class LibraryStore private constructor(context: Context) {
     // so no schema migration is needed for it to survive restarts.
     private val pinPrefs =
         appContext.getSharedPreferences("euristic_library", Context.MODE_PRIVATE)
-    private val _pinnedPlaylistIds = MutableStateFlow<Set<String>>(
-        pinPrefs.getStringSet(KEY_PINNED_PLAYLISTS, emptySet())?.toSet().orEmpty(),
-    )
+    // Loaded on IO in init (before the legacy/Room loads that sort by
+    // it): getStringSet blocks on the SharedPreferences disk load and
+    // this constructor runs on the main thread at startup.
+    private val _pinnedPlaylistIds = MutableStateFlow<Set<String>>(emptySet())
     val pinnedPlaylistIds: StateFlow<Set<String>> = _pinnedPlaylistIds.asStateFlow()
 
     fun isPlaylistPinned(id: String): Boolean = id in _pinnedPlaylistIds.value
@@ -107,6 +114,8 @@ class LibraryStore private constructor(context: Context) {
         // a racing early mutation from being overwritten.
         val startGeneration = generation.get()
         scope.launch {
+            _pinnedPlaylistIds.value =
+                pinPrefs.getStringSet(KEY_PINNED_PLAYLISTS, emptySet())?.toSet().orEmpty()
             loadLegacyJson(startGeneration)
             loadFromRoom(startGeneration)
         }

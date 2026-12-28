@@ -192,15 +192,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         favoritesPlaylistName = { appContext.getString(R.string.library_favorites) },
     )
 
+    // Persisted lastSyncAt loads on IO in init: reading it here ran
+    // SecureStore (file IO + AndroidKeyStore + cipher) three times on
+    // the main thread inside ViewModel construction, before the first
+    // frame could leave the system splash.
     private val _syncStates = MutableStateFlow<Map<ImportSource, ProviderSyncState>>(
         ImportSource.entries.filter { it != ImportSource.UNKNOWN }
-            .associateWith { source ->
-                ProviderSyncState(
-                    source = source,
-                    lastSyncAt = secureStore.get(syncPersistKey(source))
-                        ?.toLongOrNull() ?: 0L,
-                )
-            },
+            .associateWith { source -> ProviderSyncState(source = source) },
     )
     val syncStates: StateFlow<Map<ImportSource, ProviderSyncState>> =
         _syncStates.asStateFlow()
@@ -224,6 +222,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var translationResolvedKey: String = ""
 
     init {
+        viewModelScope.launch {
+            val persisted = withContext(Dispatchers.IO) {
+                ImportSource.entries.filter { it != ImportSource.UNKNOWN }
+                    .associateWith { source ->
+                        secureStore.get(syncPersistKey(source))?.toLongOrNull() ?: 0L
+                    }
+            }
+            _syncStates.update { states ->
+                states.mapValues { (source, state) ->
+                    val at = persisted[source] ?: 0L
+                    if (at > state.lastSyncAt) state.copy(lastSyncAt = at) else state
+                }
+            }
+        }
         // EQ must attach whenever the audio session changes (process
         // death / new session), not only when the EQ screen is open.
         viewModelScope.launch {
@@ -1120,12 +1132,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         MusicService.APPLE_MUSIC -> ImportSource.APPLE
     }
 
-    /** Re-read which providers currently hold a session cookie. */
+    /**
+     * Re-read which providers currently hold a session cookie.
+     * SecureStore reads are file IO + Keystore decrypt: they ran on the
+     * main thread at startup (600ms into the splash) and on every sync
+     * entry point. Now the reads happen on IO; only the StateFlow
+     * write lands on main.
+     */
     fun refreshConnectedSources() {
-        _connectedSources.value = MusicService.entries
-            .filter { AccountSessions.hasSession(it, secureStore.get(it.secureKey)) }
-            .map { sourceFor(it) }
-            .toSet()
+        viewModelScope.launch { refreshConnectedSourcesIo() }
+    }
+
+    private suspend fun refreshConnectedSourcesIo() {
+        _connectedSources.value = withContext(Dispatchers.IO) {
+            MusicService.entries
+                .filter { AccountSessions.hasSession(it, secureStore.get(it.secureKey)) }
+                .map { sourceFor(it) }
+                .toSet()
+        }
     }
 
     /** Called right after a login session is captured/verified. */
@@ -1142,14 +1166,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _syncStates.update { states ->
             states + (source to ProviderSyncState(source = source))
         }
-        secureStore.remove(syncPersistKey(source))
+        viewModelScope.launch(Dispatchers.IO) {
+            secureStore.remove(syncPersistKey(source))
+        }
     }
 
     /** "Sinkronkan sekarang" for every connected provider. */
     fun syncAllAccounts(force: Boolean, manual: Boolean = false) {
-        refreshConnectedSources()
-        _connectedSources.value.forEach { source ->
-            syncAccount(source, force = force, manual = manual)
+        viewModelScope.launch {
+            refreshConnectedSourcesIo()
+            _connectedSources.value.forEach { source ->
+                syncAccount(source, force = force, manual = manual)
+            }
         }
     }
 
@@ -1163,9 +1191,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun syncAccount(source: ImportSource, force: Boolean, manual: Boolean = false) {
         val service = serviceFor(source) ?: return
         if (syncJobs[source]?.isActive == true) return
-        refreshConnectedSources()
+        // The whole decision prelude (session-cookie decrypt + persisted
+        // lastSyncAt read) is IO; it used to run synchronously on the
+        // caller's (main) thread. The tracked job starts immediately so
+        // the isActive guard above still dedupes concurrent calls.
+        syncJobs[source] = viewModelScope.launch {
+        refreshConnectedSourcesIo()
         val connected = source in _connectedSources.value
-        val persistedAt = secureStore.get(syncPersistKey(source))?.toLongOrNull() ?: 0L
+        val persistedAt = withContext(Dispatchers.IO) {
+            secureStore.get(syncPersistKey(source))?.toLongOrNull() ?: 0L
+        }
         val playlistAt = library.playlists.value
             .filter { playlistOriginSource(it.origin) == source }
             .maxOfOrNull { it.lastSyncedAt } ?: 0L
@@ -1184,10 +1219,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ))
                 }
             }
-            return
+            return@launch
         }
         if (!shouldAutoSync(connected = true, lastSyncAt, System.currentTimeMillis(), force)) {
-            return
+            return@launch
         }
         if (!appContext.isOnline()) {
             _syncStates.update { states ->
@@ -1199,7 +1234,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ))
             }
             if (manual) showMessageRes(R.string.sync_error_offline)
-            return
+            return@launch
         }
         _syncStates.update { states ->
             states + (source to ProviderSyncState(
@@ -1210,48 +1245,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 songCount = states[source]?.songCount ?: 0,
             ))
         }
-        syncJobs[source] = viewModelScope.launch {
-            try {
-                val outcome = syncEngine.sync(source)
-                val now = System.currentTimeMillis()
+        try {
+            val outcome = syncEngine.sync(source)
+            val now = System.currentTimeMillis()
+            withContext(Dispatchers.IO) {
                 secureStore.put(syncPersistKey(source), now.toString())
-                _syncStates.update { states ->
-                    states + (source to ProviderSyncState(
-                        source = source,
-                        status = SyncStatus.SUCCESS,
-                        lastSyncAt = now,
-                        playlistCount = outcome.playlists,
-                        songCount = outcome.songs,
-                        failedPlaylists = outcome.failedPlaylists,
-                    ))
-                }
-                if (manual) {
-                    showMessageRes(
-                        R.string.msg_sync_done,
-                        service.displayName, outcome.playlists, outcome.songs,
-                    )
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                _syncStates.update { states ->
-                    states + (source to ProviderSyncState(
-                        source = source,
-                        status = SyncStatus.IDLE,
-                        lastSyncAt = lastSyncAt,
-                    ))
-                }
-                throw e
-            } catch (e: Exception) {
-                val code = syncErrorCode(e)
-                val unavailable = e is com.app.euristic.data.SyncUnavailableException
-                _syncStates.update { states ->
-                    states + (source to ProviderSyncState(
-                        source = source,
-                        status = if (unavailable) SyncStatus.UNAVAILABLE else SyncStatus.ERROR,
-                        lastSyncAt = lastSyncAt,
-                        errorCode = code,
-                    ))
-                }
-                if (manual) showMessageRes(syncErrorMessageRes(code))
+            }
+            _syncStates.update { states ->
+                states + (source to ProviderSyncState(
+                    source = source,
+                    status = SyncStatus.SUCCESS,
+                    lastSyncAt = now,
+                    playlistCount = outcome.playlists,
+                    songCount = outcome.songs,
+                    failedPlaylists = outcome.failedPlaylists,
+                ))
+            }
+            if (manual) {
+                showMessageRes(
+                    R.string.msg_sync_done,
+                    service.displayName, outcome.playlists, outcome.songs,
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            _syncStates.update { states ->
+                states + (source to ProviderSyncState(
+                    source = source,
+                    status = SyncStatus.IDLE,
+                    lastSyncAt = lastSyncAt,
+                ))
+            }
+            throw e
+        } catch (e: Exception) {
+            val code = syncErrorCode(e)
+            val unavailable = e is com.app.euristic.data.SyncUnavailableException
+            _syncStates.update { states ->
+                states + (source to ProviderSyncState(
+                    source = source,
+                    status = if (unavailable) SyncStatus.UNAVAILABLE else SyncStatus.ERROR,
+                    lastSyncAt = lastSyncAt,
+                    errorCode = code,
+                ))
+            }
+            if (manual) showMessageRes(syncErrorMessageRes(code))
             }
         }
     }

@@ -15,7 +15,21 @@ import javax.crypto.spec.GCMParameterSpec
 class SecureStore(context: Context) {
     private val dir = File(context.filesDir, "secrets").apply { mkdirs() }
 
+    // Cached: key() used to reload the AndroidKeyStore (IPC + entry
+    // fetch) on EVERY get/put, and startup reads several secrets.
+    // Callers must still keep get/put off the main thread (file IO +
+    // cipher); this only removes the repeated keystore round-trip.
+    @Volatile private var cachedKey: SecretKey? = null
+
     private fun key(): SecretKey {
+        cachedKey?.let { return it }
+        return synchronized(this) {
+            cachedKey?.let { return@synchronized it }
+            loadOrCreateKey().also { cachedKey = it }
+        }
+    }
+
+    private fun loadOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

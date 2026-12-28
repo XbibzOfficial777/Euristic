@@ -124,7 +124,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Material Components DynamicColors: wallpaper-based dynamic color
         // for platform views/dialogs, complementing the Compose seed theme.
-        DynamicColors.applyToActivityIfAvailable(this)
+        // Deferred past the first frame: it reads system colors over IPC
+        // and nothing in the first Compose frame depends on it; on the
+        // startup path it only delayed the splash exit.
+        window.decorView.post {
+            DynamicColors.applyToActivityIfAvailable(this)
+        }
         enableEdgeToEdge()
         // Reduce-motion must be decided synchronously here, before DataStore
         // loads: cached mirror of the in-app setting + system animator scale.
@@ -162,7 +167,10 @@ class MainActivity : ComponentActivity() {
         // screenshots must be deterministic.
         val showSplashIntro = savedInstanceState == null &&
             rootIntent?.fixture.isNullOrBlank()
-        requestRuntimePermissions()
+        // Permission prompt after the splash, not over it: launching it
+        // before setContent put a system dialog on top of the intro and
+        // delayed the first frame on a fresh install.
+        window.decorView.postDelayed({ requestRuntimePermissions() }, 1_400L)
         setContent {
             val vm: AppViewModel = viewModel()
             EuristicRoot(
@@ -357,14 +365,13 @@ private fun EuristicRoot(
                 // DataStore collectors); composing it under the splash
                 // from frame 0 starved the intro of frames on device and
                 // the user only ever saw the static system emblem
-                // (verdict 2026-12-28). Give the splash the first 700ms
+                // (verdict 2026-12-28). Give the splash the first 600ms
                 // alone — it is already on screen — then compose Beranda
-                // underneath the remaining intro/fade. Total perceived
-                // startup is unchanged (splash is 1900ms either way).
+                // underneath the remaining intro/fade (1100ms total).
                 var rootReady by remember { mutableStateOf(!showSplashIntro) }
                 LaunchedEffect(showSplashIntro) {
                     if (showSplashIntro) {
-                        kotlinx.coroutines.delay(700)
+                        kotlinx.coroutines.delay(600)
                         rootReady = true
                     }
                 }

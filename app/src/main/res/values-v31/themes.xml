@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+: platform splash scales the icon into a fixed 240dp
+         box; use the inset wrapper so the emblem is overlay-sized,
+         not giant. Pre-31 keeps the base drawable at 128dp. -->
+    <style name="Theme.Euristic.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/euristic_splash_logo_inset</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/splash_background</item>
+        <item name="postSplashScreenTheme">@style/Theme.Euristic</item>
+    </style>
+</resources>

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
@@ -33,16 +34,26 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // Re-apply the persisted per-app language before any activity shows.
         CoroutineScope(Dispatchers.IO).launch { val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) } }
-        CoroutineScope(Dispatchers.Main).launch {
+        // IO, not Main: this read raced the first frame for the main
+        // thread, and going through `graph` forced Dagger graph
+        // creation at startup for one settings read (the DataStore
+        // delegate is a per-file singleton, so a direct SettingsStore
+        // is the same store AppViewModel uses). Only the locale apply
+        // (AppCompatDelegate) hops back to Main.
+        CoroutineScope(Dispatchers.IO).launch {
             val _ = runCatching {
-                val settings = graph.settingsStore().settings.first()
+                val settings =
+                    com.app.euristic.data.SettingsStore(applicationContext)
+                        .settings.first()
                 // Blank = never picked: AppLocale defaults to
                 // Indonesian and overwrites any stale English per-app
                 // locale; only an explicit "system" follows the device
                 // language (verdict 2026-12-28: English everywhere).
-                com.app.euristic.util.AppLocale.apply(
-                    applicationContext, settings.languageTag,
-                )
+                withContext(Dispatchers.Main) {
+                    com.app.euristic.util.AppLocale.apply(
+                        applicationContext, settings.languageTag,
+                    )
+                }
             }
         }
     }

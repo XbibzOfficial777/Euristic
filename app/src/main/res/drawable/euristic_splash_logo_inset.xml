@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ splash icon wrapper: the platform scales the animated icon
+  into a fixed 240dp box (icon background set), ignoring intrinsic
+  size. The base artwork fills ~75% of its canvas, so un-inset it
+  rendered ~180dp wide vs the ~102dp Compose overlay logo. A 22%
+  inset per side brings the artwork to ~42% of the box (~102dp),
+  matching the overlay it crossfades into.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/euristic_splash_logo"
+    android:inset="22%" />

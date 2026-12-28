@@ -5,12 +5,17 @@
   play, black note. Smooth gradient fills — NOT segmented strokes:
   the old 5-degree segment ring read as a segmented emblem on device
   (verdict 2026-12-28) because the system splash is what the user sees
-  first. Canvas 432x432, artwork inside x/y 72..360 per splash spec.
+  first. Canvas 432x432, artwork spans ~75% of it. Intrinsic 128dp is
+  the pre-API-31 compat size (artwork ~96dp, matching the Compose
+  overlay logo ~102dp on a 360dp-wide phone); API 31+ ignores the
+  intrinsic size and scales the drawable into the fixed 240dp splash
+  icon box, which made the artwork ~180dp (the giant static emblem in
+  the user's video), so values-v31 points at an inset wrapper instead.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="192dp"
-    android:height="192dp"
+    android:width="128dp"
+    android:height="128dp"
     android:viewportWidth="432"
     android:viewportHeight="432">
     <!-- Glow copies: slightly larger, translucent. -->

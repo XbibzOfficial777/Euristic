@@ -48,7 +48,11 @@ import kotlin.math.min
  * Debug fixture: `--ef euristic_splash_hold 0.35` freezes progress for
  * KVM screenshots (debug builds only).
  */
-internal const val SPLASH_INTRO_MS = 1750
+// Short on purpose (verdict 2026-12-28: the old 1750ms overlay, on top
+// of a slow first frame, read as a 6-10s static emblem). The SVG
+// choreography below is authored on a 1750ms design timeline and
+// compressed into this duration, so shortening never cuts a phase.
+internal const val SPLASH_INTRO_MS = 1100
 
 internal const val SPLASH_HOLD_EXTRA = "euristic_splash_hold"
 
@@ -117,7 +121,7 @@ private fun smoothstep(t: Float): Float {
  */
 internal fun splashFrameAt(progress: Float): SplashFrame {
     val p = progress.coerceIn(0f, 1f)
-    val seconds = p * SPLASH_INTRO_MS / 1000f
+    val seconds = p * 1.75f // design timeline, see SPLASH_INTRO_MS
     val arcT = easeOutQuint((seconds - 0.05f) / 0.80f)
     val triT = easeOutQuint(seconds / 0.55f)
     val noteT = easeOutQuint((seconds - 0.10f) / 0.55f)
