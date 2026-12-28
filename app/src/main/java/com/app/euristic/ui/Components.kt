@@ -323,11 +323,21 @@ fun Modifier.liquidGlass(
             highlight = { Highlight.Default.copy(alpha = 0.38f) },
             shadow = {
                 Shadow(
-                    radius = if (tier == DeviceTier.LOW) 8.dp else 14.dp,
+                    radius = when (tier) {
+                        DeviceTier.LOW -> 8.dp
+                        DeviceTier.MEDIUM -> 10.dp
+                        DeviceTier.FULL -> 14.dp
+                    },
                     color = Color.Black.copy(alpha = 0.35f),
                 )
             },
-            innerShadow = { InnerShadow(radius = 5.dp) },
+            // Inner shadow only on FULL: one SDF pass fewer per chrome
+            // surface on G99-class GPUs (see DeviceTierPolicy).
+            innerShadow = if (DeviceTierPolicy.glassInnerShadow(tier)) {
+                { InnerShadow(radius = 5.dp) }
+            } else {
+                null
+            },
             onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
         )
     } else {

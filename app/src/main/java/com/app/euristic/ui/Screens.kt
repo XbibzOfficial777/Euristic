@@ -1027,7 +1027,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (yourSongs.isNotEmpty()) {
-                        Artwork(yourSongs.first(), Modifier.size(56.dp), corner = 14)
+                        Artwork(yourSongs.first(), Modifier.size(56.dp), corner = 14, requestPx = 192)
                         Spacer(Modifier.width(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
@@ -1122,7 +1122,7 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (playlist.songs.isNotEmpty()) {
-                    Artwork(playlist.songs.first(), Modifier.size(56.dp), corner = 16)
+                    Artwork(playlist.songs.first(), Modifier.size(56.dp), corner = 16, requestPx = 192)
                 } else {
                     Box(
                         Modifier.size(56.dp).clip(RoundedRectangle(16.dp))

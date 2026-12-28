@@ -347,7 +347,7 @@ fun PosterEditorScreen(
                     Column {
                         if (card.artworkUrl.isNotBlank()) {
                             AsyncImage(
-                                model = card.artworkUrl,
+                                model = com.app.euristic.data.RendererParser.resizeArtwork(card.artworkUrl, 512),
                                 contentDescription = card.title,
                                 modifier = Modifier.fillMaxWidth()
                                     .aspectRatio(1f)

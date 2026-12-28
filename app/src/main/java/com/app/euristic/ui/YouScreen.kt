@@ -308,7 +308,7 @@ fun YouScreen(
                 val avatarUrl = connected?.avatarUrl.orEmpty()
                 if (avatarUrl.isNotBlank()) {
                     AsyncImage(
-                        model = avatarUrl,
+                        model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 192),
                         contentDescription = displayName,
                         modifier = Modifier.size(60.dp).clip(CircleShape)
                             .testTag("you_avatar"),
@@ -455,7 +455,7 @@ fun YouScreen(
                             .testTag("you_last_played"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Artwork(last.song, Modifier.size(56.dp), corner = 16)
+                        Artwork(last.song, Modifier.size(56.dp), corner = 16, requestPx = 192)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(

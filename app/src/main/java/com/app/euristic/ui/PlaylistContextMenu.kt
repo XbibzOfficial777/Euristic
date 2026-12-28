@@ -543,7 +543,7 @@ private fun PlaylistCollage(playlist: Playlist) {
                 tint = Color(0xFFB9BDC2), modifier = Modifier.size(26.dp),
             )
         }
-        songs.size == 1 -> Artwork(songs.first(), Modifier.size(56.dp), corner = 14)
+        songs.size == 1 -> Artwork(songs.first(), Modifier.size(56.dp), corner = 14, requestPx = 192)
         else -> {
             val cells = (songs.take(4) + List(4) { songs.first() }).take(4)
             Column(Modifier.size(56.dp).clip(RoundedRectangle(14.dp))) {

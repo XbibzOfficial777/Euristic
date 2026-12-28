@@ -295,7 +295,7 @@ fun SourceRow(
         }
         if (avatarUrl.isNotBlank()) {
             coil3.compose.AsyncImage(
-                model = avatarUrl,
+                model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 128),
                 contentDescription = accountName.ifBlank { title },
                 modifier = Modifier.size(34.dp).clip(CircleShape),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
@@ -1877,7 +1877,7 @@ fun AboutScreen(
             val avatarUrl = profile?.avatarUrl.orEmpty()
             if (avatarUrl.isNotBlank()) {
                 coil3.compose.AsyncImage(
-                    model = avatarUrl,
+                    model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 192),
                     contentDescription = profile?.name,
                     modifier = Modifier.size(56.dp).clip(CircleShape)
                         .testTag("about_developer_avatar"),

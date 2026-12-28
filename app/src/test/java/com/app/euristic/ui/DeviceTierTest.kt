@@ -7,11 +7,29 @@ import org.junit.Test
 
 class DeviceTierTest {
     @Test
-    fun `redmi note 13 class stays full`() {
-        // 8 GB / 8 cores: full glass, no visual downgrade.
-        assertEquals(DeviceTier.FULL, DeviceTierPolicy.tierFor(8192, false, 8))
+    fun `redmi note 13 helio g99 caps at medium despite 8gb 8 cores`() {
+        // RAM/cores alone read FULL, but the G99's Mali-G57 MC2 at
+        // 1080x2400 120Hz is the bottleneck: MEDIUM keeps blur + lens
+        // refraction, drops vibrancy + inner shadow, slows clocks.
+        assertEquals(
+            DeviceTier.MEDIUM,
+            DeviceTierPolicy.tierFor(8192, false, 8, soc = "MT6789 mt6789"),
+        )
+        assertEquals(
+            DeviceTier.MEDIUM,
+            DeviceTierPolicy.tierFor(8192, false, 8, soc = "Helio G99"),
+        )
+        assertFalse(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM))
+        assertFalse(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
+        assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
+        // Capable SoC with the same RAM/cores stays FULL.
+        assertEquals(
+            DeviceTier.FULL,
+            DeviceTierPolicy.tierFor(8192, false, 8, soc = "SM8550 kalama"),
+        )
         assertEquals(8f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL))
-        assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.FULL))
+        assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.FULL))
+        assertTrue(DeviceTierPolicy.glassInnerShadow(DeviceTier.FULL))
     }
 
     @Test
@@ -32,7 +50,7 @@ class DeviceTierTest {
     fun `mid devices get middle blur`() {
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(6144, false, 8))
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(8192, false, 6))
-        assertEquals(6f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
+        assertEquals(5f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
     }
 

@@ -66,11 +66,6 @@ import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
@@ -1397,37 +1392,27 @@ private fun IslandLeaf(
 }
 
 /**
- * Cheap glass for large panels (context menu): the shared liquidGlass()
- * runs vibrancy + 8dp blur + 18dp lens + 14dp shadow + inner shadow over
- * the whole ~332x600dp panel, re-sampled every animation frame. A panel
- * this size reads as glass with half the blur, a shallow lens, no
- * vibrancy pass and a small shadow -- roughly a third of the GPU work,
- * same look over the dimmed page. Falls back to the tint surface below
- * API 31 / without a backdrop, exactly like liquidGlass().
+ * Panel surface for large sheets/menus (context menu, home card menu):
+ * FLAT TINT, no backdrop blur/lens at all. The old cheapPanelGlass ran
+ * blur(4dp)+lens over the whole ~332x600dp panel, re-sampled on every
+ * open/close animation frame and every drag frame behind it -- the
+ * single largest blur surface in the app, over a page already dimmed
+ * by the overlay scrim, where the refraction was barely readable.
+ * A slightly more opaque tint + specular edge (liquidGlass fallback)
+ * reads the same over the scrim and costs one cached layer. Chrome
+ * glass (navbar/mini-player) is already dropped while an overlay is
+ * open, so an open menu now has ZERO backdrop blur surfaces.
+ * [backdrop] is kept in the signature so call sites stay unchanged.
  */
 @Composable
-internal fun Modifier.cheapPanelGlass(backdrop: com.kyant.backdrop.Backdrop?): Modifier {
-    if (backdrop == null || !glassEffectsSupported) {
-        return liquidGlass(backdrop = null, shape = RoundedRectangle(28.dp), chromatic = false)
-    }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val blurPx = with(density) { 4.dp.toPx() }
-    val lensHeightPx = with(density) { 6.dp.toPx() }
-    val lensAmountPx = with(density) { 8.dp.toPx() }
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { RoundedRectangle(28.dp) },
-        effects = {
-            blur(blurPx)
-            if (lensEffectsSupported) {
-                lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = false)
-            }
-        },
-        highlight = { Highlight.Default.copy(alpha = 0.32f) },
-        shadow = { Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.3f)) },
-        onDrawSurface = { drawRect(Color(0xFF101214).copy(alpha = 0.42f)) },
-    )
-}
+internal fun Modifier.cheapPanelGlass(
+    @Suppress("UNUSED_PARAMETER") backdrop: com.kyant.backdrop.Backdrop?,
+): Modifier = liquidGlass(
+    backdrop = null,
+    shape = RoundedRectangle(28.dp),
+    tint = Color(0xFF101214).copy(alpha = 0.82f),
+    chromatic = false,
+)
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
 @Composable
@@ -1554,7 +1539,7 @@ fun SongContextMenu(
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(song, Modifier.size(48.dp), corner = 12)
+                    Artwork(song, Modifier.size(48.dp), corner = 12, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(song.title, style = MaterialTheme.typography.titleMedium,

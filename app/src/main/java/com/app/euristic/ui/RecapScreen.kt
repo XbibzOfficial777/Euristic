@@ -711,7 +711,7 @@ private fun MomentRow(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Artwork(moment.entry.song, Modifier.size(48.dp), corner = 14)
+                Artwork(moment.entry.song, Modifier.size(48.dp), corner = 14, requestPx = 192)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -819,7 +819,7 @@ private fun TopRow(
                 color = EmberOrange, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.width(34.dp),
             )
-            Artwork(song, Modifier.size(52.dp), corner = 15)
+            Artwork(song, Modifier.size(52.dp), corner = 15, requestPx = 192)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

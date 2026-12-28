@@ -1454,7 +1454,14 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
         remember(vm) { vm.playerState.map { it.positionMs } },
         state.second, state.third,
     )
-    val position = positionState.value
+    // Bucket to 100ms: reading the per-frame position here recomposed
+    // this whole leaf (Material slider included) at display rate --
+    // up to 120x/s on the Note 13 -- while the thumb moves <1px per
+    // 100ms on a 3-minute track. 10 recompositions/s, same motion.
+    val bucketedPosition by remember {
+        derivedStateOf { positionState.value / 100L * 100L }
+    }
+    val position = bucketedPosition
     // Time labels only change once a second; formatting + Text
     // recomposition per frame was pure allocation churn.
     val elapsedSec by remember { derivedStateOf { positionState.value / 1000L } }
@@ -2242,6 +2249,13 @@ private fun KaraokeLine(
         },
     ) {
         words.forEach { word ->
+            // Per-word derived fraction: only the word being sung
+            // changes value per frame, so only its draw invalidates.
+            // Reading positionState directly in every word's
+            // drawWithContent invalidated ALL words' draw every frame.
+            val fractionState = remember(word) {
+                derivedStateOf { word.fillFractionAt(positionState.value) }
+            }
             Box {
                 Text(
                     word.text,
@@ -2259,7 +2273,7 @@ private fun KaraokeLine(
                         alpha = if (word.isBackground) 0.55f else 1f,
                     ),
                     modifier = Modifier.drawWithContent {
-                        val fraction = word.fillFractionAt(positionState.value)
+                        val fraction = fractionState.value
                         if (fraction > 0f) {
                             val w = size.width * fraction
                             clipRect(
