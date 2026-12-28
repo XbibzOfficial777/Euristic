@@ -558,6 +558,20 @@ recover_emulator_once() {
     return 0
   fi
   EMULATOR_DEAD=1
+  # Host-side evidence for WHY the emulator vanished (qemu OOM-killed,
+  # segfaulted, adb server died): full/tail API 35 died at the same
+  # fixtures across RAM/GPU changes (52304761210, 52310266947) with an
+  # empty guest logcat, so the answer is on the runner, not in the app.
+  {
+    echo "context=$1 date_utc=$(date -u +%FT%TZ)"
+    echo "== adb devices =="; adb devices 2>&1 || true
+    echo "== qemu/emulator processes =="
+    ps aux 2>/dev/null | grep -iE 'qemu|emulator' | grep -v grep || true
+    echo "== free =="; free -m 2>&1 || true
+    echo "== df =="; df -h 2>&1 || true
+    echo "== dmesg tail (OOM killer / segfault) =="
+    sudo -n dmesg 2>/dev/null | tail -40 || dmesg 2>/dev/null | tail -40 || true
+  } >"$OUT_DIR/logs/emulator-dead-diag.txt" 2>&1 || true
   record "emulator-dead" FAIL \
     "emulator unreachable at $1 and did not recover (infra); remaining phases skipped fast"
   return 1
