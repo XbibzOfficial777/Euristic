@@ -125,6 +125,41 @@ class HomeFeedTest {
     }
 
     @Test
+    fun shelfTitlesLocalizeKnownServerTitles() {
+        fun key(title: String) = HomeFeedLogic.shelfTitle(title)?.key
+        // The exact English leak from the 2026-12-28 verdict.
+        assertEquals(HomeFeedLogic.ShelfTitleKey.SONG_MIXES, key("Song mixes"))
+        assertEquals(
+            HomeFeedLogic.ShelfTitleKey.TRENDING,
+            key("Trending songs for you"),
+        )
+        assertEquals(
+            HomeFeedLogic.ShelfTitleKey.LISTEN_TOGETHER,
+            key("Listen together"),
+        )
+        // Cached shelves in another app language re-localize too.
+        assertEquals(HomeFeedLogic.ShelfTitleKey.SONG_MIXES, key("Mix lagu"))
+        assertEquals(HomeFeedLogic.ShelfTitleKey.LISTEN_TOGETHER, key("一起听"))
+        assertEquals(
+            HomeFeedLogic.ShelfTitleKey.COVERS_REMIXES,
+            key("  Covers   and remixes "),
+        )
+        // Pattern titles keep the artist name, casing intact.
+        val similar = HomeFeedLogic.shelfTitle("Similar to Jenny")
+        assertEquals(HomeFeedLogic.ShelfTitleKey.SIMILAR_TO, similar?.key)
+        assertEquals("Jenny", similar?.arg)
+        val because = HomeFeedLogic.shelfTitle("Karena kamu mendengar Hindia")
+        assertEquals(
+            HomeFeedLogic.ShelfTitleKey.BECAUSE_YOU_LISTENED, because?.key,
+        )
+        assertEquals("Hindia", because?.arg)
+        // Unknown / creator-named shelves pass through verbatim.
+        assertNull(HomeFeedLogic.shelfTitle("berobat"))
+        assertNull(HomeFeedLogic.shelfTitle(""))
+        assertNull(HomeFeedLogic.shelfTitle("Similar to"))
+    }
+
+    @Test
     fun resumeCandidateOnlyWhenGenuinelyMidPlay() {
         val current = song("cur", "Jenny")
         val history = listOf(HistoryEntry(song("old", "Jenny"), 1000, 3))

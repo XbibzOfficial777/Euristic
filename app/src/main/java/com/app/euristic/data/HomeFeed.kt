@@ -247,6 +247,157 @@ object HomeFeedLogic {
 
     enum class ShelfKind { COVER, RELEASE, PLAYLIST, OTHER }
 
+    /**
+     * Known YouTube Music home-shelf titles, keyed so the UI can show
+     * them in the app language. The server is asked for the app locale
+     * (InnerTube hl) but still serves English shelf titles on some
+     * accounts/regions and the 6 h disk cache can hold titles fetched
+     * under another language, so Beranda localizes the titles it
+     * recognizes instead of leaking "Song mixes" / "Trending songs
+     * for you" / "Listen together" into an Indonesian UI (verdict
+     * 2026-12-28). Unknown titles (a creator-named shelf) pass through
+     * verbatim: [shelfTitle] returns null for them.
+     */
+    enum class ShelfTitleKey {
+        SONG_MIXES, TRENDING, LISTEN_TOGETHER, QUICK_PICKS,
+        NEW_RELEASES, COVERS_REMIXES, MUSIC_VIDEOS, NEW_MUSIC_VIDEOS,
+        ALBUMS, PLAYLISTS, COMMUNITY, MIXED_FOR_YOU, YOUR_MIXES,
+        DISCOVER, TOP_SONGS, CHARTS, KEEP_LISTENING, LISTEN_AGAIN,
+        FORGOTTEN_FAVORITES, RECENTLY_PLAYED, FROM_LIBRARY,
+        MOOD_GENRES, RECOMMENDED, SIMILAR_TO, BECAUSE_YOU_LISTENED,
+        MORE_FROM,
+    }
+
+    /** [arg] carries the artist/song name for the pattern titles. */
+    data class ShelfTitle(val key: ShelfTitleKey, val arg: String = "")
+
+    // Served spellings per key: English (the leak), Indonesian and
+    // Chinese (so switching the app language re-localizes cached
+    // shelves too). Compared after trim/lowercase/space-collapse.
+    private val shelfTitleSpellings: Map<ShelfTitleKey, List<String>> = mapOf(
+        ShelfTitleKey.SONG_MIXES to listOf(
+            "song mixes", "mix lagu", "歌曲混音", "歌曲混音精选",
+        ),
+        ShelfTitleKey.TRENDING to listOf(
+            "trending songs for you", "trending", "trending songs",
+            "lagu trending untuk kamu", "lagu yang sedang tren",
+            "sedang tren", "为你推荐的热门歌曲", "热门歌曲推荐",
+        ),
+        ShelfTitleKey.LISTEN_TOGETHER to listOf(
+            "listen together", "dengarkan bersama", "一起听",
+        ),
+        ShelfTitleKey.QUICK_PICKS to listOf(
+            "quick picks", "pilihan cepat", "快速精选",
+        ),
+        ShelfTitleKey.NEW_RELEASES to listOf(
+            "new releases", "new releases for you", "new music",
+            "rilis baru", "rilis baru untuk kamu", "baru keluar",
+            "新发行", "为你推荐的新发行", "新歌",
+        ),
+        ShelfTitleKey.COVERS_REMIXES to listOf(
+            "covers and remixes", "cover and remix", "covers & remixes",
+            "cover dan remix", "翻唱与混音", "翻唱和混音",
+        ),
+        ShelfTitleKey.MUSIC_VIDEOS to listOf(
+            "music videos for you", "recommended music videos",
+            "music videos", "video musik untuk kamu", "video musik",
+            "为你推荐的音乐视频", "音乐视频",
+        ),
+        ShelfTitleKey.NEW_MUSIC_VIDEOS to listOf(
+            "new music videos", "video musik baru", "新音乐视频",
+        ),
+        ShelfTitleKey.ALBUMS to listOf(
+            "albums for you", "recommended albums", "album untuk kamu",
+            "为你推荐的专辑",
+        ),
+        ShelfTitleKey.PLAYLISTS to listOf(
+            "playlists for you", "recommended playlists",
+            "playlist untuk kamu", "为你推荐的歌单",
+        ),
+        ShelfTitleKey.COMMUNITY to listOf(
+            "from the community", "community playlists",
+            "dari komunitas", "来自社区",
+        ),
+        ShelfTitleKey.MIXED_FOR_YOU to listOf(
+            "mixed for you", "racikan untuk kamu", "为你精选混音",
+        ),
+        ShelfTitleKey.YOUR_MIXES to listOf(
+            "your mixes", "mix kamu", "你的混音精选", "你的混音",
+        ),
+        ShelfTitleKey.DISCOVER to listOf(
+            "discover", "daily discover", "temukan yang baru",
+            "penemuan harian", "发现新歌", "每日发现",
+        ),
+        ShelfTitleKey.TOP_SONGS to listOf(
+            "top songs", "lagu teratas", "热门歌曲",
+        ),
+        ShelfTitleKey.CHARTS to listOf(
+            "charts", "top charts", "tangga lagu", "排行榜",
+        ),
+        ShelfTitleKey.KEEP_LISTENING to listOf(
+            "keep listening", "lanjut dengarkan", "继续收听",
+        ),
+        ShelfTitleKey.LISTEN_AGAIN to listOf(
+            "listen again", "dengarkan lagi", "再听一次",
+        ),
+        ShelfTitleKey.FORGOTTEN_FAVORITES to listOf(
+            "forgotten favorites", "forgotten favourites",
+            "favorit yang terlupakan", "被遗忘的收藏",
+        ),
+        ShelfTitleKey.RECENTLY_PLAYED to listOf(
+            "recently played", "terakhir diputar", "baru diputar",
+            "最近播放",
+        ),
+        ShelfTitleKey.FROM_LIBRARY to listOf(
+            "from your library", "dari pustakamu", "dari pustaka kamu",
+            "来自你的音乐库",
+        ),
+        ShelfTitleKey.MOOD_GENRES to listOf(
+            "mood & genres", "moods & genres", "suasana & genre",
+            "suasana dan genre", "心情与风格",
+        ),
+        ShelfTitleKey.RECOMMENDED to listOf(
+            "recommended for you", "recommendations for you",
+            "rekomendasi untuk kamu", "为你推荐",
+        ),
+    )
+
+    private val shelfTitleBySpelling: Map<String, ShelfTitleKey> =
+        shelfTitleSpellings.entries
+            .flatMap { (key, spellings) -> spellings.map { it to key } }
+            .toMap()
+
+    // Pattern titles keep the served artist/song name as the argument.
+    private val shelfTitlePrefixes: List<Pair<String, ShelfTitleKey>> = listOf(
+        "similar to " to ShelfTitleKey.SIMILAR_TO,
+        "mirip dengan " to ShelfTitleKey.SIMILAR_TO,
+        "because you listened to " to ShelfTitleKey.BECAUSE_YOU_LISTENED,
+        "because you listen to " to ShelfTitleKey.BECAUSE_YOU_LISTENED,
+        "karena kamu mendengar " to ShelfTitleKey.BECAUSE_YOU_LISTENED,
+        "karena kamu mendengarkan " to ShelfTitleKey.BECAUSE_YOU_LISTENED,
+        "因为你听过" to ShelfTitleKey.BECAUSE_YOU_LISTENED,
+        "more from " to ShelfTitleKey.MORE_FROM,
+        "lainnya dari " to ShelfTitleKey.MORE_FROM,
+    )
+
+    /** Recognized shelf title -> localization key, else null. */
+    fun shelfTitle(servedTitle: String): ShelfTitle? {
+        val normalized = servedTitle.trim().lowercase()
+            .replace(Regex("\\s+"), " ")
+        if (normalized.isBlank()) return null
+        shelfTitleBySpelling[normalized]?.let { return ShelfTitle(it) }
+        for ((prefix, key) in shelfTitlePrefixes) {
+            if (normalized.startsWith(prefix)) {
+                // Argument from the ORIGINAL title so the artist name
+                // keeps its casing; prefix length matches because
+                // lowercasing is length-preserving for these scripts.
+                val arg = servedTitle.trim().drop(prefix.length).trim()
+                if (arg.isNotBlank()) return ShelfTitle(key, arg)
+            }
+        }
+        return null
+    }
+
     /** Classify a YouTube Music home shelf by its served title. */
     fun classifyShelf(title: String): ShelfKind {
         val t = title.lowercase()

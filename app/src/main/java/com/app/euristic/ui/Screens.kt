@@ -102,6 +102,8 @@ fun HomeScreen(
     fixtureHomeRich: Boolean = false,
     onOpenBrowseEntry: ((com.app.euristic.data.BrowseEntry) -> Unit)? = null,
     onPlaylistMenu: ((Playlist) -> Unit)? = null,
+    onCardMenu: (HomeCardMenu) -> Unit = {},
+menuBridge: HomeMenuBridge? = null,
 ) {
     // Rich Beranda lives in HomeFeed.kt (staged real-data sections).
     RichHomeScreen(
@@ -114,6 +116,8 @@ fun HomeScreen(
         fixtureHomeRich = fixtureHomeRich,
         onOpenBrowseEntry = onOpenBrowseEntry,
         onPlaylistMenu = onPlaylistMenu,
+        onCardMenu = onCardMenu,
+        menuBridge = menuBridge,
     )
 }
 
@@ -171,13 +175,28 @@ internal fun HomePlaylistCard(
 }
 
 @Composable
-internal fun StreakCard(streak: StreakStats, animate: Boolean, onClick: () -> Unit) {
+internal fun StreakCard(
+    streak: StreakStats,
+    animate: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     Row(
         modifier = Modifier.liquidStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .glassTap { onClick() }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.longPressDragMenu(
+                        longClickLabel = stringResource(R.string.more_options),
+                        onClick = onClick,
+                        onOpenMenu = onLongClick,
+                    )
+                } else {
+                    Modifier.glassTap { onClick() }
+                },
+            )
             .padding(20.dp)
             .testTag("streak_card"),
         verticalAlignment = Alignment.CenterVertically,
@@ -347,16 +366,37 @@ private fun StreakStat(value: String, label: String) {
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // Wrap to two lines instead of truncating section titles.
+    Text(
+        text, style = MaterialTheme.typography.headlineMedium,
+        maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
-fun SongCard(song: Song, modifier: Modifier = Modifier, isCurrent: Boolean = false, onClick: () -> Unit) {
+fun SongCard(
+    song: Song,
+    modifier: Modifier = Modifier,
+    isCurrent: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Column(
         modifier = modifier.liquidStretch()
             .width(148.dp)
             .clip(RoundedRectangle(16.dp))
-            .glassTap { onClick() }
+            .then(
+                if (onLongClick != null) {
+                    // Long-press-drag into the song menu, like song rows.
+                    Modifier.longPressDragMenu(
+                        longClickLabel = stringResource(R.string.more_options),
+                        onClick = onClick,
+                        onOpenMenu = onLongClick,
+                    )
+                } else {
+                    Modifier.glassTap { onClick() }
+                },
+            )
             .padding(6.dp)
             .testTag("song_card_${song.id}"),
     ) {

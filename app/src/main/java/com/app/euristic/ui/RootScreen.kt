@@ -302,6 +302,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         if (menuSong == null) menuFromNowPlaying = false
     }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    // Beranda entry/taste/streak long-press menu (HomeFeed.kt).
+    var homeCardMenu by remember { mutableStateOf<HomeCardMenu?>(null) }
+    val homeMenuBridge = remember { HomeMenuBridge() }
     var shareSong by remember { mutableStateOf<Song?>(null) }
     var infoSong by remember { mutableStateOf<Song?>(null) }
     var showOutput by rememberSaveable { mutableStateOf(false) }
@@ -706,16 +709,25 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
 
     // Chrome height = navigationBars inset + 8dp pad + navbar 64dp
-    // (+ mini-player ~62dp + 11dp gap). The old fixed 128/200dp assumed
-    // a gesture-nav inset; on 3-button devices (API29 emulator) the
-    // taller inset ate the margin and settings content (Download
-    // quality) sat under the navbar. Base values keep the old totals
-    // at a 24dp gesture inset and grow with the real inset.
+    // (72dp at fontScale > 1.3, matching LiquidGlassNavbar) +
+    // mini-player 62dp + 11dp gap when a song is loaded. Content
+    // padding must clear ALL of that plus the lens: it protrudes
+    // above the bar (more while pressed, scaleY 1.10) and casts a
+    // 16dp shadow, and the old 104/176dp left only ~23dp above the
+    // chrome, so the last Beranda text sat under the lens/shadow
+    // (verdict 2026-12-28). 128/200dp leaves ~48dp of clear space
+    // above the chrome at rest, lens and shadow included.
     val navBarInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
+    val navbarExtra =
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) {
+            8.dp
+        } else {
+            0.dp
+        }
     val bottomPadding = PaddingValues(
-        bottom = navBarInset +
-            if (current != null && !showNowPlaying) 176.dp else 104.dp,
+        bottom = navBarInset + navbarExtra +
+            if (current != null && !showNowPlaying) 200.dp else 128.dp,
     )
     // One glass surface at a time: while a menu/sheet/dialog overlay is
     // open, navbar + mini-player + island drop their backdrop blur/lens
@@ -724,7 +736,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // menu-open jank: 6-7 simultaneous blur+lens surfaces (navbar bar,
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
-    val overlayOpen = menuSong != null || menuPlaylist != null || shareSong != null || infoSong != null ||
+    val overlayOpen = menuSong != null || menuPlaylist != null ||
+        homeCardMenu != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     val chromeBackdrop = if (overlayOpen) null else backdrop
 
@@ -808,6 +821,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                     },
                                 )
                             },
+                            onCardMenu = { homeCardMenu = it },
+                            menuBridge = homeMenuBridge,
                         )
                         1 -> LibraryScreen(
                             vm = vm,
@@ -1167,6 +1182,24 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 menuPlaylist = null
                 navigate(Route.Poster(songs))
             },
+        )
+    }
+    homeCardMenu?.let { menu ->
+        HomeCardContextMenu(
+            vm = vm, menu = menu, bridge = homeMenuBridge,
+            fixture = fixtureHomeRich,
+            onOpenBrowseEntry = { entry ->
+                navigate(
+                    if (entry.kind ==
+                        com.app.euristic.data.BrowseEntry.Kind.PODCAST
+                    ) {
+                        Route.Podcast(entry.id, entry.title, entry.artworkUrl)
+                    } else {
+                        Route.Artist(entry.id, entry.title, entry.artworkUrl)
+                    },
+                )
+            },
+            onDismiss = { homeCardMenu = null },
         )
     }
     shareSong?.let { song ->

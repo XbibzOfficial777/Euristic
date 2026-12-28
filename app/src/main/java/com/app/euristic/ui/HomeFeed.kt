@@ -1,11 +1,17 @@
 package com.app.euristic.ui
 
+import android.content.Intent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,10 +30,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,7 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -75,12 +89,20 @@ import com.app.euristic.data.HomeFeedLogic
 import com.app.euristic.data.HomeFeedRepository
 import com.app.euristic.data.HomeFeedState
 import com.app.euristic.data.HomeLocalInputs
+import com.app.euristic.data.ImportSource
 import com.app.euristic.data.ListeningStats
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.app.euristic.data.formatDuration
 import com.app.euristic.data.playlistOriginSource
+import com.app.euristic.data.toOrigin
 import com.app.euristic.util.isOnline
+import compose.icons.LucideIcons
+import compose.icons.lucideicons.Download
+import compose.icons.lucideicons.ListMusic
+import compose.icons.lucideicons.Play
+import compose.icons.lucideicons.Plus
+import compose.icons.lucideicons.Sparkles
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.delay
@@ -123,9 +145,14 @@ fun RichHomeScreen(
     // tapping a card fetches and plays it, which is always available.
     onOpenBrowseEntry: ((BrowseEntry) -> Unit)? = null,
     onPlaylistMenu: ((Playlist) -> Unit)? = null,
+    // Long-press menus for entry/taste/streak cards, hosted by Root
+    // above the navbar like the song/playlist menus.
+    onCardMenu: (HomeCardMenu) -> Unit = {},
+    menuBridge: HomeMenuBridge? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val bridge = remember(menuBridge) { menuBridge ?: HomeMenuBridge() }
     val fixture = remember(fixtureHomeRich) {
         if (fixtureHomeRich) HomeFeedFixture.build() else null
     }
@@ -210,6 +237,13 @@ fun RichHomeScreen(
     var showStreakSheet by rememberSaveable(fixtureStreakSheet, fixtureStreak) {
         mutableStateOf(fixtureStreakSheet || fixtureStreak != null)
     }
+    // Root-hosted card menu callbacks into this screen's state.
+    androidx.compose.runtime.SideEffect {
+        bridge.selectTaste = { tasteMode = it }
+        bridge.tasteMode = { tasteMode }
+        bridge.openStreakSheet = { showStreakSheet = true }
+        bridge.setBusyEntry = { busyEntryId = it }
+    }
     val streakState by vm.library.streak.collectAsStateWithLifecycle()
     val realStreak = remember(historyFlow, streakState) {
         val summary = ListeningStats.streakSummary(
@@ -244,7 +278,9 @@ fun RichHomeScreen(
     val accountName = fixture?.accountName ?: storedAccountName
     var busyEntryId by remember { mutableStateOf<String?>(null) }
 
-    fun playEntry(entry: HomeEntry) {
+    // Fetch an entry's songs once, then run [onSongs]. Shared by tap
+    // play and every entry-menu action (acak/antrean/simpan/unduh).
+    fun fetchEntrySongs(entry: HomeEntry, onSongs: (List<Song>) -> Unit) {
         if (fixture != null || busyEntryId != null) return
         busyEntryId = entry.id
         scope.launch {
@@ -265,9 +301,13 @@ fun RichHomeScreen(
             if (songs.isEmpty()) {
                 vm.showMessageRes(R.string.home_error)
             } else {
-                vm.play(songs, 0)
+                onSongs(songs)
             }
         }
+    }
+
+    fun playEntry(entry: HomeEntry) = fetchEntrySongs(entry) { songs ->
+        vm.play(songs, 0)
     }
 
     fun openEntry(entry: HomeEntry) {
@@ -365,6 +405,7 @@ fun RichHomeScreen(
                     streak = streak,
                     animate = settings.streakAnimation,
                     onClick = { showStreakSheet = true },
+                    onLongClick = { onCardMenu(HomeCardMenu.Streak(streak.current)) },
                 )
             }
         }
@@ -420,7 +461,13 @@ fun RichHomeScreen(
                                     if (selected) Color.White
                                     else MaterialTheme.colorScheme.surfaceContainer,
                                 )
-                                .glassTap { tasteMode = mode }
+                                .longPressDragMenu(
+                                    longClickLabel = stringResource(
+                                        R.string.more_options,
+                                    ),
+                                    onClick = { tasteMode = mode },
+                                    onOpenMenu = { onCardMenu(HomeCardMenu.Taste(mode, songs)) },
+                                )
                                 .padding(14.dp)
                                 .testTag("home_taste_tile_$mode"),
                             verticalArrangement = Arrangement.Bottom,
@@ -500,15 +547,23 @@ fun RichHomeScreen(
                         Modifier.liquidStretch().fillMaxWidth()
                             .clip(RoundedRectangle(20.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .glassTap {
-                                if (fixture == null) {
-                                    if (midPlay && playerState.current?.id == song.id) {
-                                        vm.player.togglePlayPause()
-                                    } else {
-                                        vm.playSong(song)
+                            .longPressDragMenu(
+                                longClickLabel = stringResource(
+                                    R.string.more_options,
+                                ),
+                                onClick = {
+                                    if (fixture == null) {
+                                        if (midPlay &&
+                                            playerState.current?.id == song.id
+                                        ) {
+                                            vm.player.togglePlayPause()
+                                        } else {
+                                            vm.playSong(song)
+                                        }
                                     }
-                                }
-                            }
+                                },
+                                onOpenMenu = { onSongMenu(song) },
+                            )
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -685,6 +740,7 @@ fun RichHomeScreen(
                                 busy = busyEntryId == entry.id,
                                 onClick = { openEntry(entry) },
                                 onPlay = { playEntry(entry) },
+                                onLongClick = { onCardMenu(HomeCardMenu.Entry(entry)) },
                             )
                         }
                     }
@@ -709,6 +765,7 @@ fun RichHomeScreen(
                         busyEntryId = busyEntryId,
                         testTag = "home_rilis_list",
                         onEntry = { openEntry(it) },
+                        onEntryMenu = { onCardMenu(HomeCardMenu.Entry(it)) },
                     )
                     feed.loading -> HomeSkeletonRow()
                     else -> HomeEmptyRow()
@@ -734,11 +791,14 @@ fun RichHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            section.title,
+                            localizedShelfTitle(section.title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                                .testTag("home_youtube_section_title"),
+                            // Wrap, never "Dengarkan b..." (verdict
+                            // 2026-12-28): two lines at most.
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         IconButton(
                             onClick = {
@@ -759,6 +819,7 @@ fun RichHomeScreen(
                                 song,
                                 isCurrent = currentSongId == song.id,
                                 modifier = detailAnimateItem(settings.reduceMotion),
+                                onLongClick = { onSongMenu(song) },
                             ) {
                                 if (fixture == null) vm.play(section.songs, index)
                             }
@@ -787,7 +848,13 @@ fun RichHomeScreen(
                             Column(
                                 Modifier.liquidStretch().width(300.dp)
                                     .clip(RoundedRectangle(16.dp))
-                                    .glassTap { playEntry(entry) }
+                                    .longPressDragMenu(
+                                        longClickLabel = stringResource(
+                                            R.string.playlist_options,
+                                        ),
+                                        onClick = { playEntry(entry) },
+                                        onOpenMenu = { onCardMenu(HomeCardMenu.Entry(entry)) },
+                                    )
                                     .testTag("home_station_${entry.id}"),
                             ) {
                                 Box {
@@ -851,6 +918,7 @@ fun RichHomeScreen(
                                 song,
                                 isCurrent = currentSongId == song.id,
                                 modifier = detailAnimateItem(settings.reduceMotion),
+                                onLongClick = { onSongMenu(song) },
                             ) {
                                 if (fixture == null) vm.play(feed.cover, index)
                             }
@@ -881,6 +949,7 @@ fun RichHomeScreen(
                                 busy = busyEntryId == entry.id,
                                 onClick = { openEntry(entry) },
                                 onPlay = { playEntry(entry) },
+                                onLongClick = { onCardMenu(HomeCardMenu.Entry(entry)) },
                             )
                         }
                     }
@@ -911,6 +980,7 @@ fun RichHomeScreen(
                                     busy = busyEntryId == entry.id,
                                     onClick = { openEntry(entry) },
                                     onPlay = { playEntry(entry) },
+                                    onLongClick = { onCardMenu(HomeCardMenu.Entry(entry)) },
                                 )
                             }
                         }
@@ -921,6 +991,7 @@ fun RichHomeScreen(
             }
         }
     }
+
 
     if (showStreakSheet) {
         StreakSheet(vm = vm, streak = streak, onDismiss = { showStreakSheet = false })
@@ -939,25 +1010,35 @@ private fun HomeSectionHeader(
             eyebrow,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f, fill = false),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (showChevron) {
-                Icon(
-                    CupertinoChevronRightIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
+            // Title + chevron share the weighted slot; the old layout
+            // gave the title weight(1f, fill=false) AND a weight(1f)
+            // spacer, so the title only ever got half the row and
+            // truncated to "Dengarkan b..." / "Cover dan re..."
+            // (verdict 2026-12-28). Now it gets the full remaining
+            // width and wraps to a second line instead of cutting.
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                if (showChevron) {
+                    Icon(
+                        CupertinoChevronRightIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             if (onPlayAll != null) {
                 IconButton(
                     onClick = onPlayAll,
@@ -1168,6 +1249,7 @@ private fun HomeEntryListCard(
     busyEntryId: String?,
     testTag: String,
     onEntry: (HomeEntry) -> Unit,
+    onEntryMenu: (HomeEntry) -> Unit,
 ) {
     var expanded by rememberSaveable(testTag, entries.size) { mutableStateOf(false) }
     val visible = if (expanded) entries else entries.take(3)
@@ -1182,7 +1264,13 @@ private fun HomeEntryListCard(
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
                     .clip(RoundedRectangle(14.dp))
-                    .glassTap { onEntry(entry) }
+                    .longPressDragMenu(
+                        longClickLabel = stringResource(
+                            R.string.playlist_options,
+                        ),
+                        onClick = { onEntry(entry) },
+                        onOpenMenu = { onEntryMenu(entry) },
+                    )
                     .padding(horizontal = 14.dp, vertical = 7.dp)
                     .testTag("home_entry_row_${entry.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1245,11 +1333,19 @@ private fun HomeEntryCard(
     busy: Boolean,
     onClick: () -> Unit,
     onPlay: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Column(
         Modifier.liquidStretch().width(width)
             .clip(RoundedRectangle(16.dp))
-            .glassTap { onClick() }
+            // Long-press-drag into the entry menu; the round play
+            // button inside keeps its own tap (it consumes the down
+            // first, so the card gesture never fires from it).
+            .longPressDragMenu(
+                longClickLabel = stringResource(R.string.playlist_options),
+                onClick = onClick,
+                onOpenMenu = onLongClick,
+            )
             .testTag("home_entry_card_${entry.id}"),
     ) {
         Box {
@@ -1362,4 +1458,624 @@ private fun HomeEmptyRow() {
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("home_section_empty"),
     )
+}
+
+/**
+ * Server shelf title in the app language: recognized titles map to
+ * string resources (id/en/zh), unknown ones pass through verbatim.
+ * See [HomeFeedLogic.shelfTitle].
+ */
+@Composable
+private fun localizedShelfTitle(servedTitle: String): String {
+    val known = remember(servedTitle) { HomeFeedLogic.shelfTitle(servedTitle) }
+        ?: return servedTitle
+    return when (known.key) {
+        HomeFeedLogic.ShelfTitleKey.SONG_MIXES ->
+            stringResource(R.string.home_shelf_song_mixes)
+        HomeFeedLogic.ShelfTitleKey.TRENDING ->
+            stringResource(R.string.home_shelf_trending)
+        HomeFeedLogic.ShelfTitleKey.LISTEN_TOGETHER ->
+            stringResource(R.string.home_station_title)
+        HomeFeedLogic.ShelfTitleKey.QUICK_PICKS ->
+            stringResource(R.string.home_shelf_quick_picks)
+        HomeFeedLogic.ShelfTitleKey.NEW_RELEASES ->
+            stringResource(R.string.home_rilis_title)
+        HomeFeedLogic.ShelfTitleKey.COVERS_REMIXES ->
+            stringResource(R.string.home_cover_title)
+        HomeFeedLogic.ShelfTitleKey.MUSIC_VIDEOS ->
+            stringResource(R.string.home_shelf_music_videos)
+        HomeFeedLogic.ShelfTitleKey.NEW_MUSIC_VIDEOS ->
+            stringResource(R.string.home_shelf_new_music_videos)
+        HomeFeedLogic.ShelfTitleKey.ALBUMS ->
+            stringResource(R.string.home_album_title)
+        HomeFeedLogic.ShelfTitleKey.PLAYLISTS ->
+            stringResource(R.string.home_shelf_playlists)
+        HomeFeedLogic.ShelfTitleKey.COMMUNITY ->
+            stringResource(R.string.home_shelf_community)
+        HomeFeedLogic.ShelfTitleKey.MIXED_FOR_YOU ->
+            stringResource(R.string.home_shelf_mixed_for_you)
+        HomeFeedLogic.ShelfTitleKey.YOUR_MIXES ->
+            stringResource(R.string.home_shelf_your_mixes)
+        HomeFeedLogic.ShelfTitleKey.DISCOVER ->
+            stringResource(R.string.home_shelf_discover)
+        HomeFeedLogic.ShelfTitleKey.TOP_SONGS ->
+            stringResource(R.string.home_shelf_top_songs)
+        HomeFeedLogic.ShelfTitleKey.CHARTS ->
+            stringResource(R.string.home_shelf_charts)
+        HomeFeedLogic.ShelfTitleKey.KEEP_LISTENING ->
+            stringResource(R.string.home_shelf_keep_listening)
+        HomeFeedLogic.ShelfTitleKey.LISTEN_AGAIN ->
+            stringResource(R.string.home_shelf_listen_again)
+        HomeFeedLogic.ShelfTitleKey.FORGOTTEN_FAVORITES ->
+            stringResource(R.string.home_shelf_forgotten)
+        HomeFeedLogic.ShelfTitleKey.RECENTLY_PLAYED ->
+            stringResource(R.string.home_recent)
+        HomeFeedLogic.ShelfTitleKey.FROM_LIBRARY ->
+            stringResource(R.string.home_shelf_from_library)
+        HomeFeedLogic.ShelfTitleKey.MOOD_GENRES ->
+            stringResource(R.string.home_shelf_mood_genres)
+        HomeFeedLogic.ShelfTitleKey.RECOMMENDED ->
+            stringResource(R.string.home_shelf_recommended)
+        HomeFeedLogic.ShelfTitleKey.SIMILAR_TO ->
+            stringResource(R.string.home_shelf_similar_to, known.arg)
+        HomeFeedLogic.ShelfTitleKey.BECAUSE_YOU_LISTENED ->
+            stringResource(R.string.home_shelf_because, known.arg)
+        HomeFeedLogic.ShelfTitleKey.MORE_FROM ->
+            stringResource(R.string.home_shelf_more_from, known.arg)
+    }
+}
+
+private data class HomeMenuRow(
+    val icon: ImageVector,
+    val label: String,
+    val tag: String,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val action: () -> Unit,
+)
+
+private data class HomeMenuCheckRow(
+    val label: String,
+    val checked: Boolean,
+    val tag: String,
+    val action: () -> Unit,
+)
+
+/**
+ * Glass context menu for Beranda cards without a song/playlist menu
+ * (browse entries, taste tiles, streak): same panel, rows, spring
+ * and long-press-drag-select as the song/playlist menus
+ * (ContextDrag.kt), but tint glass with no backdrop blur pass, so
+ * opening it costs no extra backdrop sampling. Rows are drag targets:
+ * slide the still-down finger onto a row and release to run it.
+ */
+@Composable
+private fun HomeGlassMenu(
+    title: String,
+    subtitle: String,
+    artworkUrl: String,
+    reduceMotion: Boolean,
+    testTag: String,
+    onDismiss: () -> Unit,
+    onHeaderClick: () -> Unit,
+    onPlay: (() -> Unit)? = null,
+    onShuffle: (() -> Unit)? = null,
+    miniRows: List<HomeMenuRow> = emptyList(),
+    checkedRows: List<HomeMenuCheckRow> = emptyList(),
+    rows: List<HomeMenuRow> = emptyList(),
+) {
+    var appeared by remember { mutableStateOf(reduceMotion) }
+    var closing by remember { mutableStateOf(false) }
+    val menuScope = rememberCoroutineScope()
+    fun requestClose() {
+        if (reduceMotion || closing) {
+            onDismiss()
+            return
+        }
+        closing = true
+        menuScope.launch {
+            delay(150)
+            onDismiss()
+        }
+    }
+    LaunchedEffect(Unit) { appeared = true }
+    // State read only in graphicsLayer: animation frames never
+    // recompose the panel (same contract as the song menu).
+    val panelScale = animateFloatAsState(
+        targetValue = if (appeared && !closing) 1f else 0.82f,
+        animationSpec = if (reduceMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.82f, stiffness = 380f)
+        },
+        label = "homeContextScale",
+    )
+    val panelAlpha = animateFloatAsState(
+        targetValue = if (appeared && !closing) 1f else 0f,
+        animationSpec = tween(
+            if (reduceMotion) 0 else 150,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "homeContextAlpha",
+    )
+    val dragAnchor = LocalContextDrag.current?.anchor
+    val screenHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current
+            .containerSize.height.toFloat()
+    }
+    ContextMenuOverlay(
+        onDismissRequest = { requestClose() },
+        scrimAlpha = { panelAlpha.value },
+    ) { placement ->
+        Column(
+            placement
+                .width(332.dp)
+                .graphicsLayer {
+                    alpha = panelAlpha.value
+                    scaleX = panelScale.value
+                    scaleY = panelScale.value
+                    transformOrigin = when {
+                        dragAnchor == null -> TransformOrigin(1f, 0.5f)
+                        dragAnchor.y < screenHeightPx / 2f ->
+                            TransformOrigin(0.5f, 0f)
+                        else -> TransformOrigin(0.5f, 1f)
+                    }
+                }
+                .cheapPanelGlass(null)
+                .clip(RoundedRectangle(28.dp))
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                ) { }
+                .heightIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 10.dp)
+                .contextMenuDragSelect()
+                .testTag(testTag),
+        ) {
+            Row(
+                Modifier.liquidStretch().fillMaxWidth()
+                    .contextDragTarget("home_menu_header") { onHeaderClick() }
+                    .glassTap { onHeaderClick() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("home_menu_header"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HomeArtwork(
+                    url = artworkUrl, title = title,
+                    modifier = Modifier.size(48.dp), corner = 12,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB9BDC2),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    CupertinoChevronRightIcon, contentDescription = null,
+                    tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp),
+                )
+            }
+            if (onPlay != null && onShuffle != null) {
+                ContextDivider()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                    HomeMenuPlayAction(
+                        LucideIcons.Play, stringResource(R.string.play),
+                        "home_menu_play", Modifier.weight(1f),
+                    ) { onPlay() }
+                    Box(
+                        Modifier.width(0.7.dp).height(30.dp)
+                            .align(Alignment.CenterVertically)
+                            .background(Color.White.copy(alpha = 0.10f)),
+                    )
+                    HomeMenuPlayAction(
+                        Icons.Rounded.Shuffle,
+                        stringResource(R.string.shuffle),
+                        "home_menu_shuffle", Modifier.weight(1f),
+                    ) { onShuffle() }
+                }
+            }
+            if (miniRows.isNotEmpty()) {
+                ContextDivider()
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    miniRows.forEach { row ->
+                        ContextMiniAction(
+                            row.icon, row.label, row.tag,
+                            Modifier.weight(1f), enabled = row.enabled,
+                        ) { row.action() }
+                    }
+                }
+            }
+            if (checkedRows.isNotEmpty() || rows.isNotEmpty()) {
+                ContextDivider()
+            }
+            checkedRows.forEach { row ->
+                ContextCheckRow(
+                    row.label, row.checked, row.tag,
+                    trailingIcon = LucideIcons.Sparkles,
+                ) { row.action() }
+            }
+            rows.forEach { row ->
+                ContextRow(
+                    row.icon, row.label, row.tag,
+                    destructive = row.destructive, enabled = row.enabled,
+                ) { row.action() }
+            }
+        }
+    }
+}
+
+/** Putar | Acak split action, mirroring the playlist menu. */
+@Composable
+private fun HomeMenuPlayAction(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.liquidStretch()
+            .clip(RoundedRectangle(16.dp))
+            .contextDragTarget(testTag) { onClick() }
+            .glassTap { onClick() }
+            .padding(horizontal = 10.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            icon, contentDescription = null, tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            label, color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+}
+
+/** Beranda card long-press menus hoisted to Root (above the navbar). */
+internal sealed interface HomeCardMenu {
+    data class Entry(val entry: HomeEntry) : HomeCardMenu
+    data class Taste(val mode: Int, val songs: List<Song>) : HomeCardMenu
+    data class Streak(val current: Int) : HomeCardMenu
+}
+
+/**
+ * Callbacks from the Root-hosted [HomeCardMenu] back into Beranda
+ * state that lives inside RichHomeScreen (taste selection, streak
+ * sheet, entry busy spinner). Plain vars assigned via SideEffect:
+ * no recomposition, no state hoisting of the whole screen.
+ */
+internal class HomeMenuBridge {
+    var selectTaste: (Int) -> Unit = {}
+    var tasteMode: () -> Int = { 1 }
+    var openStreakSheet: () -> Unit = {}
+    var setBusyEntry: (String?) -> Unit = {}
+}
+
+/**
+ * Entry/taste/streak context menu, rendered by RootScreen next to
+ * the song/playlist menus so the panel and scrim sit above the
+ * navbar/mini-player (inside the pager they would be under it).
+ */
+@Composable
+internal fun HomeCardContextMenu(
+    vm: AppViewModel,
+    menu: HomeCardMenu,
+    bridge: HomeMenuBridge,
+    fixture: Boolean,
+    onOpenBrowseEntry: (HomeEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val reduceMotion = settings.reduceMotion
+
+    fun fetchEntrySongs(entry: HomeEntry, onSongs: (List<Song>) -> Unit) {
+        if (fixture) return
+        bridge.setBusyEntry(entry.id)
+        scope.launch {
+            val songs = runCatching {
+                when {
+                    entry.seedSongId.isNotBlank() ->
+                        vm.innerTube.radio(entry.seedSongId).items
+                    entry.kind == BrowseEntry.Kind.ALBUM ->
+                        vm.innerTube.album(entry.id).songs
+                    entry.kind == BrowseEntry.Kind.ARTIST ->
+                        vm.innerTube.artist(entry.id).topSongs
+                    entry.kind == BrowseEntry.Kind.PODCAST ->
+                        vm.innerTube.podcast(entry.id).episodes
+                    else -> vm.innerTube.playlistSongs(entry.id)
+                }
+            }.getOrDefault(emptyList())
+            bridge.setBusyEntry(null)
+            if (songs.isEmpty()) {
+                vm.showMessageRes(R.string.home_error)
+            } else {
+                onSongs(songs)
+            }
+        }
+    }
+
+    fun openEntryFromMenu(entry: HomeEntry) {
+        if ((entry.kind == BrowseEntry.Kind.ARTIST ||
+                entry.kind == BrowseEntry.Kind.PODCAST) &&
+            entry.seedSongId.isBlank()
+        ) {
+            onOpenBrowseEntry(entry)
+        } else {
+            fetchEntrySongs(entry) { vm.play(it, 0) }
+        }
+    }
+
+    fun shareEntry(entry: HomeEntry) {
+        if (fixture) return
+        val url = when {
+            entry.seedSongId.isNotBlank() ->
+                "https://music.youtube.com/watch?v=${entry.seedSongId}"
+            entry.kind == BrowseEntry.Kind.ARTIST ->
+                "https://music.youtube.com/channel/${entry.id}"
+            entry.kind == BrowseEntry.Kind.ALBUM ->
+                "https://music.youtube.com/browse/${entry.id}"
+            else -> "https://music.youtube.com/playlist?list=${entry.id}"
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, entry.title)
+            putExtra(Intent.EXTRA_TEXT, "${entry.title}\n$url")
+        }
+        context.startActivity(Intent.createChooser(intent, entry.title))
+    }
+
+    if (menu is HomeCardMenu.Entry) {
+        val entry = menu.entry
+        val isStation = entry.seedSongId.isNotBlank()
+        val displayTitle = if (isStation) {
+            stringResource(R.string.home_station_name, entry.title)
+        } else {
+            entry.title
+        }
+        val saved = playlists.any {
+            it.sourcePlaylistId == entry.id && entry.id.isNotBlank()
+        }
+        HomeGlassMenu(
+            title = displayTitle,
+            subtitle = entry.subtitle,
+            artworkUrl = entry.artworkUrl,
+            reduceMotion = reduceMotion,
+            testTag = "home_entry_context_menu",
+            onDismiss = onDismiss,
+            onHeaderClick = { onDismiss(); openEntryFromMenu(entry) },
+            onPlay = {
+                onDismiss(); fetchEntrySongs(entry) { vm.play(it, 0) }
+            },
+            onShuffle = {
+                onDismiss(); fetchEntrySongs(entry) { vm.play(it.shuffled(), 0) }
+            },
+            miniRows = listOf(
+                HomeMenuRow(
+                    LucideIcons.Play,
+                    stringResource(R.string.menu_play_after),
+                    "home_entry_menu_play_after",
+                ) {
+                    onDismiss(); fetchEntrySongs(entry) { vm.playAfterCurrent(it) }
+                },
+                HomeMenuRow(
+                    LucideIcons.ListMusic,
+                    stringResource(R.string.menu_insert_queue),
+                    "home_entry_menu_insert_queue",
+                ) {
+                    onDismiss(); fetchEntrySongs(entry) { songs ->
+                        songs.asReversed().forEach { vm.player.playNext(it) }
+                        vm.showMessageRes(R.string.msg_play_next)
+                    }
+                },
+                HomeMenuRow(
+                    LucideIcons.Plus,
+                    stringResource(R.string.menu_add_end),
+                    "home_entry_menu_add_end",
+                ) {
+                    onDismiss(); fetchEntrySongs(entry) { vm.addSongsToQueueEnd(it) }
+                },
+            ),
+            rows = buildList {
+                if (entry.kind == BrowseEntry.Kind.ARTIST && !isStation) {
+                    add(
+                        HomeMenuRow(
+                            Icons.Rounded.LibraryMusic,
+                            stringResource(R.string.artist_view),
+                            "home_entry_menu_artist",
+                        ) { onDismiss(); openEntryFromMenu(entry) },
+                    )
+                } else {
+                    add(
+                        HomeMenuRow(
+                            Icons.Rounded.LibraryMusic,
+                            stringResource(
+                                if (saved) {
+                                    R.string.home_menu_saved_library
+                                } else {
+                                    R.string.home_menu_save_library
+                                },
+                            ),
+                            "home_entry_menu_save",
+                            enabled = !saved,
+                        ) {
+                            onDismiss(); fetchEntrySongs(entry) { songs ->
+                                vm.library.createPlaylist(
+                                    name = displayTitle,
+                                    songs = songs,
+                                    origin = ImportSource.YOUTUBE.toOrigin(),
+                                    sourcePlaylistId =
+                                        if (isStation) "" else entry.id,
+                                )
+                                vm.showMessageRes(
+                                    R.string.msg_home_saved_library,
+                                    displayTitle,
+                                )
+                            }
+                        },
+                    )
+                }
+                add(
+                    HomeMenuRow(
+                        LucideIcons.Download,
+                        stringResource(R.string.download),
+                        "home_entry_menu_download",
+                    ) {
+                        onDismiss(); fetchEntrySongs(entry) { vm.downloadPlaylist(it) }
+                    },
+                )
+                add(
+                    HomeMenuRow(
+                        CupertinoShareIcon,
+                        stringResource(R.string.menu_share_song),
+                        "home_entry_menu_share",
+                    ) { onDismiss(); shareEntry(entry) },
+                )
+            },
+        )
+    }
+    if (menu is HomeCardMenu.Taste) {
+        val mode = menu.mode
+        val songs = menu.songs
+        val label = stringResource(
+            when (mode) {
+                0 -> R.string.home_taste_familiar
+                2 -> R.string.home_taste_new
+                else -> R.string.home_taste_mix
+            },
+        )
+        HomeGlassMenu(
+            title = label,
+            subtitle = pluralStringResource(
+                R.plurals.songs_count_plurals, songs.size, songs.size,
+            ),
+            artworkUrl = songs.firstOrNull()?.artworkUrl.orEmpty(),
+            reduceMotion = reduceMotion,
+            testTag = "home_taste_context_menu",
+            onDismiss = onDismiss,
+            onHeaderClick = { onDismiss(); bridge.selectTaste(mode) },
+            onPlay = {
+                onDismiss(); if (!fixture && songs.isNotEmpty()) vm.play(songs, 0)
+            },
+            onShuffle = {
+                onDismiss(); if (!fixture && songs.isNotEmpty()) {
+                    vm.play(songs.shuffled(), 0)
+                }
+            },
+            miniRows = listOf(
+                HomeMenuRow(
+                    LucideIcons.Play,
+                    stringResource(R.string.menu_play_after),
+                    "home_taste_menu_play_after",
+                    enabled = songs.isNotEmpty(),
+                ) { onDismiss(); vm.playAfterCurrent(songs) },
+                HomeMenuRow(
+                    LucideIcons.ListMusic,
+                    stringResource(R.string.menu_insert_queue),
+                    "home_taste_menu_insert_queue",
+                    enabled = songs.isNotEmpty(),
+                ) {
+                    onDismiss(); songs.asReversed().forEach { vm.player.playNext(it) }
+                    if (songs.isNotEmpty()) {
+                        vm.showMessageRes(R.string.msg_play_next)
+                    }
+                },
+                HomeMenuRow(
+                    LucideIcons.Plus,
+                    stringResource(R.string.menu_add_end),
+                    "home_taste_menu_add_end",
+                    enabled = songs.isNotEmpty(),
+                ) { onDismiss(); vm.addSongsToQueueEnd(songs) },
+            ),
+            rows = listOf(
+                HomeMenuRow(
+                    Icons.Rounded.Check,
+                    stringResource(R.string.home_menu_choose_taste),
+                    "home_taste_menu_choose",
+                    enabled = bridge.tasteMode() != mode,
+                ) { onDismiss(); bridge.selectTaste(mode) },
+                HomeMenuRow(
+                    Icons.Rounded.LibraryMusic,
+                    stringResource(R.string.home_menu_save_library),
+                    "home_taste_menu_save",
+                    enabled = songs.isNotEmpty(),
+                ) {
+                    onDismiss(); if (!fixture) {
+                        vm.library.createPlaylist(name = label, songs = songs)
+                        vm.showMessageRes(
+                            R.string.msg_home_saved_library, label,
+                        )
+                    }
+                },
+            ),
+        )
+    }
+    if (menu is HomeCardMenu.Streak) {
+        HomeGlassMenu(
+            title = pluralStringResource(
+                R.plurals.streak_days_plurals, menu.current, menu.current,
+            ),
+            subtitle = "",
+            artworkUrl = "",
+            reduceMotion = reduceMotion,
+            testTag = "home_streak_context_menu",
+            onDismiss = onDismiss,
+            onHeaderClick = { onDismiss(); bridge.openStreakSheet() },
+            checkedRows = listOf(
+                HomeMenuCheckRow(
+                    label = stringResource(R.string.streak_animation),
+                    checked = settings.streakAnimation,
+                    tag = "home_streak_menu_animation",
+                ) {
+                    if (!fixture) {
+                        vm.updateSettings {
+                            it.copy(streakAnimation = !it.streakAnimation)
+                        }
+                    }
+                },
+            ),
+            rows = listOf(
+                HomeMenuRow(
+                    LucideIcons.Sparkles,
+                    stringResource(R.string.home_menu_open),
+                    "home_streak_menu_open",
+                ) { onDismiss(); bridge.openStreakSheet() },
+                HomeMenuRow(
+                    Icons.Rounded.Close,
+                    stringResource(R.string.home_menu_hide_streak),
+                    "home_streak_menu_hide",
+                    destructive = true,
+                ) {
+                    onDismiss(); if (!fixture) {
+                        vm.updateSettings { it.copy(showStreak = false) }
+                    }
+                },
+            ),
+        )
+    }
 }

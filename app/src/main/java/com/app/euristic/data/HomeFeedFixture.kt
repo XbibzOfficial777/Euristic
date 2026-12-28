@@ -101,7 +101,7 @@ object HomeFeedFixture {
             ),
             youtubeSections = listOf(
                 BrowseSection(
-                    "Mix lagu (fixture)",
+                    "Song mixes",
                     familiar.take(4),
                     "",
                 ),
