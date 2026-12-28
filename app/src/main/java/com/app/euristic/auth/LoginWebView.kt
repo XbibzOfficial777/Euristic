@@ -347,7 +347,7 @@ fun createLoginWebView(
         ) {
             // ERR_ABORTED fires for ordinary redirect chains; it is not a
             // failed page and must not replace the form with an error.
-            if (request.isForMainFrame && error.errorCode != -3) // ERR_ABORTED {
+            if (request.isForMainFrame && error.errorCode != -3) { // ERR_ABORTED
                 onLoadError()
             }
         }
