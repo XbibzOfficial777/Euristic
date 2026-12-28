@@ -2042,9 +2042,9 @@ object RendererParser {
     // "3 hari lalu", "2 days ago", "kemarin"). They must never be taken
     // for the artist/show name by position.
     private val dateRunRegex = Regex(
-        "^(\d{1,2}\s+\p{L}{3,9}\.?\s+\d{4}|\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}|" +
-            "\d{4}-\d{2}-\d{2}|\d+\s+(hari|minggu|bulan|tahun|jam|menit|days?|weeks?|" +
-            "months?|years?|hours?|minutes?)\s+(lalu|ago)|kemarin|yesterday|hari ini|today)$",
+        """^(\d{1,2}\s+\p{L}{3,9}\.?\s+\d{4}|\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}|""" +
+            """\d{4}-\d{2}-\d{2}|\d+\s+(hari|minggu|bulan|tahun|jam|menit|days?|weeks?|""" +
+            """months?|years?|hours?|minutes?)\s+(lalu|ago)|kemarin|yesterday|hari ini|today)$""",
         RegexOption.IGNORE_CASE,
     )
 
