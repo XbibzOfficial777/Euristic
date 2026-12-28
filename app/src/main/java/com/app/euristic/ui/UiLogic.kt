@@ -44,10 +44,11 @@ data class StreakStats(
     /** Whole days since the last listen; null = never listened. */
     val daysSinceLastListen: Int? = null,
 ) {
-    /** Flame level 0..6 (Cold, Torch, Warm, Fresh, Blue, Mythic, Prism). */
+    /** Flame level 0..9 (Cold, Lilin, Pelita, Obor, Api unggun, Suar,
+     *  Api las, Komet, Matahari, Galaksi). */
     val level: Int get() = StreakLevel.forStreak(current).ordinal
 
-    /** Lit / at-risk / grey-extinguished, from real listening dates. */
+    /** Lit today / grey not-yet-today / grey extinguished. */
     val flameState: StreakFlameState
         get() = streakFlameState(current, listenedToday, daysSinceLastListen)
 

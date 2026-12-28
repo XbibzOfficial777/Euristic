@@ -1,6 +1,7 @@
 package com.app.euristic.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,8 +42,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -315,12 +319,26 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
+    // Wide landscape shell: rail + bottom-right capsule + crossfade
+    // tabs (no pager neighbours composed, no navbar glass). Portrait
+    // keeps the pager + liquid navbar exactly as before.
+    val wideLandscape = rememberWideLandscape()
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     fun goTab(index: Int) {
         resetRoute(Route.Main)
+        selectedTab = index
         scope.launch {
-            if (settings.reduceMotion) pagerState.scrollToPage(index)
-            else pagerState.animateScrollToPage(index, animationSpec = androidx.compose.animation.core.spring(0.9f, 260f))
+            if (wideLandscape || settings.reduceMotion) {
+                // Landscape crossfades on selectedTab; keep the pager
+                // parked on the same page for rotation back.
+                pagerState.scrollToPage(index)
+            } else {
+                pagerState.animateScrollToPage(
+                    index,
+                    animationSpec = androidx.compose.animation.core.spring(0.9f, 260f),
+                )
+            }
         }
     }
 
@@ -334,13 +352,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 "you" -> 2
                 else -> 0
             }
+            selectedTab = index
             if (index != 0) pagerState.scrollToPage(index)
         }
     }
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, wideLandscape) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { page ->
+                if (!wideLandscape) selectedTab = page
                 val name = when (page) { 1 -> "library"; 2 -> "you"; else -> "home" }
                 if (settings.lastTab != name) {
                     vm.updateSettings { it.copy(lastTab = name) }
@@ -721,8 +741,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             0.dp
         }
     val bottomPadding = PaddingValues(
-        bottom = navBarInset + navbarExtra +
-            if (current != null && !showNowPlaying) 200.dp else 128.dp,
+        bottom = if (wideLandscape) {
+            // No bottom navbar: only the bottom-right capsule (62dp +
+            // margins) needs clearing, and only on the right side.
+            navBarInset + if (current != null && !showNowPlaying) 96.dp else 28.dp
+        } else {
+            navBarInset + navbarExtra +
+                if (current != null && !showNowPlaying) 200.dp else 128.dp
+        },
     )
     // One glass surface at a time: while a menu/sheet/dialog overlay is
     // open, navbar + mini-player + island drop their backdrop blur/lens
@@ -771,40 +797,38 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
         Box(Modifier.fillMaxSize().then(predictiveBack).layerBackdrop(backdrop)) {
+            CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
             AnimatedDetailNav(
                 targetState = route,
                 depth = ::routeDepth,
                 forward = navForward,
-                modifier = Modifier.fillMaxSize(),
+                // Wide landscape: content starts right of the rail
+                // (Now Playing below stays full-bleed).
+                modifier = Modifier.fillMaxSize().padding(
+                    start = if (wideLandscape) LANDSCAPE_RAIL_WIDTH_DP.dp else 0.dp,
+                ),
                 label = "rootNav",
             ) { currentRoute ->
             when (currentRoute) {
-                Route.Main -> HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("main_pager"),
-                    beyondViewportPageCount = 1,
-                ) { page ->
-                    Box(
-                        Modifier.fillMaxSize().graphicsLayer {
-                            val offset = kotlin.math.abs(
-                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction,
-                            ).coerceIn(0f, 1f)
-                            alpha = 1f - 0.35f * offset
-                            val scale = 1f - 0.03f * offset
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                    ) {
-                    when (page) {
-                        0 -> HomeScreen(
+                Route.Main -> {
+                    // One TabPage definition, two shells: portrait
+                    // pager (swipe + lens sync), wide-landscape
+                    // crossfade (220ms tween, alpha only -- the
+                    // lightest tab transition, neighbours are not
+                    // kept composed at rest).
+                    val tabPage: @Composable (Int) -> Unit = { page ->
+                        TabPage(
                             vm = vm,
-                            onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
-                            onPlaylistMenu = { menuPlaylist = it },
-                            onSongMenu = { menuSong = it },
+                            page = page,
                             bottomPadding = bottomPadding,
                             fixtureStreakSheet = fixtureStreak,
                             fixtureStreak = fixtureFlameStreak,
                             fixtureHomeRich = fixtureHomeRich,
+                            fixtureBlend = fixtureBlend,
+                            homeMenuBridge = homeMenuBridge,
+                            onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
+                            onPlaylistMenu = { menuPlaylist = it },
+                            onSongMenu = { menuSong = it },
                             onOpenBrowseEntry = { entry ->
                                 navigate(
                                     if (entry.kind ==
@@ -817,22 +841,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 )
                             },
                             onCardMenu = { homeCardMenu = it },
-                            menuBridge = homeMenuBridge,
-                        )
-                        1 -> LibraryScreen(
-                            vm = vm,
-                            onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
-                            onPlaylistMenu = { menuPlaylist = it },
-                            onOpenSongs = { kind, _ -> navigate(Route.SongList(kind)) },
-                            onSongMenu = { menuSong = it },
-                            bottomPadding = bottomPadding,
+                            onOpenSongs = { kind -> navigate(Route.SongList(kind)) },
                             onOpenAccounts = {
                                 navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
-                        )
-                        else -> YouScreen(
-                            vm = vm,
-                            onNavigate = { entry ->
+                            onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
                                         SettingsEntry.ABOUT -> Route.About
@@ -848,10 +861,38 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onOpenGuess = { daily -> navigate(Route.Guess(daily)) },
                             onOpenListenTogether = { navigate(Route.ListenTogether) },
                             onOpenAsk = { navigate(Route.Ask) },
-                            bottomPadding = bottomPadding,
-                            fixtureBlend = fixtureBlend,
                         )
                     }
+                    if (wideLandscape) {
+                        Crossfade(
+                            targetState = selectedTab,
+                            animationSpec = androidx.compose.animation.core.tween(
+                                if (settings.reduceMotion) 0 else 220,
+                            ),
+                            modifier = Modifier.fillMaxSize().statusBarsPadding()
+                                .testTag("main_crossfade"),
+                            label = "tabCrossfade",
+                        ) { page -> tabPage(page) }
+                    } else {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize().statusBarsPadding()
+                                .testTag("main_pager"),
+                            beyondViewportPageCount = 1,
+                        ) { page ->
+                            Box(
+                                Modifier.fillMaxSize().graphicsLayer {
+                                    val offset = kotlin.math.abs(
+                                        (pagerState.currentPage - page) +
+                                            pagerState.currentPageOffsetFraction,
+                                    ).coerceIn(0f, 1f)
+                                    alpha = 1f - 0.35f * offset
+                                    val scale = 1f - 0.03f * offset
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                            ) { tabPage(page) }
+                        }
                     }
                 }
                 is Route.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1010,6 +1051,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 }
             }
             }
+            }
 
             if (fixtureFlameGallery) {
                 StreakFlameFixtureScreen()
@@ -1091,8 +1133,37 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             )
         }
 
+        // Wide landscape chrome: flat icon rail left + capsule
+        // mini-player bottom-right, zero backdrop-blur surfaces
+        // (backdrop = null -> flat tint). Portrait chrome below is
+        // unchanged.
+        if (wideLandscape && !showNowPlaying && route != Route.Ambient) {
+            LandscapeNavRail(
+                selectedIndex = selectedTab,
+                onSelect = { goTab(it) },
+                onSearch = { navigate(Route.Search()) },
+                reduceMotion = settings.reduceMotion,
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .statusBarsPadding()
+                    .padding(start = 10.dp),
+            )
+            current?.let { currentSong ->
+                MiniPlayerLeaf(
+                    vm = vm,
+                    backdrop = null,
+                    song = currentSong,
+                    onOpen = { showNowPlaying = true },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 12.dp)
+                        .fillMaxWidth(0.66f)
+                        .widthIn(max = 600.dp),
+                )
+            }
+        }
+
         // Mini player + navbar (glass siblings above the recorded layer).
-        if (!showNowPlaying && route != Route.Ambient) {
+        if (!wideLandscape && !showNowPlaying && route != Route.Ambient) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding()
@@ -1131,6 +1202,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // clear the mini-player + navbar (or navbar alone).
                     bottom = when {
                         showNowPlaying -> 14.dp
+                        wideLandscape && current != null -> 92.dp
+                        wideLandscape -> 20.dp
                         current != null -> 190.dp
                         else -> 118.dp
                     },
@@ -1216,6 +1289,69 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             onOpenArtist = { fixtureQueue = null; openArtist(it) },
             initialEditMode = mode == "edit",
             initialClearConfirm = mode == "confirm",
+        )
+    }
+}
+
+/** The three main tabs, shared by the portrait pager and the
+ *  wide-landscape crossfade so both shells render identical screens. */
+@Composable
+private fun TabPage(
+    vm: AppViewModel,
+    page: Int,
+    bottomPadding: PaddingValues,
+    fixtureStreakSheet: Boolean,
+    fixtureStreak: StreakStats?,
+    fixtureHomeRich: Boolean,
+    fixtureBlend: Boolean,
+    homeMenuBridge: HomeMenuBridge,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit,
+    onSongMenu: (Song) -> Unit,
+    onOpenBrowseEntry: (com.app.euristic.data.BrowseEntry) -> Unit,
+    onCardMenu: (HomeCardMenu) -> Unit,
+    onOpenSongs: (String) -> Unit,
+    onOpenAccounts: () -> Unit,
+    onNavigateEntry: (SettingsEntry) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenRecap: () -> Unit,
+    onOpenGuess: (Boolean) -> Unit,
+    onOpenListenTogether: () -> Unit,
+    onOpenAsk: () -> Unit,
+) {
+    when (page) {
+        0 -> HomeScreen(
+            vm = vm,
+            onOpenPlaylist = onOpenPlaylist,
+            onPlaylistMenu = onPlaylistMenu,
+            onSongMenu = onSongMenu,
+            bottomPadding = bottomPadding,
+            fixtureStreakSheet = fixtureStreakSheet,
+            fixtureStreak = fixtureStreak,
+            fixtureHomeRich = fixtureHomeRich,
+            onOpenBrowseEntry = onOpenBrowseEntry,
+            onCardMenu = onCardMenu,
+            menuBridge = homeMenuBridge,
+        )
+        1 -> LibraryScreen(
+            vm = vm,
+            onOpenPlaylist = onOpenPlaylist,
+            onPlaylistMenu = onPlaylistMenu,
+            onOpenSongs = { kind, _ -> onOpenSongs(kind) },
+            onSongMenu = onSongMenu,
+            bottomPadding = bottomPadding,
+            onOpenAccounts = onOpenAccounts,
+        )
+        else -> YouScreen(
+            vm = vm,
+            onNavigate = onNavigateEntry,
+            onOpenSettings = onOpenSettings,
+            onOpenRecap = onOpenRecap,
+            onOpenGuess = onOpenGuess,
+            onOpenListenTogether = onOpenListenTogether,
+            onOpenAsk = onOpenAsk,
+            bottomPadding = bottomPadding,
+            fixtureBlend = fixtureBlend,
         )
     }
 }
@@ -1317,6 +1453,7 @@ private fun MiniPlayerLeaf(
     backdrop: com.kyant.backdrop.Backdrop?,
     song: Song,
     onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // Projection only: whole-state collection recomposed the mini-player
     // (and re-scanned favorites) on every 500ms position tick. Progress
@@ -1337,6 +1474,7 @@ private fun MiniPlayerLeaf(
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val isFavorite = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     MiniPlayer(
+        modifier = modifier,
         backdrop = backdrop,
         song = song,
         isPlaying = transport.first,

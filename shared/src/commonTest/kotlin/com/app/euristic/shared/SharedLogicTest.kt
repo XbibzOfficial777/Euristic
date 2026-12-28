@@ -34,15 +34,22 @@ class SharedLogicTest {
 
     @Test
     fun streakLevelsFollowFlameSpec() {
+        // "Tingkat api" thresholds: Lilin 1, Pelita 7, Obor 14,
+        // Api unggun 30, Suar 61, Api las 91, Komet 183,
+        // Matahari 365, Galaksi 730.
         assertEquals(StreakLevel.COLD, StreakLevel.forStreak(0))
-        assertEquals(StreakLevel.TORCH, StreakLevel.forStreak(1))
-        assertEquals(StreakLevel.TORCH, StreakLevel.forStreak(7))
-        assertEquals(StreakLevel.WARM_VIBE, StreakLevel.forStreak(8))
-        assertEquals(StreakLevel.FRESH_BEAT, StreakLevel.forStreak(15))
-        assertEquals(StreakLevel.BLUE_HEAT, StreakLevel.forStreak(30))
-        assertEquals(StreakLevel.BLUE_HEAT, StreakLevel.forStreak(45))
-        assertEquals(StreakLevel.MYTHIC_VIBE, StreakLevel.forStreak(60))
-        assertEquals(StreakLevel.PRISM_LEGEND, StreakLevel.forStreak(100))
+        assertEquals(StreakLevel.LILIN, StreakLevel.forStreak(1))
+        assertEquals(StreakLevel.LILIN, StreakLevel.forStreak(6))
+        assertEquals(StreakLevel.PELITA, StreakLevel.forStreak(7))
+        assertEquals(StreakLevel.OBOR, StreakLevel.forStreak(14))
+        assertEquals(StreakLevel.OBOR, StreakLevel.forStreak(17))
+        assertEquals(StreakLevel.API_UNGGUN, StreakLevel.forStreak(30))
+        assertEquals(StreakLevel.SUAR, StreakLevel.forStreak(61))
+        assertEquals(StreakLevel.API_LAS, StreakLevel.forStreak(91))
+        assertEquals(StreakLevel.KOMET, StreakLevel.forStreak(183))
+        assertEquals(StreakLevel.MATAHARI, StreakLevel.forStreak(365))
+        assertEquals(StreakLevel.MATAHARI, StreakLevel.forStreak(729))
+        assertEquals(StreakLevel.GALAKSI, StreakLevel.forStreak(730))
     }
 
     @Test

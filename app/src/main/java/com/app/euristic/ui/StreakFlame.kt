@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -44,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -53,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,10 +68,10 @@ import kotlin.math.sin
  * Streak flame, native Compose/Canvas port of the user's SVG reference
  * set (docs/flame SVG set, viewBox 120x120): halo pulse 2.60s, body sway
  * 2.40s, core breathe 1.45s, side wisps 1.75/1.95s, outer/mid path morph
- * 1.90/2.18s, diamond embers rising 1.7-2.3s. Geometry and gradients are
- * identical across the five SVGs; only the palette changes. Grey (Cold /
- * extinguished) and purple (Mythic) have no SVG and are derived from the
- * same stop pattern.
+ * 1.90/2.18s, diamond embers rising 1.7-2.3s. Geometry is shared by
+ * every "Tingkat api" level (Lilin..Galaksi); only the palette changes.
+ * Grey (not listened yet today / extinguished / Cold) is derived from
+ * the same stop pattern, desaturated.
  *
  * Perf contract (user's main criterion, lightweight):
  * - one frame clock, read only inside the Canvas draw phase: zero
@@ -87,7 +86,7 @@ import kotlin.math.sin
  */
 
 /** Days shown by the debug flame fixture, one per level. */
-val STREAK_FLAME_FIXTURE_DAYS = listOf(0, 3, 10, 20, 45, 75, 120)
+val STREAK_FLAME_FIXTURE_DAYS = listOf(0, 1, 7, 14, 30, 61, 91, 183, 365, 730)
 
 /** Hero flame clock cap (~24fps); see the clock comment in [StreakFlame]. */
 internal const val STREAK_FLAME_FRAME_MS = 42L
@@ -102,29 +101,37 @@ internal const val STREAK_GALLERY_FRAME_MS = 50L
 /** Ember cap per level: 0 cold, then rising to the 24 hard cap at Max. */
 fun streakFlameParticleCount(level: StreakLevel): Int = when (level) {
     StreakLevel.COLD -> 0
-    StreakLevel.TORCH -> 4
-    StreakLevel.WARM_VIBE -> 7
-    StreakLevel.FRESH_BEAT -> 10
-    StreakLevel.BLUE_HEAT -> 14
-    StreakLevel.MYTHIC_VIBE -> 19
-    StreakLevel.PRISM_LEGEND -> 24
+    StreakLevel.LILIN -> 3
+    StreakLevel.PELITA -> 5
+    StreakLevel.OBOR -> 7
+    StreakLevel.API_UNGGUN -> 10
+    StreakLevel.SUAR -> 13
+    StreakLevel.API_LAS -> 16
+    StreakLevel.KOMET -> 19
+    StreakLevel.MATAHARI -> 21
+    StreakLevel.GALAKSI -> 24
 }
 
 /** Animation speed multiplier over the SVG base timings, per level. */
 fun streakFlameSpeed(level: StreakLevel): Float = when (level) {
     StreakLevel.COLD -> 0f
-    StreakLevel.TORCH -> 0.80f
-    StreakLevel.WARM_VIBE -> 1.00f
-    StreakLevel.FRESH_BEAT -> 1.12f
-    StreakLevel.BLUE_HEAT -> 1.25f
-    StreakLevel.MYTHIC_VIBE -> 1.40f
-    StreakLevel.PRISM_LEGEND -> 1.55f
+    StreakLevel.LILIN -> 0.75f
+    StreakLevel.PELITA -> 0.85f
+    StreakLevel.OBOR -> 0.95f
+    StreakLevel.API_UNGGUN -> 1.05f
+    StreakLevel.SUAR -> 1.15f
+    StreakLevel.API_LAS -> 1.25f
+    StreakLevel.KOMET -> 1.35f
+    StreakLevel.MATAHARI -> 1.45f
+    StreakLevel.GALAKSI -> 1.55f
 }
 
 /**
  * Whether the flame burns, derived from real listening dates.
- * Grey is NOT just the starting level: a full day without music puts
- * the flame out (user rule), overriding the level colour.
+ * Grey is NOT just the starting level: until the user listens today
+ * the flame is grey (user rule, reference frame: 17 hari, 0 menit hari
+ * ini, api abu), overriding the level colour. The streak count and
+ * level are untouched; one song today relights the level colour.
  */
 enum class StreakFlameState {
     /** Never listened (or no history): Cold grey, still. */
@@ -133,7 +140,7 @@ enum class StreakFlameState {
     /** Listened today: level colour, fully lit. */
     LIT,
 
-    /** Listened yesterday, not yet today: level colour, dimmed warning. */
+    /** Listened yesterday, not yet today: grey until today's song. */
     AT_RISK,
 
     /** A full day (or more) without music: grey, out, still. */
@@ -171,7 +178,7 @@ fun streakFlameStateForDates(
 
 /** Accent colour for level-tinted UI (sheet progress bar). */
 internal fun streakFlameAccent(level: StreakLevel, state: StreakFlameState): Color =
-    if (state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED) {
+    if (state != StreakFlameState.LIT) {
         Color(0xFF7A8288)
     } else {
         flamePalette(level).halo
@@ -179,22 +186,28 @@ internal fun streakFlameAccent(level: StreakLevel, state: StreakFlameState): Col
 
 internal fun streakFlameNameRes(level: StreakLevel): Int = when (level) {
     StreakLevel.COLD -> R.string.streak_flame_level_0
-    StreakLevel.TORCH -> R.string.streak_flame_level_1
-    StreakLevel.WARM_VIBE -> R.string.streak_flame_level_2
-    StreakLevel.FRESH_BEAT -> R.string.streak_flame_level_3
-    StreakLevel.BLUE_HEAT -> R.string.streak_flame_level_4
-    StreakLevel.MYTHIC_VIBE -> R.string.streak_flame_level_5
-    StreakLevel.PRISM_LEGEND -> R.string.streak_flame_level_6
+    StreakLevel.LILIN -> R.string.streak_flame_level_1
+    StreakLevel.PELITA -> R.string.streak_flame_level_2
+    StreakLevel.OBOR -> R.string.streak_flame_level_3
+    StreakLevel.API_UNGGUN -> R.string.streak_flame_level_4
+    StreakLevel.SUAR -> R.string.streak_flame_level_5
+    StreakLevel.API_LAS -> R.string.streak_flame_level_6
+    StreakLevel.KOMET -> R.string.streak_flame_level_7
+    StreakLevel.MATAHARI -> R.string.streak_flame_level_8
+    StreakLevel.GALAKSI -> R.string.streak_flame_level_9
 }
 
 internal fun streakFlameDescRes(level: StreakLevel): Int = when (level) {
     StreakLevel.COLD -> R.string.streak_flame_level_0_desc
-    StreakLevel.TORCH -> R.string.streak_flame_level_1_desc
-    StreakLevel.WARM_VIBE -> R.string.streak_flame_level_2_desc
-    StreakLevel.FRESH_BEAT -> R.string.streak_flame_level_3_desc
-    StreakLevel.BLUE_HEAT -> R.string.streak_flame_level_4_desc
-    StreakLevel.MYTHIC_VIBE -> R.string.streak_flame_level_5_desc
-    StreakLevel.PRISM_LEGEND -> R.string.streak_flame_level_6_desc
+    StreakLevel.LILIN -> R.string.streak_flame_level_1_desc
+    StreakLevel.PELITA -> R.string.streak_flame_level_2_desc
+    StreakLevel.OBOR -> R.string.streak_flame_level_3_desc
+    StreakLevel.API_UNGGUN -> R.string.streak_flame_level_4_desc
+    StreakLevel.SUAR -> R.string.streak_flame_level_5_desc
+    StreakLevel.API_LAS -> R.string.streak_flame_level_6_desc
+    StreakLevel.KOMET -> R.string.streak_flame_level_7_desc
+    StreakLevel.MATAHARI -> R.string.streak_flame_level_8_desc
+    StreakLevel.GALAKSI -> R.string.streak_flame_level_9_desc
 }
 
 // ---------------------------------------------------------------------------
@@ -209,7 +222,7 @@ private class FlamePalette(
     val halo: Color,
     val haloAlt: Color? = null,
     val sparks: List<Color>,
-    /** Prism only: gradient tiles and scrolls like the SVG repeat spread. */
+    /** Galaksi only: gradient tiles and scrolls like the SVG repeat spread. */
     val scrolling: Boolean = false,
 )
 
@@ -227,37 +240,58 @@ private val GreyPalette = FlamePalette(
 
 private fun flamePalette(level: StreakLevel): FlamePalette = when (level) {
     StreakLevel.COLD -> GreyPalette
-    StreakLevel.TORCH -> FlamePalette(
-        outer = stops(0f to 0xFFC41608, 0.32f to 0xFFFF3B0A, 0.72f to 0xFFFF8A00, 1f to 0xFFFFC824),
-        mid = stops(0f to 0xFFFF6A00, 0.52f to 0xFFFFB81C, 1f to 0xFFFFE966),
-        core = stops(0f to 0xFFFFF1A8, 1f to 0xFFFFFFFF),
-        halo = Color(0xFFFF5500),
-        sparks = listOf(Color(0xFFFFC83D), Color(0xFFFF7A18), Color(0xFFFFF1A8), Color(0xFFFF4D0A)),
-    )
-    StreakLevel.WARM_VIBE -> FlamePalette(
+    // Lilin: small candle-yellow flame (reference gallery card 1).
+    StreakLevel.LILIN -> FlamePalette(
         outer = stops(0f to 0xFFC25900, 0.32f to 0xFFF59E0B, 0.72f to 0xFFFFD000, 1f to 0xFFFFF052),
         mid = stops(0f to 0xFFFFB703, 0.52f to 0xFFFFE438, 1f to 0xFFFFF799),
         core = stops(0f to 0xFFFFFBC2, 1f to 0xFFFFFFFF),
         halo = Color(0xFFFFB800),
         sparks = listOf(Color(0xFFFFE84D), Color(0xFFFFA800), Color(0xFFFFF9C4), Color(0xFFFFD000)),
     )
-    StreakLevel.FRESH_BEAT -> FlamePalette(
-        outer = stops(0f to 0xFF046346, 0.32f to 0xFF00B84D, 0.72f to 0xFF39FF5A, 1f to 0xFFB0FF66),
-        mid = stops(0f to 0xFF00DE5F, 0.52f to 0xFF7DFF6B, 1f to 0xFFDCFF9E),
-        core = stops(0f to 0xFFE8FFE0, 1f to 0xFFFFFFFF),
-        halo = Color(0xFF00E664),
-        sparks = listOf(Color(0xFF6BFF7B), Color(0xFF00D65D), Color(0xFFDBFFA1), Color(0xFF39FF5A)),
+    // Pelita: classic orange oil-lamp flame.
+    StreakLevel.PELITA -> FlamePalette(
+        outer = stops(0f to 0xFFC41608, 0.32f to 0xFFFF3B0A, 0.72f to 0xFFFF8A00, 1f to 0xFFFFC824),
+        mid = stops(0f to 0xFFFF6A00, 0.52f to 0xFFFFB81C, 1f to 0xFFFFE966),
+        core = stops(0f to 0xFFFFF1A8, 1f to 0xFFFFFFFF),
+        halo = Color(0xFFFF5500),
+        sparks = listOf(Color(0xFFFFC83D), Color(0xFFFF7A18), Color(0xFFFFF1A8), Color(0xFFFF4D0A)),
     )
-    StreakLevel.BLUE_HEAT -> FlamePalette(
+    // Obor: deeper red torch flame.
+    StreakLevel.OBOR -> FlamePalette(
+        outer = stops(0f to 0xFF7F0D02, 0.32f to 0xFFD81F06, 0.72f to 0xFFFF5722, 1f to 0xFFFF9800),
+        mid = stops(0f to 0xFFFF3D00, 0.52f to 0xFFFF8A00, 1f to 0xFFFFCC40),
+        core = stops(0f to 0xFFFFE9A8, 1f to 0xFFFFFFFF),
+        halo = Color(0xFFE53935),
+        sparks = listOf(Color(0xFFFF9800), Color(0xFFFF5722), Color(0xFFFFCC40), Color(0xFFD81F06)),
+    )
+    // Api unggun: bonfire orange-red, wider halo feel via alt ring.
+    StreakLevel.API_UNGGUN -> FlamePalette(
+        outer = stops(0f to 0xFF8E1B00, 0.32f to 0xFFE64A00, 0.72f to 0xFFFF8F00, 1f to 0xFFFFD54F),
+        mid = stops(0f to 0xFFFF6D00, 0.52f to 0xFFFFB300, 1f to 0xFFFFECB3),
+        core = stops(0f to 0xFFFFF8E1, 1f to 0xFFFFFFFF),
+        halo = Color(0xFFFF6D00),
+        haloAlt = Color(0xFFD84315),
+        sparks = listOf(Color(0xFFFFD54F), Color(0xFFFF8F00), Color(0xFFFFECB3), Color(0xFFE64A00)),
+    )
+    // Suar: magenta-pink flare.
+    StreakLevel.SUAR -> FlamePalette(
+        outer = stops(0f to 0xFF880E4F, 0.32f to 0xFFD81B60, 0.72f to 0xFFFF2E88, 1f to 0xFFFF80AB),
+        mid = stops(0f to 0xFFFF4081, 0.52f to 0xFFFF80AB, 1f to 0xFFFFCDD2),
+        core = stops(0f to 0xFFFFF0F5, 1f to 0xFFFFFFFF),
+        halo = Color(0xFFFF2E88),
+        haloAlt = Color(0xFFAD1457),
+        sparks = listOf(Color(0xFFFF80AB), Color(0xFFFF2E88), Color(0xFFFFCDD2), Color(0xFFD81B60)),
+    )
+    // Api las: blue welding flame.
+    StreakLevel.API_LAS -> FlamePalette(
         outer = stops(0f to 0xFF0B24B8, 0.32f to 0xFF006BFF, 0.72f to 0xFF00C2FF, 1f to 0xFF5CEFFF),
         mid = stops(0f to 0xFF0095FF, 0.52f to 0xFF38E0FF, 1f to 0xFFA8F8FF),
         core = stops(0f to 0xFFD8FCFF, 1f to 0xFFFFFFFF),
         halo = Color(0xFF009DFF),
         sparks = listOf(Color(0xFF5CEFFF), Color(0xFF00B4FF), Color(0xFFB8FAFF), Color(0xFF2979FF)),
     )
-    StreakLevel.MYTHIC_VIBE -> FlamePalette(
-        // Derived (no SVG): purple family on the same stop pattern,
-        // plus the alt aura ring the prism SVG uses.
+    // Komet: purple comet flame with aura.
+    StreakLevel.KOMET -> FlamePalette(
         outer = stops(0f to 0xFF2E1065, 0.32f to 0xFF6D28D9, 0.72f to 0xFFA855F7, 1f to 0xFFE879F9),
         mid = stops(0f to 0xFF9333EA, 0.52f to 0xFFC084FC, 1f to 0xFFF0ABFC),
         core = stops(0f to 0xFFFAE8FF, 1f to 0xFFFFFFFF),
@@ -265,7 +299,17 @@ private fun flamePalette(level: StreakLevel): FlamePalette = when (level) {
         haloAlt = Color(0xFF7C3AED),
         sparks = listOf(Color(0xFFE879F9), Color(0xFFA855F7), Color(0xFFF5D0FE), Color(0xFF7C3AED)),
     )
-    StreakLevel.PRISM_LEGEND -> FlamePalette(
+    // Matahari: one full year, radiant gold-white.
+    StreakLevel.MATAHARI -> FlamePalette(
+        outer = stops(0f to 0xFFB45309, 0.32f to 0xFFF59E0B, 0.72f to 0xFFFFC400, 1f to 0xFFFFFF8D),
+        mid = stops(0f to 0xFFFFD600, 0.52f to 0xFFFFFF00, 1f to 0xFFFFFFFF),
+        core = stops(0f to 0xFFFFFFFF, 1f to 0xFFFFFFFF),
+        halo = Color(0xFFFFC400),
+        haloAlt = Color(0xFFFF8F00),
+        sparks = listOf(Color(0xFFFFFF8D), Color(0xFFFFC400), Color(0xFFFFFFFF), Color(0xFFFF8F00)),
+    )
+    // Galaksi: two years, scrolling rainbow (prism) flame.
+    StreakLevel.GALAKSI -> FlamePalette(
         outer = stops(
             0f to 0xFFFF2970, 0.166f to 0xFFFF8A00, 0.333f to 0xFFFFE600,
             0.5f to 0xFF18FF7A, 0.666f to 0xFF00C2FF, 0.833f to 0xFF8C4BFF, 1f to 0xFFFF2970,
@@ -361,7 +405,7 @@ private fun loopPhase(timeMs: Long, periodMs: Float): Float {
  * The one shared streak flame: Beranda streak card, streak sheet and the
  * Kamu chip all render this, so level/colour/animation can never drift
  * between surfaces. [days] is the real current streak; [state] decides
- * lit / at-risk dim / grey-out.
+ * lit today / grey until today's first listen / grey-out.
  */
 @Composable
 fun StreakFlame(
@@ -385,9 +429,11 @@ fun StreakFlame(
         frameIntervalMs
     }
     val level = StreakLevel.forStreak(days)
-    val grey = state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED
+    // Grey until today's first listen (AT_RISK included): static pose,
+    // no embers, no frame clock -- also the cheapest state to draw.
+    val grey = state != StreakFlameState.LIT
     val palette = remember(level, grey) { if (grey) GreyPalette else flamePalette(level) }
-    val speed = streakFlameSpeed(level) * if (state == StreakFlameState.AT_RISK) 0.65f else 1f
+    val speed = streakFlameSpeed(level)
     val running = animate && !reduceMotion && !grey && speed > 0f
 
     // Visibility gate: bounds inside the window + lifecycle RESUMED.
@@ -485,22 +531,17 @@ fun StreakFlame(
         )
     }
     val label = stringResource(
-        if (state == StreakFlameState.EXTINGUISHED) {
-            R.string.streak_flame_extinguished
-        } else {
-            streakFlameNameRes(level)
+        when (state) {
+            StreakFlameState.EXTINGUISHED -> R.string.streak_flame_extinguished
+            StreakFlameState.AT_RISK -> R.string.streak_flame_at_risk
+            else -> streakFlameNameRes(level)
         },
     )
-    val dim = when (state) {
-        StreakFlameState.AT_RISK -> 0.72f
-        StreakFlameState.COLD, StreakFlameState.EXTINGUISHED -> 0.85f
-        StreakFlameState.LIT -> 1f
-    }
+    val dim = if (grey) 0.92f else 1f
     // Tiny chip flames keep the same look with a smaller ember budget.
     val particleBudget = when {
         grey -> 0
         size < 36.dp -> minOf(streakFlameParticleCount(level), 6)
-        state == StreakFlameState.AT_RISK -> streakFlameParticleCount(level) / 2
         // Gallery cells (~52dp): several flames share the sheet, so cap
         // embers harder than the single hero flame.
         size < 56.dp -> minOf(streakFlameParticleCount(level), 10)
@@ -530,7 +571,7 @@ fun StreakFlame(
             val pulse = loopPhase(t, 2600f)
             val haloScale = 0.95f + 0.11f * pulse
             val haloAlpha = (0.78f + 0.22f * pulse) * dim *
-                if (level == StreakLevel.TORCH && !grey) 0.8f else 1f
+                if (level == StreakLevel.LILIN && !grey) 0.8f else 1f
             withTransform({ scale(haloScale, haloScale, Offset(60f, 74f)) }) {
                 drawCircle(brushes.halo, radius = 48f, center = Offset(60f, 74f), alpha = haloAlpha)
                 brushes.haloAlt?.let {
@@ -547,8 +588,9 @@ fun StreakFlame(
             }) {
                 // Side wisps (SVG 1.75/1.95s): rotate, rise, fade.
                 val wispStrength = when (level) {
-                    StreakLevel.TORCH -> 0.7f
-                    StreakLevel.WARM_VIBE -> 0.85f
+                    StreakLevel.LILIN -> 0.6f
+                    StreakLevel.PELITA -> 0.75f
+                    StreakLevel.OBOR -> 0.9f
                     else -> 1f
                 } * if (grey) 0.4f else 1f
                 val wl = loopPhase(t, 1750f)
@@ -645,9 +687,11 @@ internal enum class StreakGalleryStatus { CURRENT, REACHED, LOCKED }
 
 /**
  * Gallery status per level. "Reached" uses the longest streak ever, so a
- * level earned before a reset stays unlocked; only the flame burning
- * right now (or the grey one, when cold/extinguished) is CURRENT, and
- * levels past the longest streak are LOCKED.
+ * level earned before a reset stays unlocked. The current level stays
+ * CURRENT while grey (not listened yet today, reference: Obor ringed
+ * "Api kamu sekarang" at 17 hari with a grey card flame); only a fully
+ * extinguished/cold streak has no current burning level. Levels past
+ * the longest streak are LOCKED.
  */
 internal fun streakGalleryStatus(
     level: StreakLevel,
@@ -655,11 +699,11 @@ internal fun streakGalleryStatus(
     longestDays: Int,
     state: StreakFlameState,
 ): StreakGalleryStatus {
-    val grey = state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED
+    val out = state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED
     if (level == StreakLevel.COLD) {
-        return if (grey) StreakGalleryStatus.CURRENT else StreakGalleryStatus.REACHED
+        return if (out) StreakGalleryStatus.CURRENT else StreakGalleryStatus.REACHED
     }
-    if (!grey && level == StreakLevel.forStreak(currentDays)) {
+    if (!out && level == StreakLevel.forStreak(currentDays)) {
         return StreakGalleryStatus.CURRENT
     }
     val best = StreakLevel.forStreak(maxOf(currentDays, longestDays))
@@ -672,35 +716,45 @@ internal fun streakGalleryStatus(
 
 internal fun streakFlameRangeRes(level: StreakLevel): Int = when (level) {
     StreakLevel.COLD -> R.string.streak_flame_range_0
-    StreakLevel.TORCH -> R.string.streak_flame_range_1
-    StreakLevel.WARM_VIBE -> R.string.streak_flame_range_2
-    StreakLevel.FRESH_BEAT -> R.string.streak_flame_range_3
-    StreakLevel.BLUE_HEAT -> R.string.streak_flame_range_4
-    StreakLevel.MYTHIC_VIBE -> R.string.streak_flame_range_5
-    StreakLevel.PRISM_LEGEND -> R.string.streak_flame_range_6
+    StreakLevel.LILIN -> R.string.streak_flame_range_1
+    StreakLevel.PELITA -> R.string.streak_flame_range_2
+    StreakLevel.OBOR -> R.string.streak_flame_range_3
+    StreakLevel.API_UNGGUN -> R.string.streak_flame_range_4
+    StreakLevel.SUAR -> R.string.streak_flame_range_5
+    StreakLevel.API_LAS -> R.string.streak_flame_range_6
+    StreakLevel.KOMET -> R.string.streak_flame_range_7
+    StreakLevel.MATAHARI -> R.string.streak_flame_range_8
+    StreakLevel.GALAKSI -> R.string.streak_flame_range_9
 }
 
 /**
- * Gallery of every flame type inside the streak sheet (tap the streak
- * card/flame on Beranda): grey extinguished, Torch 1-7, Warm Vibe 8-14,
- * Fresh Beat 15-29, Blue Heat 30-59, Mythic 60-99, Prism 100+. The
- * current flame is ringed in its accent colour with a "current" badge;
- * not-yet-reached flames are dimmed, static and lock-badged. Reached
- * flames animate through the shared [StreakFlame] clock contract
- * (~20fps cap, stops off-screen/background, static on reduce-motion).
+ * "Tingkat api" gallery inside the streak sheet (reference frames):
+ * Lilin 1, Pelita 7, Obor 14, Api unggun 30, Suar 61, Api las 91,
+ * Komet 183, Matahari 365, Galaksi 730 hari. Centred flame + name +
+ * threshold + status (Terbuka / Api kamu sekarang / lock + hari lagi).
+ * The current level is ringed even while the card flame is grey today.
+ * Locked flames keep their colour but stay a still pose (perf: only
+ * reached/current flames run the shared capped clock). Wide landscape
+ * gets 3 columns, portrait 2. No blur anywhere: flat cards.
  */
 @Composable
 internal fun StreakFlameGallery(streak: StreakStats, animate: Boolean) {
+    val columns = if (LocalWideLandscape.current) 3 else 2
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.testTag("streak_gallery"),
     ) {
         Text(
             stringResource(R.string.streak_gallery_title),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        StreakLevel.entries.chunked(2).forEach { rowLevels ->
+        Text(
+            stringResource(R.string.streak_gallery_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        StreakLevel.entries.drop(1).chunked(columns).forEach { rowLevels ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowLevels.forEach { level ->
                     StreakGalleryCell(
@@ -710,7 +764,7 @@ internal fun StreakFlameGallery(streak: StreakStats, animate: Boolean) {
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (rowLevels.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - rowLevels.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -723,32 +777,21 @@ private fun StreakGalleryCell(
     animate: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val state = streak.flameState
-    val status = streakGalleryStatus(level, streak.current, streak.longest, state)
+    val status = streakGalleryStatus(level, streak.current, streak.longest, streak.flameState)
     val locked = status == StreakGalleryStatus.LOCKED
     val current = status == StreakGalleryStatus.CURRENT
-    val cellState = when {
-        level == StreakLevel.COLD ->
-            if (state == StreakFlameState.COLD) state else StreakFlameState.EXTINGUISHED
-        current -> state
-        else -> StreakFlameState.LIT
-    }
-    val name = stringResource(
-        if (level == StreakLevel.COLD && state != StreakFlameState.COLD) {
-            R.string.streak_flame_extinguished
-        } else {
-            streakFlameNameRes(level)
-        },
-    )
+    // Gallery always shows the level colour (reference), even when the
+    // streak card flame is grey because today has no listen yet.
+    val name = stringResource(streakFlameNameRes(level))
     val range = stringResource(streakFlameRangeRes(level))
-    val badge = when {
-        current -> R.string.streak_gallery_current
-        locked -> R.string.streak_gallery_locked
-        level != StreakLevel.COLD -> R.string.streak_gallery_reached
-        else -> null
+    val daysLeft = (level.minStreak - maxOf(streak.current, streak.longest))
+        .coerceAtLeast(0)
+    val badgeText = when {
+        current -> stringResource(R.string.streak_gallery_current)
+        locked -> stringResource(R.string.streak_gallery_days_left, daysLeft)
+        else -> stringResource(R.string.streak_gallery_reached)
     }
-    val badgeText = badge?.let { stringResource(it) }
-    val accent = streakFlameAccent(level, cellState)
+    val accent = streakFlameAccent(level, StreakFlameState.LIT)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -762,81 +805,56 @@ private fun StreakGalleryCell(
                 },
                 shape = RoundedCornerShape(18.dp),
             )
-            .graphicsLayer { alpha = if (locked) 0.45f else 1f }
-            .padding(12.dp)
+            .padding(horizontal = 10.dp, vertical = 14.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription =
-                    listOfNotNull(name, range, badgeText).joinToString(", ")
+                contentDescription = "$name, $range, $badgeText"
             }
             .testTag("streak_gallery_${level.name.lowercase()}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box {
-            StreakFlame(
-                days = level.minStreak,
-                state = cellState,
-                // Locked flames stay a still, dimmed pose; reached and
-                // current flames burn (shared capped/visibility clock).
-                animate = animate && !locked,
-                size = 52.dp,
-                frameIntervalMs = STREAK_GALLERY_FRAME_MS,
-            )
-            if (locked) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        StreakFlame(
+            days = level.minStreak,
+            state = StreakFlameState.LIT,
+            // Locked flames stay still; reached/current burn through
+            // the shared capped/visibility clock (~20fps, off-screen
+            // and background stop, reduce-motion static).
+            animate = animate && !locked,
+            size = 64.dp,
+            frameIntervalMs = STREAK_GALLERY_FRAME_MS,
+        )
         Text(
             name,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
             minLines = 2,
         )
         Text(
             range,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
-        if (badge != null) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (current) accent.copy(alpha = 0.18f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    if (locked) Icons.Rounded.Lock else Icons.Rounded.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    stringResource(badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            Spacer(Modifier.height(22.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                if (locked) Icons.Rounded.Lock else Icons.Rounded.Check,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = if (current) accent
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                badgeText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                color = if (current) accent
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -853,7 +871,7 @@ internal fun StreakFlameFixtureScreen() {
         STREAK_FLAME_FIXTURE_DAYS.map { days ->
             Triple(days, if (days == 0) StreakFlameState.COLD else StreakFlameState.LIT, "flame_fixture_$days")
         } + listOf(
-            Triple(45, StreakFlameState.AT_RISK, "flame_fixture_risk"),
+            Triple(17, StreakFlameState.AT_RISK, "flame_fixture_risk"),
             Triple(0, StreakFlameState.EXTINGUISHED, "flame_fixture_padam"),
         )
     }

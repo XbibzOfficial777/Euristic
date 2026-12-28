@@ -1,0 +1,38 @@
+package com.app.euristic.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+
+/**
+ * Adaptive landscape (reference: Auvalys landscape frames): a wide
+ * landscape window gets an icon-only rail on the left, a capsule
+ * mini-player at the bottom-right and wider multi-column content,
+ * instead of the portrait bottom navbar. Portrait (and narrow/small
+ * landscape, e.g. split-screen) keeps the existing chrome untouched.
+ *
+ * Perf: the rail and landscape capsule are flat tints -- landscape
+ * chrome has ZERO backdrop-blur surfaces (the portrait navbar bar,
+ * lens and search circle are not composed at all), and tab switches
+ * crossfade instead of keeping pager neighbours composed.
+ */
+
+/** Rail width reserved on the left of wide-landscape content. */
+internal const val LANDSCAPE_RAIL_WIDTH_DP = 76
+
+/** Pure rule, unit-tested: landscape aspect and at least 600dp wide. */
+internal fun isWideLandscape(widthDp: Int, heightDp: Int): Boolean =
+    widthDp >= 600 && widthDp > heightDp
+
+@Composable
+internal fun rememberWideLandscape(): Boolean {
+    val config = LocalConfiguration.current
+    return isWideLandscape(config.screenWidthDp, config.screenHeightDp)
+}
+
+/** True inside the wide-landscape shell (provided by RootScreen). */
+internal val LocalWideLandscape = compositionLocalOf { false }
+
+/** Content columns for list/grid surfaces in each shell. */
+internal fun adaptiveColumns(wideLandscape: Boolean): Int =
+    if (wideLandscape) 2 else 1

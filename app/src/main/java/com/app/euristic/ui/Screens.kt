@@ -219,7 +219,8 @@ internal fun StreakCard(
                 stringResource(
                     when (streak.flameState) {
                         StreakFlameState.EXTINGUISHED -> R.string.streak_flame_extinguished
-                        StreakFlameState.AT_RISK -> R.string.streak_flame_at_risk
+                        // Grey flame today: reference line under the count.
+                        StreakFlameState.AT_RISK -> R.string.streak_keep
                         else -> streakFlameNameRes(
                             com.app.euristic.shared.StreakLevel.forStreak(streak.current),
                         )
@@ -305,7 +306,7 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
                 ),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (!extinguished && streak.level < 6) {
+            if (!extinguished && streak.level < com.app.euristic.shared.StreakLevel.entries.lastIndex) {
                 Text(
                     stringResource(R.string.streak_next_level, streak.daysToNextLevel, nextLevelName),
                     style = MaterialTheme.typography.titleMedium,
@@ -801,6 +802,7 @@ fun LibraryScreen(
     var newName by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("") }
 
+    val wideLandscape = LocalWideLandscape.current
     val mostPlayed = remember(history) { history.sortedByDescending { it.playCount }.map { it.song } }
     val recent = remember(history) { history.map { it.song } }
 
@@ -1106,56 +1108,27 @@ fun LibraryScreen(
                 }
             }
         }
-        items(visiblePlaylists, key = { it.id }) { playlist ->
+        // Wide landscape: playlists in a 2-column grid; portrait list
+        // unchanged. Same row composable/testTags either way.
+        val playlistColumns = adaptiveColumns(wideLandscape)
+        items(
+            visiblePlaylists.chunked(playlistColumns),
+            key = { row -> row.joinToString("+") { it.id } },
+        ) { rowPlaylists ->
             Row(
-                modifier = detailAnimateItem(reduceMotion).liquidStretch()
-                    .fillMaxWidth()
-                    .clip(RoundedRectangle(16.dp))
-                    // Long-press-drag into the playlist menu (ContextDrag.kt).
-                    .longPressDragMenu(
-                        longClickLabel = stringResource(R.string.playlist_options),
-                        onClick = { onOpenPlaylist(playlist) },
-                        onOpenMenu = { onPlaylistMenu(playlist) },
-                    )
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-                    .testTag("playlist_${playlist.id}"),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = detailAnimateItem(reduceMotion),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (playlist.songs.isNotEmpty()) {
-                    Artwork(playlist.songs.first(), Modifier.size(56.dp), corner = 16, requestPx = 192)
-                } else {
-                    Box(
-                        Modifier.size(56.dp).clip(RoundedRectangle(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(playlist.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        PlaylistSourceBadge(playlist.origin)
-                    }
-                }
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape)
-                        .glassTap { onPlaylistMenu(playlist) }
-                        .testTag("playlist_menu_${playlist.id}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        CupertinoMoreIcon,
-                        contentDescription = stringResource(R.string.playlist_options),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                rowPlaylists.forEach { playlist ->
+                    LibraryPlaylistRow(
+                        playlist = playlist,
+                        onOpenPlaylist = onOpenPlaylist,
+                        onPlaylistMenu = onPlaylistMenu,
+                        modifier = Modifier.weight(1f),
                     )
+                }
+                repeat(playlistColumns - rowPlaylists.size) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -1186,6 +1159,66 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreate = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun LibraryPlaylistRow(
+    playlist: Playlist,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.liquidStretch()
+            .fillMaxWidth()
+            .clip(RoundedRectangle(16.dp))
+            // Long-press-drag into the playlist menu (ContextDrag.kt).
+            .longPressDragMenu(
+                longClickLabel = stringResource(R.string.playlist_options),
+                onClick = { onOpenPlaylist(playlist) },
+                onOpenMenu = { onPlaylistMenu(playlist) },
+            )
+            .padding(horizontal = 4.dp, vertical = 8.dp)
+            .testTag("playlist_${playlist.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (playlist.songs.isNotEmpty()) {
+            Artwork(playlist.songs.first(), Modifier.size(56.dp), corner = 16, requestPx = 192)
+        } else {
+            Box(
+                Modifier.size(56.dp).clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(playlist.name, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PlaylistSourceBadge(playlist.origin)
+            }
+        }
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .glassTap { onPlaylistMenu(playlist) }
+                .testTag("playlist_menu_${playlist.id}"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                CupertinoMoreIcon,
+                contentDescription = stringResource(R.string.playlist_options),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -1251,6 +1284,7 @@ fun SongListScreen(
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
     val reduceMotion = LocalReduceMotion.current
+    val wideLandscape = LocalWideLandscape.current
     var sort by rememberSaveable { mutableStateOf("recent") }
     var showRename by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
@@ -1319,23 +1353,40 @@ fun SongListScreen(
         if (songs.isEmpty()) {
             EmptyState(title, stringResource(R.string.library_empty))
         } else {
+            // Wide landscape: 2-column song grid (same SongRow and
+            // play index); portrait single list unchanged.
+            val songColumns = adaptiveColumns(wideLandscape)
             LazyColumn(
                 contentPadding = PaddingValues(
                     start = 8.dp, end = 8.dp,
                     bottom = bottomPadding.calculateBottomPadding() + 24.dp,
                 ),
             ) {
-                itemsIndexed(sorted, key = { _, s -> s.id }) { index, song ->
-                    SongRow(
+                itemsIndexed(
+                    sorted.chunked(songColumns),
+                    key = { _, row -> row.joinToString("+") { it.id } },
+                ) { rowIndex, rowSongs ->
+                    Row(
                         modifier = detailAnimateItem(reduceMotion),
-                        song = song,
-                        isCurrent = currentSongId == song.id,
-                        isFavorite = favorites.any { it.id == song.id },
-                        isDownloaded = downloads.any { it.id == song.id },
-                        onClick = { vm.play(sorted, index) },
-                        onMore = { onSongMenu(song) },
-                        onArtistClick = { onArtistClick(song) },
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowSongs.forEachIndexed { columnIndex, song ->
+                            val index = rowIndex * songColumns + columnIndex
+                            SongRow(
+                                modifier = Modifier.weight(1f),
+                                song = song,
+                                isCurrent = currentSongId == song.id,
+                                isFavorite = favorites.any { it.id == song.id },
+                                isDownloaded = downloads.any { it.id == song.id },
+                                onClick = { vm.play(sorted, index) },
+                                onMore = { onSongMenu(song) },
+                                onArtistClick = { onArtistClick(song) },
+                            )
+                        }
+                        repeat(songColumns - rowSongs.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }

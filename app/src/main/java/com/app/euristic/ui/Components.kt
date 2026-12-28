@@ -1,6 +1,7 @@
 package com.app.euristic.ui
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
@@ -1657,6 +1658,71 @@ fun LiquidGlassNavbar(
                 .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false)
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
+                .testTag("navbar_search"),
+            contentAlignment = Alignment.Center,
+        ) {
+            NavSearchIcon(Color.White)
+        }
+    }
+}
+
+/**
+ * Wide-landscape navigation rail (reference frames): icon-only tabs
+ * stacked on the left, selected tab on a flat oval pill, search below.
+ * Deliberately NO backdrop blur/lens (perf priority): one animated
+ * flat tint per item, nothing samples the recorded layer, and the
+ * portrait navbar's three glass surfaces are not composed at all.
+ * Labels stay in semantics (TalkBack) and testTags match the navbar.
+ */
+@Composable
+fun LandscapeNavRail(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onSearch: () -> Unit,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val searchLabel = stringResource(R.string.tab_search)
+    Column(
+        modifier = modifier.width(LANDSCAPE_RAIL_WIDTH_DP.dp)
+            .testTag("navbar_rail"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Tab.entries.forEachIndexed { index, tab ->
+            val label = stringResource(tab.labelRes)
+            val selected = index == selectedIndex
+            val pill by animateColorAsState(
+                targetValue = if (selected) {
+                    Color.White.copy(alpha = 0.16f)
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = tween(if (reduceMotion) 0 else 180),
+                label = "railPill",
+            )
+            Box(
+                modifier = Modifier.size(width = 56.dp, height = 48.dp)
+                    .clip(Capsule())
+                    .background(pill)
+                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .semantics {
+                        role = Role.Tab
+                        this.selected = selected
+                        contentDescription = label
+                    }
+                    .testTag(tab.testTag),
+                contentAlignment = Alignment.Center,
+            ) {
+                NavIcon(tab, if (selected) Color.White else Color(0xFF9A9AA2))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier.size(width = 56.dp, height = 48.dp)
+                .clip(Capsule())
+                .clickable(role = Role.Button) { onSearch() }
+                .semantics { contentDescription = searchLabel }
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {

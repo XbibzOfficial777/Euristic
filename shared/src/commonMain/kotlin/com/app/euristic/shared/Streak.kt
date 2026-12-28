@@ -83,18 +83,22 @@ data class StreakState(
 }
 
 /**
- * Flame levels (user spec 2026-12-27): colour follows the active streak.
- * COLD is the not-yet-started grey; the grey "extinguished" state after a
- * full day without music is a UI state on top of this, not a level.
+ * Flame levels ("Tingkat api", user spec 2026-12-28): colour/shape follow
+ * the active streak. COLD is the not-yet-started grey; grey because the
+ * user has not listened yet today is a UI state on top of this, not a
+ * level, so the streak count and its level survive the grey day.
  */
 enum class StreakLevel(val minStreak: Int, val labelId: String) {
     COLD(0, "Cold"),
-    TORCH(1, "Torch"),
-    WARM_VIBE(8, "Warm Vibe"),
-    FRESH_BEAT(15, "Fresh Beat"),
-    BLUE_HEAT(30, "Blue Heat"),
-    MYTHIC_VIBE(60, "Mythic Vibe"),
-    PRISM_LEGEND(100, "Prism Legend"),
+    LILIN(1, "Lilin"),
+    PELITA(7, "Pelita"),
+    OBOR(14, "Obor"),
+    API_UNGGUN(30, "Api unggun"),
+    SUAR(61, "Suar"),
+    API_LAS(91, "Api las"),
+    KOMET(183, "Komet"),
+    MATAHARI(365, "Matahari"),
+    GALAKSI(730, "Galaksi"),
     ;
 
     companion object {
