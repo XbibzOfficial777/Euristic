@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.AppClosedAction
+import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.app.euristic.data.AppOpenAction
 import com.app.euristic.data.AudioQualityPref
 import com.app.euristic.data.BackupArchive
@@ -1876,6 +1877,24 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .clip(RoundedRectangle(20.dp)).testTag("about_header"),
         )
+        // Small app mark beside the version (the large logo was
+        // removed per verdict 17:15); Accompanist renders the
+        // adaptive launcher icon.
+        val iconDrawable = remember(context) {
+            runCatching {
+                androidx.core.content.ContextCompat.getDrawable(
+                    context, R.mipmap.ic_launcher,
+                )
+            }.getOrNull()
+        }
+        if (iconDrawable != null) {
+            Image(
+                painter = rememberDrawablePainter(drawable = iconDrawable),
+                contentDescription = null,
+                modifier = Modifier.size(28.dp).clip(RoundedRectangle(8.dp))
+                    .testTag("about_icon_small"),
+            )
+        }
         Text(
             stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
             style = MaterialTheme.typography.titleMedium,
