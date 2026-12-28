@@ -33,6 +33,21 @@ class AccountSessionsTest {
             ),
         )
         assertFalse(AccountSessions.hasSession(MusicService.SPOTIFY, null))
+        // sp_key survives logout; alone it is not a session.
+        assertFalse(
+            AccountSessions.hasSession(MusicService.SPOTIFY, "sp_key=abc; sp_t=x"),
+        )
+    }
+
+    @Test
+    fun `spotify filter keeps sp_dc and sp_key drops the rest`() {
+        val filtered = AccountSessions.filterCookies(
+            MusicService.SPOTIFY,
+            "sp_dc=abc; sp_key=def; sp_t=ghi; _ga=jkl",
+        )
+        assertTrue(filtered.contains("sp_dc=abc"))
+        assertTrue(filtered.contains("sp_key=def"))
+        assertFalse(filtered.contains("_ga"))
     }
 
     @Test

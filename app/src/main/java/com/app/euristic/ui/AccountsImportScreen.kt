@@ -1323,3 +1323,568 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
     }
 }
 
+/**
+ * Full-screen login for every provider, same chrome: title + host,
+ * Tutup, a determinate progress bar plus a centered "Memuat…"
+ * overlay until the page's content is PROVEN visible by the
+ * in-page probe (not merely onPageFinished: a script-built form
+ * that died before paint finishes loading as an empty black page,
+ * which is exactly the reported Spotify failure), and a visible
+ * diagnostic + Coba lagi state on every failure: network/DNS/
+ * timeout, SSL, HTTP bot-wall, blocked host, renderer death, 30s
+ * first-load timeout, and a finished-but-blank page (probed
+ * in-page; auto-reloaded once cache-free, then reported). The
+ * error state covers the whole WebView area when no content was
+ * ever confirmed, so black is never what the user is left with;
+ * with content confirmed it is a banner and the form stays usable.
+ * Retry always builds a fresh WebView; "Hapus sesi tersimpan &
+ * coba lagi" also expires the profile cookies, for a half-session
+ * that redirects past the form into a blank page on every attempt.
+ * Popup windows (Spotify captcha / social login) open as a child
+ * overlay with its own Tutup and loading state instead of
+ * hijacking the opener, and the blank probe watches whichever
+ * window is in front.
+ *
+ * Session capture is snapshot-aware: the session-cookie
+ * fingerprint is taken before the first load, and only a CHANGED
+ * session (fresh login) or an unchanged session on a post-login
+ * surface closes the dialog. A stale cookie left in the profile
+ * therefore shows the form again instead of instantly closing and
+ * re-marking a dead session connected. Capture also polls after
+ * the first page finishes, because Spotify/Apple set their
+ * session cookie inside their SPA without a full navigation.
+ */
+@Composable
+private fun LoginDialog(
+    service: MusicService,
+    onDismiss: () -> Unit,
+    onSessionCaptured: () -> Unit,
+    capture: () -> Boolean,
+    sessionFingerprint: () -> String,
+) {
+    val context = LocalContext.current
+    var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<LoginLoadError?>(null) }
+    var firstPageFinished by remember { mutableStateOf(false) }
+    // Content proven visible by the probe; the loading overlay
+    // stays up until then, so a blank/black page is never shown.
+    var contentConfirmed by remember { mutableStateOf(false) }
+    var childContentConfirmed by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
+    var currentHost by remember { mutableStateOf("") }
+    var currentPath by remember { mutableStateOf("") }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var childWebView by remember { mutableStateOf<WebView?>(null) }
+    // Bumping this recreates the WebView (fresh renderer + cache-free
+    // first load); retrying on the same view reproduced blank pages
+    // from a dead renderer or poisoned cache/profile state.
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
+    var captured by remember { mutableStateOf(false) }
+
+    fun reportError(error: LoginLoadError) {
+        loading = false
+        loadError = error
+        // Host + code only: never URLs (auth params), never cookies.
+        android.util.Log.w(
+            "EuristicLogin",
+            "service=${service.name} kind=${error.kind} " +
+                "code=${error.code} host=${error.host}",
+        )
+    }
+
+    fun tryCapture() {
+        if (captured) return
+        val current = sessionFingerprint()
+        if (!shouldCaptureSession(
+                service, snapshotFingerprint, current, currentHost, currentPath,
+            )
+        ) {
+            return
+        }
+        if (capture()) {
+            captured = true
+            android.util.Log.i(
+                "EuristicLogin",
+                "service=${service.name} session captured host=$currentHost",
+            )
+            onSessionCaptured()
+        }
+    }
+
+    fun retry(clearSavedSession: Boolean = false) {
+        if (clearSavedSession) {
+            AccountSessions.clearWebViewCookies(context, service)
+            // The next session cookie is by definition a fresh login.
+            snapshotFingerprint = ""
+        }
+        val _ = runCatching { webView?.clearCache(true) }
+        loadError = null
+        loading = true
+        firstPageFinished = false
+        contentConfirmed = false
+        childContentConfirmed = false
+        progress = 0
+        childWebView = null
+        captured = false
+        webViewGeneration++
+    }
+
+    // SPA session poll: only after the first real page, so a stale
+    // cookie left in the profile cannot auto-close the dialog
+    // before the user gets a chance to sign in again (the snapshot
+    // check in tryCapture is the second half of that guard).
+    LaunchedEffect(service, firstPageFinished) {
+        if (!firstPageFinished) return@LaunchedEffect
+        while (true) {
+            delay(2_000)
+            tryCapture()
+            if (captured) break
+        }
+    }
+    // First load that neither finishes nor errors (hung connection,
+    // provider stall) becomes error + retry instead of blank forever.
+    LaunchedEffect(service, firstPageFinished, loadError, webViewGeneration) {
+        if (firstPageFinished || loadError != null) return@LaunchedEffect
+        delay(30_000)
+        if (!firstPageFinished && loadError == null) {
+            reportError(
+                LoginLoadError(
+                    LoginErrorKind.TIMEOUT,
+                    host = runCatching { service.loginUrl.toUri().host.orEmpty() }
+                        .getOrDefault(""),
+                ),
+            )
+        }
+    }
+    // Finished-but-blank detection (Spotify "kosong hitam":
+    // onPageFinished fired, body empty, no error, no timeout ever
+    // fired again). Probe visible text/control counts once a second
+    // on whichever window is in front; content confirms the page
+    // (dropping the loading overlay) and resets the episode, so
+    // later SPA transitions are watched too. A blank episode gets
+    // one cache-free reload, then the visible blank-page
+    // diagnostic. The probe reads counts only, never form values.
+    LaunchedEffect(service, firstPageFinished, webViewGeneration) {
+        if (!firstPageFinished) return@LaunchedEffect
+        delay(1_200)
+        var emptyProbes = 0
+        var alreadyReloaded = false
+        var probeFailures = 0
+        var probedView: WebView? = null
+        var probeScore: Int? = null
+        while (true) {
+            val child = childWebView
+            val view = child ?: webView ?: break
+            if (loadError != null && !contentConfirmed && child == null) break
+            if (view !== probedView) {
+                probedView = view
+                emptyProbes = 0
+                alreadyReloaded = false
+                probeFailures = 0
+            }
+            probeScore = null
+            val _ = runCatching {
+                view.evaluateJavascript(LOGIN_BLANK_PROBE_JS) { raw ->
+                    probeScore = parseLoginProbeScore(raw)
+                }
+            }
+            delay(1_000)
+            // The front window changed mid-probe; re-target.
+            if ((childWebView ?: webView) !== view) continue
+            val score = probeScore ?: continue
+            if (score < 0) {
+                // Probe itself failed (JS error): never punish the
+                // page, and never trap the user behind the loading
+                // overlay because of it.
+                probeFailures++
+                if (probeFailures >= 3) {
+                    if (child != null) childContentConfirmed = true
+                    else contentConfirmed = true
+                }
+                continue
+            }
+            probeFailures = 0
+            if (!isLoginPageBlank(score)) {
+                emptyProbes = 0
+                alreadyReloaded = false
+                if (child != null) childContentConfirmed = true
+                else contentConfirmed = true
+                continue
+            }
+            emptyProbes++
+            when (loginBlankAction(emptyProbes, alreadyReloaded)) {
+                LoginBlankAction.WAIT -> Unit
+                LoginBlankAction.RELOAD -> {
+                    alreadyReloaded = true
+                    android.util.Log.w(
+                        "EuristicLogin",
+                        "service=${service.name} blank page, reloading " +
+                            "host=$currentHost child=${child != null}",
+                    )
+                    val _ = runCatching { view.clearCache(true) }
+                    view.loadUrl(
+                        if (child != null) {
+                            view.url?.takeIf { it.startsWith("https://") }
+                                ?: service.loginUrl
+                        } else {
+                            service.loginUrl
+                        },
+                    )
+                    // Give the reload time to paint before counting again.
+                    delay(3_000)
+                }
+                LoginBlankAction.FAIL -> {
+                    if (child != null) {
+                        // A blank captcha/social popup must not kill
+                        // the form behind it: close the popup, keep
+                        // probing the opener, say what happened.
+                        childWebView = null
+                        childContentConfirmed = false
+                        // Banner over the opener, not the full error
+                        // overlay: the form behind was not the failure.
+                        // The probe re-checks it and escalates if it
+                        // is blank too.
+                        contentConfirmed = true
+                        reportError(
+                            LoginLoadError(
+                                LoginErrorKind.BLANK_PAGE, host = currentHost,
+                            ),
+                        )
+                    } else {
+                        reportError(
+                            LoginLoadError(
+                                LoginErrorKind.BLANK_PAGE, host = currentHost,
+                            ),
+                        )
+                        break
+                    }
+                }
+            }
+        }
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
+            shape = RoundedCornerShape(24.dp),
+        ) {
+            BackHandler {
+                val child = childWebView
+                val main = webView
+                when {
+                    child != null && child.canGoBack() -> child.goBack()
+                    child != null -> childWebView = null
+                    main != null && main.canGoBack() -> main.goBack()
+                    else -> onDismiss()
+                }
+            }
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            service.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag(
+                                when (service) {
+                                    MusicService.YOUTUBE_MUSIC -> "import_ytm"
+                                    MusicService.SPOTIFY -> "import_spotify"
+                                    MusicService.APPLE_MUSIC -> "import_apple"
+                                },
+                            ),
+                        )
+                        if (currentHost.isNotBlank()) {
+                            Text(
+                                currentHost,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("login_host"),
+                            )
+                        }
+                    }
+                    if (loading) {
+                        CircularProgressIndicator(
+                            Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.size(10.dp))
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("login_close"),
+                    ) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
+                if (loading && loadError == null) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0, 100) / 100f },
+                        modifier = Modifier.fillMaxWidth().testTag("login_progress"),
+                    )
+                }
+                // Banner only once real content is confirmed (the
+                // form behind it stays usable, e.g. a blocked
+                // navigation); before that the error covers the
+                // whole area below instead of sitting over black.
+                loadError?.takeIf { contentConfirmed }?.let { error ->
+                    LoginErrorContent(
+                        error = error,
+                        service = service,
+                        onRetry = { retry() },
+                        onClearRetry = { retry(clearSavedSession = true) },
+                    )
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    key(webViewGeneration) {
+                    AndroidView(
+                        factory = { ctx ->
+                            createLoginWebView(
+                                context = ctx,
+                                service = service,
+                                onPageStarted = { url ->
+                                    if (!url.startsWith("about:")) {
+                                        loading = true
+                                        // A fresh navigation supersedes
+                                        // the previous diagnostic, and
+                                        // its content must be re-proven
+                                        // before the overlay drops.
+                                        loadError = null
+                                        contentConfirmed = false
+                                        val uri = runCatching { url.toUri() }
+                                            .getOrNull()
+                                        currentHost = uri?.host.orEmpty()
+                                        currentPath = uri?.path.orEmpty()
+                                    }
+                                },
+                                onProgress = { progress = it },
+                                onPageFinished = { url ->
+                                    if (!url.startsWith("about:")) {
+                                        loading = false
+                                        progress = 100
+                                        firstPageFinished = true
+                                        val uri = runCatching { url.toUri() }
+                                            .getOrNull()
+                                        currentHost = uri?.host.orEmpty()
+                                        currentPath = uri?.path.orEmpty()
+                                        android.util.Log.i(
+                                            "EuristicLogin",
+                                            "service=${service.name} " +
+                                                "host=$currentHost",
+                                        )
+                                        tryCapture()
+                                    }
+                                },
+                                // Render process died: show the diagnostic
+                                // + retry (which builds a fresh WebView)
+                                // instead of silently closing the dialog.
+                                onRenderProcessGone = {
+                                    webView = null
+                                    contentConfirmed = false
+                                    reportError(
+                                        LoginLoadError(
+                                            LoginErrorKind.RENDERER_GONE,
+                                            host = currentHost,
+                                        ),
+                                    )
+                                },
+                                onLoadError = { error -> reportError(error) },
+                                onBlockedNavigation = { host ->
+                                    reportError(
+                                        LoginLoadError(
+                                            LoginErrorKind.BLOCKED, host = host,
+                                        ),
+                                    )
+                                },
+                                onChildWindow = { child ->
+                                    childContentConfirmed = false
+                                    childWebView = child
+                                },
+                                onCloseChildWindow = {
+                                    if (childWebView != null) {
+                                        childWebView = null
+                                    } else {
+                                        onDismiss()
+                                    }
+                                },
+                            ).also { view ->
+                                webView = view
+                                view.loadUrl(service.loginUrl)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        onRelease = { view ->
+                            view.stopLoading()
+                            view.destroy()
+                        },
+                    )
+                    }
+                    if (!contentConfirmed && loadError == null) {
+                        Column(
+                            Modifier.fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .testTag("login_loading"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(36.dp))
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                stringResource(R.string.home_loading_section),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                service.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    loadError?.takeIf { !contentConfirmed }?.let { error ->
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .testTag("login_error_overlay"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LoginErrorContent(
+                                error = error,
+                                service = service,
+                                onRetry = { retry() },
+                                onClearRetry = {
+                                    retry(clearSavedSession = true)
+                                },
+                            )
+                        }
+                    }
+                    childWebView?.let { child ->
+                        key(child) {
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .testTag("login_child_window"),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        service.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    OutlinedButton(
+                                        onClick = { childWebView = null },
+                                        modifier = Modifier.testTag("login_child_close"),
+                                    ) {
+                                        Text(stringResource(R.string.close))
+                                    }
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth().weight(1f),
+                                ) {
+                                    AndroidView(
+                                        factory = { child },
+                                        modifier = Modifier.fillMaxSize(),
+                                        onRelease = { view ->
+                                            view.stopLoading()
+                                            view.destroy()
+                                        },
+                                    )
+                                    if (!childContentConfirmed) {
+                                        Column(
+                                            Modifier.fillMaxSize()
+                                                .background(
+                                                    MaterialTheme.colorScheme.surface,
+                                                )
+                                                .testTag("login_child_loading"),
+                                            horizontalAlignment =
+                                                Alignment.CenterHorizontally,
+                                            verticalArrangement =
+                                                Arrangement.Center,
+                                        ) {
+                                            CircularProgressIndicator(
+                                                Modifier.size(36.dp),
+                                            )
+                                            Spacer(Modifier.height(14.dp))
+                                            Text(
+                                                stringResource(
+                                                    R.string.home_loading_section,
+                                                ),
+                                                style = MaterialTheme.typography
+                                                    .bodyMedium,
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Diagnostic + retry actions, shared by the banner and overlay. */
+@Composable
+private fun LoginErrorContent(
+    error: LoginLoadError,
+    service: MusicService,
+    onRetry: () -> Unit,
+    onClearRetry: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            stringResource(loginErrorMessageRes(error.kind)),
+            modifier = Modifier.testTag("login_error"),
+        )
+        if (error.host.isNotBlank() || error.code != 0) {
+            Text(
+                stringResource(
+                    R.string.login_error_detail,
+                    error.host.ifBlank { service.displayName },
+                    error.code,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("login_error_detail"),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier.weight(1f).testTag("login_retry"),
+            ) {
+                Text(
+                    stringResource(R.string.retry),
+                    maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+            OutlinedButton(
+                onClick = onClearRetry,
+                modifier = Modifier.weight(1f)
+                    .testTag("login_clear_session_retry"),
+            ) {
+                Text(
+                    stringResource(R.string.login_clear_session_retry),
+                    maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+}

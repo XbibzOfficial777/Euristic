@@ -270,14 +270,23 @@ class EuristicPlaybackService : MediaLibraryService() {
     private var lastLyricResult: com.app.euristic.lyrics.LyricsResult? = null
     private var lastLyricMissAtMs: Long = 0L
     private var retryCount: Int = 0
-    /** Persona UA of the last resolved video stream; DASH segment
-     *  requests carry no headers of their own, so the data-source
-     *  resolver stamps this onto googlevideo segment specs. */
+    /** Persona UA per resolved videoId; DASH segment requests carry
+     *  no headers of their own, so the data-source resolver stamps
+     *  the UA of the song the segment belongs to (parsed from the
+     *  segment URL). A single last-resolved UA raced with the next
+     *  track's audio resolve / prefetch and stamped the wrong
+     *  persona onto segments, which googlevideo then 403s. */
+    private val videoUserAgentById = ConcurrentHashMap<String, String>()
     @Volatile private var lastVideoUserAgent: String = ""
     /** Songs whose DASH source already failed once and fell back to
      *  merging progressive parts; cleared when the track changes. */
     private val dashFallbackSongs = ConcurrentHashMap.newKeySet<String>()
-    private val failedClients = ConcurrentHashMap<String, MutableSet<String>>()
+    /** Client -> exclusion expiry (ms) per song. Exclusions expire:
+     *  one transient network error used to ban the best client for
+     *  that song for the whole service lifetime, degrading every
+     *  later video attempt for it. */
+    private val failedClients =
+        ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
     private val lastClientByVideo = ConcurrentHashMap<String, String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
@@ -323,9 +332,12 @@ class EuristicPlaybackService : MediaLibraryService() {
                 // so segments fetched with the app UA under an
                 // expiring-URL key instead of the minted persona.
                 val builder = dataSpec.buildUpon().setKey(cacheKey)
-                if (lastVideoUserAgent.isNotBlank()) {
+                val personaUa = VideoManifest.googleVideoVideoId(url)
+                    ?.let { videoUserAgentById[it] }
+                    ?: lastVideoUserAgent
+                if (personaUa.isNotBlank()) {
                     builder.setHttpRequestHeaders(
-                        mapOf("User-Agent" to lastVideoUserAgent),
+                        mapOf("User-Agent" to personaUa),
                     )
                 }
                 builder.build()
@@ -491,6 +503,35 @@ class EuristicPlaybackService : MediaLibraryService() {
             "maxHeight=$maxHeight minHeight=$minHeight")
     }
 
+    /** Clients currently excluded for [videoId] (expiry-aware). */
+    private fun excludedClients(videoId: String): Set<String> {
+        val entries = failedClients[videoId] ?: return emptySet()
+        val now = System.currentTimeMillis()
+        entries.entries.removeAll { it.value <= now }
+        if (entries.isEmpty()) failedClients.remove(videoId, entries)
+        return entries.keys.toSet()
+    }
+
+    /**
+     * Record which client/persona minted [videoId]'s stream, and
+     * clear its failure exclusions: a successful resolve proves the
+     * song is playable again, so the next cache expiry may retry
+     * the best client instead of staying on a fallback persona.
+     */
+    private fun rememberStreamPersona(
+        videoId: String,
+        stream: InnerTube.StreamInfo,
+    ) {
+        IdlePollPolicy.trimToMax(lastClientByVideo, 256)
+        lastClientByVideo[videoId] = stream.clientName
+        if (stream.userAgent.isNotBlank()) {
+            IdlePollPolicy.trimToMax(videoUserAgentById, 256)
+            videoUserAgentById[videoId] = stream.userAgent
+            lastVideoUserAgent = stream.userAgent
+        }
+        failedClients.remove(videoId)
+    }
+
     /**
      * Generated DASH manifest for [videoId], resolved on the loader
      * thread through the same cached resolve the controller used to
@@ -499,7 +540,7 @@ class EuristicPlaybackService : MediaLibraryService() {
      * path turns into the merging-progressive fallback.
      */
     private fun videoManifestBytes(videoId: String): ByteArray {
-        val excluded = failedClients[videoId]?.toSet().orEmpty()
+        val excluded = excludedClients(videoId)
         val stream = try {
             runBlocking {
                 withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
@@ -516,14 +557,14 @@ class EuristicPlaybackService : MediaLibraryService() {
         } catch (e: Exception) {
             throw IOException(e.message ?: "stream_unavailable", e)
         } ?: throw IOException("stream_resolve_timeout")
-        if (stream.userAgent.isNotBlank()) lastVideoUserAgent = stream.userAgent
-        IdlePollPolicy.trimToMax(lastClientByVideo, 256)
-        lastClientByVideo[videoId] = stream.clientName
+        rememberStreamPersona(videoId, stream)
         val manifest = VideoManifest.build(stream)
             ?: throw IOException("video_no_adaptive_ladder")
-        Log.i(TAG, "video manifest video=$videoId renditions=" +
-            "${stream.videoRenditions.size} heights=" +
-            stream.videoRenditions.joinToString(",") { it.height.toString() })
+        Log.i(TAG, "video manifest video=$videoId client=${stream.clientName} " +
+            "renditions=${stream.videoRenditions.size} heights=" +
+            stream.videoRenditions.joinToString(",") { it.height.toString() } +
+            " audioItag=${stream.manifestAudioRendition?.itag} " +
+            "durationMs=${stream.durationMs}")
         return manifest.toByteArray(Charsets.UTF_8)
     }
 
@@ -637,7 +678,7 @@ class EuristicPlaybackService : MediaLibraryService() {
                 .setKey("euristic:download:$videoId")
                 .build()
         }
-        val excluded = failedClients[videoId]?.toSet().orEmpty()
+        val excluded = excludedClients(videoId)
         val stream = try {
             runBlocking {
                 withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
@@ -658,9 +699,7 @@ class EuristicPlaybackService : MediaLibraryService() {
             Log.w(TAG, "resolve failed video=$videoId excluded=$excluded code=${e.message}")
             throw IOException(e.message ?: "stream_unavailable", e)
         } ?: throw IOException("stream_resolve_timeout")
-        IdlePollPolicy.trimToMax(lastClientByVideo, 256)
-        lastClientByVideo[videoId] = stream.clientName
-        if (stream.userAgent.isNotBlank()) lastVideoUserAgent = stream.userAgent
+        rememberStreamPersona(videoId, stream)
         // The video part of a merging source reads the adaptive
         // video-only URL (or the muxed URL when that is all the server
         // offered); the audio part and plain items read the audio URL.
@@ -787,9 +826,10 @@ class EuristicPlaybackService : MediaLibraryService() {
         retryCount++
         lastClientByVideo[song.id]?.let { client ->
             IdlePollPolicy.trimToMax(failedClients, 256)
-            failedClients.getOrPut(song.id) {
-                java.util.Collections.newSetFromMap(ConcurrentHashMap())
-            }.add(client)
+            failedClients.getOrPut(song.id) { ConcurrentHashMap() }[client] =
+                System.currentTimeMillis() + FAILED_CLIENT_EXCLUSION_MS
+            Log.w(TAG, "excluding client=$client video=${song.id} " +
+                "for ${FAILED_CLIENT_EXCLUSION_MS / 60_000}min")
         }
         InnerTube.invalidateStream(song.id)
         val position = exo.currentPosition.coerceAtLeast(0)
@@ -1559,6 +1599,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         private const val RESOLVE_TIMEOUT_MS = 20_000L
         private const val TAG = "EuristicPlayback"
         private const val MAX_STREAM_RETRIES = 3
+        private const val FAILED_CLIENT_EXCLUSION_MS = 10 * 60_000L
         private const val SEARCH_TIMEOUT_MS = 8_000L
 
         private val TRUSTED_PACKAGES = setOf(

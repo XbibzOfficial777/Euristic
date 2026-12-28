@@ -100,6 +100,27 @@ class VideoManifestTest {
                 "https://rr1.googlevideo.com/videoplayback?expire=1",
             ),
         )
+        // Segment persona lookup key: the song the segment belongs to.
+        assertEquals(
+            "abc123",
+            VideoManifest.googleVideoVideoId(
+                "https://rr2---sn.googlevideo.com/videoplayback" +
+                    "?expire=1&id=abc123&itag=136",
+            ),
+        )
+        assertNull(
+            VideoManifest.googleVideoVideoId("https://example.invalid/x?id=a"),
+        )
+    }
+
+    @Test
+    fun `manifest representations carry mime type and sap`() {
+        val mpd = VideoManifest.build(
+            stream(listOf(rendition(136, 720), rendition(160, 144))),
+        )!!
+        assertTrue(mpd.contains("startWithSAP=\"1\""))
+        assertTrue(mpd.contains("mimeType=\"video/mp4\" codecs=\"avc1"))
+        assertTrue(mpd.contains("mimeType=\"audio/webm\" codecs=\"opus\""))
     }
 
     @Test

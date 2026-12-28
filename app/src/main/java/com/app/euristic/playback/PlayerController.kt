@@ -459,6 +459,19 @@ class PlayerController(
      *  resurrect video after the user already switched back to audio
      *  (or to another track). */
     private var videoApplyGeneration = 0L
+    /**
+     * The user's video-mode INTENT, separate from
+     * state.isVideoEnabled (video actually playing on this track).
+     * One track without video, a local track, or a metered network
+     * used to flip isVideoEnabled off and video mode was lost for
+     * every following track until the user tapped Video again;
+     * intent survives those and the next playable track resumes
+     * video at its position. Only an explicit Audio tap clears it.
+     */
+    private var videoWanted = false
+    /** Last Now Playing surface, re-attached after a reconnect. */
+    private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.SurfaceView>? =
+        null
     private var lastVideoQuality: VideoQuality? = null
     private var lastEffectiveVideoCap: Int = 0
     /** Recently played song ids, oldest first; feeds autoplay exclusion. */
@@ -490,9 +503,14 @@ class PlayerController(
         }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            // Portrait/rotated renditions report the encoded size
+            // plus unappliedRotationDegrees; the surface aspect must
+            // use the DISPLAY size or the picture is stretched.
+            val rotated = videoSize.unappliedRotationDegrees == 90 ||
+                videoSize.unappliedRotationDegrees == 270
             _state.value = _state.value.copy(
-                videoWidth = videoSize.width,
-                videoHeight = videoSize.height,
+                videoWidth = if (rotated) videoSize.height else videoSize.width,
+                videoHeight = if (rotated) videoSize.width else videoSize.height,
             )
         }
 
@@ -533,9 +551,14 @@ class PlayerController(
                 videoApplyGeneration++
                 recordRecent(song.id)
                 refreshQuality(song)
-                if (_state.value.isVideoEnabled && !song.isLocal) {
+                // New track: previous track's frame size must not
+                // size this track's surface/chip.
+                _state.value = _state.value.copy(videoWidth = 0, videoHeight = 0)
+                if (videoWanted && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
                 } else if (_state.value.isVideoEnabled && song.isLocal) {
+                    // Local track plays audio; intent survives so
+                    // the next streamable track resumes video.
                     _state.value = _state.value.copy(
                         isVideoEnabled = false, videoNotice = null,
                     )
@@ -637,6 +660,21 @@ class PlayerController(
                     if (latestSettings == null) restoredAwaitingOpenChoice = true
                 }
             }
+        }
+        // Reconnect/process-death: if the service is already on a
+        // video item, state must say so (the Audio/Video pill and
+        // surface follow state), and the surface must be re-attached
+        // to the new controller or video plays black with audio.
+        val currentScheme =
+            player.currentMediaItem?.localConfiguration?.uri?.scheme
+        if (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME ||
+            currentScheme == SongMediaItem.VIDEO_MERGE_SCHEME
+        ) {
+            videoWanted = true
+            _state.value = _state.value.copy(isVideoEnabled = true)
+        }
+        videoSurfaceRef?.get()?.let { surface ->
+            val _ = runCatching { player.setVideoSurfaceView(surface) }
         }
         applyEffectiveVolume()
         refresh(player, structural = true)
@@ -744,6 +782,7 @@ class PlayerController(
                     ) {
                         reapplyVideoIfFallback()
                     }
+                    if (settings.videoEnabled) videoWanted = true
                     if (settings.videoEnabled && !_state.value.isVideoEnabled) {
                         _state.value.current?.takeIf { !it.isLocal }?.let { song ->
                             if (VideoQualityPolicy.autoStartAllowed(
@@ -1821,12 +1860,23 @@ class PlayerController(
         }
     }
 
-    /** Attach the Now Playing video surface to the session player. */
+    /**
+     * Attach the Now Playing video surface to the session player.
+     * Idempotent for the same surface while connected, so the UI may
+     * re-assert it on every recompose (inline <-> fullscreen moves
+     * of the one shared surface) without posting redundant surface
+     * changes to the player.
+     */
     fun attachVideoSurface(view: android.view.SurfaceView) {
+        val already = videoSurfaceRef?.get() === view &&
+            controller?.isConnected == true
+        videoSurfaceRef = java.lang.ref.WeakReference(view)
+        if (already) return
         withPlayer { it.setVideoSurfaceView(view) }
     }
 
     fun detachVideoSurface(view: android.view.SurfaceView) {
+        if (videoSurfaceRef?.get() === view) videoSurfaceRef = null
         withPlayer { it.clearVideoSurfaceView(view) }
     }
 
@@ -1835,7 +1885,11 @@ class PlayerController(
             // Invalidate any in-flight video resolve first: switching
             // back to audio while video is still resolving must win.
             videoApplyGeneration++
-            _state.value = _state.value.copy(isVideoEnabled = false, videoNotice = null)
+            videoWanted = false
+            _state.value = _state.value.copy(
+                isVideoEnabled = false, videoNotice = null,
+                videoWidth = 0, videoHeight = 0,
+            )
             val song = _state.value.current ?: return
             withPlayer { player ->
                 // Same position, same play state (playWhenReady, so a
@@ -1846,6 +1900,7 @@ class PlayerController(
             return
         }
         val song = _state.value.current ?: return
+        videoWanted = true
         if (song.isLocal) {
             _state.value = _state.value.copy(
                 isVideoEnabled = false, isVideoAvailable = false,
@@ -1874,9 +1929,12 @@ class PlayerController(
         val metered = context.isMeteredNetwork()
         if (!VideoQualityPolicy.autoStartAllowed(metered, userInitiated)) {
             // Auto-enable (settings / next track) never burns metered
-            // data on video; say so plainly instead of failing silently.
+            // data on video. An explicit tap gets the plain reason;
+            // auto attempts stay silent (a banner on every track
+            // change is spam) and intent survives for Wi-Fi.
             _state.value = _state.value.copy(
-                isVideoEnabled = false, error = "video_metered_disabled",
+                isVideoEnabled = false,
+                error = if (userInitiated) "video_metered_disabled" else null,
             )
             return
         }
@@ -1915,11 +1973,17 @@ class PlayerController(
                 // Honest fallback: audio keeps playing untouched, the
                 // toggle flips back, and the banner says video is not
                 // available for this song/episode.
+                // Intent survives: the next track may have video.
+                // Only an explicit tap gets the banner; auto-apply
+                // on track change must not error-spam every song
+                // that has no video (official-audio uploads).
                 _state.value = _state.value.copy(
                     isVideoEnabled = false,
                     isVideoAvailable = stream?.isVideoAvailable ?: false,
-                    error = "video_unavailable",
+                    error = if (userInitiated) "video_unavailable" else null,
                 )
+                Log.w("EuristicPlayback", "video unavailable song=${song.id} " +
+                    "userInitiated=$userInitiated")
                 return@launch
             }
             withPlayer { player ->
@@ -1930,7 +1994,16 @@ class PlayerController(
                         SongMediaItem.fromSong(song, mergeVideoHeightCap = heightCap)
                     else -> SongMediaItem.fromSong(song, streamUrl = stream.url)
                 }
-                if (swapCurrentItem(player, song, item) >= 0L) {
+                val swapPosition = swapCurrentItem(player, song, item)
+                if (swapPosition >= 0L) {
+                    Log.i("EuristicPlayback", "video on song=${song.id} " +
+                        "mode=${when {
+                            stream.hasAdaptiveLadder -> "dash-abr"
+                            stream.videoUrl.isNotBlank() -> "merging"
+                            else -> "muxed"
+                        }} quality=$quality cap=${heightCap}p " +
+                        "ladder=${stream.videoRenditions.map { it.height }} " +
+                        "at=$swapPosition")
                     val initial = stream.videoRenditions
                         .lastOrNull { it.height <= heightCap }
                         ?: stream.videoRenditions.firstOrNull()

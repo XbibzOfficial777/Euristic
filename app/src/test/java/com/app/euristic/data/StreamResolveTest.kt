@@ -238,4 +238,80 @@ class StreamResolveTest {
         assertEquals(0, StreamQuality.pickIndex(listOf(0, 0), 128_000))
         assertEquals(1, StreamQuality.pickIndex(listOf(64_000, 160_000), 0))
     }
+
+    @Test
+    fun `duration uses approxDurationMs with sanity fallback`() {
+        // Sub-second real duration beats whole lengthSeconds.
+        assertEquals(
+            213_456L,
+            InnerTube.streamDurationMs(214, listOf(213_456L, 213_400L)),
+        )
+        // No approx: whole seconds. No length: approx. Neither: 0.
+        assertEquals(214_000L, InnerTube.streamDurationMs(214, listOf(0L)))
+        assertEquals(213_456L, InnerTube.streamDurationMs(0, listOf(213_456L)))
+        assertEquals(0L, InnerTube.streamDurationMs(0, emptyList()))
+        // Wild approx (live/broken metadata) falls back.
+        assertEquals(214_000L, InnerTube.streamDurationMs(214, listOf(9_999_999L)))
+        // pickStream carries it into the stream (manifest duration).
+        val json = playerJson(
+            """
+            {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 136000,
+             "url": "https://example.invalid/audio251", "contentLength": "3600000",
+             "audioSampleRate": "48000", "approxDurationMs": "213456"}
+            """.trimIndent(),
+        )
+        assertEquals(
+            213_456L,
+            innerTube.pickStream(json, 0, 0, false, vr)!!.durationMs,
+        )
+    }
+
+    @Test
+    fun `ladder is one codec family with coverage winning over h264 stub`() {
+        fun rendition(itag: Int, height: Int, codecs: String) =
+            InnerTube.AdaptiveRendition(
+                itag = itag, url = "https://example.invalid/v$itag",
+                mimeType = if (codecs.startsWith("vp")) "video/webm" else "video/mp4",
+                codecs = codecs, width = height * 16 / 9, height = height,
+                bitrate = height * 1000, fps = 30,
+                initStart = 0, initEnd = 100, indexStart = 101, indexEnd = 500,
+                contentLength = 1_000_000,
+            )
+        // Mixed VP9+AV1 with no H.264: one family only, never both.
+        val mixed = InnerTube.selectLadder(
+            listOf(
+                rendition(247, 720, "vp09.00.31.08"),
+                rendition(244, 480, "vp09.00.30.08"),
+                rendition(399, 1080, "av01.0.08M.08"),
+                rendition(397, 480, "av01.0.04M.08"),
+            ),
+        )
+        assertTrue(mixed.all { it.codecs.startsWith("vp09") })
+        assertEquals(listOf(480, 720), mixed.map { it.height })
+        // H.264 reaching 720 beats VP9 reaching 720 (tie -> H.264).
+        val tie = InnerTube.selectLadder(
+            listOf(
+                rendition(136, 720, "avc1.64001f"),
+                rendition(134, 360, "avc1.4d401e"),
+                rendition(247, 720, "vp09.00.31.08"),
+                rendition(243, 360, "vp09.00.20.08"),
+            ),
+        )
+        assertTrue(tie.all { it.codecs.startsWith("avc1") })
+        // H.264 stub at 144p must not beat a VP9 ladder to 720p.
+        val stub = InnerTube.selectLadder(
+            listOf(
+                rendition(160, 144, "avc1.4d400c"),
+                rendition(247, 720, "vp09.00.31.08"),
+                rendition(244, 480, "vp09.00.30.08"),
+            ),
+        )
+        assertTrue(stub.all { it.codecs.startsWith("vp09") })
+        // Unranged renditions never enter the ladder.
+        assertTrue(
+            InnerTube.selectLadder(
+                listOf(rendition(136, 720, "avc1.64001f").copy(indexEnd = -1)),
+            ).isEmpty(),
+        )
+    }
 }

@@ -677,7 +677,7 @@ class InnerTube(
         /** True when a real ABR ladder can be built for this stream. */
         val hasAdaptiveLadder: Boolean
             get() = isVideo && videoRenditions.isNotEmpty() &&
-                manifestAudioRendition != null
+                manifestAudioRendition != null && durationMs > 0L
         val qualityCode: String get() = StreamQuality.code(mimeType, bitrate)
         // Label from the audio codec, not the container mime: a muxed
         // fallback is video/mp4 but its audio is AAC, and its bitrate
@@ -761,7 +761,7 @@ class InnerTube(
                         )
                         throw InnerTubeException(code)
                     }
-                    val stream = pickStream(
+                    var stream = pickStream(
                         json, targetBitrateBps, capBitrateBps, wantVideo, client,
                         maxVideoHeight,
                     )
@@ -800,6 +800,54 @@ class InnerTube(
                             audioOnlyFallback = stream
                         }
                         throw InnerTubeException("video_no_direct_format")
+                    }
+                    // Probe what DASH will actually play, not just
+                    // the merging parts: the manifest audio rendition
+                    // (AAC, different URL than the chosen Opus) and a
+                    // ladder rendition. Either 403ing used to surface
+                    // only as a DASH failure + fallback swap after
+                    // the user already switched to video; degrading
+                    // here keeps the controller's choice honest and
+                    // the cached stream consistent with the manifest
+                    // the service will generate.
+                    if (wantVideo && stream.hasAdaptiveLadder) {
+                        val manifestAudio = stream.manifestAudioRendition
+                        if (manifestAudio != null &&
+                            manifestAudio.itag != stream.itag &&
+                            !probe(
+                                stream.copy(
+                                    url = manifestAudio.url,
+                                    contentLength = manifestAudio.contentLength,
+                                ),
+                            )
+                        ) {
+                            Log.w(TAG, "dash audio probe failed " +
+                                "client=${client.name} itag=${manifestAudio.itag}")
+                            stream = if (stream.audioRendition?.hasRanges == true) {
+                                stream.copy(dashAudioRendition = null)
+                            } else {
+                                stream.copy(videoRenditions = emptyList())
+                            }
+                        }
+                    }
+                    if (wantVideo && stream.hasAdaptiveLadder) {
+                        val ladderProbe = stream.videoRenditions
+                            .lastOrNull { it.height <= DEFAULT_MAX_VIDEO_HEIGHT }
+                            ?: stream.videoRenditions.firstOrNull()
+                        if (ladderProbe != null &&
+                            ladderProbe.url != stream.videoUrl &&
+                            !probe(
+                                stream.copy(
+                                    url = ladderProbe.url,
+                                    contentLength = ladderProbe.contentLength,
+                                ),
+                            )
+                        ) {
+                            Log.w(TAG, "dash ladder probe failed " +
+                                "client=${client.name} itag=${ladderProbe.itag} " +
+                                "height=${ladderProbe.height}")
+                            stream = stream.copy(videoRenditions = emptyList())
+                        }
                     }
                     if (!probe(stream) || !videoProbeOk) {
                         recordAttempt(
@@ -1001,6 +1049,17 @@ class InnerTube(
         val expiresInSec = streaming.optLong("expiresInSeconds", 0L)
         val dash = streaming.optString("dashManifestUrl")
 
+        // Precise duration: lengthSeconds is whole seconds, so a
+        // DASH manifest built from it ends up to ~1s early (last
+        // segment clipped, seek-to-end and A/V end-sync off, worst
+        // on podcast episodes). approxDurationMs on the formats is
+        // the real media duration; the companion helper sanity-
+        // checks it against lengthSeconds.
+        fun approxMs(format: JSONObject?): Long =
+            format?.optString("approxDurationMs")?.toLongOrNull() ?: 0L
+        fun durationMsOf(vararg formats: JSONObject?): Long =
+            streamDurationMs(durationSec, formats.map { approxMs(it) })
+
         fun formatsOf(key: String): List<JSONObject> {
             val arr = streaming.optJSONArray(key) ?: return emptyList()
             return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
@@ -1029,8 +1088,14 @@ class InnerTube(
                 compareBy<JSONObject> { effectiveBitrate(it) }
                     .thenBy { if (StreamQuality.codecOf(it.optString("mimeType")) == "opus") 0 else 1 },
             )
+        // Height, then codec family: at the same height H.264 wins
+        // over VP9/AV1 (hardware decode everywhere; an AV1 part on a
+        // phone without AV1 hardware is a black/heavy picture).
         val videoOnly = adaptive.filter { it.optString("mimeType").startsWith("video/") }
-            .sortedBy { it.optInt("height") }
+            .sortedWith(
+                compareBy<JSONObject> { it.optInt("height") }
+                    .thenBy { codecFamilyRank(it.optString("mimeType")) },
+            )
         val muxed = progressive.filter { it.optString("mimeType").startsWith("video/") }
             .sortedBy { it.optInt("height") }
         fun renditionOf(format: JSONObject): AdaptiveRendition {
@@ -1071,17 +1136,8 @@ class InnerTube(
          * track selector enforces them live, so changing quality or
          * network never needs a re-resolve.
          */
-        fun videoLadder(): List<AdaptiveRendition> {
-            val ranged = videoOnly.map(::renditionOf).filter {
-                it.hasRanges && it.height in 1..VideoQualityPolicy.LADDER_MAX_HEIGHT &&
-                    it.url.isNotBlank() && it.bitrate > 0
-            }
-            val h264 = ranged.filter { it.codecs.startsWith("avc1") }
-            val pool = if (h264.isNotEmpty()) h264 else ranged
-            return pool.groupBy { it.height }
-                .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
-                .sortedBy { it.height }
-        }
+        fun videoLadder(): List<AdaptiveRendition> =
+            selectLadder(videoOnly.map(::renditionOf))
 
         /**
          * Best ranged AAC audio format for the DASH manifest (see
@@ -1132,7 +1188,7 @@ class InnerTube(
                 url = chosenAudio.optString("url"),
                 mimeType = mime,
                 bitrate = effectiveBitrate(chosenAudio),
-                durationMs = durationSec * 1000,
+                durationMs = durationMsOf(chosenAudio, adaptiveVideo),
                 codec = StreamQuality.codecOf(mime),
                 sampleRateHz = chosenAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
                 expiresAtMs = expiresAt(chosenAudio.optString("url")),
@@ -1173,7 +1229,7 @@ class InnerTube(
                 url = chosen.optString("url"),
                 mimeType = mime,
                 bitrate = chosen.optInt("bitrate"),
-                durationMs = durationSec * 1000,
+                durationMs = durationMsOf(chosen),
                 codec = StreamQuality.codecOf(mime),
                 sampleRateHz = chosen.optString("audioSampleRate").toIntOrNull() ?: 0,
                 expiresAtMs = expiresAt(chosen.optString("url")),
@@ -1201,7 +1257,7 @@ class InnerTube(
                 // Total muxed bitrate includes video; the audio rate is
                 // unknown, so the badge must not claim it.
                 bitrate = 0,
-                durationMs = durationSec * 1000,
+                durationMs = durationMsOf(muxedAudio),
                 codec = "aac",
                 sampleRateHz = muxedAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
                 expiresAtMs = expiresAt(muxedAudio.optString("url")),
@@ -1227,7 +1283,7 @@ class InnerTube(
             url = chosenAudio.optString("url"),
             mimeType = mime,
             bitrate = effectiveBitrate(chosenAudio),
-            durationMs = durationSec * 1000,
+            durationMs = durationMsOf(chosenAudio),
             codec = StreamQuality.codecOf(mime),
             sampleRateHz = chosenAudio.optString("audioSampleRate").toIntOrNull() ?: 0,
             expiresAtMs = expiresAt(chosenAudio.optString("url")),
@@ -1500,6 +1556,71 @@ class InnerTube(
 
         fun isLoggedInCookie(cookie: String?): Boolean =
             !cookie.isNullOrBlank() && (cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID="))
+
+        /**
+         * Media duration for the DASH manifest / player timeline.
+         * [approxMs] values are the formats' approxDurationMs (the
+         * real duration, sub-second); [lengthSec] is whole seconds.
+         * The approx value wins when it is plausible against
+         * lengthSeconds (within 10% + 2s): a wild approx (live
+         * edges, broken metadata) falls back to lengthSeconds, and
+         * with neither the duration is honestly 0, which disables
+         * the DASH ladder instead of building a broken manifest.
+         */
+        internal fun streamDurationMs(lengthSec: Long, approxMs: List<Long>): Long {
+            val approx = approxMs.filter { it > 0L }.maxOrNull() ?: 0L
+            val whole = lengthSec * 1000L
+            return when {
+                approx <= 0L -> whole
+                whole <= 0L -> approx
+                kotlin.math.abs(approx - whole) <= whole / 10 + 2_000L -> approx
+                else -> whole
+            }
+        }
+
+        /** Lower is more preferred: H.264 hardware-decodes everywhere. */
+        internal fun codecFamilyRank(mimeOrCodecs: String): Int = when {
+            "avc1" in mimeOrCodecs -> 0
+            "vp09" in mimeOrCodecs || "vp9" in mimeOrCodecs -> 1
+            "av01" in mimeOrCodecs -> 2
+            "hev1" in mimeOrCodecs || "hvc1" in mimeOrCodecs -> 3
+            else -> 4
+        }
+
+        internal fun codecFamily(codecs: String): String =
+            codecs.substringBefore('.').lowercase()
+
+        /**
+         * ABR ladder from ranged adaptive video: ONE codec family,
+         * one rendition per height (highest bitrate wins), ascending.
+         * Mixing families in one AdaptationSet (the old pool when no
+         * H.264 existed: VP9 + AV1 + HEVC together) makes ABR switch
+         * container/codec mid-stream — decoder reinit, black frames,
+         * A/V desync. Family choice scores coverage first (tallest
+         * height up to the 720p ABR ceiling, then rendition count),
+         * with H.264 preferred on ties; an H.264 ladder that only
+         * reaches 144p must not beat a VP9 ladder reaching 720p.
+         */
+        internal fun selectLadder(
+            renditions: List<AdaptiveRendition>,
+        ): List<AdaptiveRendition> {
+            val ranged = renditions.filter {
+                it.hasRanges && it.height in 1..VideoQualityPolicy.LADDER_MAX_HEIGHT &&
+                    it.url.isNotBlank() && it.bitrate > 0
+            }
+            if (ranged.isEmpty()) return emptyList()
+            val families = ranged.groupBy { codecFamily(it.codecs) }
+            val best = families.values.maxWithOrNull(
+                compareBy<List<AdaptiveRendition>> {
+                    it.maxOf { r -> r.height }
+                        .coerceAtMost(VideoQualityPolicy.AUTO_MAX_HEIGHT_WIFI)
+                }.thenBy { it.map { r -> r.height }.distinct().size }
+                    .thenBy { -codecFamilyRank(it.first().codecs) },
+            ) ?: return emptyList()
+            return best.groupBy { it.height }
+                .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
+                .sortedBy { it.height }
+        }
     }
 }
 

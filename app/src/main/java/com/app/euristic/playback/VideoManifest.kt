@@ -38,9 +38,13 @@ object VideoManifest {
         out.append("<AdaptationSet id=\"1\" contentType=\"video\" mimeType=\"")
             .append(escape(videoMime)).append("\" segmentAlignment=\"true\"")
             .append(" maxWidth=\"").append(ladder.maxOf { it.width }).append("\"")
-            .append(" maxHeight=\"").append(ladder.maxOf { it.height }).append("\">\n")
+            .append(" maxHeight=\"").append(ladder.maxOf { it.height }).append("\"")
+            .append(" startWithSAP=\"1\">\n")
         for (rendition in ladder) {
             out.append("<Representation id=\"").append(rendition.itag).append("\"")
+                .append(" mimeType=\"")
+                .append(escape(rendition.mimeType.ifBlank { videoMime }))
+                .append("\"")
                 .append(" codecs=\"").append(escape(rendition.codecs)).append("\"")
                 .append(" bandwidth=\"").append(rendition.bitrate.coerceAtLeast(1)).append("\"")
                 .append(" width=\"").append(rendition.width).append("\"")
@@ -63,6 +67,7 @@ object VideoManifest {
             .append(escape(audioMime)).append("\" segmentAlignment=\"true\"")
             .append(" lang=\"und\">\n")
         out.append("<Representation id=\"").append(audio.itag).append("\"")
+            .append(" mimeType=\"").append(escape(audioMime)).append("\"")
             .append(" codecs=\"").append(escape(audio.codecs)).append("\"")
             .append(" bandwidth=\"").append(audio.bitrate.coerceAtLeast(1)).append("\"")
         if (audio.sampleRateHz > 0) {
@@ -101,20 +106,32 @@ object VideoManifest {
      * never orphans the cache. Null for non-googlevideo URLs.
      */
     fun googleVideoCacheKey(url: String): String? {
+        val videoId = googleVideoVideoId(url) ?: return null
+        val itag = queryParam(url, "itag") ?: return null
+        return "euristic:yt:$videoId:$itag"
+    }
+
+    /**
+     * The videoId a googlevideo segment URL belongs to (its `id`
+     * query param), or null. The segment resolver uses it to stamp
+     * the persona user-agent of THAT song's resolve, not whichever
+     * song resolved last.
+     */
+    fun googleVideoVideoId(url: String): String? {
         if (!url.contains("googlevideo.com")) return null
+        return queryParam(url, "id")
+    }
+
+    private fun queryParam(url: String, name: String): String? {
         val query = url.substringAfter('?', "")
         if (query.isBlank()) return null
-        var videoId = ""
-        var itag = ""
         for (pair in query.split('&')) {
             val eq = pair.indexOf('=')
             if (eq <= 0) continue
-            when (pair.substring(0, eq)) {
-                "id" -> videoId = pair.substring(eq + 1)
-                "itag" -> itag = pair.substring(eq + 1)
+            if (pair.substring(0, eq) == name) {
+                return pair.substring(eq + 1).takeIf { it.isNotBlank() }
             }
         }
-        if (videoId.isBlank() || itag.isBlank()) return null
-        return "euristic:yt:$videoId:$itag"
+        return null
     }
 }

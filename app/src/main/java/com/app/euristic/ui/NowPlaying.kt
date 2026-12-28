@@ -211,6 +211,7 @@ private data class NpChromeState(
     val queueSource: String = "",
     val isPlaying: Boolean = false,
     val resolving: Boolean = false,
+    val buffering: Boolean = false,
     val error: String? = null,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
@@ -282,6 +283,7 @@ fun NowPlayingScreen(
                 queueSource = player.queueSource,
                 isPlaying = player.isPlaying,
                 resolving = player.resolving,
+                buffering = player.buffering,
                 error = player.error,
                 shuffle = player.shuffle,
                 repeatMode = player.repeatMode,
@@ -796,6 +798,13 @@ fun NowPlayingScreen(
                                         surface
                                     },
                                     modifier = surfaceModifier,
+                                    // Re-attach on recompose: leaving
+                                    // fullscreen moves this same surface
+                                    // back inline, and the controller
+                                    // guard makes repeat attaches no-ops.
+                                    update = { surface ->
+                                        vm.player.attachVideoSurface(surface)
+                                    },
                                 )
                             }
                         }
@@ -826,7 +835,7 @@ fun NowPlayingScreen(
                             )
                         }
                     }
-                    if (state.resolving || videoPending) {
+                    if (state.resolving || videoPending || state.buffering) {
                         CircularProgressIndicator(color = Color.White)
                     }
                 }
@@ -1699,6 +1708,9 @@ fun NowPlayingScreen(
                                 surface
                             },
                             modifier = surfaceModifier,
+                            update = { surface ->
+                                vm.player.attachVideoSurface(surface)
+                            },
                         )
                     }
                 } else {

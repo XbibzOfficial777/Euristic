@@ -154,11 +154,65 @@ class LoginWebViewTest {
         // Probe failure must not count as blank.
         assertFalse(isLoginPageBlank(-1))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(7, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(8, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(8, alreadyReloaded = true))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(15, alreadyReloaded = true))
-        assertEquals(LoginBlankAction.FAIL, loginBlankAction(16, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(4, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(5, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(5, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(12, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.FAIL, loginBlankAction(13, alreadyReloaded = true))
+    }
+
+    @Test
+    fun `stale session does not capture on the form fresh or post-login does`() {
+        val stale = sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=old; sp_t=x")
+        assertTrue(stale.isNotBlank())
+        // Same cookie, login form: keep showing the form.
+        assertFalse(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, stale, stale,
+                "accounts.spotify.com", "/en/login",
+            ),
+        )
+        assertFalse(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, stale, stale,
+                "accounts.spotify.com", "/",
+            ),
+        )
+        // Same cookie, post-login surface: session is alive.
+        assertTrue(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, stale, stale,
+                "accounts.spotify.com", "/en/status",
+            ),
+        )
+        assertTrue(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, stale, stale,
+                "open.spotify.com", "/",
+            ),
+        )
+        // Changed cookie anywhere: fresh login.
+        val fresh = sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=new")
+        assertTrue(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, stale, fresh,
+                "accounts.spotify.com", "/en/login",
+            ),
+        )
+        // No session never captures; fingerprint ignores non-session cookies.
+        assertFalse(
+            shouldCaptureSession(
+                MusicService.SPOTIFY, "", "", "open.spotify.com", "/",
+            ),
+        )
+        assertEquals(
+            stale,
+            sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=old; _ga=zzz"),
+        )
+        assertEquals(
+            "",
+            sessionFingerprintOf(MusicService.SPOTIFY, "sp_key=only"),
+        )
     }
 
     @Test
