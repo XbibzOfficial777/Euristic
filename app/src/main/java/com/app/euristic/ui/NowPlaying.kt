@@ -8,6 +8,7 @@ import android.view.WindowInsetsController
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -22,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +95,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,9 +118,13 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -161,9 +168,11 @@ import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -255,6 +264,64 @@ fun NowPlayingScreen(
     val upNext = state.queue.getOrNull(state.queueIndex + 1)
     val reduceMotion = LocalReduceMotion.current
     val haptics = LocalHapticFeedback.current
+    // Artwork swipe-to-change-track (verdict 2026-12-28): horizontal
+    // drag on the banner follows the finger (soft-capped), the
+    // neighbour artwork/title crossfade+zoom in, release past the
+    // threshold (or a same-direction fling) commits, otherwise a
+    // spring snaps back. swipeOffsetPx is read ONLY inside
+    // graphicsLayer blocks below, so drag frames never recompose the
+    // screen; swipeDir (-1 next / +1 previous) changes a few times
+    // per gesture and only selects which neighbour is previewed.
+    // No backdrop/blur is sampled per frame: translation/alpha/scale
+    // on the two artwork layers + title block, all hard-capped.
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var swipeDir by remember { mutableIntStateOf(0) }
+    var swipeSnapJob by remember { mutableStateOf<Job?>(null) }
+    val swipeScope = rememberCoroutineScope()
+    val swipeDensity = LocalDensity.current
+    val swipeThresholdPx = with(swipeDensity) { 72.dp.toPx() }
+    val repeatAll = state.repeatMode == Player.REPEAT_MODE_ALL
+    val swipeNeighbour = when (swipeDir) {
+        -1 -> npSwipeNeighbourIndex(
+            state.queueIndex, state.queue.size, repeatAll, state.shuffle, next = true,
+        )?.let { state.queue.getOrNull(it) }
+        1 -> npSwipeNeighbourIndex(
+            state.queueIndex, state.queue.size, repeatAll, state.shuffle, next = false,
+        )?.let { state.queue.getOrNull(it) }
+        else -> null
+    }
+    // A committed swipe lands on the previewed song: drop the preview
+    // layer the moment it becomes the current artwork/title (same
+    // image/text, so the handoff is seamless under the existing
+    // crossfade+zoom). Button/auto track changes have dir 0: no-op.
+    LaunchedEffect(song.id) {
+        if (swipeDir != 0) swipeDir = 0
+    }
+    val swipeCanPrevious = npSwipeCanPrevious(
+        state.queueIndex, state.queue.size, repeatAll,
+    )
+    val currentSwipeCanPrevious by rememberUpdatedState(swipeCanPrevious)
+    val currentSwipeReduceMotion by rememberUpdatedState(reduceMotion)
+    fun swipeSnapBack() {
+        swipeSnapJob?.cancel()
+        val from = swipeOffsetPx
+        if (from == 0f) {
+            swipeDir = 0
+            return
+        }
+        if (currentSwipeReduceMotion) {
+            swipeOffsetPx = 0f
+            swipeDir = 0
+            return
+        }
+        swipeSnapJob = swipeScope.launch {
+            Animatable(from).animateTo(
+                0f,
+                spring(dampingRatio = 0.9f, stiffness = 420f),
+            ) { swipeOffsetPx = value }
+            swipeDir = 0
+        }
+    }
     val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
     // State, read only in drawBehind below: the 650ms tint animation
     // used to recompose the whole screen every frame via `by`.
@@ -302,6 +369,26 @@ fun NowPlayingScreen(
                 drawRect(bgTintState.value.copy(alpha = 0.55f))
             },
         )
+        // Neighbour preview under the current artwork: composed only
+        // while a swipe direction is locked, crossfades+zooms in from
+        // the side the track will come from. Same 960px request as the
+        // current cover, so committing reuses the decoded bitmap.
+        swipeNeighbour?.let { neighbour ->
+            val enterFromPx = with(swipeDensity) { 72.dp.toPx() }
+            Artwork(
+                neighbour,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
+                    alpha = progress
+                    val zoom = 1.08f - 0.08f * progress
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = -swipeDir * (1f - progress) * enterFromPx
+                }.testTag("np_swipe_neighbour_artwork"),
+                corner = 0,
+                requestPx = 960,
+            )
+        }
         AnimatedContent(
             targetState = song,
             transitionSpec = {
@@ -309,7 +396,16 @@ fun NowPlayingScreen(
                     fadeOut(tween(if (reduceMotion) 0 else 480))
             },
             label = "npArtworkCrossfade",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                // Follows the finger; slight shrink + fade as the
+                // neighbour takes over. Layer-phase reads only.
+                val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
+                translationX = swipeOffsetPx
+                val shrink = 1f - 0.04f * progress
+                scaleX = shrink
+                scaleY = shrink
+                alpha = 1f - 0.45f * progress
+            },
         ) { current ->
             var entered by remember(current.id) { mutableStateOf(reduceMotion) }
             LaunchedEffect(current.id) { entered = true }
@@ -472,7 +568,181 @@ fun NowPlayingScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                 }
-                else -> Box(Modifier.fillMaxSize()) {
+                else -> Box(
+                    Modifier.fillMaxSize()
+                        .testTag("np_artwork_swipe")
+                        // Swipe banner = next/previous track. Same
+                        // arbitration as the mini-player: observe in
+                        // Initial, consume nothing until one axis
+                        // clearly dominates past slop. A vertical lock
+                        // consumes nothing at all, so vertical
+                        // close/lyrics gestures are never stolen; a
+                        // horizontal lock consumes moves+up, which
+                        // cancels the double-tap seek zones below.
+                        // pointerInput(Unit): a track change mid-swipe
+                        // must not restart the detector and lose the up.
+                        .pointerInput(Unit) {
+                            val softPx = 96.dp.toPx()
+                            val hardPx = 168.dp.toPx()
+                            val thresholdPx = 72.dp.toPx()
+                            val flingPxPerSec = 700.dp.toPx()
+                            val minFlingTravelPx = 24.dp.toPx()
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.firstOrNull {
+                                            it.pressed && !it.previousPressed
+                                        } ?: continue
+                                    swipeSnapJob?.cancel()
+                                    swipeSnapJob = null
+                                    val id = down.id
+                                    val downPos = down.position
+                                    val baseOffset = swipeOffsetPx
+                                    val tracker = VelocityTracker()
+                                    tracker.addPosition(down.uptimeMillis, down.position)
+                                    var axis = MiniDragAxis.NONE
+                                    var total = Offset.Zero
+                                    var armed = false
+                                    var cancelled = false
+                                    var cancelHandled = false
+                                    var released = false
+                                    while (!released) {
+                                        val event = awaitPointerEvent(
+                                            PointerEventPass.Initial,
+                                        )
+                                        val change = event.changes
+                                            .firstOrNull { it.id == id } ?: continue
+                                        if (event.changes.any {
+                                                it.id != id && it.pressed &&
+                                                    !it.previousPressed
+                                            }
+                                        ) {
+                                            cancelled = true
+                                        }
+                                        total = change.position - downPos
+                                        if (change.pressed) {
+                                            tracker.addPosition(
+                                                change.uptimeMillis, change.position,
+                                            )
+                                            if (!cancelled &&
+                                                axis == MiniDragAxis.NONE
+                                            ) {
+                                                axis = miniDragAxis(
+                                                    total,
+                                                    viewConfiguration.touchSlop,
+                                                )
+                                            }
+                                            if (axis == MiniDragAxis.HORIZONTAL) {
+                                                change.consume()
+                                                if (cancelled) {
+                                                    if (!cancelHandled) {
+                                                        cancelHandled = true
+                                                        swipeSnapBack()
+                                                    }
+                                                } else {
+                                                    if (total.x != 0f) {
+                                                        swipeDir =
+                                                            if (total.x < 0f) -1 else 1
+                                                    }
+                                                    swipeOffsetPx =
+                                                        if (currentSwipeReduceMotion) {
+                                                            0f
+                                                        } else {
+                                                            (
+                                                                baseOffset +
+                                                                    npSwipeVisualPx(
+                                                                        total.x,
+                                                                        currentSwipeCanPrevious,
+                                                                        softPx,
+                                                                        hardPx,
+                                                                    )
+                                                                ).coerceIn(-hardPx, hardPx)
+                                                        }
+                                                    val action = miniDragReleaseAction(
+                                                        axis, total, Offset.Zero,
+                                                        thresholdPx, thresholdPx,
+                                                        flingPxPerSec,
+                                                        minFlingTravelPx,
+                                                    )
+                                                    val nowArmed =
+                                                        action == MiniDragAction.NEXT ||
+                                                            (
+                                                                action ==
+                                                                    MiniDragAction.PREVIOUS &&
+                                                                    currentSwipeCanPrevious
+                                                                )
+                                                    if (nowArmed && !armed) {
+                                                        haptics.performHapticFeedback(
+                                                            HapticFeedbackType.SegmentTick,
+                                                        )
+                                                    }
+                                                    armed = nowArmed
+                                                }
+                                            }
+                                            // VERTICAL lock: consume
+                                            // nothing, the gesture belongs
+                                            // to close/lyrics/scroll.
+                                        } else {
+                                            released = true
+                                            if (axis == MiniDragAxis.HORIZONTAL) {
+                                                change.consume()
+                                                val action = if (
+                                                    cancelled ||
+                                                    event.type !=
+                                                    PointerEventType.Release
+                                                ) {
+                                                    MiniDragAction.NONE
+                                                } else {
+                                                    tracker.addPosition(
+                                                        change.uptimeMillis,
+                                                        change.position,
+                                                    )
+                                                    val velocity =
+                                                        tracker.calculateVelocity()
+                                                    miniDragReleaseAction(
+                                                        axis, total,
+                                                        Offset(velocity.x, velocity.y),
+                                                        thresholdPx, thresholdPx,
+                                                        flingPxPerSec,
+                                                        minFlingTravelPx,
+                                                    )
+                                                }
+                                                when (action) {
+                                                    MiniDragAction.NEXT -> {
+                                                        haptics.performHapticFeedback(
+                                                            HapticFeedbackType.SegmentTick,
+                                                        )
+                                                        vm.player.next()
+                                                    }
+                                                    MiniDragAction.PREVIOUS ->
+                                                        if (currentSwipeCanPrevious) {
+                                                            haptics
+                                                                .performHapticFeedback(
+                                                                    HapticFeedbackType
+                                                                        .SegmentTick,
+                                                                )
+                                                            vm.player
+                                                                .skipToPreviousTrack()
+                                                        }
+                                                    else -> Unit
+                                                }
+                                                // Spring home either way: on
+                                                // commit the new artwork/
+                                                // title crossfade in while
+                                                // the offset settles to 0.
+                                                swipeSnapBack()
+                                            } else if (cancelled) {
+                                                change.consume()
+                                                swipeSnapBack()
+                                            } else if (baseOffset != 0f) {
+                                                swipeSnapBack()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                ) {
                     Row(Modifier.fillMaxSize()) {
                         Box(
                             Modifier.weight(1f).fillMaxSize()
@@ -563,7 +833,18 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(12.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            // Title/artist crossfade with the artwork swipe: current
+            // block (defines the height, incl. lyric-under-title)
+            // fades/slides out, neighbour block fades/slides in over
+            // it. Layer-phase reads only, no recomposition per frame.
+            Box(Modifier.weight(1f)) {
+            Column(
+                Modifier.graphicsLayer {
+                    val progress = npSwipeProgress(swipeOffsetPx, swipeThresholdPx)
+                    alpha = 1f - progress
+                    translationX = swipeOffsetPx * 0.45f
+                },
+            ) {
                 Text(song.title, style = MaterialTheme.typography.headlineMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -574,7 +855,7 @@ fun NowPlayingScreen(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.liquidStretch()
                             .clip(RoundedRectangle(8.dp))
-                            .glassTap { onOpenArtist(song) }
+                            .glassTap(enabled = swipeDir == 0) { onOpenArtist(song) }
                             .padding(vertical = 2.dp)
                             .testTag("np_artist"),
                     )
@@ -588,6 +869,34 @@ fun NowPlayingScreen(
                     }
                 }
                 if (!showLyrics) NpLyricUnderTitle(vm) { showLyrics = true }
+            }
+            swipeNeighbour?.let { neighbour ->
+                val enterFromPx = with(swipeDensity) { 40.dp.toPx() }
+                Column(
+                    Modifier.graphicsLayer {
+                        val progress = npSwipeProgress(
+                            swipeOffsetPx, swipeThresholdPx,
+                        )
+                        alpha = progress
+                        translationX = -swipeDir * (1f - progress) * enterFromPx +
+                            swipeOffsetPx * 0.2f
+                    }.testTag("np_swipe_neighbour_title"),
+                ) {
+                    Text(neighbour.title, style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (neighbour.album.isBlank()) {
+                            neighbour.artist
+                        } else {
+                            "${neighbour.artist} • ${neighbour.album}"
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+            }
             }
             LikeHeartButton(
                 liked = favorites.any { it.id == song.id },
@@ -1297,7 +1606,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // Small label only: "Better Lyrics · per kata".
                     // Translation source lives in the Aa menu, not here
                     // (verdict 2026-12-28: label too long + English).
-                    resultForLabel.attribution.substringBefore(" ·") + " · " + syncLabel +
+                    resultForLabel.attribution.substringBefore(" ·")
+                        .substringBefore(" - ").substringBefore(" (") +
+                        " · " + syncLabel +
                         if (translationLabel.isBlank()) "" else " · " + translationLabel,
                     color = Color.White.copy(alpha = 0.55f),
                     style = MaterialTheme.typography.bodySmall,
@@ -1455,38 +1766,89 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     derivedStateOf { result.activeIndexAt(positionState.value) }
                 }
                 val listState = rememberLazyListState()
-                var manualUntilMs by remember { mutableLongStateOf(0L) }
+                // Manual takeover is a FINGER drag only. The old code
+                // keyed off isScrollInProgress, so every programmatic
+                // follow-scroll also armed a 4s manual lock: the next
+                // lines then never followed, the active line left the
+                // screen and every visible line sat blurred/dim with
+                // no white active line (screenshot 3:39).
+                val draggedState = listState.interactionSource
+                    .collectIsDraggedAsState()
+                var manualScroll by remember(song?.id) { mutableStateOf(false) }
+                val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
-                    snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-                        if (scrolling) manualUntilMs = System.currentTimeMillis() + 4_000
+                    snapshotFlow { draggedState.value }.collect { dragged ->
+                        if (dragged) manualScroll = true
                     }
                 }
-                // Idle return: after manual scroll, if the user does
-                // nothing for 4s, glide back to the synced line even
-                // when the active line has not changed meanwhile.
-                LaunchedEffect(manualUntilMs, settings.lyricsFollow) {
-                    val wait = manualUntilMs - System.currentTimeMillis()
-                    if (wait > 0) kotlinx.coroutines.delay(wait)
-                    if (settings.lyricsFollow && activeIndex >= 0 &&
-                        !listState.isScrollInProgress &&
-                        System.currentTimeMillis() >= manualUntilMs &&
-                        manualUntilMs > 0
-                    ) {
-                        val viewport = listState.layoutInfo.viewportSize.height
-                        val offset = if (viewport > 0) -(viewport * 0.36f).toInt() else 0
-                        if (reduceMotion) listState.scrollToItem(activeIndex, offset)
-                        else listState.animateScrollToItem(activeIndex, offset)
+                suspend fun scrollToActiveLine(animated: Boolean) {
+                    val target = activeIndex
+                    if (target < 0) return
+                    // First frame after opening, the viewport may not
+                    // be measured yet; wait a frame so the 36% anchor
+                    // offset is real instead of pinning to the top.
+                    if (listState.layoutInfo.viewportSize.height <= 0) {
+                        withFrameMillis { }
+                    }
+                    val viewport = listState.layoutInfo.viewportSize.height
+                    val offset = if (viewport > 0) {
+                        -(viewport * 0.36f).toInt()
+                    } else {
+                        0
+                    }
+                    if (animated && !reduceMotion) {
+                        listState.animateScrollToItem(target, offset)
+                    } else {
+                        listState.scrollToItem(target, offset)
                     }
                 }
+                // Idle return (verdict 2026-12-28): after a manual
+                // scroll, 2s with NO movement (no drag, no fling)
+                // glides back to the synced line. Any movement
+                // restarts the 2s; the return never fights a gesture
+                // because it only starts once fully settled + idle.
+                LaunchedEffect(manualScroll, settings.lyricsFollow) {
+                    if (!manualScroll || !settings.lyricsFollow) {
+                        return@LaunchedEffect
+                    }
+                    while (true) {
+                        snapshotFlow {
+                            draggedState.value || listState.isScrollInProgress
+                        }.first { !it }
+                        delay(2_000)
+                        if (!draggedState.value &&
+                            !listState.isScrollInProgress
+                        ) {
+                            break
+                        }
+                    }
+                    // Clear manual first, scroll on a separate scope:
+                    // flipping the effect key would otherwise cancel
+                    // this coroutine mid-animation. A fresh drag
+                    // during the return re-arms manual + idle return.
+                    manualScroll = false
+                    lyricsScope.launch { scrollToActiveLine(animated = true) }
+                }
+                // Opening lyrics (or a new song/result) jumps straight
+                // to the current line instead of animating through
+                // the whole song from the top; later line changes
+                // glide. Never while the user holds the list.
+                var didInitialScroll by remember(result) { mutableStateOf(false) }
                 LaunchedEffect(activeIndex, settings.lyricsFollow) {
-                    if (settings.lyricsFollow && activeIndex >= 0 &&
-                        !listState.isScrollInProgress &&
-                        System.currentTimeMillis() > manualUntilMs
+                    if (!settings.lyricsFollow || activeIndex < 0 ||
+                        manualScroll || draggedState.value
                     ) {
-                        val viewport = listState.layoutInfo.viewportSize.height
-                        val offset = if (viewport > 0) -(viewport * 0.36f).toInt() else 0
-                        if (reduceMotion) listState.scrollToItem(activeIndex, offset)
-                        else listState.animateScrollToItem(activeIndex, offset)
+                        return@LaunchedEffect
+                    }
+                    if (!didInitialScroll) {
+                        didInitialScroll = true
+                        scrollToActiveLine(animated = false)
+                    } else {
+                        // Retarget even mid-animation: a programmatic
+                        // scroll in progress is ours to redirect, and
+                        // skipping here could strand the active line
+                        // off-anchor on the last line change.
+                        scrollToActiveLine(animated = true)
                     }
                 }
                 val pauseDots by remember(result, settings.lyricsPauseDots) {
@@ -1512,14 +1874,22 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                           } else {
                             LyricsMotion.alphaFor(distance, settings.lyricsDimOthers)
                         }
+                        // The active line reaches full white/sharp
+                        // fast (stiff spring); neighbours ease. A slow
+                        // fade-in left the active line grey/blurred-
+                        // looking right after a line change.
                         val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetAlpha,
-                            animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
+                            animationSpec = androidx.compose.animation.core.spring(
+                                0.9f, if (isActive) 700f else 160f,
+                            ),
                             label = "lyricAlpha",
                         )
                         val lineScale by androidx.compose.animation.core.animateFloatAsState(
                             targetValue = if (reduceMotion) 1f else LyricsMotion.scaleFor(distance),
-                            animationSpec = androidx.compose.animation.core.spring(0.85f, 160f),
+                            animationSpec = androidx.compose.animation.core.spring(
+                                0.9f, if (isActive) 700f else 160f,
+                            ),
                             label = "lyricScale",
                         )
                         val duetSide = settings.lyricsDuet && index % 2 == 1
@@ -1677,7 +2047,7 @@ private fun KaraokeLine(
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = if (word.isBackground) 0.22f else 0.38f),
+                    color = Color.White.copy(alpha = if (word.isBackground) 0.30f else 0.55f),
                 )
                 Text(
                     word.text,

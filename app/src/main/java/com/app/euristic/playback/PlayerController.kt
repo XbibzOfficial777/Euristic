@@ -1379,6 +1379,19 @@ class PlayerController(
         }
     }
     fun previous() = withPlayer { it.seekToPreviousMediaItem() }
+
+    /**
+     * Swipe-to-previous: always the previous track, never the
+     * seekToPreviousMediaItem restart-current behaviour past ~3s (the
+     * previewed artwork/title must be what actually starts). Respects
+     * shuffle order + repeat via previousMediaItemIndex and preserves
+     * playWhenReady (seekTo does not force play, unlike
+     * seekToQueueIndex).
+     */
+    fun skipToPreviousTrack() = withPlayer { player ->
+        val index = player.previousMediaItemIndex
+        if (index >= 0) player.seekTo(index, 0L) else player.seekTo(0L)
+    }
     fun seekTo(positionMs: Long) = withPlayer { it.seekTo(positionMs.coerceAtLeast(0)) }
 
     fun seekToQueueIndex(index: Int) {

@@ -560,6 +560,10 @@ fun ContextMenuOverlay(
     // Only the Favorit kamu long-press preview uses the fully
     // blurred/dimmed background (user correction 2026-12-28).
     strongScrim: Boolean = false,
+    // Now Playing titik-tiga menu: panel anchors under the top-right
+    // header button instead of right-centred, so its scale+fade can
+    // grow out of (and shrink back into) that button's point.
+    anchorTopRight: Boolean = false,
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val state = LocalContextDrag.current
@@ -606,6 +610,30 @@ fun ContextMenuOverlay(
                             topMarginPx = statusTop + 12.dp.roundToPx(),
                             bottomMarginPx = navBottom + 12.dp.roundToPx(),
                             gapPx = 14.dp.roundToPx(),
+                        )
+                    }
+                }
+                .onSizeChanged { panelSize = it }
+        } else if (anchorTopRight) {
+            // Below the NP header row (status bar + header), right
+            // edge near the actions capsule; clamped so a tall panel
+            // on a short screen shifts up instead of overflowing.
+            Modifier.align(Alignment.TopEnd)
+                .offset {
+                    with(density) {
+                        val wantedTop = statusTop + 64.dp.roundToPx()
+                        val maxTop = if (panelSize.height == 0 ||
+                            windowSize.height == 0
+                        ) {
+                            wantedTop
+                        } else {
+                            windowSize.height - panelSize.height -
+                                navBottom - 12.dp.roundToPx()
+                        }
+                        IntOffset(
+                            x = -12.dp.roundToPx(),
+                            y = wantedTop.coerceAtMost(maxTop)
+                                .coerceAtLeast(statusTop + 8.dp.roundToPx()),
                         )
                     }
                 }

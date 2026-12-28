@@ -153,3 +153,68 @@ const val MESSAGE_DEDUPE_MS = 4_000L
 
 fun messageAccepted(lastShownMs: Long, nowMs: Long, windowMs: Long = MESSAGE_DEDUPE_MS): Boolean =
     lastShownMs <= 0L || nowMs - lastShownMs >= windowMs
+
+/**
+ * Now Playing artwork swipe (verdict 2026-12-28): slide the banner
+ * horizontally to change track. Axis arbitration + release decision
+ * reuse the mini-player helpers (miniDragAxis / miniDragReleaseAction:
+ * one clearly dominant axis past slop, so a vertical close/lyrics
+ * gesture is never stolen); these helpers own the visual mapping and
+ * which neighbour may be previewed, kept pure for unit tests.
+ */
+
+/** Crossfade/zoom progress 0..1 for a visual swipe offset. */
+fun npSwipeProgress(visualPx: Float, thresholdPx: Float): Float =
+    if (thresholdPx <= 0f) 0f else (abs(visualPx) / thresholdPx).coerceIn(0f, 1f)
+
+/**
+ * Visual offset for finger travel [totalXPx]: 1:1, then resisting,
+ * hard-capped (artwork can never be dragged off-screen). Dragging
+ * right with no previous track is a stronger rubber-band only.
+ */
+fun npSwipeVisualPx(
+    totalXPx: Float,
+    canPrevious: Boolean,
+    softLimitPx: Float,
+    hardLimitPx: Float,
+): Float {
+    val clamped = miniDragSoftClamp(totalXPx, softLimitPx, hardLimitPx)
+    return if (totalXPx > 0f && !canPrevious) clamped * 0.35f else clamped
+}
+
+/**
+ * Queue index whose artwork/title may be previewed mid-swipe, or null
+ * when the real neighbour is unknowable (shuffle order is not the
+ * queue order) or there is none (queue end without repeat-all; a
+ * next-swipe there still triggers autoplay, just with no preview).
+ */
+fun npSwipeNeighbourIndex(
+    queueIndex: Int,
+    queueSize: Int,
+    repeatAll: Boolean,
+    shuffle: Boolean,
+    next: Boolean,
+): Int? {
+    if (shuffle || queueSize <= 1 || queueIndex !in 0 until queueSize) return null
+    return if (next) {
+        when {
+            queueIndex + 1 < queueSize -> queueIndex + 1
+            repeatAll -> 0
+            else -> null
+        }
+    } else {
+        when {
+            queueIndex > 0 -> queueIndex - 1
+            repeatAll -> queueSize - 1
+            else -> null
+        }
+    }
+}
+
+/** Whether a rightward swipe may commit to the previous track. */
+fun npSwipeCanPrevious(
+    queueIndex: Int,
+    queueSize: Int,
+    repeatAll: Boolean,
+): Boolean =
+    queueIndex > 0 || (repeatAll && queueSize > 1)

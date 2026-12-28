@@ -278,6 +278,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    // True only when the song menu was opened from the Now Playing
+    // titik-tiga button: the panel then grows out of that button
+    // (top-right) instead of right-centred. Reset whenever the menu
+    // closes, however it closes, so list menus never inherit it.
+    var menuFromNowPlaying by remember { mutableStateOf(false) }
+    LaunchedEffect(menuSong) {
+        if (menuSong == null) menuFromNowPlaying = false
+    }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var shareSong by remember { mutableStateOf<Song?>(null) }
     var infoSong by remember { mutableStateOf<Song?>(null) }
@@ -999,7 +1007,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             showNowPlaying = false
                             navigate(Route.Ambient)
                         },
-                        onSongMenu = { menuSong = it },
+                        onSongMenu = { menuFromNowPlaying = true; menuSong = it },
                         onOpenArtist = { song ->
                             showNowPlaying = false
                             openArtist(song)
@@ -1013,10 +1021,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
 
         // Dynamic Island pill (leaf: lyric position tick stays local).
-        // Island only over the main tabs: over settings/detail screens it
-        // covered the screen title (verdict 2026-12-28, Lyrics settings).
+        // Main tabs only, and NEVER while Now Playing / the lyrics
+        // card is open: it sat on top of the "Lagu sekarang" header
+        // and the output/share/menu capsule (verdict 2026-12-28
+        // 10:04). Over settings/detail screens it covered the screen
+        // title too, so route must be Main as well.
         if ((fixtureIsland || settings.dynamicIsland) &&
-            lyricsCardOpen &&
+            !showNowPlaying && !lyricsCardOpen &&
+            route == Route.Main &&
             (current != null || fixtureIsland)
         ) {
             IslandLeaf(
@@ -1084,6 +1096,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         SongContextMenu(
             vm = vm, song = song, backdrop = backdrop,
             reduceMotion = settings.reduceMotion,
+            fromNowPlaying = menuFromNowPlaying,
             onDismiss = { menuSong = null },
             onOpenEqualizer = {
                 menuSong = null
@@ -1359,6 +1372,9 @@ fun SongContextMenu(
     onInfo: () -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
+    // Opened from the Now Playing titik-tiga button: anchor top-right
+    // and grow from that button's point (see ContextMenuOverlay).
+    fromNowPlaying: Boolean = false,
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
@@ -1374,8 +1390,9 @@ fun SongContextMenu(
     var appeared by remember { mutableStateOf(reduceMotion) }
     var closing by remember { mutableStateOf(false) }
     val menuScope = rememberCoroutineScope()
-    // Exit mirrors enter (140-160 ms); actions that open another surface
-    // still dismiss instantly so the next transition starts immediately.
+    // Exit mirrors enter: spring scale+fade back into the origin
+    // point; actions that open another surface still dismiss
+    // instantly so the next transition starts immediately.
     fun requestClose() {
         if (reduceMotion || closing) {
             onDismiss()
@@ -1383,26 +1400,34 @@ fun SongContextMenu(
         }
         closing = true
         menuScope.launch {
-            delay(150)
+            // Cover the spring's visible settle before unmounting.
+            delay(230)
             onDismiss()
         }
     }
     LaunchedEffect(Unit) { appeared = true }
-    // 160ms fade+scale (reference menu timing 100-200ms). Both values are
-    // State read ONLY inside graphicsLayer below: the old .alpha(panelAlpha)
-    // modifier read alpha in composition, recomposing the whole menu panel
-    // every animation frame on top of the backdrop blur.
+    // Spring scale+fade from the origin point (NP titik-tiga button,
+    // right edge for list menus, touch side for drag menus), capped
+    // settle ~300ms. Both values are State read ONLY inside
+    // graphicsLayer below, so animation frames never recompose the
+    // panel; the glass is cheapPanelGlass (no per-frame backdrop
+    // re-sample beyond its reduced blur/lens).
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appeared && !closing) 1f else 0.94f,
-        animationSpec = androidx.compose.animation.core.tween(
-            if (reduceMotion) 0 else 160,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing,
-        ),
+        targetValue = if (appeared && !closing) 1f else 0.82f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.82f, stiffness = 380f,
+            )
+        },
         label = "contextMenuScale",
     )
     val panelAlpha = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appeared && !closing) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 140),
+        animationSpec = androidx.compose.animation.core.tween(
+            if (reduceMotion) 0 else 150,
+        ),
         label = "contextMenuAlpha",
     )
 
@@ -1417,6 +1442,7 @@ fun SongContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        anchorTopRight = fromNowPlaying && dragAnchor == null,
     ) { placement ->
             Column(
                 placement
@@ -1426,6 +1452,10 @@ fun SongContextMenu(
                         scaleX = panelScale.value
                         scaleY = panelScale.value
                         transformOrigin = when {
+                            // NP titik-tiga button sits above the
+                            // panel's top-right corner.
+                            fromNowPlaying && dragAnchor == null ->
+                                androidx.compose.ui.graphics.TransformOrigin(0.92f, 0f)
                             dragAnchor == null ->
                                 androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
                             dragAnchor.y < screenHeightPx / 2f ->
