@@ -1501,6 +1501,10 @@ class PlayerController(
                 SettingsStore(context).update({ it.copy(crossfadeSeconds = crossfadeSeconds) }, current)
             }
         }
+        // Restart so a sleeping idle loop picks the new setting up
+        // now instead of at its next 10s wake.
+        crossfadeJob?.cancel()
+        crossfadeJob = null
         startCrossfadeLoop()
     }
 
@@ -1536,8 +1540,12 @@ class PlayerController(
             while (true) {
                 val player = controller
                 if (player == null || crossfadeSeconds <= 0 || !player.isPlaying) {
-                    // Idle: wake rarely instead of 10x/second forever.
-                    delay(2_000)
+                    // Idle (the default: crossfade off): wake every
+                    // 10s, not 0.5Hz forever. Enabling crossfade
+                    // restarts the loop immediately (setCrossfadeSeconds
+                    // cancels the sleeping job), so no latency is added
+                    // where the user can hear it.
+                    delay(10_000)
                     continue
                 }
                 delay(100)

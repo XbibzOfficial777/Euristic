@@ -49,6 +49,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -2525,25 +2527,59 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
     // at 120Hz only re-drew this Canvas (and woke the island layer) 4x
     // more often for no visible difference.
     val phaseState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying, reduceMotion) {
-        if (!isPlaying || reduceMotion) {
-            phaseState.floatValue = 0f
+    // Visibility + lifecycle gate (same as StreakFlame): the Kamu page
+    // stays composed as a pager neighbour, so without this the bars
+    // kept redrawing inside the recorded backdrop layer -- re-running
+    // every glass blur above it -- while Beranda was on screen.
+    var onScreen by remember { mutableStateOf(true) }
+    val windowSize = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    var resumed by remember { mutableStateOf(true) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = lifecycleOwner.lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        resumed = lifecycleOwner.lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(isPlaying, reduceMotion, onScreen, resumed) {
+        if (!isPlaying || reduceMotion || !onScreen || !resumed) {
+            if (!isPlaying || reduceMotion) phaseState.floatValue = 0f
             return@LaunchedEffect
         }
         var startMs = -1L
         var lastMs = -1L
         while (true) {
-            androidx.compose.runtime.withFrameMillis { frame ->
-                if (startMs < 0L) startMs = frame
-                if (lastMs < 0L || frame - lastMs >= 33L) {
-                    lastMs = frame
-                    phaseState.floatValue =
-                        ((frame - startMs) % 900L) / 900f * (2 * Math.PI).toFloat()
-                }
+            val frame = androidx.compose.runtime.withFrameMillis { it }
+            if (startMs < 0L) startMs = frame
+            if (lastMs < 0L || frame - lastMs >= 33L) {
+                lastMs = frame
+                phaseState.floatValue =
+                    ((frame - startMs) % 900L) / 900f * (2 * Math.PI).toFloat()
+            }
+            // Sleep until just before the next 33ms tick instead of
+            // waking on every vsync (120/s on a 120Hz panel) to compare
+            // timestamps -- same pattern as the flame clock.
+            val remainingMs = 33L - (frame - lastMs)
+            if (remainingMs > 17L) {
+                kotlinx.coroutines.delay(remainingMs - 16L)
             }
         }
     }
-    Canvas(modifier.size(width = 22.dp, height = 16.dp).testTag("eq_bars")) {
+    Canvas(
+        modifier.size(width = 22.dp, height = 16.dp)
+            .androidx.compose.ui.layout.onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                val visible = coords.isAttached &&
+                    b.right > 0f && b.bottom > 0f &&
+                    b.left < windowSize.width && b.top < windowSize.height
+                if (visible != onScreen) onScreen = visible
+            }
+            .testTag("eq_bars"),
+    ) {
         val phase = phaseState.floatValue
         val barWidth = size.width / 5f
         for (i in 0 until 4) {

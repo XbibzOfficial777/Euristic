@@ -86,8 +86,12 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
 
     LaunchedEffect(Unit) {
+        // Clock/date are minute-resolution: wake once per minute
+        // boundary instead of recomposing this full-screen UI every
+        // 10s while it sits idle on a desk.
         while (true) {
-            delay(10_000)
+            val nowMs = System.currentTimeMillis()
+            delay(60_000L - (nowMs % 60_000L) + 250L)
             tick++
         }
     }
