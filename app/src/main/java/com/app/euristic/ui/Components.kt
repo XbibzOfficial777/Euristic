@@ -1046,8 +1046,10 @@ val CupertinoShuffleIcon: ImageVector = cupertinoIcon("cupertino_shuffle") {
  * Song artwork at a bounded decode size. [requestPx] caps BOTH the
  * server-side thumbnail (Google URLs are rewritten to that size, so a
  * 52dp list row no longer downloads/decodes the 1200px cover) and the
- * Coil decode; the default covers list/mini-player/card surfaces up to
- * ~128dp at 3x. Full-bleed callers (Now Playing) pass a larger cap.
+ * Coil decode; the default covers surfaces up to ~85dp at 3x (list
+ * rows pass 192, ~64dp at 3x -- the old 384 default decoded 4x the
+ * pixels a 52dp row can show, ~590KB vs ~150KB per cover in the Coil
+ * memory cache). Larger cards/full-bleed callers pass a larger cap.
  * No crossfade: the surfaceVariant placeholder is already behind it,
  * and a fade animation per row is pure draw cost while scrolling.
  */
@@ -1056,7 +1058,7 @@ fun Artwork(
     song: Song,
     modifier: Modifier = Modifier,
     corner: Int = 14,
-    requestPx: Int = 384,
+    requestPx: Int = 256,
 ) {
     val context = LocalContext.current
     Box(
@@ -1123,7 +1125,7 @@ fun SongRow(
             .testTag("song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(song, Modifier.size(52.dp))
+        Artwork(song, Modifier.size(52.dp), requestPx = 192)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -2451,7 +2453,7 @@ fun MiniPlayer(
                     .testTag("mini_player_open"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(song, Modifier.size(48.dp), corner = 24)
+                Artwork(song, Modifier.size(48.dp), corner = 24, requestPx = 192)
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

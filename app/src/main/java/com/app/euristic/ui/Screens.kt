@@ -141,7 +141,7 @@ internal fun HomePlaylistCard(
     ) {
         val first = playlist.songs.firstOrNull()
         if (first != null) {
-            Artwork(first, Modifier.size(172.dp), corner = 16)
+            Artwork(first, Modifier.size(172.dp), corner = 16, requestPx = 512)
         } else {
             Box(
                 Modifier.size(172.dp).clip(RoundedRectangle(16.dp))
@@ -361,7 +361,7 @@ fun SongCard(song: Song, modifier: Modifier = Modifier, isCurrent: Boolean = fal
             .testTag("song_card_${song.id}"),
     ) {
         Box {
-            Artwork(song, Modifier.size(136.dp), corner = 20)
+            Artwork(song, Modifier.size(136.dp), corner = 20, requestPx = 448)
             if (isCurrent) {
                 Surface(
                     shape = Capsule(),
@@ -807,7 +807,7 @@ fun LibraryScreen(
                                     tint = Color(0xFFFF453A), modifier = Modifier.size(40.dp))
                             }
                             covers.size == 1 ->
-                                Artwork(covers[0], Modifier.fillMaxSize(), corner = 0)
+                                Artwork(covers[0], Modifier.fillMaxSize(), corner = 0, requestPx = 448)
                             else -> Column(Modifier.fillMaxSize()) {
                                 for (rowIndex in 0..1) {
                                     Row(Modifier.weight(1f)) {
@@ -817,7 +817,7 @@ fun LibraryScreen(
                                                 Artwork(
                                                     cover,
                                                     Modifier.weight(1f).fillMaxSize(),
-                                                    corner = 0,
+                                                    corner = 0, requestPx = 256,
                                                 )
                                             } else {
                                                 Box(

@@ -10,7 +10,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +35,13 @@ fun JapaneseLyricsScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
-    val playerState by vm.playerState.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    // Only the current song title is read; whole-state collection
+    // recomposed this screen on every 500ms position tick.
+    val currentSong by remember(vm) {
+        vm.playerState.map { it.current }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     var dictionaryReady by remember { mutableStateOf(JapaneseLyrics.dictionaryReady(context)) }
     var tokenizerReady by remember { mutableStateOf(false) }
@@ -147,7 +153,7 @@ fun JapaneseLyricsScreen(
 
         SectionCard {
             Text(
-                (playerState.current?.title ?: stringResource(R.string.lyrics)),
+                (currentSong?.title ?: stringResource(R.string.lyrics)),
                 style = MaterialTheme.typography.titleMedium,
             )
             annotated.forEach { line ->

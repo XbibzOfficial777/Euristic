@@ -107,9 +107,36 @@ data class LyricsResult(
 ) {
     val plainText: String get() = lines.joinToString("\n") { it.text }
 
-    fun lineAt(positionMs: Long): LyricLine? =
-        lines.lastOrNull { positionMs >= it.startMs && (it.endMs <= it.startMs || positionMs < it.endMs) }
-            ?: lines.lastOrNull { positionMs >= it.startMs }
+    fun lineAt(positionMs: Long): LyricLine? {
+        // Binary search to the last started line, then walk back only
+        // while an earlier overlapping line could still be active. The
+        // old full scan ran on every interpolated frame (karaoke) and
+        // every lockscreen tick; semantics are unchanged.
+        val idx = lastStartedIndex(positionMs)
+        if (idx < 0) return null
+        for (i in idx downTo 0) {
+            val line = lines[i]
+            if (line.endMs <= line.startMs || positionMs < line.endMs) return line
+        }
+        return lines[idx]
+    }
+
+    /** Index of the last line with startMs <= [positionMs], or -1. */
+    private fun lastStartedIndex(positionMs: Long): Int {
+        var lo = 0
+        var hi = lines.size - 1
+        var found = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].startMs <= positionMs) {
+                found = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return found
+    }
 
     fun lineIndexAt(positionMs: Long): Int {
         val line = lineAt(positionMs) ?: return -1
@@ -123,7 +150,7 @@ data class LyricsResult(
      */
     fun activeIndexAt(positionMs: Long): Int {
         if (sync == LyricsSync.PLAIN) return -1
-        return lines.indexOfLast { it.startMs <= positionMs }
+        return lastStartedIndex(positionMs)
     }
 
     /**
@@ -171,10 +198,16 @@ object LyricsMotion {
     }
 
     /** Blur radius in dp; the active line and its neighbour stay sharp.
-     *  Capped at 3dp: every blurred line is its own RenderEffect pass, and
-     *  past ~3dp the extra radius is invisible under the alpha dimming. */
-    fun blurDpFor(distance: Int): Float =
-        if (distance < 2) 0f else (distance.coerceAtMost(3) * 1.0f)
+     *  Only distance 2-3 blur: every blurred line is its own
+     *  RenderEffect pass re-run whenever the lyrics layer redraws
+     *  (karaoke fill, scroll), and farther lines sit at alpha <= 0.20
+     *  where blur is invisible -- they were ~half the blur passes on
+     *  screen for no visible difference. */
+    fun blurDpFor(distance: Int): Float = when (distance) {
+        2 -> 2f
+        3 -> 3f
+        else -> 0f
+    }
 
     fun scaleFor(distance: Int): Float = if (distance <= 0) 1f else 0.96f
 }

@@ -391,6 +391,7 @@ fun GuessSongScreen(
                     if (answered) {
                         Artwork(
                             currentRound.answer, Modifier.size(220.dp), corner = 32,
+                            requestPx = 640,
                         )
                     } else {
                         Box(

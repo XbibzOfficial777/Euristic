@@ -162,6 +162,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -178,6 +179,12 @@ private data class QueueUiState(
 )
 
 /** Chrome-only projection of PlayerState (no position/duration). */
+private data class LyricsPlayerState(
+    val current: Song? = null,
+    val isPlaying: Boolean = false,
+    val speed: Float = 1f,
+)
+
 private data class NpChromeState(
     val current: Song? = null,
     val queue: List<Song> = emptyList(),
@@ -722,7 +729,7 @@ fun NowPlayingScreen(
                     .testTag("np_up_next"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(upNext, Modifier.size(36.dp), corner = 10)
+                Artwork(upNext, Modifier.size(36.dp), corner = 10, requestPx = 128)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -921,10 +928,32 @@ private fun NpLyricLine(
  */
 @Composable
 private fun NpSeekBar(vm: AppViewModel, song: Song) {
-    val state by vm.playerState.collectAsStateWithLifecycle()
-    val duration = state.durationMs.takeIf { it > 0 }
-        ?: state.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
-    val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
+    // Projection without position: whole-state collection recomposed
+    // this leaf on every 500ms tick on top of the per-frame thumb.
+    val state by remember(vm) {
+        vm.playerState.map { player ->
+            Triple(
+                player.durationMs.takeIf { it > 0 }
+                    ?: player.streamDurationMs.takeIf { it > 0 }
+                    ?: song.durationMs,
+                player.isPlaying,
+                player.speed,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = Triple(song.durationMs, false, 1f))
+    val duration = state.first
+    val positionState = rememberInterpolatedPositionState(
+        remember(vm) { vm.playerState.map { it.positionMs } },
+        state.second, state.third,
+    )
+    val position = positionState.value
+    // Time labels only change once a second; formatting + Text
+    // recomposition per frame was pure allocation churn.
+    val elapsedSec by remember { derivedStateOf { positionState.value / 1000L } }
+    val elapsedLabel = remember(elapsedSec) { formatDuration(elapsedSec * 1000L) }
+    val remainingLabel = remember(elapsedSec, duration) {
+        "-" + formatDuration((duration - elapsedSec * 1000L).coerceAtLeast(0))
+    }
     var sliderPosition by remember(song.id) { mutableFloatStateOf(-1f) }
     val progress = when {
         sliderPosition >= 0f -> sliderPosition
@@ -971,14 +1000,15 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                formatDuration(position), style = MaterialTheme.typography.bodySmall,
+                elapsedLabel,
+                style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.75f),
             )
             Spacer(Modifier.weight(1f))
             QualityBadge(vm, song)
             Spacer(Modifier.weight(1f))
             Text(
-                "-" + formatDuration((duration - position).coerceAtLeast(0)),
+                remainingLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.75f),
             )
@@ -993,10 +1023,21 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     if (!settings.lyricsOnCover) return
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
-    val state by vm.playerState.collectAsStateWithLifecycle()
-    val position = rememberInterpolatedPosition(state.positionMs, state.isPlaying, state.speed)
-    val currentLine = remember(lyrics, position) {
-        lyrics?.lines?.lastOrNull { it.startMs <= position }
+    val transport by remember(vm) {
+        vm.playerState.map { it.isPlaying to it.speed }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false to 1f)
+    val positionState = rememberInterpolatedPositionState(
+        remember(vm) { vm.playerState.map { it.positionMs } },
+        transport.first, transport.second,
+    )
+    // Line changes are derived (recompose per line, not per frame);
+    // the word fill reads a 50ms-bucketed position inside NpLyricLine,
+    // so its AnnotatedString rebuilds 20x/s instead of at display rate.
+    val currentLine by remember(lyrics) {
+        derivedStateOf { lyrics?.lineAt(positionState.value) }
+    }
+    val fillPosition = remember {
+        derivedStateOf { positionState.value / 50L * 50L }
     }
     if (currentLine == null || currentLine.text.isBlank()) return
     AnimatedContent(
@@ -1014,7 +1055,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
         run {
             NpLyricLine(
                 line = line,
-                positionMs = position,
+                positionMs = fillPosition.value,
                 highlightMode = lyricsHighlightModeOf(settings.lyricsHighlightMode),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
                     .liquidStretchClickable(contentDescription = line.text) { onOpenLyrics() }
@@ -1026,13 +1067,17 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
 
 @Composable
 private fun QualityBadge(vm: AppViewModel, song: Song) {
-    val state by vm.playerState.collectAsStateWithLifecycle()
+    // Projection: whole-state collection recomposed this badge on every
+    // 500ms position tick (and it sits inside the per-frame seek leaf).
+    val streamLabel by remember(vm) {
+        vm.playerState.map { it.streamQualityLabel }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = "")
     val label = when {
         // The actually resolved stream/file always wins: real codec +
         // bitrate for streaming, downloads and local files alike. The
         // label is cleared on song change, so it can never be stale.
         // (v1.0.0 hard-coded "AAC · 160 kbps" from the quality setting.)
-        state.streamQualityLabel.isNotBlank() -> state.streamQualityLabel
+        streamLabel.isNotBlank() -> streamLabel
         song.localUri.endsWith(".flac", ignoreCase = true) ||
             song.title.endsWith(".flac", ignoreCase = true) ->
             stringResource(R.string.np_quality_flac)
@@ -1044,50 +1089,63 @@ private fun QualityBadge(vm: AppViewModel, song: Song) {
     }
 }
 
-/** Frame-interpolated playback position so word highlight is smooth,
- *  not limited to the player's 2 fps state tick. */
-@Composable
-fun rememberInterpolatedPosition(basePositionMs: Long, isPlaying: Boolean, speed: Float): Long {
-    var position by remember { mutableLongStateOf(basePositionMs) }
-    LaunchedEffect(basePositionMs, isPlaying, speed) {
-        position = basePositionMs
-        if (!isPlaying) return@LaunchedEffect
-        var lastFrame = -1L
-        while (true) {
-            withFrameMillis { frame ->
-                if (lastFrame >= 0) {
-                    position += ((frame - lastFrame) * speed).toLong()
-                }
-                lastFrame = frame
-            }
-        }
-    }
-    return position
-}
-
 /**
- * Same interpolation as [rememberInterpolatedPosition] but as State, so
- * callers can read it in a leaf/derivedState instead of recomposing a
- * whole panel every frame.
+ * Frame-interpolated playback position as State, so word highlight /
+ * seek thumb are smooth, not limited to the player's 2 Hz state tick.
+ *
+ * The anchor arrives via [baseFlow] and is collected inside
+ * LaunchedEffect: the old Long-parameter version forced every caller
+ * to collect whole PlayerState in composition, recomposing its panel
+ * on every 500ms tick, and restarted this effect on every tick too.
+ * Now a tick only re-anchors (drift correction / seek); composition
+ * never sees position unless a leaf reads the returned State.
  */
 @Composable
 fun rememberInterpolatedPositionState(
-    basePositionMs: Long,
+    baseFlow: Flow<Long>,
     isPlaying: Boolean,
     speed: Float,
 ): State<Long> {
-    val position = remember { mutableLongStateOf(basePositionMs) }
-    LaunchedEffect(basePositionMs, isPlaying, speed) {
-        position.longValue = basePositionMs
-        if (!isPlaying) return@LaunchedEffect
+    val position = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(baseFlow, isPlaying, speed) {
+        if (!isPlaying) {
+            baseFlow.collect { position.longValue = it }
+            return@LaunchedEffect
+        }
+        var anchorMs = position.longValue
+        var anchorFrame = -1L
         var lastFrame = -1L
-        while (true) {
-            withFrameMillis { frame ->
-                if (lastFrame >= 0) {
-                    position.longValue += ((frame - lastFrame) * speed).toLong()
+        val collector = launch {
+            baseFlow.collect { base ->
+                // Re-anchor only on real drift/seek: snapping to every
+                // 500ms tick made the fill step backwards by the tick
+                // quantization error twice a second.
+                val expected = if (anchorFrame >= 0 && lastFrame >= 0) {
+                    anchorMs + ((lastFrame - anchorFrame) * speed).toLong()
+                } else {
+                    base
                 }
-                lastFrame = frame
+                if (kotlin.math.abs(base - expected) > 250L || anchorFrame < 0) {
+                    anchorMs = base
+                    anchorFrame = lastFrame
+                    if (lastFrame >= 0) position.longValue = base
+                }
             }
+        }
+        try {
+            while (true) {
+                withFrameMillis { frame ->
+                    lastFrame = frame
+                    if (anchorFrame < 0) {
+                        anchorFrame = frame
+                        anchorMs = position.longValue
+                    }
+                    position.longValue =
+                        anchorMs + ((frame - anchorFrame) * speed).toLong()
+                }
+            }
+        } finally {
+            collector.cancel()
         }
     }
     return position
@@ -1101,7 +1159,19 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val translationLoading by vm.lyricsTranslationLoading.collectAsStateWithLifecycle()
     val translationUnavailable by
         vm.lyricsTranslationUnavailable.collectAsStateWithLifecycle()
-    val state by vm.playerState.collectAsStateWithLifecycle()
+    // Projection: whole-state collection recomposed this entire panel
+    // (header + LazyColumn scope) on every 500ms position tick. The
+    // interpolated position below re-anchors from the tick, but only
+    // the active karaoke line's draw reads it per frame.
+    val state by remember(vm) {
+        vm.playerState.map { player ->
+            LyricsPlayerState(
+                current = player.current,
+                isPlaying = player.isPlaying,
+                speed = player.speed,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = LyricsPlayerState())
     val settings by vm.settings.collectAsStateWithLifecycle()
     val song = state.current
     val uriHandler = LocalUriHandler.current
@@ -1113,7 +1183,8 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     // Only activeIndex/pauseDots (derived, change per line) and the one
     // active KaraokeLine read it now.
     val interpolated = rememberInterpolatedPositionState(
-        state.positionMs, state.isPlaying, state.speed,
+        remember(vm) { vm.playerState.map { it.positionMs } },
+        state.isPlaying, state.speed,
     )
     val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives
@@ -1587,8 +1658,10 @@ private fun KaraokeLine(
     // The provider's own word timings; background-vocal words keep their
     // timings and render dimmer. No synthetic timings are invented.
     val words = remember(line) { line.providerWords() }
-    // Only this active line recomposes per frame for the word fill.
-    val positionMs = positionState.value
+    // Position is read ONLY inside drawWithContent below: reading it in
+    // composition recomposed + re-laid-out the whole FlowRow (2 Texts
+    // per word) at display rate (up to 120x/s) while playing. Now a
+    // frame only invalidates the bright words' draw (clip fraction).
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = when (textAlign) {
@@ -1598,7 +1671,6 @@ private fun KaraokeLine(
         },
     ) {
         words.forEach { word ->
-            val fraction = word.fillFractionAt(positionMs)
             Box {
                 Text(
                     word.text,
@@ -1607,23 +1679,24 @@ private fun KaraokeLine(
                     fontWeight = FontWeight.Bold,
                     color = Color.White.copy(alpha = if (word.isBackground) 0.22f else 0.38f),
                 )
-                if (fraction > 0f) {
-                    Text(
-                        word.text,
-                        fontFamily = fontFamily,
-                        fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(
-                            alpha = if (word.isBackground) 0.55f else 1f,
-                        ),
-                        modifier = Modifier.drawWithContent {
+                Text(
+                    word.text,
+                    fontFamily = fontFamily,
+                    fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(
+                        alpha = if (word.isBackground) 0.55f else 1f,
+                    ),
+                    modifier = Modifier.drawWithContent {
+                        val fraction = word.fillFractionAt(positionState.value)
+                        if (fraction > 0f) {
                             val w = size.width * fraction
                             clipRect(
                                 left = 0f, top = 0f, right = w, bottom = size.height,
                             ) { this@drawWithContent.drawContent() }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
             Spacer(Modifier.width((fontSize * 0.28f).dp))
         }
@@ -2164,7 +2237,7 @@ private fun QueueRow(
                 .testTag("queue_row_$index"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song, Modifier.size(54.dp), corner = 10)
+            Artwork(song, Modifier.size(54.dp), corner = 10, requestPx = 192)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

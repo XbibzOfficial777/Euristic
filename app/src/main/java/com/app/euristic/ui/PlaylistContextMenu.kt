@@ -548,12 +548,12 @@ private fun PlaylistCollage(playlist: Playlist) {
             val cells = (songs.take(4) + List(4) { songs.first() }).take(4)
             Column(Modifier.size(56.dp).clip(RoundedRectangle(14.dp))) {
                 Row {
-                    Artwork(cells[0], Modifier.size(28.dp), corner = 0)
-                    Artwork(cells[1], Modifier.size(28.dp), corner = 0)
+                    Artwork(cells[0], Modifier.size(28.dp), corner = 0, requestPx = 128)
+                    Artwork(cells[1], Modifier.size(28.dp), corner = 0, requestPx = 128)
                 }
                 Row {
-                    Artwork(cells[2], Modifier.size(28.dp), corner = 0)
-                    Artwork(cells[3], Modifier.size(28.dp), corner = 0)
+                    Artwork(cells[2], Modifier.size(28.dp), corner = 0, requestPx = 128)
+                    Artwork(cells[3], Modifier.size(28.dp), corner = 0, requestPx = 128)
                 }
             }
         }

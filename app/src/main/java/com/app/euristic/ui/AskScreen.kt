@@ -24,7 +24,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,10 +76,14 @@ fun AskScreen(
 ) {
     val resources = androidx.compose.ui.platform.LocalResources.current
     val context = LocalContext.current
-    val state by vm.playerState.collectAsState()
-    val history by vm.library.history.collectAsState()
-    val favorites by vm.library.favorites.collectAsState()
-    val settings by vm.settings.collectAsState()
+    // Projection + lifecycle: whole-state collectAsState recomposed
+    // this screen every 500ms position tick, even backgrounded.
+    val state by remember(vm) {
+        vm.playerState.map { it.current to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf<AskIntentModel?>(null) }
     var modelDownloaded by remember { mutableStateOf(false) }
@@ -130,7 +136,7 @@ fun AskScreen(
             val result = withContext(Dispatchers.Default) {
                 AskEngine.parse(text, model)
             }
-            val current = state.current
+            val current = state.first
             when (result.intent) {
             AskIntent.PLAY_QUERY -> {
                 reply(resources.getString(R.string.ask_done_search, result.query))
@@ -144,13 +150,13 @@ fun AskScreen(
             }
             AskIntent.PAUSE -> {
                 if (current == null) reply(noSong) else {
-                    if (state.isPlaying) vm.player.togglePlayPause()
+                    if (state.second) vm.player.togglePlayPause()
                     reply(resources.getString(R.string.ask_done_pause))
                 }
             }
             AskIntent.RESUME -> {
                 if (current == null) reply(noSong) else {
-                    if (!state.isPlaying) vm.player.togglePlayPause()
+                    if (!state.second) vm.player.togglePlayPause()
                     reply(resources.getString(R.string.ask_done_resume))
                 }
             }

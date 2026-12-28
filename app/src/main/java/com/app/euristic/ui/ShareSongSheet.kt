@@ -362,7 +362,7 @@ private fun SharePreviewCard(
                 Artwork(
                     song,
                     Modifier.fillMaxWidth().aspectRatio(1f),
-                    corner = 16,
+                    corner = 16, requestPx = 512,
                 )
                 if (video) {
                     Box(

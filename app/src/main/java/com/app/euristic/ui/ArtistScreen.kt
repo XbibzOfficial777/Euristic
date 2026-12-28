@@ -808,7 +808,7 @@ private fun ArtistContent(
                                 artist.artworkUrl,
                                 artist.title,
                                 Modifier.size(148.dp),
-                                corner = 18,
+                                corner = 18, requestPx = 448,
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -914,6 +914,9 @@ private fun EntryArtwork(
     title: String,
     modifier: Modifier = Modifier,
     corner: Int = 16,
+    // Rows are 44-64dp: 192px covers 3x; cards pass 448/512. The old
+    // fixed 384 (and no Coil size cap) decoded 4x a row's pixels.
+    requestPx: Int = 192,
 ) {
     Box(
         modifier.clip(RoundedRectangle(corner.dp))
@@ -922,8 +925,8 @@ private fun EntryArtwork(
     ) {
         if (artworkUrl.isNotBlank()) {
             AsyncImage(
-                // Card-size downsample; full originals never decode here.
-                model = RendererParser.resizeArtwork(artworkUrl, 384),
+                // Bounded downsample; full originals never decode here.
+                model = RendererParser.resizeArtwork(artworkUrl, requestPx),
                 contentDescription = title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -970,7 +973,7 @@ private fun EntryCardRow(
                         entry.artworkUrl,
                         entry.title,
                         Modifier.size(148.dp),
-                        corner = 18,
+                        corner = 18, requestPx = 448,
                     )
                     Box(
                         Modifier.align(Alignment.BottomEnd).padding(10.dp)
@@ -1036,7 +1039,7 @@ private fun SongCardRow(songs: List<Song>, vm: AppViewModel, tagPrefix: String) 
                         song.artworkUrl,
                         song.title,
                         Modifier.size(width = 168.dp, height = 110.dp),
-                        corner = 18,
+                        corner = 18, requestPx = 512,
                     )
                     Box(
                         Modifier.align(Alignment.BottomEnd).padding(10.dp)

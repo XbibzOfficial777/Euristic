@@ -792,7 +792,7 @@ fun RichHomeScreen(
                                         title = entry.title,
                                         modifier = Modifier.fillMaxWidth()
                                             .aspectRatio(16f / 9f),
-                                        corner = 16,
+                                        corner = 16, requestPx = 512,
                                     )
                                     if (busyEntryId == entry.id) {
                                         CircularProgressIndicator(
@@ -976,6 +976,9 @@ private fun HomeArtwork(
     title: String,
     modifier: Modifier = Modifier,
     corner: Int = 14,
+    // Rows are 44-56dp: 192px covers 3x. Wide cards pass 512. The old
+    // fixed 384 decoded 4x a row's pixels for every Beranda cover.
+    requestPx: Int = 192,
 ) {
     val context = LocalContext.current
     Box(
@@ -986,10 +989,10 @@ private fun HomeArtwork(
     ) {
         if (url.isNotBlank()) {
             AsyncImage(
-                model = remember(url) {
+                model = remember(url, requestPx) {
                     ImageRequest.Builder(context)
-                        .data(HomeFeedLogic.resizedArtworkUrl(url, 384))
-                        .size(384, 384)
+                        .data(HomeFeedLogic.resizedArtworkUrl(url, requestPx))
+                        .size(requestPx, requestPx)
                         .build()
                 },
                 contentDescription = title,
@@ -1249,7 +1252,7 @@ private fun HomeEntryCard(
             HomeArtwork(
                 url = entry.artworkUrl, title = entry.title,
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                corner = 16,
+                corner = 16, requestPx = 512,
             )
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(10.dp)

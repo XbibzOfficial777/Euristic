@@ -48,7 +48,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -114,10 +116,13 @@ fun LyricsSelectionScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
-    val playerState by vm.playerState.collectAsState()
-    val song = playerState.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    // Only the current song is read; whole-state collection
+    // recomposed this editor on every 500ms position tick.
+    val song by remember(vm) {
+        vm.playerState.map { it.current }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
     var selected by remember(song?.id) { mutableStateOf<Set<Int>>(emptySet()) }

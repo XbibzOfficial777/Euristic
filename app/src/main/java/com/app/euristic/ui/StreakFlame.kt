@@ -389,14 +389,16 @@ fun StreakFlame(
     val clock = remember { mutableLongStateOf(0L) }
     LaunchedEffect(running, onScreen, resumed) {
         if (!running || !onScreen || !resumed) return@LaunchedEffect
-        // 30fps cap: flame periods are 1.7-2.6s, and every clock tick
+        // 24fps cap: flame periods are 1.7-2.6s, and every clock tick
         // re-draws inside the recorded backdrop layer, which re-runs
-        // every glass blur above it. At 120Hz that was 4x the backdrop
-        // work for motion nobody can distinguish from 30fps.
+        // every glass blur above it (navbar bar/search, mini-player,
+        // island). At 120Hz that was 5x the backdrop work for motion
+        // nobody can distinguish from 24fps; idle Beranda with a lit
+        // streak was re-running 4 blur passes 30x/s forever.
         var lastMs = -1L
         while (true) {
             withFrameMillis { frame ->
-                if (lastMs < 0L || frame - lastMs >= 33L) {
+                if (lastMs < 0L || frame - lastMs >= 42L) {
                     lastMs = frame
                     clock.longValue = frame
                 }

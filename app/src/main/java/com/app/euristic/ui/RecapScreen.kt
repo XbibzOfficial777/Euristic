@@ -975,7 +975,7 @@ private fun RecapStory(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     slide.song?.let { song ->
-                        Artwork(song, Modifier.size(220.dp), corner = 32)
+                        Artwork(song, Modifier.size(220.dp), corner = 32, requestPx = 640)
                         Spacer(Modifier.height(26.dp))
                     }
                     Text(

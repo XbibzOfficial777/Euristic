@@ -22,7 +22,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,13 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private data class AmbientPlayerState(
+    val current: com.app.euristic.data.Song? = null,
+    val isPlaying: Boolean = false,
+    val positionSec: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
 /**
  * Ambient mode per reference: big clock + date over an artwork-tinted
  * gradient, glass card with artwork/title/current lyric/progress/controls,
@@ -54,9 +63,22 @@ import java.time.format.FormatStyle
  */
 @Composable
 fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
-    val settings by vm.settings.collectAsState()
-    val playerState by vm.playerState.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    // Projection bucketed to whole seconds (lyric line + progress bar
+    // are second-resolution here): whole-state collectAsState
+    // recomposed this full-screen UI every 500ms tick and kept
+    // collecting while the app was backgrounded.
+    val playerState by remember(vm) {
+        vm.playerState.map { player ->
+            AmbientPlayerState(
+                current = player.current,
+                isPlaying = player.isPlaying,
+                positionSec = player.positionMs / 1000L,
+                durationMs = player.durationMs,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = AmbientPlayerState())
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val song = playerState.current
     val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
@@ -76,11 +98,11 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
     val date = remember(now, locale) {
         now.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
     }
-    val currentLyric = remember(lyrics, playerState.positionMs) {
-        lyrics?.lines?.lastOrNull { it.startMs <= playerState.positionMs }?.text.orEmpty()
+    val currentLyric = remember(lyrics, playerState.positionSec) {
+        lyrics?.lineAt(playerState.positionSec * 1000L)?.text.orEmpty()
     }
     val progress = if (playerState.durationMs > 0) {
-        playerState.positionMs.toFloat() / playerState.durationMs
+        playerState.positionSec * 1000f / playerState.durationMs
     } else {
         0f
     }
@@ -138,7 +160,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                     Artwork(
                         song = song,
                         modifier = Modifier.size(150.dp).testTag("ambient_artwork"),
-                        corner = 24,
+                        corner = 24, requestPx = 448,
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(

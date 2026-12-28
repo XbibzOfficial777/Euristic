@@ -89,6 +89,9 @@ class LyricsFixtureTest {
         assertEquals(0.72f, LyricsMotion.alphaFor(3, dimOthers = false))
         assertEquals(0f, LyricsMotion.blurDpFor(1))
         assertTrue(LyricsMotion.blurDpFor(2) > 0f)
+        assertTrue(LyricsMotion.blurDpFor(3) > LyricsMotion.blurDpFor(2))
+        // Far lines are alpha-dimmed past visibility; no RenderEffect.
+        assertEquals(0f, LyricsMotion.blurDpFor(4))
         assertEquals(1f, LyricsMotion.scaleFor(0))
     }
 
