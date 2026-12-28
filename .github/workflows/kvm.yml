@@ -204,7 +204,14 @@ jobs:
           # API 29 (no AGSL) passed; the heavy suites need the RAM
           # headroom for swiftshader liquid-glass rendering.
           # -no-snapshot: no snapshot save/load churn on fresh AVDs.
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 4 -memory 6144 -partition-size 4096 -camera-back none -camera-front none
+          # -gpu swiftshader (GLES), not swiftshader_indirect (Vulkan):
+          # at 6144 MB the API 35 full/tail emulators still died
+          # deterministically at the same fixtures two attempts in a
+          # row (52304761210: full at flame-0, tail at local-playback;
+          # device vanished from adb, no app FATAL) -- a qemu/
+          # swiftshader-Vulkan crash on those AGSL-heavy screens, not
+          # RAM. GLES swiftshader takes the other Skia path.
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -cores 4 -memory 6144 -partition-size 4096 -camera-back none -camera-front none
           script: bash scripts/ci/kvm-test.sh
 
       # Non-PASS checks + phase timings in the job log, so a failure
