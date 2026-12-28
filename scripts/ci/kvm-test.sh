@@ -660,9 +660,15 @@ locale_default_proof() {
     adb shell cmd locale set-app-locales "$PACKAGE" --locales "" >/dev/null 2>&1 || true
   fi
   adb shell pm clear "$PACKAGE" >/dev/null 2>&1 || true
+  # pm clear revokes runtime permissions; without re-granting, the
+  # photos/media permission dialog covers the first frame and the
+  # Beranda/Pustaka assert reads the dialog instead of the app.
+  adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+  adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO >/dev/null 2>&1 || true
+  adb shell pm grant "$PACKAGE" android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1 || true
   sleep 1
   launch_app
-  sleep 3
+  sleep 5
   dismiss_dialogs
   shot "locale_default_id_system_en"
   local dump
