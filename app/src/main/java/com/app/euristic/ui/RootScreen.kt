@@ -850,6 +850,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onOpenAccounts = {
                                 navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
+                            onOpenArtistSong = { song -> openArtist(song) },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1390,6 +1391,7 @@ private fun TabPage(
     onCardMenu: (HomeCardMenu) -> Unit,
     onOpenSongs: (String) -> Unit,
     onOpenAccounts: () -> Unit,
+    onOpenArtistSong: (Song) -> Unit = {},
     onNavigateEntry: (SettingsEntry) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecap: () -> Unit,
@@ -1419,6 +1421,7 @@ private fun TabPage(
             onSongMenu = onSongMenu,
             bottomPadding = bottomPadding,
             onOpenAccounts = onOpenAccounts,
+            onOpenArtistSong = onOpenArtistSong,
         )
         else -> YouScreen(
             vm = vm,
@@ -1478,7 +1481,22 @@ private fun SongListRoute(
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val history by vm.library.history.collectAsStateWithLifecycle()
     val local by vm.localSongs.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var cachedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    if (kind == "cached") {
+        LaunchedEffect(history.size) {
+            cachedIds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.app.euristic.playback.PlaybackCache.cachedSongIds(context)
+            }
+        }
+    }
     val (titleRes, songs) = when (kind) {
+        "your" -> R.string.library_your_songs to
+            (favorites + history.map { it.song } + local).distinctBy { it.id }
+        "cached" -> R.string.library_cached to
+            (history.map { it.song } + favorites + playlists.flatMap { it.songs } +
+                downloads + local).distinctBy { it.id }.filter { it.id in cachedIds }
         "downloads" -> R.string.library_downloads to downloads
         "local" -> R.string.library_local to local
         "history" -> R.string.library_history to history.map { it.song }

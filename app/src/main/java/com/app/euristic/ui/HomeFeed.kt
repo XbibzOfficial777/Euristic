@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -335,7 +336,11 @@ internal fun RichHomeScreen(
     val resumePosition = fixture?.resumePositionMs ?: playerState.positionMs
     val resumeDuration = resume?.first?.durationMs ?: 0L
 
+    val listState = rememberLazyListState()
+    val collapse = rememberCollapseFraction(listState)
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("home_screen"),
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = 16.dp,
@@ -343,68 +348,15 @@ internal fun RichHomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // ---- Logo + Euristic + Acak + judul ----
+        // ---- Judul besar (logo+Euristic + Acak anchored di atas) ----
         item(key = "header") {
             Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    // User-supplied logo in the corner next to the app
-                    // name, replacing the date line (PNG verdict
-                    // 2026-12-28); the Beranda title stays below.
-                    Row(
-                        Modifier.weight(1f).testTag("home_brand"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.euristic_logo),
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp)
-                                .testTag("home_brand_logo"),
-                        )
-                        Text(
-                            stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        shape = Capsule(),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.liquidStretch()
-                            .clip(Capsule())
-                            .glassTap {
-                                val pool = (pools.mixed + feed.kenalan)
-                                    .distinctBy { it.id }
-                                if (pool.isEmpty()) {
-                                    vm.showMessageRes(R.string.home_shuffle_empty)
-                                } else if (fixture == null) {
-                                    vm.play(pool.shuffled(), 0)
-                                }
-                            }
-                            .testTag("home_shuffle"),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Shuffle, contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                stringResource(R.string.home_shuffle),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(44.dp))
                 Text(
                     stringResource(R.string.tab_home),
                     style = MaterialTheme.typography.displayMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.collapsingBigTitle(collapse),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1002,6 +954,69 @@ internal fun RichHomeScreen(
         }
     }
 
+
+    CollapsingTopBar(
+        fraction = collapse,
+        smallTitle = stringResource(R.string.tab_home),
+        testTag = "home_small_title",
+        leading = {
+            // User-supplied logo + app name, anchored (ref10); the name
+            // fades as the small centred title takes over.
+            Row(
+                Modifier.testTag("home_brand"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.euristic_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp).testTag("home_brand_logo"),
+                )
+                Text(
+                    stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer { alpha = 1f - collapse.value },
+                )
+            }
+        },
+        trailing = {
+            Surface(
+                shape = Capsule(),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.liquidStretch()
+                    .clip(Capsule())
+                    .glassTap {
+                        val pool = (pools.mixed + feed.kenalan)
+                            .distinctBy { it.id }
+                        if (pool.isEmpty()) {
+                            vm.showMessageRes(R.string.home_shuffle_empty)
+                        } else if (fixture == null) {
+                            vm.play(pool.shuffled(), 0)
+                        }
+                    }
+                    .testTag("home_shuffle"),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Shuffle, contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        stringResource(R.string.home_shuffle),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, softWrap = false,
+                    )
+                }
+            }
+        },
+    )
+    }
 
     if (showStreakSheet) {
         StreakSheet(vm = vm, streak = streak, onDismiss = { showStreakSheet = false })

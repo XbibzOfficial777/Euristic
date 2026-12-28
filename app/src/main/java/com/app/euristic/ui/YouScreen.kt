@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -92,6 +93,8 @@ import compose.icons.LucideIcons
 import compose.icons.lucideicons.Info
 import compose.icons.lucideicons.Music
 import compose.icons.lucideicons.Settings
+import compose.icons.lucideicons.SlidersHorizontal
+import compose.icons.lucideicons.Upload
 import compose.icons.lucideicons.Sparkles
 import compose.icons.lucideicons.Users
 import java.time.LocalDate
@@ -266,7 +269,39 @@ fun YouScreen(
         else -> stringResource(R.string.you_profile_body)
     }
 
+    val quarterWindow = remember(today) {
+        ListeningStats.window(RecapPeriod.QUARTER, 0, today)
+    }
+    val quarterRangeLabel = remember(quarterWindow, locale) {
+        val start = quarterWindow.start
+        if (start == null) {
+            ""
+        } else {
+            val fmt = DateTimeFormatter.ofPattern("MMM", locale)
+            (start.format(fmt) + "-" + start.plusMonths(2).format(fmt))
+                .uppercase(locale)
+        }
+    }
+    val topEntry = remember(history) { history.maxByOrNull { it.playCount } }
+    val patternWindow = remember(pattern) {
+        val counts = pattern.hourCounts
+        val total = counts.sum().coerceAtLeast(1)
+        var bestStart = pattern.dominantHour ?: 0
+        var best = -1
+        for (startHour in 0..21) {
+            val sum = counts[startHour] + counts[startHour + 1] + counts[startHour + 2]
+            if (sum > best) {
+                best = sum
+                bestStart = startHour
+            }
+        }
+        bestStart to (best.coerceAtLeast(0) * 100 / total)
+    }
+    val listState = rememberLazyListState()
+    val collapse = rememberCollapseFraction(listState)
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("you_screen"),
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = 16.dp,
@@ -274,27 +309,9 @@ fun YouScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "header") {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-            ) {
-                GlassIconButton(
-                    description = stringResource(R.string.you_help),
-                    testTag = "you_help",
-                    glyph = CupertinoHelpIcon,
-                ) { onOpenAsk() }
-                Spacer(Modifier.width(10.dp))
-                GlassIconButton(
-                    description = stringResource(R.string.settings_open),
-                    testTag = "you_open_settings",
-                    glyph = CupertinoSettingsIcon,
-                ) { onOpenSettings() }
-            }
-        }
-
         item(key = "profile") {
+          Column {
+            Spacer(Modifier.height(44.dp))
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
                     .glassTap { editingProfile = true }
@@ -341,7 +358,8 @@ fun YouScreen(
                     Text(
                         displayName, style = MaterialTheme.typography.headlineLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("you_name"),
+                        modifier = Modifier.collapsingBigTitle(collapse)
+                            .testTag("you_name"),
                     )
                     Text(
                         profileSubtitle,
@@ -352,6 +370,7 @@ fun YouScreen(
                     )
                 }
             }
+          }
         }
 
         item(key = "blend") {
@@ -394,15 +413,6 @@ fun YouScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
-                    StreakFlame(
-                        days = streak.current,
-                        state = streakFlameState(
-                            streak.current, streak.listenedToday,
-                            streak.daysSinceLastListen,
-                        ),
-                        animate = settings.streakAnimation,
-                    )
-                    Spacer(Modifier.width(14.dp))
                     val reduceMotion = LocalReduceMotion.current
                     val animatedMinutes by androidx.compose.animation.core.animateIntAsState(
                         targetValue = todaySummary.minutes.toInt(),
@@ -484,20 +494,34 @@ fun YouScreen(
         }
 
         item(key = "guess") {
+            // Reference: compact eyebrow card, game glyph in a circle.
             StatCard("you_guess") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.EmojiEvents, contentDescription = null,
-                        tint = EmberOrange, modifier = Modifier.size(28.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.you_guess_title),
-                            style = MaterialTheme.typography.titleLarge)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            stringResource(R.string.you_guess_body),
+                            stringResource(R.string.you_guess_title).uppercase(locale),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.you_guess_headline),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            stringResource(R.string.you_guess_modes),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.EmojiEvents, contentDescription = null,
+                            tint = EmberOrange, modifier = Modifier.size(28.dp),
                         )
                     }
                 }
@@ -545,8 +569,16 @@ fun YouScreen(
 
         item(key = "week") {
             StatCard("you_week") {
-                Text(stringResource(R.string.you_week_title),
-                    style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.you_week_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f))
+                    Icon(
+                        CupertinoChevronRightIcon, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 val totalMs = week.sumOf { it.estimatedMs }
                 Text(
                     stringResource(R.string.you_week_total, listeningDurationText(totalMs)),
@@ -567,45 +599,92 @@ fun YouScreen(
         }
 
         item(key = "recap") {
+            // Reference: slate card, eyebrow range, song still played,
+            // year + arrow circle. All from the real quarter window.
+            val stillPlayed = quarter.entries.firstOrNull()
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
-                    .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    .background(Color(0xFF26313D))
+                    .liquidStretch()
+                    .glassTap { onOpenRecap() }
                     .padding(20.dp)
                     .testTag("you_recap"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    stringResource(R.string.you_recap_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White, fontWeight = FontWeight.ExtraBold,
+                    stringResource(
+                        R.string.you_recap_eyebrow, quarterRangeLabel, today.year,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.testTag("you_recap_eyebrow"),
                 )
                 Text(
-                    stringResource(
-                        R.string.you_recap_body,
-                        listeningDurationText(quarter.estimatedMs),
-                        quarter.songCount, quarter.musicDays,
-                    ),
-                    style = MaterialTheme.typography.bodyLarge, color = Color.White,
+                    stillPlayed?.song?.title
+                        ?: stringResource(R.string.you_recap_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                Button(
-                    onClick = onOpenRecap,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White, contentColor = EmberRed,
-                    ),
-                    modifier = Modifier.liquidStretch().testTag("you_recap_open"),
-                ) {
-                    Text(stringResource(R.string.you_recap_open))
-                    Icon(CupertinoChevronRightIcon, contentDescription = null)
+                Text(
+                    if (stillPlayed != null) {
+                        val at = java.time.Instant.ofEpochMilli(stillPlayed.playedAt)
+                            .atZone(zone)
+                        stringResource(
+                            R.string.you_recap_still_played,
+                            at.format(DateTimeFormatter.ofPattern("HH.mm", locale)),
+                            at.toLocalDate().format(
+                                DateTimeFormatter.ofPattern("d MMM", locale),
+                            ),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.you_recap_body,
+                            listeningDurationText(quarter.estimatedMs),
+                            quarter.songCount, quarter.musicDays,
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.you_recap_year, today.year),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Color.White)
+                            .testTag("you_recap_open"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            CupertinoChevronRightIcon, contentDescription = null,
+                            tint = Color.Black, modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
 
         item(key = "pattern") {
             StatCard("you_pattern") {
-                Text(stringResource(R.string.you_pattern_title),
-                    style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.you_pattern_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        CupertinoChevronRightIcon, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 val dominantHour = pattern.dominantHour
-                if (dominantHour == null) {
+                if (dominantHour == null || topEntry == null) {
                     Text(
                         stringResource(R.string.you_pattern_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -613,24 +692,76 @@ fun YouScreen(
                         modifier = Modifier.testTag("you_pattern_empty"),
                     )
                 } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Artwork(topEntry.song, Modifier.size(48.dp), corner = 10, requestPx = 160)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.you_pattern_most_played),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                topEntry.song.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("you_pattern_top_song"),
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.you_pattern_most_often,
+                                    pattern.dominantDays, pattern.totalDays,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("you_pattern_most_often"),
+                            )
+                        }
+                    }
+                    // Busiest real 3-hour window (reference "01.00-04.00
+                    // 38%"): share of recorded last-play events.
+                    val (windowStart, windowPercent) = patternWindow
                     Text(
-                        stringResource(
-                            R.string.you_pattern_most_often,
-                            pattern.dominantDays, pattern.totalDays,
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.testTag("you_pattern_most_often"),
+                        stringResource(R.string.you_pattern_dominant_hour,
+                            hourText(dominantHour, locale), pattern.dominantPercent),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_pattern_dominant"),
                     )
                     Text(
                         stringResource(
-                            R.string.you_pattern_dominant_hour,
-                            hourText(dominantHour, locale), pattern.dominantPercent,
+                            R.string.you_pattern_window,
+                            hourText(windowStart, locale) + "-" +
+                                hourText((windowStart + 3) % 24, locale),
+                            windowPercent,
                         ),
-                        style = MaterialTheme.typography.titleMedium, color = EmberOrange,
-                        modifier = Modifier.testTag("you_pattern_dominant"),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("you_pattern_window"),
                     )
                     HourHistogram(pattern.hourCounts, dominantHour, locale)
                 }
+            }
+        }
+
+        item(key = "sound_uploads") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsRow(
+                    LucideIcons.SlidersHorizontal,
+                    stringResource(R.string.pb_sound_shape),
+                    stringResource(
+                        if (settings.eqEnabled) R.string.you_sound_shape_on
+                        else R.string.you_sound_shape_off,
+                        settings.eqPreset.ifBlank { "Flat" },
+                    ),
+                    "you_sound_shape",
+                ) { onNavigate(SettingsEntry.EQUALIZER) }
+                SettingsRow(
+                    LucideIcons.Upload,
+                    stringResource(R.string.you_uploads),
+                    stringResource(R.string.you_uploads_body, localSongs.size),
+                    "you_uploads",
+                ) { onNavigate(SettingsEntry.ACCOUNTS) }
             }
         }
 
@@ -676,6 +807,27 @@ fun YouScreen(
                 ) { onNavigate(SettingsEntry.ABOUT) }
             }
         }
+    }
+
+    CollapsingTopBar(
+        fraction = collapse,
+        smallTitle = displayName,
+        testTag = "you_small_title",
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassIconButton(
+                    description = stringResource(R.string.you_help),
+                    testTag = "you_help",
+                    glyph = CupertinoHelpIcon,
+                ) { onOpenAsk() }
+                GlassIconButton(
+                    description = stringResource(R.string.settings_open),
+                    testTag = "you_open_settings",
+                    glyph = CupertinoSettingsIcon,
+                ) { onOpenSettings() }
+            }
+        },
+    )
     }
 
     if (editingProfile) {
@@ -1006,7 +1158,7 @@ private fun WeekChart(
     val reduceMotion = LocalReduceMotion.current
     val maxMinutes = week.maxOfOrNull { it.minutes }?.coerceAtLeast(1L) ?: 1L
     Row(
-        Modifier.fillMaxWidth().height(150.dp).testTag("you_week_chart"),
+        Modifier.fillMaxWidth().height(118.dp).testTag("you_week_chart"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -1038,28 +1190,20 @@ private fun WeekChart(
                 )
                 Spacer(Modifier.height(6.dp))
                 Box(
-                    Modifier.fillMaxWidth().height(92.dp),
+                    Modifier.fillMaxWidth().height(64.dp),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     Box(
-                        Modifier.fillMaxWidth(0.72f)
-                            .height(92.dp)
+                        Modifier.fillMaxWidth(0.86f)
+                            .height(64.dp)
                             .graphicsLayer {
-                                scaleY = (92f * animated.value).coerceAtLeast(5f) / 92f
+                                scaleY = (64f * animated.value).coerceAtLeast(8f) / 64f
                                 transformOrigin = TransformOrigin(0.5f, 1f)
                             }
-                            .clip(RoundedRectangle(10.dp))
+                            .clip(RoundedRectangle(8.dp))
                             .background(
-                                if (isToday) {
-                                    Brush.verticalGradient(listOf(EmberAmber, EmberRed))
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                        ),
-                                    )
-                                },
+                                if (isToday) Color.White
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
                             ),
                     )
                 }

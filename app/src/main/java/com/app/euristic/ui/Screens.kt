@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +69,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import com.app.euristic.R
 import compose.icons.SimpleIcons
@@ -206,14 +210,13 @@ internal fun StreakCard(
         StreakFlame(days = streak.current, state = streak.flameState, animate = animate)
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
+            // Reference: big flame + "18 hari beruntun" + level name.
             Text(
-                streak.current.toString(),
-                style = MaterialTheme.typography.displayLarge,
-            )
-            Text(
-                pluralStringResource(R.plurals.streak_days_plurals, streak.current, streak.current),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(R.string.home_streak_run, streak.current),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("streak_run_text"),
             )
             Text(
                 stringResource(
@@ -789,7 +792,9 @@ fun LibraryScreen(
     onSongMenu: (Song) -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     onOpenAccounts: () -> Unit = {},
+    onOpenArtistSong: (Song) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val syncStates by vm.syncStates.collectAsStateWithLifecycle()
     val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
@@ -804,9 +809,66 @@ fun LibraryScreen(
 
     val wideLandscape = LocalWideLandscape.current
     val mostPlayed = remember(history) { history.sortedByDescending { it.playCount }.map { it.song } }
-    val recent = remember(history) { history.map { it.song } }
+    // Real stream-cache songs (reference "Lagu di cache"): ids with
+    // audio in the Media3 cache, read off-main; never history relabelled.
+    var cachedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(history.size, favorites.size) {
+        cachedIds = withContext(Dispatchers.IO) {
+            com.app.euristic.playback.PlaybackCache.cachedSongIds(context)
+        }
+    }
+    val cachedSongs = remember(cachedIds, history, favorites, playlists, downloads, local) {
+        (history.map { it.song } + favorites + playlists.flatMap { it.songs } +
+            downloads + local).distinctBy { it.id }.filter { it.id in cachedIds }
+    }
+    var savedSortWarm by rememberSaveable { mutableStateOf(true) }
+    // ---- Yang kamu simpan: Playlist/Artis/Podcaster campuran ----
+    // (ref10) Playlists plus the artists/podcasters of everything
+    // actually saved (favorites + playlists + downloads + local),
+    // warmest first by real last-play time; entries untouched for
+    // 30+ days sit under a "Mulai dingin" label. The ... button
+    // toggles Hangat / A-Z.
+    val savedEntries = remember(playlists, favorites, downloads, local, history, filter, savedSortWarm) {
+        val lastPlayedBySong = history.associate { it.song.id to it.playedAt }
+        val entries = mutableListOf<SavedEntry>()
+        playlists.forEach { playlist ->
+            entries += SavedEntry.PlaylistEntry(
+                playlist = playlist,
+                warmth = playlist.songs.maxOfOrNull { lastPlayedBySong[it.id] ?: 0L }
+                    ?.takeIf { it > 0L }
+                    ?: maxOf(playlist.lastSyncedAt, playlist.createdAt),
+            )
+        }
+        val savedSongs = (favorites + playlists.flatMap { it.songs } + downloads + local)
+            .distinctBy { it.id }
+        savedSongs.filter { it.artist.isNotBlank() }
+            .groupBy { it.artist.trim().lowercase() }
+            .values.forEach { songs ->
+                entries += SavedEntry.ArtistEntry(
+                    name = songs.first().artist.trim(),
+                    songs = songs,
+                    podcaster = songs.any { it.isPodcastEpisode },
+                    warmth = songs.maxOfOrNull { lastPlayedBySong[it.id] ?: 0L } ?: 0L,
+                )
+            }
+        val visible = entries.filter {
+            filter.isBlank() || it.name.contains(filter, ignoreCase = true)
+        }
+        if (savedSortWarm) {
+            visible.sortedWith(
+                compareByDescending<SavedEntry> { it.warmth }
+                    .thenBy { it.name.lowercase() },
+            )
+        } else {
+            visible.sortedBy { it.name.lowercase() }
+        }
+    }
+    val listState = rememberLazyListState()
+    val collapse = rememberCollapseFraction(listState)
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("library_screen"),
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp, top = 16.dp,
@@ -814,22 +876,20 @@ fun LibraryScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        item(key = "library_header") {
+            // Big title shrinks/fades under the anchored bar (ref10);
+            // the + lives in CollapsingTopBar and never scrolls away.
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 Text(
                     stringResource(R.string.tab_library),
                     style = MaterialTheme.typography.displayMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.collapsingBigTitle(collapse)
+                        .padding(end = 64.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(
-                    onClick = { showCreate = true },
-                    modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .testTag("library_create"),
-                ) {
-                    Icon(CupertinoPlusIcon, contentDescription = stringResource(R.string.create_playlist))
-                }
             }
         }
         item {
@@ -1068,7 +1128,37 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (yourSongs.isNotEmpty()) {
-                        Artwork(yourSongs.first(), Modifier.size(56.dp), corner = 14, requestPx = 192)
+                        Box(Modifier.size(56.dp).clip(RoundedRectangle(14.dp))) {
+                            val covers = yourSongs.take(4)
+                            if (covers.size == 1) {
+                                Artwork(covers[0], Modifier.fillMaxSize(), corner = 0, requestPx = 192)
+                            } else {
+                                Column(Modifier.fillMaxSize()) {
+                                    for (rowIndex in 0..1) {
+                                        Row(Modifier.weight(1f)) {
+                                            for (colIndex in 0..1) {
+                                                val cover = covers.getOrNull(rowIndex * 2 + colIndex)
+                                                if (cover != null) {
+                                                    Artwork(
+                                                        cover,
+                                                        Modifier.weight(1f).fillMaxSize(),
+                                                        corner = 0, requestPx = 128,
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        Modifier.weight(1f).fillMaxSize()
+                                                            .background(
+                                                                MaterialTheme.colorScheme
+                                                                    .surfaceContainerHigh,
+                                                            ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Spacer(Modifier.width(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
@@ -1095,8 +1185,8 @@ fun LibraryScreen(
                     onOpenSongs("downloads", downloads)
                 }
                 SettingsDivider()
-                LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_cached), recent.size) {
-                    onOpenSongs("history", recent)
+                LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_cached), cachedSongs.size) {
+                    onOpenSongs("cached", cachedSongs)
                 }
                 SettingsDivider()
                 LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
@@ -1108,11 +1198,41 @@ fun LibraryScreen(
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.library_saved)) }
-        val visiblePlaylists = playlists.filter {
-            filter.isBlank() || it.name.contains(filter, ignoreCase = true)
+        item(key = "library_saved_header") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SectionTitle(stringResource(R.string.library_saved))
+                }
+                Text(
+                    stringResource(
+                        if (savedSortWarm) R.string.library_sort_warm
+                        else R.string.library_sort_az,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(6.dp))
+                val sortLabel = stringResource(
+                    if (savedSortWarm) R.string.library_sort_az
+                    else R.string.library_sort_warm,
+                )
+                Box(
+                    Modifier.liquidStretch().size(40.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .semantics { contentDescription = sortLabel }
+                        .glassTap { savedSortWarm = !savedSortWarm }
+                        .testTag("library_saved_sort"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoMoreIcon, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
-        if (visiblePlaylists.isEmpty()) {
+        if (savedEntries.isEmpty()) {
             item {
                 // Empty Pustaka must explain itself and offer the two ways
                 // playlists arrive: account sync or link import (18:22).
@@ -1141,30 +1261,87 @@ fun LibraryScreen(
                 }
             }
         }
-        // Wide landscape: playlists in a 2-column grid; portrait list
-        // unchanged. Same row composable/testTags either way.
-        val playlistColumns = adaptiveColumns(wideLandscape)
-        items(
-            visiblePlaylists.chunked(playlistColumns),
-            key = { row -> row.joinToString("+") { it.id } },
-        ) { rowPlaylists ->
-            Row(
-                modifier = detailAnimateItem(reduceMotion),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                rowPlaylists.forEach { playlist ->
-                    LibraryPlaylistRow(
-                        playlist = playlist,
+        val coolingThreshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val coolingIndex = if (savedSortWarm) {
+            savedEntries.indexOfFirst { it.warmth in 1 until coolingThreshold }
+        } else {
+            -1
+        }
+        // Wide landscape: 2-column grid; portrait single list with the
+        // "Mulai dingin" label before the first cooling entry.
+        val savedColumns = adaptiveColumns(wideLandscape)
+        if (savedColumns == 1) {
+            itemsIndexed(savedEntries, key = { _, entry -> entry.key }) { index, entry ->
+                Column(modifier = detailAnimateItem(reduceMotion)) {
+                    if (index == coolingIndex && index > 0) {
+                        Row(
+                            Modifier.padding(top = 6.dp, bottom = 2.dp)
+                                .testTag("library_cooling_label"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Ionicons.Outline.Flame, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                stringResource(R.string.library_cooling),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SavedEntryRow(
+                        entry = entry,
                         onOpenPlaylist = onOpenPlaylist,
                         onPlaylistMenu = onPlaylistMenu,
-                        modifier = Modifier.weight(1f),
+                        onOpenArtistSong = onOpenArtistSong,
+                        onSongMenu = onSongMenu,
                     )
                 }
-                repeat(playlistColumns - rowPlaylists.size) {
-                    Spacer(Modifier.weight(1f))
+            }
+        } else {
+            items(
+                savedEntries.chunked(savedColumns),
+                key = { row -> row.joinToString("+") { it.key } },
+            ) { rowEntries ->
+                Row(
+                    modifier = detailAnimateItem(reduceMotion),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowEntries.forEach { entry ->
+                        SavedEntryRow(
+                            entry = entry,
+                            onOpenPlaylist = onOpenPlaylist,
+                            onPlaylistMenu = onPlaylistMenu,
+                            onOpenArtistSong = onOpenArtistSong,
+                            onSongMenu = onSongMenu,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(savedColumns - rowEntries.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
+    }
+    CollapsingTopBar(
+        fraction = collapse,
+        smallTitle = stringResource(R.string.tab_library),
+        testTag = "library_small_title",
+        trailing = {
+            IconButton(
+                onClick = { showCreate = true },
+                modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .testTag("library_create"),
+            ) {
+                Icon(CupertinoPlusIcon, contentDescription = stringResource(R.string.create_playlist))
+            }
+        },
+    )
     }
 
     if (showCreate) {
@@ -1192,6 +1369,100 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreate = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+/** One "Yang kamu simpan" row: a saved playlist or a saved artist/podcaster. */
+private sealed interface SavedEntry {
+    val key: String
+    val name: String
+    /** Epoch ms of last real activity; drives Hangat order + cooling label. */
+    val warmth: Long
+
+    data class PlaylistEntry(
+        val playlist: Playlist,
+        override val warmth: Long,
+    ) : SavedEntry {
+        override val key: String get() = "saved_playlist_${playlist.id}"
+        override val name: String get() = playlist.name
+    }
+
+    data class ArtistEntry(
+        override val name: String,
+        val songs: List<Song>,
+        val podcaster: Boolean,
+        override val warmth: Long,
+    ) : SavedEntry {
+        override val key: String get() = "saved_artist_${name.lowercase()}"
+    }
+}
+
+@Composable
+private fun SavedEntryRow(
+    entry: SavedEntry,
+    onOpenPlaylist: (Playlist) -> Unit,
+    onPlaylistMenu: (Playlist) -> Unit,
+    onOpenArtistSong: (Song) -> Unit,
+    onSongMenu: (Song) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (entry) {
+        is SavedEntry.PlaylistEntry -> LibraryPlaylistRow(
+            playlist = entry.playlist,
+            onOpenPlaylist = onOpenPlaylist,
+            onPlaylistMenu = onPlaylistMenu,
+            modifier = modifier,
+        )
+        is SavedEntry.ArtistEntry -> {
+            val representative = entry.songs.first()
+            Row(
+                modifier = modifier.liquidStretch()
+                    .fillMaxWidth()
+                    .clip(RoundedRectangle(16.dp))
+                    .longPressDragMenu(
+                        longClickLabel = stringResource(R.string.more_options),
+                        onClick = { onOpenArtistSong(representative) },
+                        onOpenMenu = { onSongMenu(representative) },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .testTag(entry.key),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Artists/podcasters are round in the reference.
+                Box(Modifier.size(56.dp).clip(CircleShape)) {
+                    Artwork(representative, Modifier.fillMaxSize(), corner = 0, requestPx = 192)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(entry.name, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(
+                            if (entry.podcaster) R.string.library_podcaster_kind
+                            else R.string.library_artist_kind,
+                        ) + " \u00b7 " + pluralStringResource(
+                            R.plurals.songs_count_plurals,
+                            entry.songs.size, entry.songs.size,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .glassTap { onSongMenu(representative) }
+                        .testTag("${entry.key}_menu"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoMoreIcon,
+                        contentDescription = stringResource(R.string.more_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1233,7 +1504,8 @@ private fun LibraryPlaylistRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
+                    stringResource(R.string.library_playlist_kind) + " \u00b7 " +
+                        pluralStringResource(R.plurals.songs_count_plurals, playlist.songs.size, playlist.songs.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1290,11 +1562,19 @@ private fun LibraryEntry(icon: ImageVector, title: String, count: Int, onClick: 
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(
-            pluralStringResource(R.plurals.songs_count_plurals, count, count),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                pluralStringResource(R.plurals.songs_count_plurals, count, count),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            CupertinoChevronRightIcon, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
         )
     }
 }

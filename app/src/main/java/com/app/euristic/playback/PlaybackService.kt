@@ -1590,6 +1590,19 @@ object PlaybackCache {
     fun sizeBytes(context: android.content.Context): Long =
         File(context.cacheDir, "audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
+    /**
+     * Song ids with audio actually in the stream cache (custom cache
+     * key `euristic:yt:<id>`, see SongMediaItem). Blocking index read:
+     * call off the main thread. Empty on any failure, never guessed.
+     */
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
+    fun cachedSongIds(context: android.content.Context): Set<String> =
+        runCatching {
+            get(context).keys.mapNotNull { key ->
+                key.removePrefix("euristic:yt:").takeIf { it != key && it.isNotBlank() }
+            }.toSet()
+        }.getOrDefault(emptySet())
+
     // Unstable cache APIs are contained in clearIndexed; this entry
     // point is stable for callers.
     @android.annotation.SuppressLint("UnsafeOptInUsageError")
