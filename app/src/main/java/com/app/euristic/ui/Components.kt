@@ -1318,8 +1318,9 @@ fun LiquidGlassNavbar(
     suspend fun animateLensTo(
         target: Float,
         spec: androidx.compose.animation.core.AnimationSpec<Float>,
+        initialVelocity: Float = 0f,
     ) {
-        Animatable(lens).animateTo(target, spec) { lens = value }
+        Animatable(lens).animateTo(target, spec, initialVelocity) { lens = value }
     }
     suspend fun animateSquashTo(
         target: Float,
@@ -1328,6 +1329,9 @@ fun LiquidGlassNavbar(
         Animatable(squash).animateTo(target, spec) { squash = value }
     }
     var grabOffset by remember { mutableFloatStateOf(0f) }
+    // Drag velocity (tabs/sec) handed to the snap spring on release so
+    // the lens keeps the finger's momentum instead of restarting from 0.
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
     val searchLabel = stringResource(R.string.tab_search)
     val fontScale = density.fontScale
     val barHeight = if (fontScale > 1.3f) 72.dp else 64.dp
@@ -1425,11 +1429,11 @@ fun LiquidGlassNavbar(
             // Rest lens stays inside its own tab (API29 settings
             // screenshot: the old 0.98-width/+12dp oval, especially with
             // press scale, read as a giant oval covering neighbours).
-            val lensWidth = itemWidth * 0.88f
+            val lensWidth = itemWidth * 0.82f
             // Raised oval: protrudes 3dp above and below the bar at rest,
             // more while dragged (scaleY below). Overflow draws because no
             // ancestor clips; the column padding/gap absorb the overhang.
-            val lensHeight = barHeight + 2.dp
+            val lensHeight = barHeight - 4.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1462,6 +1466,9 @@ fun LiquidGlassNavbar(
                                 if (reduceMotion) press.snapTo(1f)
                                 else press.animateTo(1f, spring(0.55f, 320f))
                             }
+                            dragVelocity = 0f
+                            var lastMoveTime = down.uptimeMillis
+                            var lastLensPos = lens
                             var dragStarted = false
                             var verticalTakeover = false
                             var lastX = downPos.x
@@ -1512,6 +1519,14 @@ fun LiquidGlassNavbar(
                                                 HapticFeedbackType.SegmentTick,
                                             )
                                         }
+                                        val nowMs = change.uptimeMillis
+                                        val dtMs = (nowMs - lastMoveTime).coerceAtLeast(1L)
+                                        val instantVelocity =
+                                            (pos - lastLensPos) * 1000f / dtMs
+                                        dragVelocity = dragVelocity * 0.6f +
+                                            instantVelocity * 0.4f
+                                        lastMoveTime = nowMs
+                                        lastLensPos = pos
                                         lens = pos
                                     }
                                     lastX = change.position.x
@@ -1555,6 +1570,8 @@ fun LiquidGlassNavbar(
                                                     animateLensTo(
                                                         target.toFloat(),
                                                         spring(0.88f, 300f),
+                                                        initialVelocity = dragVelocity
+                                                            .coerceIn(-6f, 6f),
                                                     )
                                                 } finally {
                                                     snapping = false
@@ -1592,6 +1609,7 @@ fun LiquidGlassNavbar(
                         .liquidGlass(
                             backdrop, shape = LensShape, lensAmountDp = 24f,
                             chromatic = false, refract = false,
+                            tint = Color(0xFF101214).copy(alpha = 0.94f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -1611,7 +1629,7 @@ fun LiquidGlassNavbar(
                             .clearAndSetSemantics { }
                             .layerBackdrop(tabsBackdrop)
                             .clip(LensShape)
-                            .background(Color(0xFF101214).copy(alpha = 0.55f))
+                            .background(Color(0xFF101214).copy(alpha = 0.78f))
                             .background(
                                 Brush.verticalGradient(
                                     listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
@@ -1669,7 +1687,7 @@ fun LiquidGlassNavbar(
                                             DeviceTierDetector.tier(navContext),
                                         ).dp,
                                         color = Color.Black.copy(
-                                            alpha = 0.22f + 0.20f * press.value,
+                                            alpha = 0.15f + 0.15f * press.value,
                                         ),
                                     )
                                 },
@@ -1692,12 +1710,12 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens else lens
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.06f * p) * (1f + squash * 0.5f)
-                                    scaleY = (1f + 0.04f * p) * (1f - squash * 0.3f)
+                                    scaleX = (1f + 0.05f * p) * (1f + squash * 0.5f)
+                                    scaleY = (1f + 0.13f * p) * (1f - squash * 0.3f)
                                 },
                                 onDrawSurface = {
                                     val p = press.value
-                                    drawRect(Color.White.copy(alpha = 0.09f - 0.05f * p))
+                                    drawRect(Color.White.copy(alpha = 0.13f - 0.05f * p))
                                 },
                             )
                             .lensRim { press.value }
@@ -1715,8 +1733,8 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens else lens
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                scaleX = (1f + 0.06f * press.value) * (1f + squash * 0.5f)
-                                scaleY = (1f + 0.04f * press.value) *
+                                scaleX = (1f + 0.05f * press.value) * (1f + squash * 0.5f)
+                                scaleY = (1f + 0.13f * press.value) *
                                     (1f - squash * 0.3f)
                             }
                             .shadow(12.dp, LensShape)
@@ -1735,7 +1753,7 @@ fun LiquidGlassNavbar(
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false)
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false, tint = Color(0xFF101214).copy(alpha = 0.94f))
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
