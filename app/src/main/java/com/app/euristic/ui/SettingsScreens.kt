@@ -1616,6 +1616,13 @@ fun SettingsScreen(
                     stringResource(R.string.diagnostics_locale) + ": " +
                         localeTag +
                         " / " + settings.languageTag.ifBlank { "default-id" } +
+                        " / explicit=" +
+                        com.app.euristic.util.AppLocale.isExplicitChoice(context) +
+                        " / resolved=" +
+                        com.app.euristic.util.AppLocale.resolvedSettingTag(
+                            settings.languageTag,
+                            com.app.euristic.util.AppLocale.isExplicitChoice(context),
+                        ) +
                         " / v" + BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

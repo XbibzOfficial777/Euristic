@@ -881,6 +881,11 @@ class InnerTube(
                             outcome = "ok", playability = status, itag = stream.itag,
                             mimeType = stream.mimeType, bitrate = stream.bitrate,
                             durationMs = stream.durationMs,
+                            videoItag = stream.videoItag,
+                            videoHeight = stream.height,
+                            videoCodecs = stream.videoRenditions
+                                .firstOrNull { it.itag == stream.videoItag }
+                                ?.codecs.orEmpty(),
                         ),
                     )
                     Log.i(TAG, "stream resolved client=${client.name} itag=${stream.itag} " +
@@ -1387,6 +1392,9 @@ class InnerTube(
         val bitrate: Int = 0,
         val durationMs: Long = 0L,
         val detail: String = "",
+        val videoItag: Int = 0,
+        val videoHeight: Int = 0,
+        val videoCodecs: String = "",
     ) {
         fun toLine(): String = buildString {
             append(client).append(' ').append(outcome)
@@ -1395,6 +1403,11 @@ class InnerTube(
             if (itag != 0) append(" itag=").append(itag)
             if (mimeType.isNotBlank()) append(' ').append(mimeType.substringBefore(';'))
             if (bitrate > 0) append(' ').append(bitrate / 1000).append("kbps")
+            if (videoItag != 0) {
+                append(" video itag=").append(videoItag)
+                if (videoHeight > 0) append(' ').append(videoHeight).append('p')
+                if (videoCodecs.isNotBlank()) append(' ').append(videoCodecs)
+            }
             if (detail.isNotBlank()) append(" (").append(detail).append(')')
         }
     }

@@ -35,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -1697,6 +1698,10 @@ fun SongListScreen(
         }
     }
     Column(Modifier.fillMaxSize().testTag("song_list_screen")) {
+        // Header: back + artwork + title column + menu only. Actions live
+        // on their own row below — packing Rename/Delete/Play beside a
+        // weight(1f) title column starved it to a few dp on phones and
+        // wrapped every word vertically (verdict HP 2026-12-29).
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1704,12 +1709,25 @@ fun SongListScreen(
             IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("song_list_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
+            songs.firstOrNull { it.artworkUrl.isNotBlank() }?.let { coverSong ->
+                Artwork(coverSong, Modifier.size(64.dp), corner = 12, requestPx = 192)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("song_list_title"),
+                )
                 Text(
                     pluralStringResource(R.plurals.songs_count_plurals, songs.size, songs.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("song_list_count"),
                 )
                 ImportedPlaylistSourceBadge(playlist)
             }
@@ -1723,21 +1741,42 @@ fun SongListScreen(
                         contentDescription = stringResource(R.string.playlist_options),
                     )
                 }
-                TextButton(onClick = { showRename = true }, modifier = Modifier.liquidStretch().testTag("playlist_rename")) {
-                    Text(stringResource(R.string.rename))
-                }
-                TextButton(onClick = { showDelete = true }, modifier = Modifier.liquidStretch().testTag("playlist_delete")) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (songs.isNotEmpty()) {
                 Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.liquidStretch().testTag("song_list_play")) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.play))
+                    Text(stringResource(R.string.play), maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { vm.play(sorted.shuffled(), 0) },
+                    modifier = Modifier.liquidStretch().testTag("song_list_shuffle"),
+                ) {
+                    Text(stringResource(R.string.shuffle), maxLines = 1)
+                }
+            }
+            if (playlist != null) {
+                TextButton(onClick = { showRename = true }, modifier = Modifier.liquidStretch().testTag("playlist_rename")) {
+                    Text(stringResource(R.string.rename), maxLines = 1)
+                }
+                TextButton(onClick = { showDelete = true }, modifier = Modifier.liquidStretch().testTag("playlist_delete")) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                    )
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

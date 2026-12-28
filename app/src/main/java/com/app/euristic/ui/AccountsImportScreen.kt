@@ -192,6 +192,8 @@ fun ImportedPlaylistSourceBadge(playlist: Playlist?, modifier: Modifier = Modifi
                 stringResource(R.string.playlist_source_synced, label, syncedLabel)
             },
             style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp),
         )
     }

@@ -787,6 +787,28 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         }
                         menuPlaylist = fixturePlaylist
                     }
+                    "playlist-detail", "detail-playlist" -> {
+                        // 135-song imported playlist detail (verdict HP
+                        // 2026-12-29: header squeezed into a vertical
+                        // letter column). Long title + source badge +
+                        // actions must stay readable in Indonesian.
+                        val fixtureName = "Playlist Impor Seratus Tiga Puluh Lima Lagu"
+                        val existing = vm.library.playlists.value
+                            .firstOrNull { it.name == fixtureName }
+                        val fixturePlaylist = existing ?: vm.library.createPlaylist(
+                            fixtureName,
+                            (1..135).map { index ->
+                                Song(
+                                    id = "euristic-fixture-pl135-$index",
+                                    title = "Lagu Contoh Nomor $index",
+                                    artist = fixtureArtist,
+                                    durationMs = 180_000L + index * 1_000L,
+                                    source = SongSource.LOCAL,
+                                )
+                            },
+                        )
+                        route = Route.PlaylistDetail(fixturePlaylist.id)
+                    }
                     "context-drag", "menu-drag" -> {
                         // Long-press-drag proof: seeded playlist opened as
                         // a detail list so the KVM script can hold a song

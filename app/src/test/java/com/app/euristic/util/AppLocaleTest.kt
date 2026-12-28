@@ -16,6 +16,18 @@ import org.junit.Test
 class AppLocaleTest {
 
     @Test
+    fun `explicit flag v2 resets pre-fix english once`() {
+        // Verdict HP 2026-12-29: release UI still English. The v1
+        // explicit flag must no longer be read, so a stored "en"/
+        // "system" without a post-fix deliberate pick resolves to
+        // Indonesian; only marking v2 (picker) makes English stick.
+        assertEquals("language_explicit_v2", AppLocale.KEY_EXPLICIT)
+        assertEquals("id", AppLocale.resolvedSettingTag("en", explicitChoice = false))
+        assertEquals("id", AppLocale.resolvedSettingTag("system", explicitChoice = false))
+        assertEquals("en", AppLocale.resolvedSettingTag("en", explicitChoice = true))
+    }
+
+    @Test
     fun `no choice defaults to indonesian even on english system`() {
         // The exact regression: system list starts with English, user
         // never picked a language -> UI must be Indonesian ("Pendengar

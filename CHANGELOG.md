@@ -14,6 +14,16 @@ versions follow [Semantic Versioning](https://semver.org/).
   artists appear in Library under "Saved by you"; the check runs about
   twice a day and can be turned off in Settings → Notifications.
 
+### Fixed
+- Playlist detail header no longer squeezes the title/count/source into
+  a vertical letter column; artwork, full title, song count and source
+  badge sit above a Play/Shuffle/Rename/Delete action row.
+- Language returns to the Indonesian default once for installs whose
+  stored explicit-language flag predates the fix (UI could stay
+  English); picking a language again in Settings sticks.
+- Diagnostics now records the chosen video itag/height/codec alongside
+  the stream client, so video playback reports are verifiable.
+
 ## [1.1.2] - 2026-12-28
 
 ### Added

@@ -1514,6 +1514,24 @@ run_locale() {
   else
     record "share-sheet-structure:$locale" WARN "missing/extra:$share_missing"
   fi
+  # Playlist detail 135 lagu (verdict HP 2026-12-29): header must not
+  # squeeze into a vertical letter column; title node width proves it.
+  fixture_screen "${tag}_64c_playlist_detail" "playlist-detail" \
+    'song_list_title|song_list_count|135' 0 notap
+  playlist_detail_dump="$(dump_ui "${tag}_64c_playlist_detail")"
+  if python3 - "$playlist_detail_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*song_list_title"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*resource-id="[^"]*song_list_title"', xml)
+sys.exit(0 if m and int(m.group(3)) - int(m.group(1)) > 400 else 1)
+PYEOF
+  then
+    record "playlist-detail-header:$locale" PASS "135-song playlist title node wide, no vertical squeeze"
+  else
+    record "playlist-detail-header:$locale" FAIL "playlist title squeezed/missing (see 64c screenshot/dump)"
+  fi
   if [[ "$depth" == "full" ]]; then
   # Playlist context menu (reference 2026-12-27): header pill + panel
   # with play/shuffle, queue mini-actions, similar, add-to-playlist,

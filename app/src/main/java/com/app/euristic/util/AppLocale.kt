@@ -52,7 +52,12 @@ object AppLocale {
 
     private const val PREFS = "euristic_locale"
     private const val KEY_SETTING_TAG = "language_tag"
-    private const val KEY_EXPLICIT = "language_explicit"
+    // v2: one-time reset (verdict HP 2026-12-29, UI still English on the
+    // release build). The v1 flag could be set without the user meaning
+    // "English forever" (picker exploration / stale per-app locale), so
+    // everyone returns to the Indonesian default once; a deliberate
+    // pick after this build marks v2 and sticks.
+    internal const val KEY_EXPLICIT = "language_explicit_v2"
 
     /**
      * True once the user has actually picked a language in the picker.
