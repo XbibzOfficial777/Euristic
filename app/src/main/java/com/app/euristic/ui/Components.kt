@@ -3,12 +3,8 @@ package com.app.euristic.ui
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -94,11 +90,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -122,7 +121,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.app.euristic.R
+import com.app.euristic.data.RendererParser
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatDuration
@@ -139,6 +141,7 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -282,6 +285,13 @@ fun Modifier.liquidGlass(
     lensAmountDp: Float = 18f,
     chromatic: Boolean = true,
     fringeTint: Color? = null,
+    // Refraction (lens SDF shader) is the expensive half of the effect.
+    // Only the moving navbar lens needs it; static chrome (bar, search,
+    // mini-player, island, icon buttons) keeps blur+vibrancy+highlight,
+    // which reads the same at pill size but drops one lens shader pass
+    // per surface from every frame the backdrop layer re-records
+    // (scroll, flame, navbar drag).
+    refract: Boolean = true,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
@@ -298,7 +308,7 @@ fun Modifier.liquidGlass(
             effects = {
                 vibrancy()
                 blur(blurPx)
-                if (lensEffectsSupported) {
+                if (refract && lensEffectsSupported) {
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
@@ -318,7 +328,7 @@ fun Modifier.liquidGlass(
                 ),
             )
     }
-    if (chromatic && !(backdrop != null && lensEffectsSupported)) {
+    if (chromatic && !(backdrop != null && refract && lensEffectsSupported)) {
         result = result.chromaticEdge(shape, alpha = 0.10f, fringeTint = fringeTint)
     }
     return result
@@ -647,7 +657,7 @@ fun Modifier.glassButtonSurface(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     if (backdrop != null && glassEffectsSupported) {
-        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false)
+        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false, refract = false)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
     val borderColor = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
@@ -1032,8 +1042,23 @@ val CupertinoShuffleIcon: ImageVector = cupertinoIcon("cupertino_shuffle") {
     lineTo(17.2f, 9.6f)
 }
 
+/**
+ * Song artwork at a bounded decode size. [requestPx] caps BOTH the
+ * server-side thumbnail (Google URLs are rewritten to that size, so a
+ * 52dp list row no longer downloads/decodes the 1200px cover) and the
+ * Coil decode; the default covers list/mini-player/card surfaces up to
+ * ~128dp at 3x. Full-bleed callers (Now Playing) pass a larger cap.
+ * No crossfade: the surfaceVariant placeholder is already behind it,
+ * and a fade animation per row is pure draw cost while scrolling.
+ */
 @Composable
-fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
+fun Artwork(
+    song: Song,
+    modifier: Modifier = Modifier,
+    corner: Int = 14,
+    requestPx: Int = 384,
+) {
+    val context = LocalContext.current
     Box(
         modifier = modifier
             .clip(RoundedRectangle(corner.dp))
@@ -1042,7 +1067,13 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, corner: Int = 14) {
     ) {
         if (song.artworkUrl.isNotBlank()) {
             AsyncImage(
-                model = song.artworkUrl,
+                model = remember(song.artworkUrl, requestPx) {
+                    ImageRequest.Builder(context)
+                        .data(RendererParser.resizeArtwork(song.artworkUrl, requestPx))
+                        .size(requestPx, requestPx)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = song.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -1394,9 +1425,13 @@ fun LiquidGlassNavbar(
                                             .coerceIn(0f, tabs.lastIndex.toFloat())
                                         val stretch = ((change.position.x - lastX) / 120f)
                                             .coerceIn(-0.16f, 0.16f)
-                                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                            squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
-                                        }
+                                        // Direct snap in the gesture coroutine:
+                                        // a launch per move event (even
+                                        // UNDISPATCHED) adds dispatch + mutex
+                                        // queueing between finger and lens at
+                                        // 120Hz input; snapTo itself never
+                                        // waits for a frame.
+                                        squash.snapTo(squash.value * 0.55f + stretch * 0.45f)
                                         val nearest = nearestTab(pos, tabs.size)
                                         if (nearest != dragNearest) {
                                             dragNearest = nearest
@@ -1404,12 +1439,7 @@ fun LiquidGlassNavbar(
                                                 HapticFeedbackType.SegmentTick,
                                             )
                                         }
-                                        // Direct snap in the gesture coroutine: launching a
-                                        // coroutine per move event lagged the lens
-                                        // behind the finger (not 1:1).
-                                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                            lens.snapTo(pos)
-                                        }
+                                        lens.snapTo(pos)
                                     }
                                     lastX = change.position.x
                                 }
@@ -1474,19 +1504,34 @@ fun LiquidGlassNavbar(
                 // 1) Glass bar with the neutral tab row.
                 Box(
                     Modifier.fillMaxSize()
-                        .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 24f, chromatic = false),
+                        .liquidGlass(
+                            backdrop, shape = LensShape, lensAmountDp = 24f,
+                            chromatic = false, refract = false,
+                        ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
                 }
                 if (glass && combinedBackdrop != null) {
                     // 2) Hidden accent copy recorded into its own backdrop, so
                     //    the lens above can refract the white icon + label.
+                    //    Plain tint, NOT liquidGlass: this copy re-records on
+                    //    every drag frame (tab magnification reads the lens),
+                    //    and a second blur+lens pass here was pure waste --
+                    //    the lens samples the accent glyphs, not this fill,
+                    //    and the visible bar underneath already blurred the
+                    //    page. Tint approximates the bar's surface fill.
                     Box(
                         Modifier.fillMaxSize()
                             .alpha(0f)
                             .clearAndSetSemantics { }
                             .layerBackdrop(tabsBackdrop)
-                            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 24f, chromatic = false),
+                            .clip(LensShape)
+                            .background(Color(0xFF101214).copy(alpha = 0.55f))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                                ),
+                            ),
                     ) {
                         TabRow(accent = true, interactive = false, itemWidth = itemWidth)
                     }
@@ -1508,7 +1553,11 @@ fun LiquidGlassNavbar(
                                             14.dp.toPx() * eff,
                                             22.dp.toPx() * eff,
                                             depthEffect = false,
-                                            chromaticAberration = press.value > 0.02f,
+                                            // No chromatic aberration in the shader:
+                                            // toggling it at press>0.02 switched the
+                                            // lens program mid-gesture (hitch), and
+                                            // lensRim already draws the drag fringe.
+                                            chromaticAberration = false,
                                         )
                                     }
                                 },
@@ -1570,7 +1619,7 @@ fun LiquidGlassNavbar(
             modifier = Modifier
                 .liquidStretch()
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false)
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false)
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
@@ -2025,13 +2074,120 @@ fun LikeHeartButton(
     }
 }
 
+/**
+ * Mini-player gesture arbitration (verdict HP 2026-12-28). The old pill
+ * had a whole-card tap + stretch AND a raw-offset drag: tapping
+ * play/next/heart also opened Now Playing, and a swipe translated the
+ * card by the unbounded finger delta (off-screen, diagonal, jittery).
+ * Now: taps belong to exactly the surface under the finger (transport
+ * buttons, or artwork/title to open), and a drag only starts once one
+ * axis clearly dominates past touch slop, then stays locked to that
+ * axis with a soft-clamped visual offset and a spring snap-back.
+ * Pure helpers below so the arbitration math is unit-testable.
+ */
+internal enum class MiniDragAxis { NONE, HORIZONTAL, VERTICAL }
+
+internal enum class MiniDragAction { NONE, OPEN, NEXT, PREVIOUS }
+
+/** Axis lock: past slop AND clearly dominant (diagonal = no drag). */
+internal fun miniDragAxis(total: Offset, touchSlopPx: Float): MiniDragAxis {
+    val ax = abs(total.x)
+    val ay = abs(total.y)
+    return when {
+        ax > touchSlopPx && ax > ay * 1.2f -> MiniDragAxis.HORIZONTAL
+        ay > touchSlopPx && ay > ax * 1.2f -> MiniDragAxis.VERTICAL
+        else -> MiniDragAxis.NONE
+    }
+}
+
+/** 1:1 until [softLimitPx], then resisting, never past [hardLimitPx]. */
+internal fun miniDragSoftClamp(
+    valuePx: Float,
+    softLimitPx: Float,
+    hardLimitPx: Float,
+): Float {
+    val magnitude = abs(valuePx)
+    val visual = if (magnitude <= softLimitPx) {
+        magnitude
+    } else {
+        softLimitPx + (magnitude - softLimitPx) * 0.3f
+    }
+    val clamped = visual.coerceAtMost(hardLimitPx)
+    return if (valuePx < 0f) -clamped else clamped
+}
+
+/**
+ * Visual card offset for a locked drag. Horizontal follows the finger
+ * soft-clamped to [maxXPx] (card can never be flung off-screen);
+ * vertical follows upward soft-clamped to [maxUpPx], with only a
+ * resisting nudge downward so it never overlaps the navbar.
+ */
+internal fun miniDragVisualOffset(
+    total: Offset,
+    axis: MiniDragAxis,
+    maxXPx: Float,
+    maxUpPx: Float,
+    maxDownPx: Float,
+): Offset = when (axis) {
+    MiniDragAxis.NONE -> Offset.Zero
+    MiniDragAxis.HORIZONTAL -> Offset(
+        miniDragSoftClamp(total.x, maxXPx * 2f / 3f, maxXPx),
+        0f,
+    )
+    MiniDragAxis.VERTICAL -> Offset(
+        0f,
+        if (total.y < 0f) {
+            -miniDragSoftClamp(-total.y, maxUpPx * 0.65f, maxUpPx)
+        } else {
+            (total.y * 0.15f).coerceAtMost(maxDownPx)
+        },
+    )
+}
+
+/**
+ * Release decision from finger travel (not the clamped visual) plus a
+ * same-direction fling. Swipe left = next, right = previous, up = open.
+ */
+internal fun miniDragReleaseAction(
+    axis: MiniDragAxis,
+    total: Offset,
+    velocity: Offset,
+    openThresholdPx: Float,
+    trackThresholdPx: Float,
+    flingThresholdPxPerSec: Float,
+    minFlingTravelPx: Float,
+): MiniDragAction = when (axis) {
+    MiniDragAxis.VERTICAL -> if (
+        total.y <= -openThresholdPx ||
+        (total.y <= -minFlingTravelPx && velocity.y <= -flingThresholdPxPerSec)
+    ) {
+        MiniDragAction.OPEN
+    } else {
+        MiniDragAction.NONE
+    }
+    MiniDragAxis.HORIZONTAL -> when {
+        total.x <= -trackThresholdPx ||
+            (total.x <= -minFlingTravelPx &&
+                velocity.x <= -flingThresholdPxPerSec) ->
+            MiniDragAction.NEXT
+        total.x >= trackThresholdPx ||
+            (total.x >= minFlingTravelPx &&
+                velocity.x >= flingThresholdPxPerSec) ->
+            MiniDragAction.PREVIOUS
+        else -> MiniDragAction.NONE
+    }
+    MiniDragAxis.NONE -> MiniDragAction.NONE
+}
+
 @Composable
 fun MiniPlayer(
     backdrop: Backdrop?,
     song: Song,
     isPlaying: Boolean,
     resolving: Boolean,
-    progress: Float,
+    // Lambda read in the layer phase: position ticks update the bar
+    // without recomposing/re-laying-out the whole pill.
+    progress: () -> Float,
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onOpen: () -> Unit,
@@ -2040,110 +2196,236 @@ fun MiniPlayer(
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Boolean = { false },
 ) {
-    // Drag gestures (verdict 2026-12-28): swipe up expands into Now
-    // Playing following the finger, swipe left/right changes track.
-    // Observed in Initial pass; consumed only past touch slop so taps
-    // and the transport buttons keep working.
-    val dragOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    // Gesture arbitration (verdict HP 2026-12-28): NO whole-card tap
+    // or stretch here -- that is what made play/next/heart also open
+    // Now Playing and dragged the whole pill around on a button press.
+    // Tap-open lives only on artwork/title below; transport buttons
+    // own their taps. This handler only arbitrates drags: it observes
+    // in Initial without consuming down/move, so a tap (or a scroll
+    // starting on the content behind, which never enters this hit
+    // path) is untouched. Once one axis locks past slop it consumes
+    // every move + the up in Initial, which cancels the child button/
+    // title press and keeps the gesture from any scrollable ancestor.
+    // pointerInput(Unit) + updated-state callbacks: a track change
+    // mid-swipe must not restart the detector and lose the up event
+    // (the old song.id key could strand the card offset).
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnNext by rememberUpdatedState(onNext)
+    val currentOnPrevious by rememberUpdatedState(onPrevious)
+    val currentReduceMotion by rememberUpdatedState(LocalReduceMotion.current)
+    // Read only inside graphicsLayer below: drag frames move the layer
+    // without recomposing the pill.
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var snapJob by remember { mutableStateOf<Job?>(null) }
     val dragScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    fun snapBack() {
+        snapJob?.cancel()
+        snapJob = null
+        val from = dragOffset
+        if (from == Offset.Zero) return
+        if (currentReduceMotion) {
+            dragOffset = Offset.Zero
+            return
+        }
+        snapJob = dragScope.launch {
+            animate(
+                from,
+                Offset.Zero,
+                Offset.VectorConverter,
+                spring(dampingRatio = 0.9f, stiffness = 450f),
+            ) { value, _ -> dragOffset = value }
+        }
+    }
     Column(
-        modifier = modifier.liquidStretch()
+        // pointerInput BEFORE graphicsLayer: pointer positions then stay
+        // in untranslated card coordinates. The old order (layer first)
+        // fed the card's own translation back into change.position,
+        // so the offset chased itself -- the messy jitter/overlap.
+        modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                translationX = dragOffset.value.x
-                translationY = dragOffset.value.y.coerceAtMost(0f)
-                val lift = (-dragOffset.value.y / 220f).coerceIn(0f, 1f)
-                scaleX = 1f + lift * 0.03f
-                scaleY = 1f + lift * 0.03f
-            }
-            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false)
-            .clip(Capsule())
-            .pointerInput(song.id) {
+            .pointerInput(Unit) {
+                // Hard visual cap: card follows, but can never slide
+                // away off-screen however far the finger travels.
+                val maxXPx = 48.dp.toPx()
+                val maxUpPx = 168.dp.toPx()
+                val maxDownPx = 8.dp.toPx()
+                val openPx = 56.dp.toPx()
+                val trackPx = 56.dp.toPx()
+                val flingPxPerSec = 700.dp.toPx()
+                val minFlingTravelPx = 24.dp.toPx()
                 awaitPointerEventScope {
                     while (true) {
                         val down = awaitPointerEvent(PointerEventPass.Initial)
                             .changes.firstOrNull { it.pressed && !it.previousPressed }
                             ?: continue
+                        // Grabbing mid-snap: follow from where the card
+                        // is, release decision still uses finger travel.
+                        snapJob?.cancel()
+                        snapJob = null
                         val id = down.id
                         val downPos = down.position
+                        val baseOffset = dragOffset
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var axis = MiniDragAxis.NONE
                         var total = Offset.Zero
-                        var slid = false
+                        var armed = false
+                        var cancelled = false
+                        var cancelHandled = false
                         var released = false
                         while (!released) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == id }
                                 ?: continue
-                            total = change.position - downPos
-                            if (!slid && total.getDistance() > viewConfiguration.touchSlop) {
-                                slid = true
+                            if (event.changes.any {
+                                    it.id != id && it.pressed && !it.previousPressed
+                                }
+                            ) {
+                                cancelled = true
                             }
+                            total = change.position - downPos
                             if (change.pressed) {
-                                if (slid) {
+                                tracker.addPosition(
+                                    change.uptimeMillis,
+                                    change.position,
+                                )
+                                if (!cancelled && axis == MiniDragAxis.NONE) {
+                                    axis = miniDragAxis(
+                                        total,
+                                        viewConfiguration.touchSlop,
+                                    )
+                                }
+                                if (axis != MiniDragAxis.NONE) {
                                     change.consume()
-                                    dragScope.launch {
-                                        dragOffset.snapTo(
-                                            Offset(
-                                                total.x,
-                                                if (total.y < 0f) total.y else total.y * 0.25f,
-                                            ),
+                                    if (cancelled) {
+                                        if (!cancelHandled) {
+                                            cancelHandled = true
+                                            snapBack()
+                                        }
+                                    } else {
+                                        val delta = miniDragVisualOffset(
+                                            total, axis, maxXPx, maxUpPx, maxDownPx,
                                         )
+                                        dragOffset = Offset(
+                                            (baseOffset.x + delta.x)
+                                                .coerceIn(-maxXPx, maxXPx),
+                                            (baseOffset.y + delta.y)
+                                                .coerceIn(-maxUpPx, maxDownPx),
+                                        )
+                                        val nowArmed = miniDragReleaseAction(
+                                            axis, total, Offset.Zero,
+                                            openPx, trackPx,
+                                            flingPxPerSec, minFlingTravelPx,
+                                        ) != MiniDragAction.NONE
+                                        if (nowArmed && !armed) {
+                                            haptics.performHapticFeedback(
+                                                HapticFeedbackType.SegmentTick,
+                                            )
+                                        }
+                                        armed = nowArmed
                                     }
                                 }
                             } else {
                                 released = true
-                                if (slid) {
+                                if (axis != MiniDragAxis.NONE) {
                                     change.consume()
-                                    val openPx = 64.dp.toPx()
-                                    val trackPx = 72.dp.toPx()
-                                    when {
-                                        total.y < -openPx &&
-                                            kotlin.math.abs(total.y) > kotlin.math.abs(total.x) -> {
+                                    val action = if (
+                                        cancelled ||
+                                        event.type != PointerEventType.Release
+                                    ) {
+                                        MiniDragAction.NONE
+                                    } else {
+                                        tracker.addPosition(
+                                            change.uptimeMillis,
+                                            change.position,
+                                        )
+                                        val velocity = tracker.calculateVelocity()
+                                        miniDragReleaseAction(
+                                            axis, total,
+                                            Offset(velocity.x, velocity.y),
+                                            openPx, trackPx,
+                                            flingPxPerSec, minFlingTravelPx,
+                                        )
+                                    }
+                                    when (action) {
+                                        MiniDragAction.OPEN -> {
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.Confirm,
                                             )
-                                            onOpen()
+                                            currentOnOpen()
                                         }
-                                        total.x < -trackPx -> {
+                                        MiniDragAction.NEXT -> {
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.SegmentTick,
                                             )
-                                            onNext()
+                                            currentOnNext()
                                         }
-                                        total.x > trackPx -> {
+                                        MiniDragAction.PREVIOUS -> {
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.SegmentTick,
                                             )
-                                            onPrevious()
+                                            currentOnPrevious()
                                         }
+                                        MiniDragAction.NONE -> Unit
                                     }
-                                    dragScope.launch {
-                                        dragOffset.animateTo(
-                                            Offset.Zero, spring(0.75f, 420f),
-                                        )
-                                    }
+                                    snapBack()
+                                } else if (cancelled) {
+                                    // Second finger landed: not a tap.
+                                    change.consume()
+                                    snapBack()
+                                } else if (baseOffset != Offset.Zero) {
+                                    // Plain tap while grabbed mid-snap:
+                                    // tap belongs to the child under the
+                                    // finger (nothing consumed), card
+                                    // resumes snapping home.
+                                    snapBack()
                                 }
+                                // Axis NONE + not cancelled: consume
+                                // nothing -- the tap is solely the
+                                // button's, or solely artwork/title's.
                             }
                         }
                     }
                 }
             }
-            .glassTap { onOpen() }
+            .graphicsLayer {
+                translationX = dragOffset.x
+                translationY = dragOffset.y
+                val lift = (-dragOffset.y / 140.dp.toPx()).coerceIn(0f, 1f)
+                scaleX = 1f + lift * 0.03f
+                scaleY = 1f + lift * 0.03f
+            }
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false, refract = false)
+            .clip(Capsule())
             .testTag("mini_player"),
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song, Modifier.size(48.dp), corner = 24)
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    song.artist, style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF98989F),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+            // Tap-to-open is ONLY this artwork+title area. It is a
+            // sibling of the transport buttons, not their ancestor, so
+            // a heart/play/next tap can never also fire onOpen. A drag
+            // that locks an axis consumes moves in Initial (above),
+            // which cancels this tap via glassTap's Final-pass check.
+            Row(
+                modifier = Modifier.weight(1f)
+                    .liquidStretch()
+                    .glassTap { onOpen() }
+                    .testTag("mini_player_open"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Artwork(song, Modifier.size(48.dp), corner = 24)
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        song.artist, style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF98989F),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             LikeHeartButton(
                 liked = isFavorite,
@@ -2179,7 +2461,11 @@ fun MiniPlayer(
                 .background(Color.White.copy(alpha = 0.18f)),
         ) {
             Box(
-                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp)
+                Modifier.fillMaxWidth().height(2.dp)
+                    .graphicsLayer {
+                        scaleX = progress().coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .background(Color.White.copy(alpha = 0.92f)),
             )
         }
@@ -2192,14 +2478,28 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
     val reduceMotion = LocalReduceMotion.current
     // Phase is a State read only in the draw phase below: reading it in
     // composition recomposed this Canvas every frame while playing.
-    val phaseState = if (isPlaying && !reduceMotion) {
-        val transition = rememberInfiniteTransition(label = "eqBars")
-        transition.animateFloat(
-            initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-            label = "eqPhase",
-        )
-    } else remember { mutableFloatStateOf(0f) }
+    // 30fps clock, not display rate: the bars cycle in 900ms, so updating
+    // at 120Hz only re-drew this Canvas (and woke the island layer) 4x
+    // more often for no visible difference.
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying, reduceMotion) {
+        if (!isPlaying || reduceMotion) {
+            phaseState.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var startMs = -1L
+        var lastMs = -1L
+        while (true) {
+            androidx.compose.runtime.withFrameMillis { frame ->
+                if (startMs < 0L) startMs = frame
+                if (lastMs < 0L || frame - lastMs >= 33L) {
+                    lastMs = frame
+                    phaseState.floatValue =
+                        ((frame - startMs) % 900L) / 900f * (2 * Math.PI).toFloat()
+                }
+            }
+        }
+    }
     Canvas(modifier.size(width = 22.dp, height = 16.dp).testTag("eq_bars")) {
         val phase = phaseState.value
         val barWidth = size.width / 5f
@@ -2230,6 +2530,7 @@ fun DynamicIslandPill(
             .liquidGlass(
                 backdrop, shape = LensShape, lensAmountDp = 14f,
                 tint = Color.Black.copy(alpha = 0.88f), chromatic = false,
+                refract = false,
             )
             .clip(Capsule())
             .glassTap { onOpen() }

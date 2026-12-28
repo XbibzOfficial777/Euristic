@@ -59,6 +59,7 @@ import com.app.euristic.ui.systemAnimatorDisabled
 import com.app.euristic.ui.applyLanguageTag
 import com.app.euristic.ui.liquidStretch
 import com.google.android.material.color.DynamicColors
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
                     .start()
             }
         }
+        applyDebugLanguageFixture(intent)
         rootIntent = parseIntent(intent)
         // Intro only on a fresh launch: not on recreate (language change,
         // process-death restore) and not on KVM fixture screens, whose
@@ -175,7 +177,40 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        applyDebugLanguageFixture(intent)
         rootIntent = parseIntent(intent)
+    }
+
+    /**
+     * KVM locale fixture (debug only): `--es euristic_language en`
+     * simulates a deliberate picker choice — marks explicit, persists
+     * to DataStore, applies immediately. Without it the KVM locale runs
+     * cannot prove manual en/zh, because the no-choice default is now
+     * Indonesian and overwrites any per-app locale the harness sets.
+     * Release builds ignore the extra entirely.
+     */
+    private fun applyDebugLanguageFixture(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        val tag = intent?.getStringExtra("euristic_language").orEmpty()
+        if (tag.isBlank()) return
+        val resolved = com.app.euristic.util.AppLocale.resolvedSettingTag(
+            tag, explicitChoice = true,
+        )
+        com.app.euristic.util.AppLocale.markExplicitChoice(this)
+        val effective = applyLanguageTag(this, resolved)
+        val graph = (application as EuristicApp).graph
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+            .launch {
+                runCatching {
+                    graph.settingsStore().update {
+                        it.copy(languageTag = resolved)
+                    }
+                }
+            }
+        val current = resources.configuration.locales[0].language
+        if (!com.app.euristic.util.AppLocale.isApplied(listOf(current), effective)) {
+            recreate()
+        }
     }
 
     private fun requestRuntimePermissions() {
@@ -275,10 +310,11 @@ private fun EuristicRoot(
 
     // Apply the persisted language once DataStore has actually loaded
     // (the initial default is blank; applying that first and never again
-    // was the 18:22 English-everywhere bug), and on every later change.
-    // Blank follows the true system language and clears any stale
-    // per-app locale; recreate when the effective language differs from
-    // the running configuration.
+    // was an English-everywhere bug), and on every later change. Blank
+    // (never picked) defaults to Indonesian and clears any stale
+    // per-app locale; only an explicit "system" follows the device.
+    // Recreate when the effective language differs from the running
+    // configuration.
     val settingsLoaded by vm.settingsLoaded.collectAsStateWithLifecycle()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     LaunchedEffect(settingsLoaded, settings.languageTag) {

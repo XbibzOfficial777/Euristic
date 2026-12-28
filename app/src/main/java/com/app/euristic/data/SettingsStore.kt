@@ -145,6 +145,7 @@ data class EuristicSettings(
     val eqPreset: String = "Flat",
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
+    /** "" = never picked (Indonesian default); "system"/id/en/zh-CN = explicit. */
     val languageTag: String = "",
     val uiFontId: String = "plus-jakarta-sans",
     val lyricsFontId: String = "plus-jakarta-sans",
@@ -518,8 +519,8 @@ class SettingsStore(private val context: Context) {
         update(transform, EuristicSettings())
     }
 
-    // Language application lives in util/AppLocale (blank = follow the
-    // true system language, stale per-app locale overwritten). The old
-    // applyAppLanguage here set an empty locale list for blank, which
-    // left a stale English per-app locale in charge (verdict 18:22).
+    // Language application lives in util/AppLocale (no explicit choice
+    // = Indonesian default; "system" = explicit follow-system; stale
+    // stored/per-app English overwritten). Blank languageTag here only
+    // means "never picked", it is not a language.
 }

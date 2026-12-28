@@ -623,7 +623,12 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
 }
 
 set_locale() { # id-ID | en-US | zh-CN
-  local locale="$1"
+  local locale="$1" tag
+  case "$locale" in
+    id*) tag="id" ;;
+    zh*) tag="zh-CN" ;;
+    *) tag="en" ;;
+  esac
   if [[ "$API_LEVEL" -ge 33 ]]; then
     adb shell cmd locale set-app-locales "$PACKAGE" --locales "$locale" >/dev/null 2>&1 || true
   else
@@ -635,7 +640,57 @@ set_locale() { # id-ID | en-US | zh-CN
   fi
   adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
   sleep 1
+  # Per-app locale alone no longer decides the UI: with no explicit
+  # in-app choice Euristic defaults to Indonesian and overwrites the
+  # per-app locale (verdict 2026-12-28). Seed a deliberate manual
+  # choice via the debug-only euristic_language extra so each locale
+  # run really renders in its language.
+  adb shell am start -W -n "$ACTIVITY" --es euristic_language "$tag" >/dev/null 2>&1 || true
+  sleep 2
+}
+
+# locale_default_proof: system English + cleared data (no explicit
+# choice, no per-app locale) must render Indonesian (Beranda/Pustaka,
+# not Home/Library); then a manual English choice must stay English.
+# This is the exact HP-user regression (system list starts with en).
+locale_default_proof() {
+  [[ "$EMULATOR_DEAD" == "1" ]] && return 0
+  adb shell settings put system system_locales "en-US" >/dev/null 2>&1 || true
+  if [[ "$API_LEVEL" -ge 33 ]]; then
+    adb shell cmd locale set-app-locales "$PACKAGE" --locales "" >/dev/null 2>&1 || true
+  fi
+  adb shell pm clear "$PACKAGE" >/dev/null 2>&1 || true
+  sleep 1
   launch_app
+  sleep 3
+  dismiss_dialogs
+  shot "locale_default_id_system_en"
+  local dump
+  dump="$(dump_ui "locale_default_id_system_en")"
+  if grep -q 'text="Beranda"' "$dump" 2>/dev/null \
+      && grep -q 'text="Pustaka"' "$dump" 2>/dev/null \
+      && ! grep -q 'text="Home"' "$dump" 2>/dev/null \
+      && ! grep -q 'text="Library"' "$dump" 2>/dev/null; then
+    record "locale-default-id:system-en" PASS \
+      "no explicit choice on en system renders Beranda/Pustaka"
+  else
+    record "locale-default-id:system-en" FAIL \
+      "no-choice UI is not Indonesian on en system (see dump)"
+  fi
+  adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  sleep 1
+  adb shell am start -W -n "$ACTIVITY" --es euristic_language en >/dev/null 2>&1 || true
+  sleep 3
+  dismiss_dialogs
+  shot "locale_manual_en"
+  dump="$(dump_ui "locale_manual_en")"
+  if grep -q 'text="Home"' "$dump" 2>/dev/null \
+      && grep -q 'text="Library"' "$dump" 2>/dev/null; then
+    record "locale-manual-en" PASS "manual English choice renders Home/Library"
+  else
+    record "locale-manual-en" FAIL \
+      "manual English choice did not render English (see dump)"
+  fi
 }
 
 set_dark() { # yes|no
@@ -808,6 +863,12 @@ run_locale() {
   if [[ "$depth" == "full" ]]; then
   # Navbar: drag the liquid-glass lens across the bottom bar, both ways,
   # and assert the selected tab actually followed the lens each time.
+  # Frame-time evidence for the drag (acceptance: lens 1:1 at display
+  # rate, no expensive backdrop per frame): reset gfxinfo, run both
+  # drags plus two extra back-and-forth drags for a stable sample, then
+  # record total/janky frames + 90th/99th percentile. Compare this
+  # record across runs for before/after; full dump in logs/.
+  adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
   swipe_rel 0.18 0.94 0.82 0.94 700
   shot "${tag}_02_navbar_drag_right"
   sleep 1
@@ -825,6 +886,17 @@ run_locale() {
     record "navbar-drag-select-left:$locale" PASS "lens drag selected tab_home"
   else
     record "navbar-drag-select-left:$locale" WARN "tab_home not selected after lens drag left"
+  fi
+  swipe_rel 0.18 0.94 0.82 0.94 700
+  swipe_rel 0.82 0.94 0.18 0.94 700
+  sleep 1
+  adb shell dumpsys gfxinfo "$PACKAGE" >"$OUT_DIR/logs/gfxinfo-${tag}-navbar-drag.txt" 2>&1 || true
+  navbar_frames="$(grep -E 'Total frames rendered|Janky frames|90th percentile|99th percentile' \
+    "$OUT_DIR/logs/gfxinfo-${tag}-navbar-drag.txt" 2>/dev/null | tr '\n' ';' || true)"
+  if [ -n "$navbar_frames" ]; then
+    record "gfxinfo:navbar-drag:$locale" PASS "$navbar_frames"
+  else
+    record "gfxinfo:navbar-drag:$locale" WARN "no gfxinfo summary (see logs/gfxinfo-${tag}-navbar-drag.txt)"
   fi
   # Frozen mid-drag lens pose (fringe may show faintly while dragging).
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
@@ -1445,6 +1517,9 @@ if [[ "$SUITE" == "tail" ]]; then
   shot "00_tail_home"
   phase_end
 else
+  phase_begin locale-default-proof
+  locale_default_proof
+  phase_end
   locale_first=1
   for locale in $LOCALES; do
     if [[ "$LOCALE_DEPTH" == "light" ]]; then

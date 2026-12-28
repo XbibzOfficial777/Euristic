@@ -99,9 +99,10 @@ fun FontPickerScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (available) {
-                        PrimaryAction(
+                        NeutralGlassAction(
                             text = if (selected) "✓ " + item.name else item.name,
                             testTag = "font_select_" + item.id,
+                            selected = selected,
                         ) {
                             vm.updateSettings {
                                 if (target == "ui") it.copy(uiFontId = item.id)
@@ -109,7 +110,7 @@ fun FontPickerScreen(
                             }
                         }
                     } else {
-                        PrimaryAction(
+                        NeutralGlassAction(
                             text = stringResource(R.string.download) + " · " + formatBytes(item.sizeBytes),
                             testTag = "font_download_" + item.id,
                             enabled = downloading[item.id] == null,
@@ -123,7 +124,7 @@ fun FontPickerScreen(
                                 )
                             ) {
                                 errorId = item.id
-                                return@PrimaryAction
+                                return@NeutralGlassAction
                             }
                             errorId = null
                             downloading = downloading + (item.id to 0f)

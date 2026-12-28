@@ -164,6 +164,7 @@ fun EqualizerScreen(
                         value = level,
                         valueRange = band.minMb.toFloat()..band.maxMb.toFloat(),
                         testTag = "eq_band_${band.index}",
+                        neutral = true,
                         onValueChange = {
                             level = it
                             vm.equalizer.setBandLevel(band.index, it.roundToInt())
@@ -233,6 +234,7 @@ fun EqualizerScreen(
                 value = bass,
                 valueRange = 0f..1000f,
                 testTag = "eq_bass",
+                neutral = true,
                 onValueChange = { bass = it; vm.equalizer.setBassBoost(it.roundToInt()) },
                 onValueChangeFinished = { persist() },
             )
@@ -242,6 +244,7 @@ fun EqualizerScreen(
                 value = virtualizer,
                 valueRange = 0f..1000f,
                 testTag = "eq_virtualizer",
+                neutral = true,
                 onValueChange = { virtualizer = it; vm.equalizer.setVirtualizer(it.roundToInt()) },
                 onValueChangeFinished = { persist() },
             )
@@ -251,6 +254,7 @@ fun EqualizerScreen(
                 value = loudness,
                 valueRange = 0f..1500f,
                 testTag = "eq_loudness",
+                neutral = true,
                 onValueChange = { loudness = it; vm.equalizer.setLoudness(it.roundToInt()) },
                 onValueChangeFinished = { persist() },
             )

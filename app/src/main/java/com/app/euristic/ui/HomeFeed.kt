@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +100,15 @@ import java.util.Date
  * instantly from library flows; remote sections arrive in stages from
  * [HomeFeedRepository] (disk cache first) and never block startup.
  */
+private data class HomePlayerUi(
+    val current: Song? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val streamDurationMs: Long = 0L,
+    val queueSource: String = "",
+)
+
 @Composable
 fun RichHomeScreen(
     vm: AppViewModel,
@@ -125,7 +135,23 @@ fun RichHomeScreen(
     val playlistsFlow by vm.library.playlists.collectAsStateWithLifecycle()
     val localFlow by vm.localSongs.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    // Narrow projection, position bucketed to whole seconds: collecting
+    // the whole PlayerState recomposed all of Beranda (inside the
+    // recorded backdrop layer, so every glass surface re-blurred) on
+    // every 500ms position tick while playing. The resume card only
+    // displays mm:ss, so 1s granularity is exact.
+    val playerState by remember(vm) {
+        vm.playerState.map { state ->
+            HomePlayerUi(
+                current = state.current,
+                isPlaying = state.isPlaying,
+                positionMs = state.positionMs / 1_000L * 1_000L,
+                durationMs = state.durationMs,
+                streamDurationMs = state.streamDurationMs,
+                queueSource = state.queueSource,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = HomePlayerUi())
     val currentSongId by remember(vm) {
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
@@ -1280,7 +1306,11 @@ private fun HomeSkeletonRow() {
         )
     }
     Row(
-        Modifier.fillMaxWidth().testTag("home_section_loading"),
+        // Pulse read in the layer phase: reading it in composition
+        // recomposed the whole skeleton row every frame while loading.
+        Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = pulse?.value ?: 0.7f }
+            .testTag("home_section_loading"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         repeat(3) {
@@ -1289,8 +1319,7 @@ private fun HomeSkeletonRow() {
                     Modifier.fillMaxWidth().aspectRatio(1f)
                         .clip(RoundedRectangle(16.dp))
                         .background(
-                            MaterialTheme.colorScheme.surfaceContainer
-                                .copy(alpha = pulse?.value ?: 0.7f),
+                            MaterialTheme.colorScheme.surfaceContainer,
                         ),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1298,8 +1327,7 @@ private fun HomeSkeletonRow() {
                     Modifier.fillMaxWidth(0.8f).height(12.dp)
                         .clip(RoundedRectangle(6.dp))
                         .background(
-                            MaterialTheme.colorScheme.surfaceContainer
-                                .copy(alpha = pulse?.value ?: 0.7f),
+                            MaterialTheme.colorScheme.surfaceContainer,
                         ),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1307,8 +1335,7 @@ private fun HomeSkeletonRow() {
                     Modifier.fillMaxWidth(0.55f).height(10.dp)
                         .clip(RoundedRectangle(5.dp))
                         .background(
-                            MaterialTheme.colorScheme.surfaceContainer
-                                .copy(alpha = pulse?.value ?: 0.7f),
+                            MaterialTheme.colorScheme.surfaceContainer,
                         ),
                 )
             }

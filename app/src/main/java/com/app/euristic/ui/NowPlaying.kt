@@ -105,6 +105,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -161,7 +162,34 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private data class QueueUiState(
+    val queue: List<Song> = emptyList(),
+    val queueIndex: Int = -1,
+    val current: Song? = null,
+    val remainingMs: Long = 0L,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val shuffle: Boolean = false,
+    val isPlaying: Boolean = false,
+    val queueSource: String = "",
+)
+
+/** Chrome-only projection of PlayerState (no position/duration). */
+private data class NpChromeState(
+    val current: Song? = null,
+    val queue: List<Song> = emptyList(),
+    val queueIndex: Int = -1,
+    val queueSource: String = "",
+    val isPlaying: Boolean = false,
+    val resolving: Boolean = false,
+    val error: String? = null,
+    val shuffle: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val isVideoEnabled: Boolean = false,
+)
 
 @Composable
 fun NowPlayingScreen(
@@ -178,7 +206,26 @@ fun NowPlayingScreen(
     fixtureVideo: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
 ) {
-    val state by vm.playerState.collectAsStateWithLifecycle()
+    // Chrome projection: whole-state collection recomposed the entire
+    // Now Playing tree (full-bleed artwork, gradients, controls, lyrics
+    // panel) on every 500ms position tick. Position lives in the seek
+    // bar / lyric leaves, which collect it themselves.
+    val state by remember(vm) {
+        vm.playerState.map { player ->
+            NpChromeState(
+                current = player.current,
+                queue = player.queue,
+                queueIndex = player.queueIndex,
+                queueSource = player.queueSource,
+                isPlaying = player.isPlaying,
+                resolving = player.resolving,
+                error = player.error,
+                shuffle = player.shuffle,
+                repeatMode = player.repeatMode,
+                isVideoEnabled = player.isVideoEnabled,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = NpChromeState())
     val song = state.current ?: return
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     // Fixture flags are rememberSaveable keys so a fixture arriving while
@@ -202,7 +249,9 @@ fun NowPlayingScreen(
     val reduceMotion = LocalReduceMotion.current
     val haptics = LocalHapticFeedback.current
     val artworkSeed by vm.artworkSeed.collectAsStateWithLifecycle()
-    val bgTint by animateColorAsState(
+    // State, read only in drawBehind below: the 650ms tint animation
+    // used to recompose the whole screen every frame via `by`.
+    val bgTintState = animateColorAsState(
         targetValue = artworkSeed ?: Color.Black,
         animationSpec = tween(if (reduceMotion) 0 else 650),
         label = "npBgTint",
@@ -241,7 +290,11 @@ fun NowPlayingScreen(
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("now_playing")) {
-        Box(Modifier.fillMaxSize().background(bgTint.copy(alpha = 0.55f)))
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(bgTintState.value.copy(alpha = 0.55f))
+            },
+        )
         AnimatedContent(
             targetState = song,
             transitionSpec = {
@@ -262,16 +315,22 @@ fun NowPlayingScreen(
                 current,
                 Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
                 corner = 0,
+                // Full-bleed but darkened/gradient-covered: 960px is
+                // indistinguishable and halves decode vs the raw cover.
+                requestPx = 960,
             )
         }
         Box(
-            Modifier.fillMaxSize().background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to bgTint.copy(alpha = 0.10f),
-                    0.55f to bgTint.copy(alpha = 0.30f),
-                    1f to Color.Black.copy(alpha = 0.72f),
-                ),
-            ),
+            Modifier.fillMaxSize().drawBehind {
+                val tint = bgTintState.value
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to tint.copy(alpha = 0.10f),
+                        0.55f to tint.copy(alpha = 0.30f),
+                        1f to Color.Black.copy(alpha = 0.72f),
+                    ),
+                )
+            },
         )
         val lyricsScrim = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (showLyrics) 1f else 0f,
@@ -329,7 +388,7 @@ fun NowPlayingScreen(
             // one size -- the old filled cast next to the share box read
             // as two identical cast icons.
             Row(
-                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f, fringeTint = bgTint)
+                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f, fringeTint = null)
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -396,7 +455,7 @@ fun NowPlayingScreen(
                       } else {
                         // Debug fixture layout preview only; real playback
                         // never fakes video with artwork.
-                        Artwork(song, Modifier.fillMaxSize(), corner = 26)
+                        Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
                     }
                     Badge(
                         stringResource(R.string.np_video_badge),
@@ -656,7 +715,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
-                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = bgTint)
+                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = null)
                     .clip(RoundedRectangle(24.dp))
                     .glassTap { showQueue = true }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1589,7 +1648,26 @@ fun QueueSheet(
     initialEditMode: Boolean = false,
     initialClearConfirm: Boolean = false,
 ) {
-    val state by vm.playerState.collectAsStateWithLifecycle()
+    // Projection with remaining time bucketed to 10s (start-time
+    // estimates are minute-resolution): whole-state collection rebuilt
+    // played/upcoming lists and recomposed the sheet every 500ms tick.
+    val state by remember(vm) {
+        vm.playerState.map { player ->
+            val remaining = ((player.durationMs.takeIf { it > 0 }
+                ?: player.current?.durationMs ?: 0L) - player.positionMs)
+                .coerceAtLeast(0L)
+            QueueUiState(
+                queue = player.queue,
+                queueIndex = player.queueIndex,
+                current = player.current,
+                remainingMs = remaining / 10_000L * 10_000L,
+                repeatMode = player.repeatMode,
+                shuffle = player.shuffle,
+                isPlaying = player.isPlaying,
+                queueSource = player.queueSource,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = QueueUiState())
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val reduceMotion = LocalReduceMotion.current
@@ -1617,8 +1695,7 @@ fun QueueSheet(
     val currentIndex = state.queueIndex
     val played = queue.take(currentIndex.coerceAtLeast(0))
     val upcoming = queue.drop((currentIndex + 1).coerceAtLeast(0))
-    val remainingMs = ((state.durationMs.takeIf { it > 0 } ?: state.current?.durationMs ?: 0L) -
-        state.positionMs).coerceAtLeast(0)
+    val remainingMs = state.remainingMs
     val offsets = remember(upcoming, remainingMs) {
         queueStartOffsetsMs(upcoming.map { it.durationMs }, remainingMs)
     }

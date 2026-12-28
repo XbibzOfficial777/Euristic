@@ -5,13 +5,20 @@ import androidx.core.net.toUri
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.http.SslError
+import android.os.Build
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.app.euristic.util.SecureStore
@@ -39,7 +46,8 @@ enum class MusicService(
         allowedHosts = setOf(
             "music.youtube.com", "www.youtube.com", "youtube.com", "accounts.google.com",
             "accounts.youtube.com", "myaccount.google.com", "consent.youtube.com",
-            "consent.google.com",
+            "consent.google.com", "www.google.com", "www.gstatic.com",
+            "ssl.gstatic.com", "fonts.gstatic.com",
         ),
         sessionCookies = listOf("SAPISID", "__Secure-3PAPISID"),
         secureKey = "ytm_cookie",
@@ -51,7 +59,10 @@ enum class MusicService(
         allowedHosts = setOf(
             "open.spotify.com", "accounts.spotify.com", "www.spotify.com",
             "spotify.com", "challenge.spotify.com", "www.google.com",
-            "www.gstatic.com", "www.recaptcha.net",
+            "www.gstatic.com", "www.recaptcha.net", "hcaptcha.com",
+            // "Continue with Google / Facebook / Apple" identity providers.
+            "accounts.google.com", "www.facebook.com", "m.facebook.com",
+            "appleid.apple.com", "idmsa.apple.com",
         ),
         sessionCookies = listOf("sp_dc", "sp_key"),
         secureKey = "spotify_cookie",
@@ -62,7 +73,8 @@ enum class MusicService(
         cookieUrls = listOf("https://music.apple.com", "https://idmsa.apple.com"),
         allowedHosts = setOf(
             "music.apple.com", "idmsa.apple.com", "appleid.apple.com",
-            "www.apple.com", "auth.music.apple.com",
+            "www.apple.com", "auth.music.apple.com", "apple.com",
+            "icloud.com", "appleid.cdn-apple.com",
         ),
         sessionCookies = listOf("media-user-token", "itspod", "myacinfo"),
         secureKey = "apple_cookie",
@@ -159,9 +171,88 @@ object AccountSessions {
 }
 
 /**
+ * A plain Chrome-for-Android user agent built from the WebView's own Chrome
+ * version. The default WebView UA carries two markers Google (and Spotify's
+ * bot checks) reject with a blank / "browser not secure" page: "; wv" and
+ * "Version/4.0". Stripping only "; wv" (the old code) left "Version/4.0"
+ * behind, so the login pages still saw an embedded WebView.
+ */
+internal fun chromeMobileUserAgent(defaultUserAgent: String?): String {
+    val chromeVersion = Regex("""Chrome/([0-9]+(?:\.[0-9]+){3})""")
+        .find(defaultUserAgent.orEmpty())?.groupValues?.get(1) ?: "120.0.0.0"
+    val androidVersion = Regex("""Android ([0-9]+(?:\.[0-9]+)?)""")
+        .find(defaultUserAgent.orEmpty())?.groupValues?.get(1) ?: "14"
+    return "Mozilla/5.0 (Linux; Android $androidVersion; K) " +
+        "AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/$chromeVersion Mobile Safari/537.36"
+}
+
+internal fun isAllowedLoginHost(service: MusicService, host: String?): Boolean {
+    val normalized = host?.lowercase().orEmpty()
+    return normalized in service.allowedHosts ||
+        service.allowedHosts.any { normalized.endsWith(".$it") }
+}
+
+/**
+ * Main-frame navigations stay pinned to the service + its identity
+ * providers. Subframes (captcha, Apple/Google auth iframes) only need to
+ * be https: pinning them to the same host list silently blocked the
+ * captcha/auth iframe and left a blank page. about:blank is how
+ * window.open popups and React apps start, so it is never blocked.
+ */
+internal fun isAllowedLoginNavigation(
+    service: MusicService,
+    scheme: String?,
+    host: String?,
+    isForMainFrame: Boolean,
+): Boolean = when {
+    scheme == "about" -> host.isNullOrBlank() || host == "blank"
+    scheme != "https" -> false
+    !isForMainFrame -> true
+    else -> isAllowedLoginHost(service, host)
+}
+
+/**
+ * Match the UA client hints to [chromeMobileUserAgent]: by default the
+ * Sec-CH-UA header still brands the browser "Android WebView", which
+ * Google's sign-in checks even when the UA string looks like Chrome.
+ */
+private fun applyChromeClientHints(webView: WebView, chromeVersion: String) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+    val major = chromeVersion.substringBefore(".")
+    fun brand(name: String, majorVersion: String, fullVersion: String) =
+        UserAgentMetadata.BrandVersion.Builder()
+            .setBrand(name).setMajorVersion(majorVersion)
+            .setFullVersion(fullVersion).build()
+    val _ = runCatching {
+        WebSettingsCompat.setUserAgentMetadata(
+            webView.settings,
+            UserAgentMetadata.Builder()
+                .setBrandVersionList(
+                    listOf(
+                        brand("Chromium", major, chromeVersion),
+                        brand("Google Chrome", major, chromeVersion),
+                        brand("Not-A.Brand", "99", "99.0.0.0"),
+                    ),
+                )
+                .setFullVersion(chromeVersion)
+                .setPlatform("Android")
+                .setPlatformVersion(Build.VERSION.RELEASE.orEmpty())
+                .setModel(Build.MODEL.orEmpty())
+                .setMobile(true)
+                .setWow64(false)
+                .build(),
+        )
+    }
+}
+
+/**
  * Hardened login WebView: JavaScript only because the login pages need it,
  * file/content access off, mixed content off, navigation pinned to the
  * service's own hosts (plus its identity provider), no JS bridges at all.
+ * Popup windows get a real child WebView (same profile/settings/clients)
+ * handed to [onChildWindow] for display; reusing the opener WebView as
+ * its own popup left Spotify on a blank black about:blank page.
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun createLoginWebView(
@@ -171,6 +262,10 @@ fun createLoginWebView(
     onBlockedNavigation: (String) -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
     onLoadError: () -> Unit = {},
+    onPageStarted: (String) -> Unit = {},
+    onProgress: (Int) -> Unit = {},
+    onChildWindow: (WebView) -> Unit = {},
+    onCloseChildWindow: () -> Unit = {},
 ): WebView {
     val webView = WebView(context)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -198,25 +293,47 @@ fun createLoginWebView(
         useWideViewPort = true
         mediaPlaybackRequiresUserGesture = false
         cacheMode = WebSettings.LOAD_DEFAULT
-        userAgentString = userAgentString?.replace("; wv", "") ?: userAgentString
+        // Explicit, same for every provider: nothing here may silently
+        // turn a login page blank (blocked images/network, safe-browsing
+        // interstitials are shown by the WebView itself, zoom for forms).
+        setSafeBrowsingEnabled(true)
+        loadsImagesAutomatically = true
+        blockNetworkImage = false
+        blockNetworkLoads = false
+        setSupportZoom(true)
+        builtInZoomControls = false
+        displayZoomControls = false
+        setGeolocationEnabled(false)
+        offscreenPreRaster = true
+        userAgentString = chromeMobileUserAgent(userAgentString)
     }
+    val chromeVersion = Regex("""Chrome/([0-9.]+)""")
+        .find(webView.settings.userAgentString.orEmpty())?.groupValues?.get(1)
+        ?: "120.0.0.0"
+    applyChromeClientHints(webView, chromeVersion)
     val cookies = AccountSessions.cookieManagerFor(context, service)
     cookies.setAcceptCookie(true)
     cookies.setAcceptThirdPartyCookies(webView, true)
     webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
-            if (url.scheme != "https") return true
-            val host = url.host?.lowercase().orEmpty()
-            val allowed = host in service.allowedHosts ||
-                service.allowedHosts.any { host.endsWith(".$it") }
-            if (!allowed) onBlockedNavigation(url.toString())
+            val allowed = isAllowedLoginNavigation(
+                service, url.scheme, url.host, request.isForMainFrame,
+            )
+            if (!allowed && request.isForMainFrame) onBlockedNavigation(url.toString())
             return !allowed
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            // Never let a stray http page render inside the login view.
-            if ((url).toUri().scheme != "https") view.stopLoading()
+            // Never let a stray http page render inside the login view,
+            // but about:blank (popup/React bootstrap) must not be stopped.
+            val uri = url.toUri()
+            if (uri.scheme != "https" && uri.scheme != "about") {
+                view.stopLoading()
+                onLoadError()
+                return
+            }
+            onPageStarted(url)
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -228,7 +345,22 @@ fun createLoginWebView(
             request: WebResourceRequest,
             error: android.webkit.WebResourceError,
         ) {
-            if (request.isForMainFrame) onLoadError()
+            // ERR_ABORTED fires for ordinary redirect chains; it is not a
+            // failed page and must not replace the form with an error.
+            if (request.isForMainFrame && error.errorCode != ERROR_ABORTED) {
+                onLoadError()
+            }
+        }
+
+        override fun onReceivedSslError(
+            view: WebView,
+            handler: SslErrorHandler,
+            error: SslError,
+        ) {
+            // Never proceed past a bad certificate; surface the same
+            // error + retry state instead of a silent blank page.
+            handler.cancel()
+            onLoadError()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -241,18 +373,41 @@ fun createLoginWebView(
             return true
         }
     }
-    webView.webChromeClient = object : android.webkit.WebChromeClient() {
+    webView.webChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            onProgress(newProgress)
+        }
+
         override fun onCreateWindow(
             view: WebView,
             isDialog: Boolean,
             isUserGesture: Boolean,
-            resultMsg: android.os.Message?,
+            resultMsg: Message?,
         ): Boolean {
             val transport = resultMsg?.obj as? WebView.WebViewTransport
                 ?: return false
-            transport.webView = view
+            // A real child window with the same profile/settings/clients;
+            // the host shows it as an overlay with its own Tutup button.
+            val child = createLoginWebView(
+                context = view.context,
+                service = service,
+                onPageFinished = onPageFinished,
+                onBlockedNavigation = onBlockedNavigation,
+                onRenderProcessGone = onCloseChildWindow,
+                onLoadError = onLoadError,
+                onPageStarted = onPageStarted,
+                onProgress = onProgress,
+                onChildWindow = onChildWindow,
+                onCloseChildWindow = onCloseChildWindow,
+            )
+            transport.webView = child
             resultMsg.sendToTarget()
+            onChildWindow(child)
             return true
+        }
+
+        override fun onCloseWindow(view: WebView) {
+            onCloseChildWindow()
         }
     }
     return webView

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -269,14 +270,20 @@ internal fun LabeledSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     testTag: String,
     steps: Int = 0,
+    // Neutral white/gray track instead of the dynamic-seed primary
+    // (EQ sliders turned saturated yellow with warm artwork).
+    neutral: Boolean = false,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit = {},
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            Text(valueText, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary)
+            Text(
+                valueText, style = MaterialTheme.typography.bodyMedium,
+                color = if (neutral) scheme.onSurfaceVariant else scheme.primary,
+            )
         }
         EuristicSlider(
             value = value,
@@ -285,6 +292,15 @@ internal fun LabeledSlider(
             steps = steps,
             onValueChangeFinished = onValueChangeFinished,
             modifier = Modifier.testTag(testTag),
+            colors = if (neutral) {
+                SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = scheme.onSurface,
+                    inactiveTrackColor = scheme.onSurface.copy(alpha = 0.22f),
+                )
+            } else {
+                null
+            },
         )
     }
 }
@@ -292,6 +308,42 @@ internal fun LabeledSlider(
 @Composable
 internal fun PrimaryAction(text: String, testTag: String, enabled: Boolean = true, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
+        Text(text)
+    }
+}
+
+/**
+ * Neutral glass action: translucent surface + hairline border, never the
+ * dynamic-seed primary fill (font picker buttons turned saturated
+ * yellow with warm artwork). Selected state inverts to onSurface.
+ */
+@Composable
+internal fun NeutralGlassAction(
+    text: String,
+    testTag: String,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) {
+                scheme.onSurface
+            } else {
+                scheme.surfaceContainerHigh
+            },
+            contentColor = if (selected) scheme.surface else scheme.onSurface,
+            disabledContainerColor = scheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            disabledContentColor = scheme.onSurfaceVariant,
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, scheme.outlineVariant,
+        ),
+        modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag),
+    ) {
         Text(text)
     }
 }

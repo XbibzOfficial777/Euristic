@@ -36,11 +36,10 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         CoroutineScope(Dispatchers.Main).launch {
             val _ = runCatching {
                 val settings = graph.settingsStore().settings.first()
-                // Blank = follow system for real: AppLocale resolves it
-                // from Resources.getSystem() and overwrites any stale
-                // per-app locale. Skipping blank here (the old code) let
-                // a stale English per-app locale survive forever on an
-                // Indonesian device (verdict 18:22).
+                // Blank = never picked: AppLocale defaults to
+                // Indonesian and overwrites any stale English per-app
+                // locale; only an explicit "system" follows the device
+                // language (verdict 2026-12-28: English everywhere).
                 com.app.euristic.util.AppLocale.apply(
                     applicationContext, settings.languageTag,
                 )

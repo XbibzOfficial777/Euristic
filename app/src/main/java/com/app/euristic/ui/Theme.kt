@@ -75,24 +75,28 @@ private val DarkScheme = darkColorScheme(
     outline = Color(0xFF3A4147), outlineVariant = Color(0xFF23282D), scrim = Color.Black,
 )
 
+// Light scheme with real contrast (verdict: tema terang pucat):
+// background a step deeper so white cards separate, secondary text
+// #55565C (~7:1 on the background, was #6E6E73 ~4.6:1), outlines and
+// container steps darkened so hairlines/chips stay visible outdoors.
 private val LightScheme = lightColorScheme(
     primary = Color.Black, onPrimary = Color.White,
-    primaryContainer = Color(0xFFE5E5EA), onPrimaryContainer = Color(0xFF1C1C1E),
-    secondary = Color(0xFF9A6200), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF2F2F7), onSecondaryContainer = Color(0xFF1C1C1E),
-    tertiary = Color(0xFFD64F00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFF2F2F7), onTertiaryContainer = Color(0xFF1C1C1E),
-    error = Color(0xFFD70015), onError = Color.White,
+    primaryContainer = Color(0xFFD9DAE0), onPrimaryContainer = Color(0xFF111114),
+    secondary = Color(0xFF3A3A3C), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE3E4EA), onSecondaryContainer = Color(0xFF111114),
+    tertiary = Color(0xFFB33E00), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE3E4EA), onTertiaryContainer = Color(0xFF111114),
+    error = Color(0xFFC4000F), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF2F2F7), onBackground = Color(0xFF000000),
-    surface = Color(0xFFF2F2F7), onSurface = Color(0xFF000000),
-    surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF6E6E73),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF2F2F7),
-    surfaceContainerHighest = Color(0xFFE5E5EA), surfaceBright = Color.White,
-    surfaceDim = Color(0xFFE5E5EA), inverseSurface = Color(0xFF1C1C1E),
+    background = Color(0xFFE9EAF0), onBackground = Color(0xFF000000),
+    surface = Color(0xFFE9EAF0), onSurface = Color(0xFF000000),
+    surfaceVariant = Color(0xFFD9DAE0), onSurfaceVariant = Color(0xFF55565C),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7FA),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0F0F5),
+    surfaceContainerHighest = Color(0xFFDEDFE6), surfaceBright = Color.White,
+    surfaceDim = Color(0xFFD9DAE0), inverseSurface = Color(0xFF1C1C1E),
     inverseOnSurface = Color(0xFFF2F2F7), inversePrimary = Color.Black,
-    outline = Color(0xFFAEAEB2), outlineVariant = Color(0xFFD1D1D6), scrim = Color.Black,
+    outline = Color(0xFF8E8E93), outlineVariant = Color(0xFFC2C3CC), scrim = Color.Black,
 )
 
 /**
@@ -109,6 +113,18 @@ fun normalizeSeed(seed: Color): Color {
     ).toSRGB()
     val mixed = RGB(clamped.r, clamped.g, clamped.b).interpolate(RGB(1f, 1f, 1f), 0.06f).toSRGB()
     return Color(mixed.r, mixed.g, mixed.b)
+}
+
+/** Light-theme seed: darker + less saturated so dynamic primaries keep
+ *  contrast on white surfaces instead of washing out. */
+fun normalizeSeedLight(seed: Color): Color {
+    val hsl = RGB(seed.red, seed.green, seed.blue).toHSL()
+    val clamped = HSL(
+        hsl.hueOr(24f),
+        hsl.s.coerceIn(0.25f, 0.60f),
+        hsl.l.coerceIn(0.28f, 0.42f),
+    ).toSRGB()
+    return Color(clamped.r, clamped.g, clamped.b)
 }
 
 private fun euristicTypography(fontFamily: FontFamily): Typography {
@@ -168,7 +184,12 @@ fun EuristicTheme(
     // Pixel Launcher ANR from boot, emulator died at flame/metrics).
     val systemAnimationsOff = remember(context) { systemAnimatorDisabled(context) }
     val effectiveReduceMotion = reduceMotion || systemAnimationsOff
-    val normalizedSeed = remember(seedColor) { seedColor?.let(::normalizeSeed) }
+    // Light theme gets a darker, calmer seed: the dark-theme clamp
+    // (lightness .38-.60, saturation to .95) produced pale saturated
+    // primaries (yellow buttons/sliders) on white.
+    val normalizedSeed = remember(seedColor, darkTheme) {
+        seedColor?.let { if (darkTheme) normalizeSeed(it) else normalizeSeedLight(it) }
+    }
     val colorScheme: ColorScheme = when {
         normalizedSeed != null -> rememberDynamicColorScheme(
             seedColor = normalizedSeed, isDark = darkTheme, style = PaletteStyle.Expressive,

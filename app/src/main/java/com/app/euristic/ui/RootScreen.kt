@@ -718,16 +718,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val artworkSeed = remember(artworkBitmap) {
         ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
     }
-    val topWash = if (background.luminanceIsDark() && artworkSeed != null) {
-        val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f)
-        Brush.verticalGradient(
-            0f to tint,
-            0.35f to androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f),
-            0.62f to background,
-            1f to background,
-        )
-    } else {
-        Brush.verticalGradient(listOf(background, background))
+    // Remembered: a fresh Brush every root recomposition invalidated the
+    // full-screen background draw even when nothing visual changed.
+    val topWash = remember(background, artworkSeed) {
+        if (background.luminanceIsDark() && artworkSeed != null) {
+            val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f)
+            Brush.verticalGradient(
+                0f to tint,
+                0.35f to tint,
+                0.62f to background,
+                1f to background,
+            )
+        } else {
+            Brush.verticalGradient(listOf(background, background))
+        }
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
@@ -1235,20 +1239,37 @@ private fun MiniPlayerLeaf(
     song: Song,
     onOpen: () -> Unit,
 ) {
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    // Projection only: whole-state collection recomposed the mini-player
+    // (and re-scanned favorites) on every 500ms position tick. Progress
+    // is a lambda read in the draw/layer phase, so ticks never recompose
+    // or re-layout the pill at all.
+    val transport by remember(vm) {
+        vm.playerState.map { it.isPlaying to it.resolving }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false to false)
+    val progressState = remember(vm) {
+        vm.playerState.map { state ->
+            if (state.durationMs > 0) {
+                state.positionMs.toFloat() / state.durationMs
+            } else {
+                0f
+            }
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0f)
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val isFavorite = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     MiniPlayer(
         backdrop = backdrop,
         song = song,
-        isPlaying = playerState.isPlaying,
-        resolving = playerState.resolving,
-        progress = if (playerState.durationMs > 0)
-            playerState.positionMs.toFloat() / playerState.durationMs else 0f,
+        isPlaying = transport.first,
+        resolving = transport.second,
+        // Snapshot state read only inside MiniPlayer's graphicsLayer:
+        // each tick invalidates that layer's draw, nothing else.
+        progress = { progressState.value },
         onToggle = { vm.player.togglePlayPause() },
         onNext = { vm.player.next() },
         onPrevious = { vm.player.previous() },
         onOpen = onOpen,
-        isFavorite = favorites.any { it.id == song.id },
+        isFavorite = isFavorite,
         onToggleFavorite = { vm.library.toggleFavorite(song) },
     )
 }
@@ -1265,10 +1286,17 @@ private fun IslandLeaf(
     modifier: Modifier = Modifier,
 ) {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
-    val lyricLine = remember(lyrics, playerState.positionMs) {
-        lyrics?.lines?.lastOrNull { it.startMs <= playerState.positionMs }?.text.orEmpty()
-    }
+    // Project to (line, isPlaying) in the flow: the island recomposes
+    // only when the displayed line actually changes, not on every
+    // 500ms position tick.
+    val islandState by remember(vm, lyrics) {
+        vm.playerState.map { state ->
+            val line = lyrics?.lines
+                ?.lastOrNull { it.startMs <= state.positionMs }?.text.orEmpty()
+            line to state.isPlaying
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = "" to false)
+    val lyricLine = islandState.first
     val islandText = when {
         fixtureIsland -> fixtureTitle
         lyricLine.isNotBlank() -> lyricLine
@@ -1278,7 +1306,7 @@ private fun IslandLeaf(
     DynamicIslandPill(
         backdrop = backdrop,
         lyricLine = islandText,
-        isPlaying = playerState.isPlaying,
+        isPlaying = islandState.second,
         onOpen = onOpen,
         modifier = modifier,
     )

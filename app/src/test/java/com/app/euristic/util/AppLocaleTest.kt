@@ -6,80 +6,93 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Locale decision (verdict 18:22: UI Inggris semua di HP locale
- * Indonesia). Pure JVM: the decision takes language lists, so the
- * contaminated-Locale.getDefault() failure mode is covered by feeding
- * the true system list, exactly what AppLocale.systemLanguages() reads
- * from Resources.getSystem().
+ * Locale decision (verdicts 2026-12-27 18:22 + 2026-12-28: UI Inggris
+ * total — Guest listener / Settings / Playback / Home / Library — on
+ * the user's phone, whose system language list starts with English).
+ * Euristic's default is Indonesian; follow-system is explicit only.
+ * Pure JVM: decisions take language lists, exactly what
+ * AppLocale.systemLanguages() reads from Resources.getSystem().
  */
 class AppLocaleTest {
 
     @Test
-    fun `blank setting follows indonesian system`() {
-        assertEquals("id", AppLocale.effectiveTag("", listOf("id", "en")))
-        assertEquals("id", AppLocale.effectiveTag(null, listOf("in")))
-        assertEquals("id", AppLocale.effectiveTag("  ", listOf("id")))
+    fun `no choice defaults to indonesian even on english system`() {
+        // The exact regression: system list starts with English, user
+        // never picked a language -> UI must be Indonesian ("Pendengar
+        // tamu", "Beranda", "Pustaka"), not follow-system English.
+        assertEquals("id", AppLocale.resolvedSettingTag("", explicitChoice = false))
+        assertEquals("id", AppLocale.resolvedSettingTag(null, explicitChoice = false))
+        assertEquals("id", AppLocale.effectiveTag("", listOf("en", "id")))
+        assertEquals("id", AppLocale.effectiveTag(null, listOf("en")))
+        assertEquals("id", AppLocale.effectiveTag("  ", listOf("en-US")))
     }
 
     @Test
-    fun `blank setting follows english and chinese systems`() {
-        assertEquals("en", AppLocale.effectiveTag("", listOf("en")))
-        assertEquals("zh-CN", AppLocale.effectiveTag("", listOf("zh")))
+    fun `stale persisted tag without explicit choice migrates to indonesian`() {
+        // Old builds persisted a default "en" the user never chose; it
+        // must not survive just because the system list also says en
+        // (the previous migration kept it in exactly that case).
+        assertEquals("id", AppLocale.resolvedSettingTag("en", explicitChoice = false))
+        assertEquals("id", AppLocale.resolvedSettingTag("zh-CN", explicitChoice = false))
+        assertEquals("id", AppLocale.resolvedSettingTag("fr", explicitChoice = false))
+        assertEquals(
+            "id",
+            AppLocale.effectiveTag(
+                AppLocale.resolvedSettingTag("en", explicitChoice = false),
+                listOf("en"),
+            ),
+        )
     }
 
     @Test
-    fun `first supported system language wins`() {
-        // Device preference list [French, Indonesian]: Indonesian resources
-        // exist, so follow-system must not fall through to English.
-        assertEquals("id", AppLocale.effectiveTag("", listOf("fr", "id", "en")))
-        assertEquals("zh-CN", AppLocale.effectiveTag("", listOf("ja", "zh")))
-    }
-
-    @Test
-    fun `unsupported system falls back to english default resources`() {
-        assertEquals("en", AppLocale.effectiveTag("", listOf("fr", "de")))
-        assertEquals("en", AppLocale.effectiveTag("", emptyList()))
-    }
-
-    @Test
-    fun `manual choice always wins over system`() {
+    fun `manual choice always wins over system and default`() {
+        assertEquals("en", AppLocale.resolvedSettingTag("en", explicitChoice = true))
         assertEquals("en", AppLocale.effectiveTag("en", listOf("id")))
         assertEquals("id", AppLocale.effectiveTag("id", listOf("en")))
-        assertEquals("zh-CN", AppLocale.effectiveTag("zh-CN", listOf("id")))
+        assertEquals("zh-CN", AppLocale.effectiveTag("zh-CN", listOf("id", "en")))
         assertEquals("id", AppLocale.effectiveTag("in", listOf("en")))
         assertEquals("en", AppLocale.effectiveTag("en-US", listOf("id")))
     }
 
     @Test
-    fun `unknown manual tag is treated as follow system`() {
-        assertEquals("id", AppLocale.effectiveTag("fr", listOf("id")))
-        assertEquals("en", AppLocale.effectiveTag("xx", listOf("fr")))
+    fun `explicit follow system follows first supported system language`() {
+        assertEquals(
+            AppLocale.SYSTEM_TAG,
+            AppLocale.resolvedSettingTag("system", explicitChoice = true),
+        )
+        // Blank stored by the old picker meant follow-system; an
+        // explicit blank keeps that meaning instead of becoming default.
+        assertEquals(
+            AppLocale.SYSTEM_TAG,
+            AppLocale.resolvedSettingTag("", explicitChoice = true),
+        )
+        assertEquals("en", AppLocale.effectiveTag("system", listOf("en", "id")))
+        assertEquals("id", AppLocale.effectiveTag("system", listOf("id", "en")))
+        assertEquals("id", AppLocale.effectiveTag("system", listOf("in")))
+        assertEquals("zh-CN", AppLocale.effectiveTag("system", listOf("zh")))
+        // Unsupported system languages are skipped, not fatal.
+        assertEquals("id", AppLocale.effectiveTag("system", listOf("fr", "id", "en")))
+        assertEquals("zh-CN", AppLocale.effectiveTag("system", listOf("ja", "zh")))
+        // No supported system language: English default resources.
+        assertEquals("en", AppLocale.effectiveTag("system", listOf("fr", "de")))
+        assertEquals("en", AppLocale.effectiveTag("system", emptyList()))
+    }
+
+    @Test
+    fun `unknown tag is no choice and defaults to indonesian`() {
+        assertEquals("id", AppLocale.effectiveTag("fr", listOf("en")))
+        assertEquals("id", AppLocale.effectiveTag("xx", listOf("fr")))
     }
 
     @Test
     fun `isApplied compares normalized language without recreate loops`() {
-        // Stale English per-app locale vs resolved Indonesian: not applied,
-        // caller must overwrite + recreate (the 18:22 recovery path).
+        // Stale English per-app locale vs Indonesian default: not
+        // applied, caller must overwrite + recreate (recovery path).
         assertFalse(AppLocale.isApplied(listOf("en"), "id"))
         assertTrue(AppLocale.isApplied(listOf("id"), "id"))
-        // Legacy "in" and BCP-47 "id" are the same language.
+        // Legacy "in" (values-in) and BCP-47 "id" are the same language.
         assertTrue(AppLocale.isApplied(listOf("in"), "id"))
         assertTrue(AppLocale.isApplied(listOf("zh"), "zh-CN"))
         assertFalse(AppLocale.isApplied(emptyList(), "id"))
-    }
-
-    @Test
-    fun `stale persisted en without explicit choice follows system`() {
-        // Verdict HP 2026-12-28: old build persisted default "en",
-        // Indonesian phone still showed English everywhere.
-        assertEquals("", AppLocale.resolvedSettingTag("en", false, listOf("id")))
-        assertEquals("id", AppLocale.effectiveTag(
-            AppLocale.resolvedSettingTag("en", false, listOf("id")), listOf("id"),
-        ))
-        // Deliberate English pick on Indonesian phone stays English.
-        assertEquals("en", AppLocale.resolvedSettingTag("en", true, listOf("id")))
-        // Stored tag agreeing with system is kept either way.
-        assertEquals("id", AppLocale.resolvedSettingTag("id", false, listOf("id")))
-        assertEquals("", AppLocale.resolvedSettingTag("", false, listOf("id")))
     }
 }

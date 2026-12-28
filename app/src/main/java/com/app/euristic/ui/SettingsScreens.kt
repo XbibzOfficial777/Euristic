@@ -78,6 +78,8 @@ import com.app.euristic.data.ShuffleOrderMode
 import com.app.euristic.data.DataSaverMode
 import com.app.euristic.data.InnerTube
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
@@ -128,13 +130,14 @@ enum class SettingsEntry {
 }
 
 /**
- * Apply the in-app language; empty tag follows the system language for
- * real. Resolution lives in [com.app.euristic.util.AppLocale]: the system
- * language comes from Resources.getSystem(), never Locale.getDefault()
- * (which a stale per-app English locale had already overwritten, making
- * follow-system self-perpetuating English — verdict 18:22). Returns the
- * effective tag; the caller recreates the activity when it differs from
- * the current configuration language.
+ * Apply the in-app language. Resolution lives in
+ * [com.app.euristic.util.AppLocale]: no explicit choice defaults to
+ * Indonesian (the user's system list starts with English, so the old
+ * follow-system default showed English everywhere — verdict
+ * 2026-12-28); follow-system only happens for the explicit "system"
+ * picker value, resolved from Resources.getSystem(), never
+ * Locale.getDefault(). Returns the effective tag; the caller recreates
+ * the activity when it differs from the current configuration language.
  */
 fun applyLanguageTag(context: android.content.Context, tag: String): String =
     com.app.euristic.util.AppLocale.apply(context, tag)
@@ -398,8 +401,11 @@ fun SettingsScreen(
             // leave current preferences untouched.
             result?.settings?.let { restored ->
                 vm.updateSettings { restored }
+                // A restored language is a deliberate choice even when it
+                // equals the current (possibly stale, non-explicit) value;
+                // blank in an old backup means follow-system.
+                com.app.euristic.util.AppLocale.markExplicitChoice(context)
                 if (restored.languageTag != vm.settings.value.languageTag) {
-                    com.app.euristic.util.AppLocale.markExplicitChoice(context)
                     val effective = applyLanguageTag(context, restored.languageTag)
                     if (!com.app.euristic.util.AppLocale.isApplied(
                             listOf(configLanguage), effective,
@@ -960,13 +966,18 @@ fun SettingsScreen(
             }
         }
         item {
-            val playerState by vm.playerState.collectAsStateWithLifecycle()
+            // Projection: whole-state collection recomposed this section
+            // on every 500ms position tick while playing.
+            val playerState by remember(vm) {
+                vm.playerState.map { it.outputRouteLabel to it.streamQualityLabel }
+                    .distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = "" to "")
             val context = LocalContext.current
             val outputLabel = outputDeviceLabel(
                 context,
-                routeKey = playerState.outputRouteLabel,
+                routeKey = playerState.first,
             )
-            val formatLine = playerState.streamQualityLabel.ifBlank {
+            val formatLine = playerState.second.ifBlank {
                 stringResource(R.string.pb_no_song_format)
             }
             val precisionLine = stringResource(
@@ -1111,8 +1122,47 @@ fun SettingsScreen(
             var overlayGranted by remember {
                 mutableStateOf(android.provider.Settings.canDrawOverlays(context))
             }
-            val playerState by vm.playerState.collectAsStateWithLifecycle()
-            val sleepMinutes = playerState.sleepTimerEndMs?.let { end ->
+            // Refresh on return from the system permission page: reading
+            // canDrawOverlays right after startActivity (old code) always
+            // showed the stale pre-grant value.
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        overlayGranted =
+                            android.provider.Settings.canDrawOverlays(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            // Deep link straight to Euristic's own overlay page; some
+            // OEMs reject/ignore the package URI, so fall back to the
+            // app list (the guide text tells the user to pick Euristic).
+            val openOverlaySettings = {
+                val direct = runCatching {
+                    context.startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            "package:${context.packageName}".toUri(),
+                        ),
+                    )
+                }
+                if (direct.isFailure) {
+                    val _ = runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings
+                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
+                            ),
+                        )
+                    }
+                }
+            }
+            val sleepEndMs by remember(vm) {
+                vm.playerState.map { it.sleepTimerEndMs }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = null)
+            val sleepMinutes = sleepEndMs?.let { end ->
                 ((end - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
             }
             PlaybackGroup(stringResource(R.string.pb_section_stop), "section_stop") {
@@ -1159,36 +1209,23 @@ fun SettingsScreen(
                             R.string.pb_permission_off
                         },
                     ),
-                    body = stringResource(R.string.pb_fullscreen_body),
+                    body = stringResource(R.string.pb_fullscreen_body) + "\n" +
+                        stringResource(R.string.pb_overlay_guide),
                     testTag = "settings_fullscreen",
-                ) {
-                    val _ = runCatching {
-                        context.startActivity(
-                            Intent(
-                                android.provider.Settings
-                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
-                                "package:${context.packageName}".toUri(),
-                            ),
-                        )
-                    }
-                    overlayGranted =
-                        android.provider.Settings.canDrawOverlays(context)
-                }
+                ) { openOverlaySettings() }
                 SettingsDivider()
                 PlaybackValueRow(
                     LucideIcons.Shield, stringResource(R.string.pb_grant_permission),
-                    value = "", testTag = "settings_grant_permission",
-                ) {
-                    val _ = runCatching {
-                        context.startActivity(
-                            Intent(
-                                android.provider.Settings
-                                    .ACTION_MANAGE_OVERLAY_PERMISSION,
-                                "package:${context.packageName}".toUri(),
-                            ),
-                        )
-                    }
-                }
+                    value = stringResource(
+                        if (overlayGranted) {
+                            R.string.pb_permission_granted
+                        } else {
+                            R.string.pb_permission_off
+                        },
+                    ),
+                    body = stringResource(R.string.pb_overlay_guide),
+                    testTag = "settings_grant_permission",
+                ) { openOverlaySettings() }
                 SettingsDivider()
                 GlassDropdownRow(
                     icon = Icons.Rounded.Close,
@@ -1385,13 +1422,23 @@ fun SettingsScreen(
         item {
             ChoiceRow(
                 title = stringResource(R.string.settings_language),
+                // Indonesian first: it is the default until the user
+                // explicitly picks something else. Follow-system is an
+                // explicit option, never the silent default (the user's
+                // system list starts with English — verdict 2026-12-28).
                 options = listOf(
-                    "" to R.string.language_system,
-                    "id" to R.string.language_id,
+                    "id" to R.string.language_id_default,
+                    com.app.euristic.util.AppLocale.SYSTEM_TAG to
+                        R.string.language_system,
                     "en" to R.string.language_en,
                     "zh-CN" to R.string.language_zh,
                 ),
-                selected = settings.languageTag,
+                // Show what is actually in force: a stale/non-explicit
+                // stored tag displays as the Indonesian default.
+                selected = com.app.euristic.util.AppLocale.resolvedSettingTag(
+                    settings.languageTag,
+                    com.app.euristic.util.AppLocale.isExplicitChoice(context),
+                ),
                 testTag = "settings_language",
             ) { tag ->
                 // Deliberate pick: exempt from the stale-default
@@ -1480,7 +1527,7 @@ fun SettingsScreen(
                 Text(
                     stringResource(R.string.diagnostics_locale) + ": " +
                         localeTag +
-                        " / " + settings.languageTag.ifBlank { "system" } +
+                        " / " + settings.languageTag.ifBlank { "default-id" } +
                         " / v" + BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1500,7 +1547,7 @@ fun SettingsScreen(
                         val text = buildString {
                             appendLine("Euristic " + BuildConfig.VERSION_NAME + " diagnostics")
                             appendLine("locale=" + localeTag +
-                                " setting=" + settings.languageTag.ifBlank { "system" })
+                                " setting=" + settings.languageTag.ifBlank { "default-id" })
                             attempts.forEach { appendLine(it.toLine()) }
                         }
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)

@@ -100,19 +100,27 @@ class LibraryStore private constructor(context: Context) {
         .build()
 
     init {
-        loadLegacyJson()
+        // Legacy JSON read+parse is disk IO: it ran synchronously in
+        // AppViewModel construction on the main thread at startup.
+        // Sequential on the IO scope, before the Room load that may
+        // migrate it; the generation guard inside loadLegacyJson keeps
+        // a racing early mutation from being overwritten.
         val startGeneration = generation.get()
-        scope.launch { loadFromRoom(startGeneration) }
+        scope.launch {
+            loadLegacyJson(startGeneration)
+            loadFromRoom(startGeneration)
+        }
     }
 
     // ---- loading / migration ----
 
-    private fun loadLegacyJson() {
+    private fun loadLegacyJson(startGeneration: Long) {
         val _ = runCatching {
             if (!legacyFile.exists()) return
             val text = FileSystem.SYSTEM.read(legacyFile.toOkioPath()) { readUtf8() }
             val root = JSONObject(text)
             synchronized(lock) {
+                if (generation.get() != startGeneration) return@runCatching
                 _playlists.value = pinnedOrder(root.optJSONArray("playlists").toPlaylists())
                 _favorites.value = root.optJSONArray("favorites").toSongs()
                 _downloads.value = root.optJSONArray("downloads").toSongs()

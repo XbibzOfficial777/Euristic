@@ -1,6 +1,7 @@
 package com.app.euristic.ui
 
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.core.net.toUri
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +98,7 @@ import compose.icons.simpleicons.Applemusic
 import compose.icons.simpleicons.Spotify
 import compose.icons.simpleicons.Youtubemusic
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun serviceIcon(service: MusicService): ImageVector = when (service) {
@@ -1268,6 +1271,17 @@ private fun SpotifyCanvas(preview: ImportPreview?) {
     }
 }
 
+/**
+ * Full-screen login for every provider, same chrome: title + host, Tutup,
+ * a determinate progress bar plus a centered "Memuat…" overlay until the
+ * first page actually renders (Apple's form can take ~25s; a silent blank
+ * page reads as broken), and an Indonesian error + Coba lagi state on
+ * load failure, SSL failure, or a 30s first-load timeout. Popup windows
+ * (Spotify captcha / social login) open as a child overlay with its own
+ * Tutup instead of hijacking the opener. Session capture also polls after
+ * the first page finishes, because Spotify/Apple set their session cookie
+ * inside their SPA without a full navigation to trigger onPageFinished.
+ */
 @Composable
 private fun LoginDialog(
     service: MusicService,
@@ -1277,8 +1291,44 @@ private fun LoginDialog(
 ) {
     var loading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
+    var firstPageFinished by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
     var currentHost by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var childWebView by remember { mutableStateOf<WebView?>(null) }
+
+    fun retry() {
+        loadFailed = false
+        loading = true
+        firstPageFinished = false
+        progress = 0
+        childWebView = null
+        webView?.loadUrl(service.loginUrl)
+    }
+
+    // SPA session poll: only after the first real page, so a stale cookie
+    // left in the profile cannot auto-close the dialog before the user
+    // gets a chance to sign in again.
+    LaunchedEffect(service, firstPageFinished) {
+        if (!firstPageFinished) return@LaunchedEffect
+        while (true) {
+            delay(2_000)
+            if (capture()) {
+                onSessionCaptured()
+                break
+            }
+        }
+    }
+    // First load that neither finishes nor errors (hung connection,
+    // provider stall) becomes error + retry instead of blank forever.
+    LaunchedEffect(service, firstPageFinished, loadFailed) {
+        if (firstPageFinished || loadFailed) return@LaunchedEffect
+        delay(30_000)
+        if (!firstPageFinished) {
+            loading = false
+            loadFailed = true
+        }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1287,14 +1337,24 @@ private fun LoginDialog(
             modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
             shape = RoundedCornerShape(24.dp),
         ) {
+            BackHandler {
+                val child = childWebView
+                val main = webView
+                when {
+                    child != null && child.canGoBack() -> child.goBack()
+                    child != null -> childWebView = null
+                    main != null && main.canGoBack() -> main.goBack()
+                    else -> onDismiss()
+                }
+            }
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
-                    Text(
+                    Column(Modifier.weight(1f)) {
+                        Text(
                             service.displayName,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag(
@@ -1305,64 +1365,165 @@ private fun LoginDialog(
                                 },
                             ),
                         )
-                    if (currentHost.isNotBlank()) {
-                        Text(
-                            currentHost,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("login_host"),
+                        if (currentHost.isNotBlank()) {
+                            Text(
+                                currentHost,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("login_host"),
+                            )
+                        }
+                    }
+                    if (loading) {
+                        CircularProgressIndicator(
+                            Modifier.size(22.dp),
                         )
+                        Spacer(Modifier.size(10.dp))
                     }
-                    }
-                    if (loading) CircularProgressIndicator(Modifier.size(22.dp))
-                    OutlinedButton(onClick = onDismiss) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("login_close"),
+                    ) {
                         Text(stringResource(R.string.close))
                     }
+                }
+                if (loading && !loadFailed) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0, 100) / 100f },
+                        modifier = Modifier.fillMaxWidth().testTag("login_progress"),
+                    )
                 }
                 if (loadFailed) {
                     Column(
                         Modifier.fillMaxWidth().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(stringResource(R.string.login_load_failed))
-                        OutlinedButton(onClick = {
-                            loadFailed = false
-                            loading = true
-                            webView?.loadUrl(service.loginUrl)
-                        }) { Text(stringResource(R.string.retry)) }
+                        Text(
+                            stringResource(R.string.login_load_failed),
+                            modifier = Modifier.testTag("login_error"),
+                        )
+                        OutlinedButton(
+                            onClick = { retry() },
+                            modifier = Modifier.testTag("login_retry"),
+                        ) { Text(stringResource(R.string.retry)) }
                     }
                 }
-                AndroidView(
-                    factory = { ctx ->
-                        createLoginWebView(
-                            context = ctx,
-                            service = service,
-                            onPageFinished = { url ->
-                                loading = false
-                                currentHost = runCatching {
-                                    url.toUri().host.orEmpty()
-                                }.getOrDefault("")
-                                android.util.Log.i(
-                                    "EuristicLogin",
-                                    "service=${service.name} host=$currentHost",
-                                )
-                                if (capture()) onSessionCaptured()
-                            },
-                            // Render process died: close instead of leaving
-                            // a dead WebView in the dialog.
-                            onRenderProcessGone = onDismiss,
-                            onLoadError = { loading = false; loadFailed = true },
-                        ).also { view ->
-                            webView = view
-                            view.loadUrl(service.loginUrl)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    AndroidView(
+                        factory = { ctx ->
+                            createLoginWebView(
+                                context = ctx,
+                                service = service,
+                                onPageStarted = { url ->
+                                    if (!url.startsWith("about:")) {
+                                        loading = true
+                                        loadFailed = false
+                                        currentHost = runCatching {
+                                            url.toUri().host.orEmpty()
+                                        }.getOrDefault("")
+                                    }
+                                },
+                                onProgress = { progress = it },
+                                onPageFinished = { url ->
+                                    if (!url.startsWith("about:")) {
+                                        loading = false
+                                        progress = 100
+                                        firstPageFinished = true
+                                        currentHost = runCatching {
+                                            url.toUri().host.orEmpty()
+                                        }.getOrDefault("")
+                                        android.util.Log.i(
+                                            "EuristicLogin",
+                                            "service=${service.name} host=$currentHost",
+                                        )
+                                        if (capture()) onSessionCaptured()
+                                    }
+                                },
+                                // Render process died: close instead of
+                                // leaving a dead WebView in the dialog.
+                                onRenderProcessGone = onDismiss,
+                                onLoadError = {
+                                    loading = false
+                                    loadFailed = true
+                                },
+                                onChildWindow = { child -> childWebView = child },
+                                onCloseChildWindow = {
+                                    if (childWebView != null) {
+                                        childWebView = null
+                                    } else {
+                                        onDismiss()
+                                    }
+                                },
+                            ).also { view ->
+                                webView = view
+                                view.loadUrl(service.loginUrl)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        onRelease = { view ->
+                            view.stopLoading()
+                            view.destroy()
+                        },
+                    )
+                    if (!firstPageFinished && !loadFailed) {
+                        Column(
+                            Modifier.fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .testTag("login_loading"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(36.dp))
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                stringResource(R.string.home_loading_section),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                service.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    onRelease = { view ->
-                        view.stopLoading()
-                        view.destroy()
-                    },
-                )
+                    }
+                    childWebView?.let { child ->
+                        key(child) {
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .testTag("login_child_window"),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        service.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    OutlinedButton(
+                                        onClick = { childWebView = null },
+                                        modifier = Modifier.testTag("login_child_close"),
+                                    ) {
+                                        Text(stringResource(R.string.close))
+                                    }
+                                }
+                                AndroidView(
+                                    factory = { child },
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    onRelease = { view ->
+                                        view.stopLoading()
+                                        view.destroy()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

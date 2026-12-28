@@ -83,8 +83,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * False until DataStore has emitted once. The initial [settings]
      * value is a default (languageTag blank), so language application
-     * must wait for this or it would apply follow-system over a manual
-     * choice and then never re-apply (verdict 18:22 locale bug).
+     * must wait for this or it would apply the Indonesian default over
+     * a manual choice and then never re-apply (locale verdicts).
      */
     val settingsLoaded: StateFlow<Boolean> = settingsStore.settings
         .map { true }

@@ -134,7 +134,7 @@ object SettingsBackup {
             // Only the languages the app ships; anything else keeps current.
             languageTag = str(
                 "languageTag", base.languageTag,
-                allowed = setOf("", "id", "en", "zh", "zh-CN", "in"),
+                allowed = setOf("", "system", "id", "en", "zh", "zh-CN", "in"),
             ),
             uiFontId = str("uiFontId", base.uiFontId).take(64),
             lyricsFontId = str("lyricsFontId", base.lyricsFontId).take(64),

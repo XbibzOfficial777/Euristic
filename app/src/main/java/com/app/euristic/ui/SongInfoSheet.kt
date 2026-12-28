@@ -68,12 +68,14 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val downloadFile = remember(song.id) { vm.downloads.fileFor(song) }
     val isDownloaded = downloads.any { it.id == song.id } || downloadFile.exists()
     val dateFormat = remember(settings.languageTag) {
-        val locale = when {
-            settings.languageTag.startsWith("id") ->
-                Locale.Builder().setLanguage("id").setRegion("ID").build()
-            settings.languageTag.startsWith("zh") -> Locale.SIMPLIFIED_CHINESE
-            settings.languageTag.isNotBlank() -> Locale.forLanguageTag(settings.languageTag)
-            else -> Locale.getDefault()
+        // Same resolution as the UI language: blank = Indonesian
+        // default, "system" = device language, manual tag wins.
+        val locale = when (
+            com.app.euristic.util.AppLocale.effectiveTag(settings.languageTag)
+        ) {
+            "id" -> Locale.Builder().setLanguage("id").setRegion("ID").build()
+            "zh-CN" -> Locale.SIMPLIFIED_CHINESE
+            else -> Locale.ENGLISH
         }
         DateFormat.getDateInstance(DateFormat.MEDIUM, locale)
     }

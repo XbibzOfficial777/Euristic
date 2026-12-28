@@ -12,32 +12,43 @@ import java.util.Locale
 /**
  * Single source of truth for the in-app language (id / en / zh-CN).
  *
- * Why this exists (verdict HP user 2026-12-27 18:22, UI Inggris semua di
- * locale Indonesia): the old follow-system path read
- * [Locale.getDefault], which AppCompat's per-app locale had already
- * overwritten with a stale English value from an older build — so
- * "follow system" resolved to English, re-applied English, and could
- * never recover. [MainActivity][com.app.euristic.MainActivity] is a
- * ComponentActivity, not an AppCompatActivity, so nothing else corrected
- * it either.
+ * Why this exists (verdict HP user 2026-12-27 18:22 + 2026-12-28, UI
+ * Inggris total: Guest listener / Settings / Playback / Home / Library):
+ * Euristic's primary users are Indonesian, but the old default was
+ * follow-system — and on the user's phone the system language list
+ * starts with English, so follow-system *legitimately* resolved to
+ * English. Older builds also persisted a default "en" (and a stale
+ * English AppCompat per-app locale) that the user never chose.
+ * [MainActivity][com.app.euristic.MainActivity] is a ComponentActivity,
+ * not an AppCompatActivity, so nothing else corrected it either.
  *
  * Rules now:
- * - The *system* language always comes from
- *   `Resources.getSystem().configuration.locales`, which per-app locales
- *   and [Locale.setDefault] cannot contaminate.
- * - A blank setting means follow that system language for real; any
- *   stale per-app locale is overwritten with the resolved tag.
+ * - DEFAULT IS INDONESIAN: with no explicit choice the UI is Bahasa
+ *   Indonesia (values-in), whatever the system language list says.
+ *   A stored tag without an explicit pick is stale-default data from
+ *   old builds and is migrated to the default, never honoured.
+ * - Follow-system still exists, but only as an explicit picker choice
+ *   ([SYSTEM_TAG]); the *system* language then comes from
+ *   `Resources.getSystem().configuration.locales`, which per-app
+ *   locales and [Locale.setDefault] cannot contaminate.
  * - A manual id/en/zh-CN choice always wins over the system.
  * - The resolved tag is pushed to AppCompat per-app locales (clears the
- *   stale value, keeps Android 13+ app-language settings consistent)
- *   and the activity context is wrapped with it in attachBaseContext, so
- *   resources are correct on every API level even though the activity
- *   is not an AppCompatActivity.
+ *   stale value, keeps Android 13+ app-language settings consistent;
+ *   cleared entirely for follow-system) and the activity context is
+ *   wrapped with it in attachBaseContext, so resources are correct on
+ *   every API level even though the activity is not an
+ *   AppCompatActivity.
  */
 object AppLocale {
 
     /** Supported tags, in picker order. */
     val SUPPORTED: List<String> = listOf("id", "en", "zh-CN")
+
+    /** Language shown until the user explicitly picks another one. */
+    const val DEFAULT_TAG: String = "id"
+
+    /** Explicit picker value for follow-system (never a default). */
+    const val SYSTEM_TAG: String = "system"
 
     private const val PREFS = "euristic_locale"
     private const val KEY_SETTING_TAG = "language_tag"
@@ -45,12 +56,14 @@ object AppLocale {
 
     /**
      * True once the user has actually picked a language in the picker.
-     * Builds before the follow-system fix persisted a default "en" into
-     * DataStore on any settings write, so a stored non-blank tag alone
-     * does NOT prove a deliberate choice (verdict HP 2026-12-28: UI
-     * still English on an Indonesian phone). A non-explicit stored tag
-     * that disagrees with the system language is treated as that stale
-     * default and follow-system wins; the picker marks explicit.
+     * Builds before this fix persisted a default "en" into DataStore on
+     * any settings write, so a stored non-blank tag alone does NOT
+     * prove a deliberate choice (verdict HP 2026-12-28: UI English
+     * total). Any non-explicit stored value is stale-default data and
+     * migrates to [DEFAULT_TAG]; the picker (and backup restore) mark
+     * explicit. Note the one-time cost: a language picked in a build
+     * older than the explicit flag is reset to Indonesian once and can
+     * simply be picked again.
      */
     fun isExplicitChoice(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -61,16 +74,19 @@ object AppLocale {
             .edit { putBoolean(KEY_EXPLICIT, true) }
     }
 
-    /** Pure decision for the stale-default migration above. */
-    fun resolvedSettingTag(
-        settingTag: String?,
-        explicitChoice: Boolean,
-        systemLanguages: List<String>,
-    ): String {
-        val normalized = normalize(settingTag) ?: return ""
-        if (explicitChoice) return normalized
-        val system = systemLanguages.firstNotNullOfOrNull { normalize(it) }
-        return if (system != null && system != normalized) "" else normalized
+    /**
+     * Pure decision: the setting value that is actually in force.
+     * No explicit choice -> [DEFAULT_TAG] (Indonesian), regardless of
+     * the stored stale value ("", "en", "zh", ...) or the system list.
+     * Explicit choice -> that tag; explicit blank/unknown is the old
+     * picker's follow-system value and becomes [SYSTEM_TAG].
+     */
+    fun resolvedSettingTag(settingTag: String?, explicitChoice: Boolean): String {
+        if (!explicitChoice) return DEFAULT_TAG
+        if (settingTag.orEmpty().trim().equals(SYSTEM_TAG, ignoreCase = true)) {
+            return SYSTEM_TAG
+        }
+        return normalize(settingTag) ?: SYSTEM_TAG
     }
 
     /** Normalize any language/tag spelling to a supported tag, or null. */
@@ -86,17 +102,21 @@ object AppLocale {
     }
 
     /**
-     * Pure decision: manual [settingTag] wins; blank/unknown follows the
-     * first supported language in [systemLanguages] (the device's ordered
-     * preference list); a system with none of id/en/zh falls back to en
-     * (the default resources).
+     * Pure decision: manual [settingTag] wins; [SYSTEM_TAG] follows the
+     * first supported language in [systemLanguages] (the device's
+     * ordered preference list, English resources if none of id/en/zh);
+     * blank/unknown means no choice was made and yields [DEFAULT_TAG]
+     * (Indonesian) — never the system language.
      */
     fun effectiveTag(settingTag: String?, systemLanguages: List<String>): String {
         normalize(settingTag)?.let { return it }
-        for (language in systemLanguages) {
-            normalize(language)?.let { return it }
+        if (settingTag.orEmpty().trim().equals(SYSTEM_TAG, ignoreCase = true)) {
+            for (language in systemLanguages) {
+                normalize(language)?.let { return it }
+            }
+            return "en"
         }
-        return "en"
+        return DEFAULT_TAG
     }
 
     /**
@@ -136,23 +156,33 @@ object AppLocale {
      * Resolve + apply [settingTag]: mirror it for attachBaseContext, set
      * the JVM default (date/number formatting, InnerTube hl) and overwrite
      * the AppCompat per-app locale when it differs — this is what clears
-     * a stale English per-app locale under a blank (follow-system)
-     * setting. Returns the effective tag; callers recreate the activity
+     * a stale English per-app locale under the Indonesian default.
+     * Returns the effective tag; callers recreate the activity
      * when it differs from the activity's current configuration language.
      */
     fun apply(context: Context, settingTag: String): String {
-        val resolved = resolvedSettingTag(
-            settingTag, isExplicitChoice(context), systemLanguages(),
-        )
+        val resolved = resolvedSettingTag(settingTag, isExplicitChoice(context))
         cacheSettingTag(context, resolved)
         val effective = effectiveTag(resolved)
         Locale.setDefault(Locale.forLanguageTag(effective))
         val current = AppCompatDelegate.getApplicationLocales()
-        val currentLanguages = (0 until current.size()).map { current[it]?.language.orEmpty() }
-        if (!isApplied(currentLanguages, effective)) {
-            AppCompatDelegate.setApplicationLocales(
-                LocaleListCompat.forLanguageTags(effective),
-            )
+        if (resolved == SYSTEM_TAG) {
+            // Follow-system: no per-app locale at all, so Android (and
+            // the wrap below) tracks the device language; also clears
+            // any stale per-app English left by old builds.
+            if (!current.isEmpty) {
+                AppCompatDelegate.setApplicationLocales(
+                    LocaleListCompat.getEmptyLocaleList(),
+                )
+            }
+        } else {
+            val currentLanguages =
+                (0 until current.size()).map { current[it]?.language.orEmpty() }
+            if (!isApplied(currentLanguages, effective)) {
+                AppCompatDelegate.setApplicationLocales(
+                    LocaleListCompat.forLanguageTags(effective),
+                )
+            }
         }
         return effective
     }
@@ -165,9 +195,7 @@ object AppLocale {
      * a ComponentActivity.
      */
     fun wrap(base: Context, settingTag: String): Context {
-        val resolved = resolvedSettingTag(
-            settingTag, isExplicitChoice(base), systemLanguages(),
-        )
+        val resolved = resolvedSettingTag(settingTag, isExplicitChoice(base))
         val effective = effectiveTag(resolved)
         // Resource qualifier is the legacy values-in; some OEM/Android
         // versions fail to match it from a modern "id" configuration
