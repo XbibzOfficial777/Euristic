@@ -2164,7 +2164,10 @@ internal fun switchThumbScaleY(press: Float, squash: Float): Float =
  */
 internal fun switchThumbFillAlpha(press: Float, rich: Boolean): Float {
     val clear = if (rich) 0.10f else 0.07f
-    return 0.97f + (clear - 0.97f) * press.coerceIn(0f, 1f)
+    // Lerp from the clear end so full press lands exactly on [clear]:
+    // 0.97f + (0.10f - 0.97f) is 0.100000024f in float32, above the
+    // unit-tested 0.10 cap (CI 52405479658).
+    return clear + (0.97f - clear) * (1f - press.coerceIn(0f, 1f))
 }
 
 /** Refraction lives ONLY in a thin band hugging the thumb perimeter
