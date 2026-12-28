@@ -15,11 +15,13 @@ class SplashIntroTest {
         val frame = splashFrameAt(0f)
         assertEquals(1f, frame.overlayAlpha, 0.001f)
         assertEquals(1f, frame.emblemAlpha, 0.001f)
-        assertTrue("scene floor visible", frame.sceneAlpha in 0.25f..0.45f)
-        assertTrue("aura floor visible", frame.auraAlpha > 0.15f)
-        assertTrue("halo floor visible", frame.haloAlpha in 0.05f..0.2f)
+        assertTrue("scene floor visible", frame.sceneAlpha in 0.5f..0.7f)
+        assertTrue("aura floor visible", frame.auraAlpha > 0.3f)
+        assertTrue("halo floor visible", frame.haloAlpha in 0.05f..0.35f)
         assertEquals(0f, frame.particleAlpha, 0.001f)
-        assertEquals(0f, frame.loadingAlpha, 0.001f)
+        // Loader is already present on frame 0 (verdict 2026-12-28:
+        // equalizer/progress never seen on device).
+        assertTrue("loader floor visible", frame.loadingAlpha in 0.25f..0.45f)
         assertEquals(0f, frame.progressFill, 0.001f)
         assertEquals(1f, frame.logoScale, 0.001f)
         // Centre starts exactly where the system splash icon sits.

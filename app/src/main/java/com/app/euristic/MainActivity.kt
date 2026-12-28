@@ -353,7 +353,22 @@ private fun EuristicRoot(
             modifier = Modifier.semantics { testTagsAsResourceId = true },
         ) {
             Box {
-                RootScreen(vm = vm, intent = intent)
+                // Beranda's first composition is heavy (lists, artwork,
+                // DataStore collectors); composing it under the splash
+                // from frame 0 starved the intro of frames on device and
+                // the user only ever saw the static system emblem
+                // (verdict 2026-12-28). Give the splash the first 700ms
+                // alone — it is already on screen — then compose Beranda
+                // underneath the remaining intro/fade. Total perceived
+                // startup is unchanged (splash is 1900ms either way).
+                var rootReady by remember { mutableStateOf(!showSplashIntro) }
+                LaunchedEffect(showSplashIntro) {
+                    if (showSplashIntro) {
+                        kotlinx.coroutines.delay(700)
+                        rootReady = true
+                    }
+                }
+                if (rootReady) RootScreen(vm = vm, intent = intent)
                 BatteryPrompt(vm = vm)
                 if (showSplashIntro) {
                     SplashIntroOverlay(

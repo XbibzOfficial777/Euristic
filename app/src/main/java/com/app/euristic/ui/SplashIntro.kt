@@ -217,7 +217,7 @@ internal fun splashFrameAt(progress: Float): SplashFrame {
     val fade = smoothstep((p - 0.80f) / 0.20f)
     // Dim floor from frame 0 + fast ramp: aura/satin/halo are clearly
     // visible by p=0.18 (~260ms), not still fading in at p=0.28.
-    val scene = 0.32f + 0.68f * smoothstep(p / 0.18f)
+    val scene = 0.58f + 0.42f * smoothstep(p / 0.18f)
     val breath = sin(PI * min(p / 0.90f, 1f)).toFloat()
 
     // Emblem: rotational sweep + scale-in with a small overshoot, then a
@@ -263,7 +263,7 @@ internal fun splashFrameAt(progress: Float): SplashFrame {
 
     // Loader arrives early (full by p=0.24) so any mid-intro frame or
     // screenshot shows the equalizer + progress pill, not just emblem.
-    val loadingAlpha = smoothstep((p - 0.10f) / 0.14f) *
+    val loadingAlpha = (0.35f + 0.65f * smoothstep(p / 0.14f)) *
         (1f - smoothstep((p - 0.86f) / 0.12f))
 
     return SplashFrame(
@@ -398,14 +398,14 @@ private class SplashLayers {
         // Background layers at half resolution (capped): auras and satin
         // waves are soft by design, so upscaling them is invisible and
         // halves the fill cost of every frame.
-        val bgWidth = (canvasWidth / 2).coerceIn(1, 640)
+        val bgWidth = (canvasWidth / 3).coerceIn(1, 480)
         val bgHeight = (canvasHeight.toLong() * bgWidth / canvasWidth)
             .toInt().coerceAtLeast(1)
         aura = render(bgWidth, bgHeight) { drawAura(it, bgWidth, bgHeight) }
         satin = render(bgWidth, bgHeight) { drawSatin(it, bgWidth, bgHeight) }
         emblem = render(
-            emblemSizePx.coerceIn(256, 704),
-            emblemSizePx.coerceIn(256, 704),
+            emblemSizePx.coerceIn(256, 512),
+            emblemSizePx.coerceIn(256, 512),
         ) { drawEmblem(it) }
         halo = render(320, 320) { drawHalo(it) }
         pulseRing = render(512, 512) { drawPulseRing(it) }
