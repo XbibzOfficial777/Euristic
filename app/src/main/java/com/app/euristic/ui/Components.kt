@@ -2074,16 +2074,16 @@ private fun NavSearchIcon(tint: Color) {
 /**
  * The one global toggle for the whole app (Figma iOS 26 Toggle /
  * Kyant0 LiquidToggle concept, original implementation): bright-green
- * track when ON / gray when OFF, clear glass CAPSULE thumb (44x38)
- * protruding past the track end it rests on and above/below the
- * 58x32 track, so a solid band of track colour stays exposed beside
- * the thumb. The thumb is BENING (clear), not frosted white and NOT
- * filled with track colour: its interior paint is capped at alpha
- * 0.035 flat / 0.09 gradient-top (see switchThumbFillAlpha), so the
- * track passes through it uninterrupted and the parts protruding
- * past the track show the card behind, exactly like clear glass.
- * Definition comes only from the rim-light gradient, a thin
- * refraction band hugging the perimeter and a faint specular.
+ * track when ON / gray when OFF, CAPSULE thumb (44x38) protruding
+ * past the track end it rests on and above/below the 58x32 track,
+ * so a solid band of track colour stays exposed beside the thumb.
+ * iOS 26 contract (verdict 2026-12-29): at REST the thumb is solid
+ * opaque white; while PRESSED/DRAGGED it grows and turns BENING
+ * (clear glass, interior alpha <= 0.10, see switchThumbFillAlpha),
+ * so the track refracts through it and protruding parts show the
+ * card behind. Definition while clear comes from the rim-light
+ * gradient, a thin refraction band hugging the perimeter and a
+ * faint specular.
  * (Device verdict 2026-12-28: the previous "refracted core" -- a
  * track-coloured capsule at alpha 0.25 inset 2.5dp inside the thumb,
  * taller/wider than the track -- composited over the same-colour
@@ -2261,7 +2261,14 @@ fun LiquidGlassSwitch(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val tracker = VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
-                    if (!reduceMotion) {
+                    // Reduce-motion still gets the pressed pose, just
+                    // instantly (navbar pattern): opaque rest thumb
+                    // turns clear + grows while held, no spring. KVM
+                    // runs animator scale 0, which proved the old
+                    // skip left the thumb opaque under the finger.
+                    if (reduceMotion) {
+                        scope.launch { press.snapTo(1f) }
+                    } else {
                         scope.launch { press.animateTo(1f, spring(0.62f, 520f)) }
                     }
                     val startFraction = fraction.value
@@ -2312,7 +2319,9 @@ fun LiquidGlassSwitch(
                                     .coerceIn(-0.22f, 0.22f)
                         }
                     }
-                    if (!reduceMotion) {
+                    if (reduceMotion) {
+                        scope.launch { press.snapTo(0f) }
+                    } else {
                         scope.launch { press.animateTo(0f, spring(0.55f, 380f)) }
                     }
                     dragSquash = 0f
@@ -2434,11 +2443,10 @@ fun LiquidGlassSwitch(
                     cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx()),
                 )
                 clipPath(thumbPath) {
-                    // BENING interior: near-zero fill on every tier.
-                    // The track colour behind the thumb IS the thumb
-                    // colour; protruding parts show the card. No
-                    // track-coloured core capsule -- that composited
-                    // into a solid filled oval on device.
+                    // Interior: opaque white at rest, BENING clear
+                    // glass while pressed (switchThumbFillAlpha).
+                    // No track-coloured core capsule -- that
+                    // composited into a solid filled oval on device.
                     if (rich) {
                         val topAlpha = switchThumbFillAlpha(p, rich = true)
                         drawRect(

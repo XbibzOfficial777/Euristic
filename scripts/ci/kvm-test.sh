@@ -665,8 +665,12 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   while true; do
     dump="$(dump_ui "$name")"
     # Once-only battery prompt can appear over a fixture (first playback):
-    # dismiss it so the fixture screen itself is verified.
-    if grep -qE '保持后台播放|tetap berputar di latar|Keep background playback' "$dump" 2>/dev/null; then
+    # dismiss it so the fixture screen itself is verified. Match the REAL
+    # battery_title strings (values/values-in/values-zh-rCN): the old
+    # 'Keep background playback' never matched 'Keep playing in
+    # background', so the prompt sat over 83a0/83a in KVM 52406962230
+    # (api29-quick toggle-pressed-pose + playlist-detail-header FAIL).
+    if grep -qiE 'Keep playing in background|Agar tetap berputar di latar belakang|保持后台播放|ignore battery optimization|mengabaikan optimasi baterai|忽略电池优化' "$dump" 2>/dev/null; then
       tap_from_dump "$dump" 'Nanti|Later|稍后' || true
       sleep 1
       dump="$(dump_ui "$name")"
@@ -2492,6 +2496,11 @@ fi
 # mid-hold, then let it release.
 fixture_screen "83a0_toggle_rest" "settings-toggle-on" \
   'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC' 0 notap
+# Battery prompt can also arrive AFTER fixture_screen matched; it is a
+# separate dialog window, so the dump then has no switch bounds at all
+# (api29-quick FAIL in 52406962230). Dismiss + re-shot before dumping.
+dismiss_dialogs
+shot "83a0_toggle_rest"
 toggle_dump="$(dump_ui "83a0_toggle_rest")"
 toggle_xy="$(python3 - "$toggle_dump" <<'PYEOF'
 import re, sys
@@ -2521,6 +2530,8 @@ fi
 # (id tail) or Play/Shuffle/Rename/Delete (en quick).
 fixture_screen "83a_playlist_detail" "playlist-detail" \
   'song_list_title|song_list_count|135' 0 notap
+dismiss_dialogs
+shot "83a_playlist_detail"
 playlist_detail_dump="$(dump_ui "83a_playlist_detail")"
 if python3 - "$playlist_detail_dump" <<'PYEOF'
 import re, sys
@@ -2576,9 +2587,17 @@ if tap_match 'Single Contoh|Sample Single|示例单曲'; then
   grep -qE 'release_screen|release_title|release_play' "$release_dump" 2>/dev/null && release_opened=1
 fi
 if [[ "$release_opened" == "0" ]]; then
-  for probe_y in 0.48 0.60 0.42 0.55 0.30; do
+  # Heights from the API35 83b shade in 52406962230 (1080x2400): QS
+  # 0.05-0.20, media card 0.20-0.40, release card 0.43-0.84 with
+  # title ~0.51 and BigPicture centre ~0.67. Collapse before each
+  # expand: expanding an already-open shade full-expands QS and
+  # pushes the card below the fold, so probes hit QS/media instead
+  # (tail release-notification-tap FAIL, api29 tap PASS same run).
+  for probe_y in 0.51 0.67 0.54 0.48 0.60 0.42; do
+    adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+    sleep 1
     adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
-    sleep 2
+    sleep 3
     tap_rel 0.5 "$probe_y"
     sleep 3
     release_dump="$(dump_ui 83c_release_opened)"
