@@ -2,7 +2,8 @@ package com.app.euristic.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
  * Adaptive landscape (reference: Auvalys landscape frames): a wide
@@ -26,8 +27,11 @@ internal fun isWideLandscape(widthDp: Int, heightDp: Int): Boolean =
 
 @Composable
 internal fun rememberWideLandscape(): Boolean {
-    val config = LocalConfiguration.current
-    return isWideLandscape(config.screenWidthDp, config.screenHeightDp)
+    val size = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    return with(density) {
+        isWideLandscape(size.width.toDp().value.toInt(), size.height.toDp().value.toInt())
+    }
 }
 
 /** True inside the wide-landscape shell (provided by RootScreen). */
