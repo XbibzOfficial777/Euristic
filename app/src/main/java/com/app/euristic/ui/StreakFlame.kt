@@ -373,6 +373,17 @@ fun StreakFlame(
     frameIntervalMs: Long = STREAK_FLAME_FRAME_MS,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    // Weak devices burn at ~15fps instead of ~24 (gallery passes its
+    // own slower interval explicitly and is left alone).
+    val effectiveFrameMs = if (frameIntervalMs == STREAK_FLAME_FRAME_MS) {
+        DeviceTierPolicy.flameFrameMs(
+            DeviceTierDetector.tier(
+                androidx.compose.ui.platform.LocalContext.current,
+            ),
+        )
+    } else {
+        frameIntervalMs
+    }
     val level = StreakLevel.forStreak(days)
     val grey = state == StreakFlameState.COLD || state == StreakFlameState.EXTINGUISHED
     val palette = remember(level, grey) { if (grey) GreyPalette else flamePalette(level) }
@@ -399,7 +410,7 @@ fun StreakFlame(
     // Frame clock: absolute frame time so every flame on screen (card +
     // chip) shares one phase. Read only in the draw phase below.
     val clock = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(running, onScreen, resumed, frameIntervalMs) {
+    LaunchedEffect(running, onScreen, resumed, effectiveFrameMs) {
         if (!running || !onScreen || !resumed) return@LaunchedEffect
         // ~24fps cap (gallery ~20fps): flame periods are 1.7-2.6s, and
         // every clock tick re-draws inside the recorded backdrop layer,
@@ -414,11 +425,11 @@ fun StreakFlame(
         var lastMs = -1L
         while (true) {
             val frame = withFrameMillis { it }
-            if (lastMs < 0L || frame - lastMs >= frameIntervalMs) {
+            if (lastMs < 0L || frame - lastMs >= effectiveFrameMs) {
                 lastMs = frame
                 clock.longValue = frame
             }
-            val remainingMs = frameIntervalMs - (frame - lastMs)
+            val remainingMs = effectiveFrameMs - (frame - lastMs)
             // Wake just before the next due tick; withFrameMillis then
             // aligns the actual update to vsync.
             if (remainingMs > 17L) delay(remainingMs - 16L)

@@ -299,7 +299,11 @@ fun Modifier.liquidGlass(
     val fallbackTint = if (tint != Color.Unspecified) tint
         else Color(0xFF101214).copy(alpha = 0.72f)
     val density = LocalDensity.current
-    val blurPx = with(density) { 8.dp.toPx() }
+    // Device-class adaptation: weak devices get a smaller blur radius,
+    // no vibrancy pass and no lens refraction shader automatically
+    // (see DeviceTierPolicy); capable devices keep the full glass.
+    val tier = DeviceTierDetector.tier(LocalContext.current)
+    val blurPx = with(density) { DeviceTierPolicy.glassBlurDp(tier).dp.toPx() }
     val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
     var result = this
@@ -308,14 +312,21 @@ fun Modifier.liquidGlass(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                vibrancy()
+                if (DeviceTierPolicy.glassVibrancy(tier)) vibrancy()
                 blur(blurPx)
-                if (refract && lensEffectsSupported) {
+                if (refract && lensEffectsSupported &&
+                    DeviceTierPolicy.lensRefraction(tier)
+                ) {
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
             highlight = { Highlight.Default.copy(alpha = 0.38f) },
-            shadow = { Shadow(radius = 14.dp, color = Color.Black.copy(alpha = 0.35f)) },
+            shadow = {
+                Shadow(
+                    radius = if (tier == DeviceTier.LOW) 8.dp else 14.dp,
+                    color = Color.Black.copy(alpha = 0.35f),
+                )
+            },
             innerShadow = { InnerShadow(radius = 5.dp) },
             onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
         )
@@ -1233,6 +1244,7 @@ fun LiquidGlassNavbar(
 ) {
     val tabs = Tab.entries
     val density = LocalDensity.current
+    val navContext = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1557,7 +1569,11 @@ fun LiquidGlassNavbar(
                                     // Refraction never fully off: the idle
                                     // lens still bends the tab beneath it.
                                     val eff = 0.5f + 0.5f * press.value
-                                    if (lensEffectsSupported) {
+                                    if (lensEffectsSupported &&
+                                        DeviceTierPolicy.lensRefraction(
+                                            DeviceTierDetector.tier(navContext),
+                                        )
+                                    ) {
                                         lens(
                                             14.dp.toPx() * eff,
                                             22.dp.toPx() * eff,
@@ -2550,7 +2566,10 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
             .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(isPlaying, reduceMotion, onScreen, resumed) {
+    val eqTickMs = DeviceTierPolicy.eqTickMs(
+        DeviceTierDetector.tier(LocalContext.current),
+    )
+    LaunchedEffect(isPlaying, reduceMotion, onScreen, resumed, eqTickMs) {
         if (!isPlaying || reduceMotion || !onScreen || !resumed) {
             if (!isPlaying || reduceMotion) phaseState.floatValue = 0f
             return@LaunchedEffect
@@ -2560,7 +2579,7 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
         while (true) {
             val frame = androidx.compose.runtime.withFrameMillis { it }
             if (startMs < 0L) startMs = frame
-            if (lastMs < 0L || frame - lastMs >= 33L) {
+            if (lastMs < 0L || frame - lastMs >= eqTickMs) {
                 lastMs = frame
                 phaseState.floatValue =
                     ((frame - startMs) % 900L) / 900f * (2 * Math.PI).toFloat()
@@ -2568,7 +2587,7 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
             // Sleep until just before the next 33ms tick instead of
             // waking on every vsync (120/s on a 120Hz panel) to compare
             // timestamps -- same pattern as the flame clock.
-            val remainingMs = 33L - (frame - lastMs)
+            val remainingMs = eqTickMs - (frame - lastMs)
             if (remainingMs > 17L) {
                 kotlinx.coroutines.delay(remainingMs - 16L)
             }
