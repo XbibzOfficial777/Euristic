@@ -93,7 +93,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var audioInfo by remember(song.id) { mutableStateOf("") }
     var opusProbeValid by remember(song.id) { mutableStateOf(false) }
-    var opusChannels by remember(song.id) { mutableStateOf(0) }
+    var opusChannels by remember(song.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     var description by remember(song.id) { mutableStateOf(song.description.ifBlank { stats?.description.orEmpty() }) }
     var views by remember(song.id) { mutableStateOf(if (song.views > 0) song.views.toString() else "") }
 

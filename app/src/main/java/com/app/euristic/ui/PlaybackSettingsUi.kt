@@ -198,7 +198,7 @@ fun <T> GlassDropdownRow(
         androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
     var open by remember { mutableStateOf(autoOpen) }
     var highlighted by remember { mutableIntStateOf(-1) }
-    var rowTopInWindow by remember { mutableStateOf(0f) }
+    var rowTopInWindow by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var rowHeightPx by remember { mutableIntStateOf(0) }
     val selectedIndex = options.indexOfFirst { it.value == selected }.coerceAtLeast(0)
     val selectedLabel = options.getOrNull(selectedIndex)?.label.orEmpty()

@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -317,7 +318,7 @@ private fun VolumeTile(
     )
     val percent = (fraction * 100).roundToInt()
     val volumeLabel = stringResource(R.string.output_volume) + " $percent%"
-    var lastStep by remember { mutableStateOf(percent) }
+    var lastStep by remember { mutableIntStateOf(percent) }
     val currentFraction by rememberUpdatedState(fraction)
     val currentOnFraction by rememberUpdatedState(onFraction)
     Box(
