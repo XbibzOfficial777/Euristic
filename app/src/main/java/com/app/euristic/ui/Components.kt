@@ -1378,9 +1378,9 @@ fun LiquidGlassNavbar(
                 // Bright-glass wash on the tab the lens is passing over
                 // while pressed/dragged (alpha only, no extra blur). The
                 // accent copy under the lens stays clean.
-                if (!accent && (dragging || pressing) && index == dragNearest) {
-                    column = column.background(Color.White.copy(alpha = 0.14f), Capsule())
-                }
+                // No bright wash capsule on the nearest tab: verdict
+                // 17:23 read it as a ghost/double lens beside the
+                // real lens. The lens alone marks the target.
                 if (interactive) {
                     column = column
                         .clip(Capsule())
@@ -1649,8 +1649,8 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
+                                            4.dp.toPx() * eff,
                                             7.dp.toPx() * eff,
-                                            11.dp.toPx() * eff,
                                             depthEffect = false,
                                             // No chromatic aberration in the shader:
                                             // toggling it at press>0.02 switched the

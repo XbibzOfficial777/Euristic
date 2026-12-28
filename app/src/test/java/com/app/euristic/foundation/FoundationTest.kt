@@ -50,7 +50,7 @@ class FoundationTest {
         assertFalse(settings.lyricsOtherLanguage)
         assertTrue(settings.showStreak)
         assertTrue(settings.streakAnimation)
-        assertTrue(settings.dynamicIsland)
+        assertFalse(settings.dynamicIsland)
         assertFalse(settings.videoEnabled)
         assertFalse(settings.shareVolume)
         assertEquals(listOf(100, -200), settings.copy(eqBandsCsv = "100, -200").eqBandsMb)

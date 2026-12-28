@@ -221,7 +221,7 @@ class PodcastVideoTest {
         )
         assertNotNull(stream)
         assertTrue(stream!!.isVideo)
-        assertEquals("https://example.invalid/audio251", stream.url)
+        assertEquals("https://example.invalid/audio140", stream.url)
         assertEquals("https://example.invalid/video720", stream.videoUrl)
         assertEquals(136, stream.videoItag)
         assertEquals(720, stream.height)
@@ -346,7 +346,7 @@ class PodcastVideoTest {
     }
 
     @Test
-    fun `dash manifest audio is ranged aac while chosen audio stays opus`() {
+    fun `dash manifest audio is ranged aac`() {
         fun ranged(itag: Int, mime: String, height: Int, bitrate: Int) =
             """{"itag": $itag, "mimeType": "${mime.replace("\"", "\\\"")}", "bitrate": $bitrate,
              "url": "https://example.invalid/f$itag", "width": ${height * 16 / 9},
@@ -368,8 +368,9 @@ class PodcastVideoTest {
         stream!!
         assertTrue(stream.isVideo)
         assertTrue(stream.hasAdaptiveLadder)
-        // Audio mode / merging keep the policy-picked Opus format.
-        assertEquals(251, stream.itag)
+        // Chosen audio is AAC/MP4 (Opus/WebM cannot carry a DASH
+        // sidx index; see verdict 17:02 video-black root cause).
+        assertEquals(140, stream.itag)
         assertEquals(140, stream.audioRendition?.itag)
         // The generated DASH manifest carries AAC/MP4 instead.
         assertEquals(140, stream.dashAudioRendition?.itag)
