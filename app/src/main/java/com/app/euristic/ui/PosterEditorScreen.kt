@@ -1331,12 +1331,23 @@ internal fun drawPosterFrame(
             )
         }
     }
-    // Vertical Euristic watermark along the right edge.
+    // Vertical Euristic watermark along the right edge: logo + name.
     val watermarkPaint = ShareRender.textPaint(width * 0.032f, bold = true, alpha = 225)
     canvas.withTranslation(width * 0.965f, height * 0.5f) {
         rotate(-90f)
         val label = "E u r i s t i c"
-        drawText(label, -watermarkPaint.measureText(label) / 2f, 0f, watermarkPaint)
+        val labelWidth = watermarkPaint.measureText(label)
+        val logoSize = width * 0.055f
+        val gap = width * 0.016f
+        val total = logoSize + gap + labelWidth
+        ShareRender.drawEuristicLogo(
+            this,
+            left = -total / 2f,
+            top = -logoSize * 0.82f,
+            size = logoSize,
+            alpha = 235,
+        )
+        drawText(label, -total / 2f + logoSize + gap, 0f, watermarkPaint)
     }
 }
 

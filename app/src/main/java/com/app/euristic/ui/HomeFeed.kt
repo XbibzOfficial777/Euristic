@@ -68,9 +68,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -109,10 +110,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
 
 /**
  * Rich Beranda (video referensi 4): tanggal + Acak, streak, Selera kamu,
@@ -268,10 +267,6 @@ internal fun RichHomeScreen(
         } else {
             realStreak
         }
-    val locale = LocalConfiguration.current.locales[0]
-    val dateText = remember(locale) {
-        DateFormat.getDateInstance(DateFormat.FULL, locale).format(Date())
-    }
     val storedAccountName = remember(vm) {
         AccountState.snapshot(vm.secureStore)
             .firstOrNull { it.accountName.isNotBlank() }?.accountName.orEmpty()
@@ -348,17 +343,31 @@ internal fun RichHomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // ---- Tanggal + Acak + judul ----
+        // ---- Logo + Euristic + Acak + judul ----
         item(key = "header") {
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        dateText,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).testTag("home_date"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    // User-supplied logo in the corner next to the app
+                    // name, replacing the date line (PNG verdict
+                    // 2026-12-28); the Beranda title stays below.
+                    Row(
+                        Modifier.weight(1f).testTag("home_brand"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.euristic_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp)
+                                .testTag("home_brand_logo"),
+                        )
+                        Text(
+                            stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Surface(
                         shape = Capsule(),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
