@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -110,6 +111,7 @@ import compose.icons.lucideicons.Activity
 import compose.icons.lucideicons.Database
 import compose.icons.lucideicons.Download
 import compose.icons.lucideicons.Gauge
+import compose.icons.lucideicons.Heart
 import compose.icons.lucideicons.Image
 import compose.icons.lucideicons.Info
 import compose.icons.lucideicons.Languages
@@ -1799,7 +1801,15 @@ fun AboutScreen(
             }
             Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.headlineMedium)
         }
-        Spacer(Modifier.height(24.dp))
+        // Developer profile banner (Xbibz Official Technology artwork,
+        // 1280x720 WebP in drawable-nodpi so it stays light).
+        Image(
+            painter = painterResource(R.drawable.about_header),
+            contentDescription = DeveloperProfileStore.DEVELOPER_NAME,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .clip(RoundedRectangle(20.dp)).testTag("about_header"),
+        )
         if (iconDrawable != null) {
             Image(
                 painter = rememberDrawablePainter(drawable = iconDrawable),
@@ -1924,6 +1934,11 @@ fun AboutScreen(
                 modifier = Modifier.size(20.dp),
             )
         }
+        SettingsRow(
+            LucideIcons.Heart, stringResource(R.string.about_donate_title),
+            stringResource(R.string.about_donate_body) +
+                " · sociabuzz.com/xbibzofficial", "about_donate",
+        ) { openUrl(DeveloperProfileStore.donateUrl(profile?.blog)) }
         SettingsRow(
             SimpleIcons.Github, stringResource(R.string.about_repo_title),
             "github.com/XbibzOfficial777/Euristic", "about_repo",

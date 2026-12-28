@@ -18,6 +18,7 @@ data class DeveloperProfile(
     val followers: Int,
     val following: Int,
     val publicRepos: Int,
+    val blog: String = "",
 )
 
 data class CachedDeveloperProfile(
@@ -38,6 +39,9 @@ object DeveloperProfileStore {
     const val PROFILE_URL = "https://github.com/XbibzOfficial777"
     const val REPO_URL = "https://github.com/XbibzOfficial777/Euristic"
     const val LICENSE_URL = "https://github.com/XbibzOfficial777/Euristic/blob/main/LICENSE"
+    // Sociabuzz link from the GitHub profile's blog field
+    // (gh api users/XbibzOfficial777 -> blog), verified 2026-12-28.
+    const val DONATE_URL = "https://sociabuzz.com/xbibzofficial"
     private const val API_URL = "https://api.github.com/users/XbibzOfficial777"
     private const val PREFS = "euristic_about"
     private const val KEY_JSON = "developer_profile_json"
@@ -45,6 +49,13 @@ object DeveloperProfileStore {
 
     /** Refresh at most every 6 hours; the profile changes rarely. */
     const val CACHE_TTL_MS = 6L * 60 * 60 * 1000
+
+    /**
+     * Donate target: the profile's Sociabuzz link when the API provides
+     * one, otherwise the verified constant (offline / no cache).
+     */
+    fun donateUrl(blog: String?): String =
+        blog?.trim()?.takeIf { it.startsWith("https://sociabuzz.com/") } ?: DONATE_URL
 
     fun isStale(fetchedAtMs: Long, nowMs: Long): Boolean =
         fetchedAtMs <= 0L || nowMs - fetchedAtMs > CACHE_TTL_MS
@@ -61,6 +72,7 @@ object DeveloperProfileStore {
             followers = json.optInt("followers", 0).coerceAtLeast(0),
             following = json.optInt("following", 0).coerceAtLeast(0),
             publicRepos = json.optInt("public_repos", 0).coerceAtLeast(0),
+            blog = json.optNullableString("blog"),
         )
     }
 

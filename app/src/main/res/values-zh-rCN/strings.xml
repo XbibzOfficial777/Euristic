@@ -184,6 +184,8 @@
     <string name="about_license_body">Euristic 是 MIT 许可证下的免费开源软件。</string>
     <string name="about_credits_title">参考与致谢</string>
     <string name="about_credits_body">Metrolist、Auvalys、Vivi Music 以及许可证列表中的其他项目仅为功能与设计参考——Euristic 是从零编写的原创代码，并非复刻或副本。</string>
+    <string name="about_donate_title">捐赠支持</string>
+    <string name="about_donate_body">通过 Sociabuzz 支持开发</string>
     <string name="now_playing">正在播放</string>
     <string name="unknown_artist">未知艺人</string>
     <string name="local_badge">本地</string>

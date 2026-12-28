@@ -185,6 +185,8 @@
     <string name="about_license_body">Euristic is free and open-source software under the MIT License.</string>
     <string name="about_credits_title">References &amp; credits</string>
     <string name="about_credits_body">Metrolist, Auvalys, Vivi Music and the other projects in the licenses list were feature and design references only — Euristic is original code written from scratch, not a fork or copy.</string>
+    <string name="about_donate_title">Donate</string>
+    <string name="about_donate_body">Support development via Sociabuzz</string>
     <string name="now_playing">Now playing</string>
     <string name="unknown_artist">Unknown artist</string>
     <string name="local_badge">Local</string>
