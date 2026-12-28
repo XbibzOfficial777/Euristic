@@ -882,22 +882,6 @@ wait_for_stable_boot() {
   # (52208555541 light). Euristic's own ANRs still surface in the
   # logcat gate, which is the real crash/ANR evidence.
   adb shell settings put global anr_show_background 0 >/dev/null 2>&1 || true
-  # Optional display override (KVM_DISPLAY=WxH@dpi, full/tail only):
-  # qemu died mid-suite on every API 35 full/tail run (device vanished
-  # from adb, host RAM/disk free, no OOM in dmesg -- 52313526527 diag)
-  # while light/API29 passed; the heavy suites render liquid-glass
-  # AGSL at 1080x2400 on swiftshader. 720x1600@280 keeps the same
-  # 411dp layout width at 55% fewer pixels per frame. Layout, taps
-  # (relative) and gates are unchanged; screenshots are smaller.
-  if [[ -n "${KVM_DISPLAY:-}" ]]; then
-    local disp_size="${KVM_DISPLAY%@*}" disp_dpi="${KVM_DISPLAY##*@}"
-    adb shell wm size "$disp_size" >/dev/null 2>&1 || true
-    adb shell wm density "$disp_dpi" >/dev/null 2>&1 || true
-    SCREEN_SIZE_CACHE=""
-    record "display-override" WARN \
-      "wm size $disp_size density $disp_dpi (swiftshader load reduction, full/tail only)"
-    sleep 3
-  fi
   sleep 5
   dismiss_anr_dialog || true
   screen_size >/dev/null

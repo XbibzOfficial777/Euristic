@@ -120,7 +120,6 @@ jobs:
             locale-depth: auto
             budget: 24
             timeout: 35
-            display: "720x1600@280"
           # en-US + zh-CN light passes (both light, no full repeat).
           - api-level: 35
             target: default
@@ -139,7 +138,6 @@ jobs:
             locale-depth: light
             budget: 24
             timeout: 35
-            display: "720x1600@280"
           - api-level: 29
             target: google_apis
             suite: quick
@@ -177,7 +175,6 @@ jobs:
           LOCALES: ${{ matrix.locales }}
           LOCALE_DEPTH: ${{ matrix.locale-depth }}
           KVM_BUDGET_MINUTES: ${{ matrix.budget }}
-          KVM_DISPLAY: ${{ matrix.display }}
           PACKAGE: com.app.euristic.debug
           STRICT_UI: ${{ inputs.strict_ui && '1' || '0' }}
         with:
@@ -214,7 +211,12 @@ jobs:
           # device vanished from adb, no app FATAL) -- a qemu/
           # swiftshader-Vulkan crash on those AGSL-heavy screens, not
           # RAM. GLES swiftshader takes the other Skia path.
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -cores 4 -memory 6144 -partition-size 4096 -camera-back none -camera-front none
+          # GLES + a 720x1600 display override also died (52316596246,
+          # even earlier); host diag showed qemu gone with RAM/disk
+          # free and no OOM (52313526527). -cores 2: the runner has 4
+          # vCPUs, and 4 guest vCPUs plus swiftshader's host render
+          # threads oversubscribe them under AGSL load.
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 6144 -partition-size 4096 -camera-back none -camera-front none
           script: bash scripts/ci/kvm-test.sh
 
       # Non-PASS checks + phase timings in the job log, so a failure
