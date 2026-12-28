@@ -133,7 +133,6 @@ import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatDuration
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -1257,11 +1256,6 @@ fun LiquidGlassNavbar(
     val barHeight = if (fontScale > 1.3f) 72.dp else 64.dp
     val glass = backdrop != null && glassEffectsSupported
     val tabsBackdrop = rememberLayerBackdrop { drawContent() }
-    val combinedBackdrop = if (backdrop != null) {
-        rememberCombinedBackdrop(backdrop, tabsBackdrop)
-    } else {
-        null
-    }
 
     LaunchedEffect(dragging, reduceMotion, fixturePosition) {
         if (dragging || fixturePosition != null) return@LaunchedEffect
@@ -1516,7 +1510,7 @@ fun LiquidGlassNavbar(
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
                 }
-                if (glass && combinedBackdrop != null) {
+                if (glass) {
                     // 2) Hidden accent copy recorded into its own backdrop, so
                     //    the lens above can refract the white icon + label.
                     //    Plain tint, NOT liquidGlass: this copy re-records on
@@ -1540,14 +1534,24 @@ fun LiquidGlassNavbar(
                     ) {
                         TabRow(accent = true, interactive = false, itemWidth = itemWidth)
                     }
-                    // 3) Lens indicator on top, refracting page + accent tabs.
+                    // 3) Lens indicator on top, refracting ONLY the accent
+                    // tab copy. It used to sample a combined backdrop
+                    // (full page + tabs): the lens refraction displaces
+                    // sampling 11-22dp past the lens bounds and inverts
+                    // near the rim, so artwork/text sitting above the
+                    // bar (Kamu header, mini-player) appeared inside the
+                    // lens as flipped fragments (verdict 2026-12-28).
+                    // Sampling the bar-sized tab layer magnifies just
+                    // the icon + label, can never pull in page content,
+                    // and drops the full-screen layer from every drag
+                    // frame's lens pass.
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .width(lensWidth)
                             .height(lensHeight)
                             .drawBackdrop(
-                                backdrop = combinedBackdrop,
+                                backdrop = tabsBackdrop,
                                 shape = { LensShape },
                                 effects = {
                                     // Refraction never fully off: the idle
