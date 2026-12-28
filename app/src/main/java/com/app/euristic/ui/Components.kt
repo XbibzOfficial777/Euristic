@@ -1777,6 +1777,36 @@ fun LiquidGlassSwitch(
         Color(0xFF3A3A3C), GlassGreen, fraction.value,
     )
     val squash = (pressSquash + dragSquash).coerceIn(-0.16f, 0.16f)
+    // Static glass brushes, remembered: the settle spring recomposes
+    // every frame for ~300ms, and rebuilding three gradients per frame
+    // is pure allocation churn for identical pixels.
+    val trackSheen = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.12f),
+                Color.Transparent,
+                Color.Black.copy(alpha = 0.16f),
+            ),
+        )
+    }
+    val thumbGlass = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.62f),
+                Color.White.copy(alpha = 0.40f),
+                Color.White.copy(alpha = 0.54f),
+            ),
+        )
+    }
+    val thumbRefraction = remember {
+        Brush.horizontalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.05f),
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.05f),
+            ),
+        )
+    }
     Box(
         modifier = modifier
             .size(width = SWITCH_CONTAINER_W.dp, height = 52.dp)
@@ -1850,15 +1880,7 @@ fun LiquidGlassSwitch(
                 .height(SWITCH_TRACK_H.dp)
                 .clip(Capsule())
                 .background(trackColor)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.12f),
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.16f),
-                        ),
-                    ),
-                ),
+                .background(trackSheen),
         )
         // Clear glass capsule thumb 40x38: protrudes past the track end
         // and above/below it; the exposed green band beside it (22dp
@@ -1878,26 +1900,10 @@ fun LiquidGlassSwitch(
                 }
                 .shadow(6.dp, Capsule())
                 .clip(Capsule())
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.62f),
-                            Color.White.copy(alpha = 0.40f),
-                            Color.White.copy(alpha = 0.54f),
-                        ),
-                    ),
-                )
+                .background(thumbGlass)
                 // Refraction: clearer at the capsule ends, frosted in
                 // the middle, so the track tints the edges only.
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.05f),
-                            Color.White.copy(alpha = 0.22f),
-                            Color.White.copy(alpha = 0.05f),
-                        ),
-                    ),
-                )
+                .background(thumbRefraction)
                 .border(1.2.dp, Color.White.copy(alpha = 0.90f), Capsule()),
             contentAlignment = Alignment.TopCenter,
         ) {

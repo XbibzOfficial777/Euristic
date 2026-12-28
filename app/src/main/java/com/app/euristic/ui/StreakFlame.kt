@@ -60,6 +60,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.app.euristic.R
 import com.app.euristic.shared.StreakLevel
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.sin
@@ -87,6 +88,16 @@ import kotlin.math.sin
 
 /** Days shown by the debug flame fixture, one per level. */
 val STREAK_FLAME_FIXTURE_DAYS = listOf(0, 3, 10, 20, 45, 75, 120)
+
+/** Hero flame clock cap (~24fps); see the clock comment in [StreakFlame]. */
+internal const val STREAK_FLAME_FRAME_MS = 42L
+
+/**
+ * Gallery flames share the sheet (up to six burning at once), so they
+ * tick slower (~20fps) than the single hero flame: same slow periods
+ * (1.45-2.6s), a third less redraw work across the grid.
+ */
+internal const val STREAK_GALLERY_FRAME_MS = 50L
 
 /** Ember cap per level: 0 cold, then rising to the 24 hard cap at Max. */
 fun streakFlameParticleCount(level: StreakLevel): Int = when (level) {
@@ -359,6 +370,7 @@ fun StreakFlame(
     animate: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 72.dp,
+    frameIntervalMs: Long = STREAK_FLAME_FRAME_MS,
 ) {
     val reduceMotion = LocalReduceMotion.current
     val level = StreakLevel.forStreak(days)
@@ -387,22 +399,29 @@ fun StreakFlame(
     // Frame clock: absolute frame time so every flame on screen (card +
     // chip) shares one phase. Read only in the draw phase below.
     val clock = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(running, onScreen, resumed) {
+    LaunchedEffect(running, onScreen, resumed, frameIntervalMs) {
         if (!running || !onScreen || !resumed) return@LaunchedEffect
-        // 24fps cap: flame periods are 1.7-2.6s, and every clock tick
-        // re-draws inside the recorded backdrop layer, which re-runs
-        // every glass blur above it (navbar bar/search, mini-player,
-        // island). At 120Hz that was 5x the backdrop work for motion
-        // nobody can distinguish from 24fps; idle Beranda with a lit
-        // streak was re-running 4 blur passes 30x/s forever.
+        // ~24fps cap (gallery ~20fps): flame periods are 1.7-2.6s, and
+        // every clock tick re-draws inside the recorded backdrop layer,
+        // which re-runs every glass blur above it (navbar bar/search,
+        // mini-player, island). At 120Hz that was 5x the backdrop work
+        // for motion nobody can distinguish from 24fps; idle Beranda
+        // with a lit streak was re-running 4 blur passes 30x/s forever.
+        // Between due ticks the clock sleeps instead of waking on every
+        // vsync just to compare timestamps: on a 120Hz panel that cuts
+        // wakeups per flame from 120/s to the tick rate (~24/s, gallery
+        // ~20/s), which matters when six gallery flames burn at once.
         var lastMs = -1L
         while (true) {
-            withFrameMillis { frame ->
-                if (lastMs < 0L || frame - lastMs >= 42L) {
-                    lastMs = frame
-                    clock.longValue = frame
-                }
+            val frame = withFrameMillis { it }
+            if (lastMs < 0L || frame - lastMs >= frameIntervalMs) {
+                lastMs = frame
+                clock.longValue = frame
             }
+            val remainingMs = frameIntervalMs - (frame - lastMs)
+            // Wake just before the next due tick; withFrameMillis then
+            // aligns the actual update to vsync.
+            if (remainingMs > 17L) delay(remainingMs - 16L)
         }
     }
 
@@ -657,7 +676,7 @@ internal fun streakFlameRangeRes(level: StreakLevel): Int = when (level) {
  * current flame is ringed in its accent colour with a "current" badge;
  * not-yet-reached flames are dimmed, static and lock-badged. Reached
  * flames animate through the shared [StreakFlame] clock contract
- * (30fps cap, stops off-screen/background, static on reduce-motion).
+ * (~20fps cap, stops off-screen/background, static on reduce-motion).
  */
 @Composable
 internal fun StreakFlameGallery(streak: StreakStats, animate: Boolean) {
@@ -746,9 +765,10 @@ private fun StreakGalleryCell(
                 days = level.minStreak,
                 state = cellState,
                 // Locked flames stay a still, dimmed pose; reached and
-                // current flames burn (shared 30fps/visibility clock).
+                // current flames burn (shared capped/visibility clock).
                 animate = animate && !locked,
                 size = 52.dp,
+                frameIntervalMs = STREAK_GALLERY_FRAME_MS,
             )
             if (locked) {
                 Box(

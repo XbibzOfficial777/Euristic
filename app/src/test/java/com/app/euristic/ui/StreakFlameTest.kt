@@ -158,4 +158,13 @@ class StreakFlameTest {
             assertEquals("current=$current state=$state", 1, currents)
         }
     }
+
+
+    @Test fun galleryFlamesTickSlowerThanHeroFlame() {
+        // Perf contract: up to six gallery flames burn at once, so each
+        // ticks at ~20fps while the single hero flame keeps ~24fps.
+        assertEquals(42L, STREAK_FLAME_FRAME_MS)
+        assertTrue(STREAK_GALLERY_FRAME_MS > STREAK_FLAME_FRAME_MS)
+        assertTrue(STREAK_GALLERY_FRAME_MS <= 50L)
+    }
 }
