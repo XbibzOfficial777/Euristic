@@ -2607,6 +2607,37 @@ else
   record "playlist-detail-header" FAIL "playlist title squeezed/missing (see 83a screenshot/dump)"
 fi
 
+# --- NP context menu Buat poster (dead-button verdict 2026-12-29) ---
+# Poster route opened under the NP overlay = invisible. Open NP, tap
+# its menu, scroll to Buat poster, tap, editor must be visible.
+fixture_screen "83d_np_context" "now-playing" 'np_menu|now_playing' 0 notap
+np_menu_dump="$(dump_ui "83d_np_context")"
+tap_from_dump "$np_menu_dump" 'np_menu' || true
+sleep 1
+poster_xy=""
+for poster_attempt in 1 2 3 4 5 6; do
+  poster_dump="$(dump_ui "83d_np_context_menu")"
+  poster_xy="$(node_center "$poster_dump" 'context_poster' || true)"
+  [[ -n "$poster_xy" ]] && break
+  swipe_rel 0.5 0.8 0.5 0.35 400
+  sleep 1
+done
+shot "83d_np_context_menu"
+if [[ -n "$poster_xy" ]]; then
+  # shellcheck disable=SC2086
+  adb shell input tap $poster_xy >/dev/null 2>&1
+  sleep 2
+  shot "83d_poster_editor"
+  poster_editor_dump="$(dump_ui "83d_poster_editor")"
+  if grep -qE 'poster_save|poster_share|poster_canvas' "$poster_editor_dump" 2>/dev/null; then
+    record "np-context-poster" PASS "Buat poster from NP menu opens poster editor"
+  else
+    record "np-context-poster" FAIL "poster editor not visible after tap (see 83d dump)"
+  fi
+else
+  record "np-context-poster" FAIL "context_poster row not found in NP menu"
+fi
+
 # --- new-release notification fixture ---------------------------------------
 # Debug fixture seeds a followed fixture artist with an old baseline and
 # runs the production checker against a fake artist page, so the posted

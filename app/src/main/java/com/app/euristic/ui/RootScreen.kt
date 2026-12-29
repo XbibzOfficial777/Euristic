@@ -546,6 +546,19 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 backStack = emptyList()
                 navForward = true
                 val fixtureName = request.fixture.lowercase()
+                // NP overlay covers routes: a non-NP fixture must close
+                // it or the target screen opens invisibly underneath
+                // (83c lyrics-settings KVM flake, same root as the
+                // dead Make-poster verdict).
+                if (fixtureName !in setOf(
+                        "nowplaying", "now-playing", "now-playing-video",
+                        "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
+                        "local-playback", "stream-playback", "queue",
+                        "queue-edit", "queue-confirm", "queue-clear",
+                    )
+                ) {
+                    showNowPlaying = false
+                }
                 val flameDays = fixtureName.removePrefix("flame-").toIntOrNull()
                 when {
                     fixtureName == "flame" -> { goTab(0); fixtureFlameGallery = true }
@@ -1753,8 +1766,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 navigate(Route.Ambient)
             },
             onShare = { menuSong = null; shareSong = song },
-            onOpenArtist = { menuSong = null; openArtist(song) },
-            onPoster = { menuSong = null; navigate(Route.Poster(listOf(song))) },
+            onOpenArtist = { menuSong = null; showNowPlaying = false; openArtist(song) },
+            onPoster = {
+                // NP overlay sits above routes: without closing it the
+                // poster editor opens invisibly (dead button verdict
+                // 2026-12-29).
+                menuSong = null; showNowPlaying = false
+                navigate(Route.Poster(listOf(song)))
+            },
             onInfo = { menuSong = null; infoSong = song },
         )
     }
@@ -1770,7 +1789,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 else navigate(Route.PlaylistDetail(it.id))
             },
             onPoster = { songs ->
-                menuPlaylist = null
+                menuPlaylist = null; showNowPlaying = false
                 navigate(Route.Poster(songs))
             },
         )
