@@ -540,6 +540,7 @@ fun SettingsScreen(
                     "playback" to stringResource(R.string.pb_sound_shape),
                     "lyrics" to stringResource(R.string.sec_lyrics),
                     "appearance" to stringResource(R.string.sec_appearance),
+                    "appearance" to stringResource(R.string.settings_app_icon),
                     "island" to stringResource(R.string.sec_island_widget),
                     "performance" to stringResource(R.string.sec_performance),
                     "notifications" to stringResource(R.string.sec_notifications),
@@ -1331,6 +1332,128 @@ fun SettingsScreen(
                 stringResource(R.string.settings_dynamic_color_body),
                 checked = settings.dynamicColor, testTag = "switch_dynamic_color",
             ) { v -> vm.updateSettings { it.copy(dynamicColor = v) } }
+        }
+        item {
+            // Ganti-ganti icon aplikasi (SVG user logo-e-01..08):
+            // preview semua varian + bawaan, tap langsung mengganti
+            // launcher icon via activity-alias (util/AppIcon).
+            var selectedIconId by remember(settings.appIconId) {
+                mutableStateOf(
+                    com.app.euristic.util.AppIcon.currentId(context)
+                        ?: settings.appIconId,
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp).testTag("settings_app_icon_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column {
+                    Text(
+                        stringResource(R.string.settings_app_icon),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.settings_app_icon_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                com.app.euristic.util.AppIcon.VARIANTS.chunked(3).forEach { rowVariants ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowVariants.forEach { variant ->
+                            val selected = variant.id == selectedIconId
+                            Column(
+                                Modifier.weight(1f)
+                                    .testTag("settings_app_icon_${variant.id}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(1f)
+                                        .clip(RoundedRectangle(22.dp))
+                                        .background(Color.Black)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedRectangle(22.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .glassTap {
+                                            val applied =
+                                                com.app.euristic.util.AppIcon.apply(
+                                                    context, variant.id,
+                                                )
+                                            if (applied != null) {
+                                                selectedIconId = applied
+                                                vm.updateSettings {
+                                                    it.copy(appIconId = applied)
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(variant.previewRes),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize()
+                                            .padding(14.dp),
+                                    )
+                                    if (selected) {
+                                        Box(
+                                            Modifier.align(Alignment.TopEnd)
+                                                .padding(6.dp).size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                CupertinoCheckIcon,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    if (variant.number == 0) {
+                                        stringResource(R.string.app_icon_default)
+                                    } else {
+                                        stringResource(
+                                            R.string.app_icon_variant,
+                                            variant.number,
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.settings_app_icon_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         item {
             SettingsRow(

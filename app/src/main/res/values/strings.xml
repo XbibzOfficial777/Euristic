@@ -258,6 +258,11 @@
     <string name="sec_playback">Playback</string>
     <string name="sec_lyrics">Lyrics</string>
     <string name="sec_appearance">Appearance</string>
+    <string name="settings_app_icon">App icon</string>
+    <string name="settings_app_icon_body">Icon shown on the home screen</string>
+    <string name="settings_app_icon_note">Some launchers take a moment to refresh the icon.</string>
+    <string name="app_icon_default">Default</string>
+    <string name="app_icon_variant">E %1$d</string>
     <string name="sec_island_widget">Dynamic Island &amp; widget</string>
     <string name="sec_performance">Performance</string>
     <string name="sec_general">General</string>

@@ -233,6 +233,8 @@ data class EuristicSettings(
      * Turning it off cancels the periodic check entirely.
      */
     val releaseNotifications: Boolean = true,
+    /** Icon launcher terpilih: "default" | "e01".."e08" (util/AppIcon). */
+    val appIconId: String = "default",
 ) {
     /** EQ band gains (millibels) parsed from [eqBandsCsv]; empty = flat. */
     val eqBandsMb: List<Int>
@@ -368,6 +370,7 @@ class SettingsStore(private val context: Context) {
         val otherAppAudio = stringPreferencesKey("other_app_audio")
         val appClosedAction = stringPreferencesKey("app_closed_action")
         val releaseNotifications = booleanPreferencesKey("release_notifications")
+        val appIconId = stringPreferencesKey("app_icon_id")
     }
 
     val settings: Flow<EuristicSettings> = context.dataStore.data
@@ -472,6 +475,7 @@ class SettingsStore(private val context: Context) {
         otherAppAudio = enumOr(this[Keys.otherAppAudio], OtherAppAudio.KEEP_PLAYING),
         appClosedAction = enumOr(this[Keys.appClosedAction], AppClosedAction.KEEP_PLAYING),
         releaseNotifications = this[Keys.releaseNotifications] ?: true,
+        appIconId = this[Keys.appIconId] ?: "default",
         )
     }
 
@@ -577,6 +581,7 @@ class SettingsStore(private val context: Context) {
                 p[Keys.otherAppAudio] = next.otherAppAudio.name
                 p[Keys.appClosedAction] = next.appClosedAction.name
                 p[Keys.releaseNotifications] = next.releaseNotifications
+                p[Keys.appIconId] = next.appIconId
             }
             context.settingsProtoStore.updateData { next.toProto() }
         }

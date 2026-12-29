@@ -2616,6 +2616,54 @@ PYEOF
 fixture_screen "83b_toggle_appearance" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 hold_switch_shot "83b_toggle_appearance" "switch_show_streak_settings"
+
+# --- ganti-ganti icon aplikasi (SVG user logo-e-01..08, 2026-12-29) --
+# Tampilan shows default + E1..E8 previews; tapping E3 must enable
+# alias MainActivityIconE03 (and only it) in PackageManager, then
+# tapping default restores MainActivityDefault. App stays alive
+# (DONT_KILL_APP), no forced restart.
+fixture_screen "83e_app_icon" "settings-appearance" \
+  'settings_app_icon_card|Icon aplikasi|App icon' 0 notap
+dismiss_dialogs
+icon_xy=""
+for icon_attempt in 1 2 3 4 5 6; do
+  icon_dump="$(dump_ui "83e_app_icon")"
+  icon_xy="$(node_center "$icon_dump" 'settings_app_icon_e03' || true)"
+  [[ -n "$icon_xy" ]] && break
+  adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+  sleep 1
+done
+shot "83e_app_icon_picker"
+if [[ -n "$icon_xy" ]]; then
+  # shellcheck disable=SC2086
+  adb shell input tap $icon_xy >/dev/null 2>&1
+  sleep 2
+  shot "83e_app_icon_e03_selected"
+  adb shell dumpsys package "$PACKAGE" >"$OUT_DIR/logs/dumpsys-app-icon-e03.txt" 2>&1 || true
+  if python3 - "$OUT_DIR/logs/dumpsys-app-icon-e03.txt" <<'PYEOF'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r"enabledComponents:(.*?)(?:disabledComponents:|\Z)", text, re.S)
+enabled = m.group(1) if m else ""
+sys.exit(0 if "MainActivityIconE03" in enabled
+         and "MainActivityDefault" not in enabled else 1)
+PYEOF
+  then
+    record "app-icon-switch" PASS "tap E3 enabled alias MainActivityIconE03 only, app alive"
+  else
+    record "app-icon-switch" FAIL "alias E3 not the enabled launcher (see logs/dumpsys-app-icon-e03.txt)"
+  fi
+  # Restore the default icon so later checks see the stock launcher.
+  icon_dump="$(dump_ui "83e_app_icon_restore")"
+  icon_xy="$(node_center "$icon_dump" 'settings_app_icon_default' || true)"
+  if [[ -n "$icon_xy" ]]; then
+    # shellcheck disable=SC2086
+    adb shell input tap $icon_xy >/dev/null 2>&1
+    sleep 2
+  fi
+else
+  record "app-icon-switch" FAIL "settings_app_icon_e03 tile not found (see 83e screenshot/dump)"
+fi
 fixture_screen "83c_toggle_lyrics" "lyrics-settings" \
   'lyrics_follow|Ikuti baris aktif|Follow active line' 4 notap
 hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"

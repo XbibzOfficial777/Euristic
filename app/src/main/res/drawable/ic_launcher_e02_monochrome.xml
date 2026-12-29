@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Varian icon E2 dari SVG user logo-e-02.svg (2026-12-29).
+     Bentuk persis; warna dibalik putih di latar hitam agar terbaca
+     sebagai launcher icon. Skala 0.55 = glyph di dalam safe zone
+     adaptive icon 66/108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="60" android:pivotY="60"
+        android:scaleX="0.55" android:scaleY="0.55"
+        android:translateX="-4" android:translateY="-6">
+        <path android:pathData="M40 22 H96 L91 40 H44 C39 40 36 42 35 46 L34 51 H84 L79 69 H29 L28 74 C27 78 29 80 34 80 H83 L78 98 H26 C14 98 10 90 13 78 L23 42 C26 30 31 22 40 22 Z" android:fillColor="#FF000000" />
+    </group>
+</vector>
