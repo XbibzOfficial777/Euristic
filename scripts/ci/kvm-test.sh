@@ -1424,9 +1424,12 @@ run_locale() {
   # Anchor + idle return (verdict 2026-12-29 19:12): active block
   # upper-middle in 50 shot; manual swipe away, then 2s idle must
   # glide back smoothly (mid-return frame + settled frame).
+  sleep 4; shot "${tag}_50a_lyrics_anchor"
   swipe_rel 0.5 0.42 0.5 0.20 350
-  sleep 1; shot "${tag}_50f_lyrics_manual_scroll"
-  sleep 2; shot "${tag}_50g_lyrics_idle_return_mid"
+  shot "${tag}_50f_lyrics_manual_scroll"
+  # Idle return starts 2s after settle and glides 950ms: catch it
+  # mid-flight, then settled back on the active line.
+  sleep 2.4; shot "${tag}_50g_lyrics_idle_return_mid"
   sleep 2; shot "${tag}_50h_lyrics_idle_return_settled"
   if [[ "$depth" == "full" ]]; then
   sleep 2; shot "${tag}_50b_lyrics_word_t2"
