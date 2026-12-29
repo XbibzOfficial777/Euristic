@@ -127,7 +127,7 @@ jobs:
           name: euristic-apks-${{ github.run_id }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
-          retention-days: 2
+          retention-days: 1
           compression-level: 0
 
       - name: Upload reports and logs
