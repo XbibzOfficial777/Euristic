@@ -1353,8 +1353,9 @@ fun SongRow(
                         it.none { ch -> ch.isLetterOrDigit() }
                 }
                 val rest = buildString {
-                    if (albumLabel != null) append(" • $albumLabel")
+                    // Duration first: album names truncated it away.
                     if (song.durationMs > 0) append(" • ${formatDuration(song.durationMs)}")
+                    if (albumLabel != null) append(" • $albumLabel")
                 }
                 if (rest.isNotBlank()) {
                     Text(

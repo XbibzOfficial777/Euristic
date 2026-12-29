@@ -251,7 +251,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
                             artboardName = "EuristicSplash",
                             animationName = "splash",
                             autoplay = hold == null,
-                            fit = Fit.COVER,
+                            fit = Fit.CONTAIN,
                         )
                         if (hold != null) {
                             // Freeze mid-animation for screenshots.
