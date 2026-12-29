@@ -1430,6 +1430,34 @@ run_locale() {
         "implicit VIEW $join_uri did not land on Dengar Bersama or process died (see screenshot/logcat)"
     fi
   done
+  # Multi-window beneran (verdict HP user 2026-12-29: HyperOS toast
+  # "does not support split screen" + jendela mengambang gagal walau
+  # resizeableActivity=true; akar: layout minWidth/minHeight lama
+  # 280x320dp > 30% sisi terpanjang layar). Launch split-screen
+  # (windowingMode 3) lalu freeform (5): task harus benar-benar
+  # masuk mode itu (dumpsys), proses hidup, screenshot adaptif.
+  local mw_mode mw_name mw_dump
+  for mw_case in "3|split" "5|freeform"; do
+    mw_mode="${mw_case%%|*}"; mw_name="${mw_case##*|}"
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    sleep 1
+    adb shell am start -n "$ACTIVITY" --windowingMode "$mw_mode" \
+      >/dev/null 2>&1 || true
+    sleep 4
+    shot "${tag}_35p_multiwindow_${mw_name}"
+    mw_dump="$(adb_t 10 shell dumpsys activity activities 2>/dev/null | \
+      grep -iE "windowingMode|mWindowingMode" | head -5)"
+    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
+       echo "$mw_dump" | grep -qE "windowingMode[= ]$mw_mode|mWindowingMode[= ]$mw_mode"; then
+      record "multiwindow-${mw_name}" PASS \
+        "windowingMode=$mw_mode active, process alive: $(echo "$mw_dump" | head -1)"
+    else
+      record "multiwindow-${mw_name}" FAIL \
+        "windowingMode=$mw_mode not active or process died: $(echo "$mw_dump" | head -1)"
+    fi
+  done
+  adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  sleep 1
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'

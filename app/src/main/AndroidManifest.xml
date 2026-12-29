@@ -30,6 +30,10 @@
         </intent>
     </queries>
 
+    <!-- resizeableActivity juga di level application: launcher entry
+         adalah activity-alias (ganti icon) yang tidak bisa membawa
+         atribut itu sendiri, dan sebagian OEM (HyperOS) membaca
+         eligibility multi-window dari application/root task. -->
     <application
         android:name=".EuristicApp"
         android:allowBackup="true"
@@ -41,6 +45,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Euristic"
         android:localeConfig="@xml/locales_config"
+        android:resizeableActivity="true"
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="37">
@@ -57,9 +62,18 @@
             android:theme="@style/Theme.Euristic.Starting"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale|density"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|layoutDirection|uiMode|fontScale|density"
             android:windowSoftInputMode="adjustResize">
-            <layout android:minWidth="280dp" android:minHeight="320dp" />
+            <!-- minWidth/minHeight WAJIB kecil: di layar kecil sistem
+                 (config_minPercentageMultiWindowSupportWidth=0.3)
+                 menolak multi-window bila min size > 30% sisi
+                 terpanjang layar. 280x320dp lama > ~262dp di Redmi
+                 Note 13 -> toast HyperOS "does not support split
+                 screen" + jendela mengambang gagal, walau
+                 resizeableActivity=true. 160dp aman di semua HP. -->
+            <layout android:minWidth="160dp" android:minHeight="160dp" />
+            <meta-data android:name="android.allow_multiple_resumed_activities"
+                android:value="true" />
             <intent-filter>
                 <action android:name="com.app.euristic.action.SEARCH" />
                 <action android:name="com.app.euristic.action.LIBRARY" />
