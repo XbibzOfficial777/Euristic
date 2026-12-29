@@ -20,9 +20,12 @@ name: KVM emulator test
 # outcome stays failure in the run; never a fake PASS), they just no
 # longer block CI/release. API 35 light + API 29 quick stay blocking,
 # as does the zero-warning CI gate.
+# KVM hanya gate rilis + cek yang tinydroid (API 30) tidak bisa:
+# API 35/AGSL, API 29, kamera/QR, WebView login, ekspor poster/video,
+# playback lokal/media session, multi-window, locale penuh. Debug
+# harian nightly lewat tinydroid.yml (cepat). KVM jalan dari
+# release.yml (workflow_call) atau manual (workflow_dispatch).
 on:
-  push:
-    branches: [main, nightly]
   workflow_dispatch:
     inputs:
       strict_ui:

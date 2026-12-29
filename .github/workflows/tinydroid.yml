@@ -1,12 +1,13 @@
-name: Tinydroid smoke (fast debug)
+name: Tinydroid debug (fast, nightly main path)
 
-# Jalur debug CEPAT tambahan (user 2026-12-29: KVM lama banget, coba
-# tinydroid). Tinydroid = compatibility layer Android 11/API 30, satu
-# proses, tanpa VM/KVM. Ini BUKAN pengganti gate KVM: API 35 light +
-# API 29 quick tetap blocking di kvm.yml. Job ini non-blocking
-# (continue-on-error) selama masa coba: eksperimental, tanpa Google
-# services/kamera/Bluetooth/32-bit, WebView butuh Chromium host.
-# Lisensi tinydroid: PolyForm Noncommercial (personal/noncommercial).
+# Jalur debug UTAMA nightly (user 2026-12-29: "ada yang cepat ngapain
+# pilih lambat"). Tinydroid = compatibility layer Android 11/API 30,
+# satu proses, tanpa VM/KVM: fixture ringan (tab/search/Pengaturan/
+# menu/screenshot per layar) jalan di sini dalam hitungan menit.
+# KVM hanya gate rilis (release.yml -> workflow_call) + cek API 35/
+# AGSL, API 29, kamera, WebView, ekspor, playback yang tinydroid
+# tidak bisa. Eksperimental, tanpa Google services/kamera/Bluetooth/
+# 32-bit. Lisensi: PolyForm Noncommercial (personal/noncommercial).
 on:
   push:
     branches: [nightly]
@@ -21,10 +22,9 @@ concurrency:
 
 jobs:
   smoke:
-    name: Tinydroid smoke (API 30, non-blocking)
+    name: Tinydroid debug suite (API 30)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    continue-on-error: true
+    timeout-minutes: 20
     env:
       TINYDROID_VERSION: v0.11.5
     steps:
@@ -64,9 +64,9 @@ jobs:
           find /tmp/tinydroid -maxdepth 2 -type f -name tinydroid -exec chmod +x {} \;
           echo "download_seconds=$(( $(date +%s) - start ))" >> ci-out/tinydroid/timing.txt
           ls -la /tmp/tinydroid
-      - name: Smoke test (adb install, launch, screenshot, logcat)
-        run: bash scripts/ci/tinydroid-smoke.sh
-      - name: Upload smoke artifacts
+      - name: Tinydroid suite (interaksi + fixture layar)
+        run: bash scripts/ci/tinydroid-test.sh
+      - name: Upload tinydroid artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -74,3 +74,14 @@ jobs:
           path: ci-out/tinydroid/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Timing summary
+        if: always()
+        run: |
+          {
+            echo '## Tinydroid debug suite'
+            echo '```'
+            cat ci-out/tinydroid/timing.txt 2>/dev/null || true
+            echo '```'
+            grep -E $'\t(FAIL|WARN)\t' ci-out/tinydroid/checks.tsv 2>/dev/null || echo 'tanpa FAIL/WARN'
+          } >> "$GITHUB_STEP_SUMMARY"
