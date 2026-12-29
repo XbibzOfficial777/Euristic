@@ -352,14 +352,17 @@ fun PlayPauseMorphIcon(
 
 /**
  * Prev/next icon: triangle + bar that slides toward its direction
- * and elastically scales whenever [trigger] (song id) changes, so
- * skipping feels like the glyph itself lunges. Press stretch comes
- * from liquidStretch at the call site.
+ * and elastically scales whenever THIS button is pressed. [trigger]
+ * is the button's own press counter, incremented only in its own
+ * onClick (user tegas 2026-12-30: "animasi nya satu satu, bukan
+ * kalo dipencet satu tombol semuanya ikut beranimasi"). It must
+ * NEVER be keyed on the song id: a song change would lunge prev
+ * AND next together. Press stretch comes from liquidStretch.
  */
 @Composable
 fun SkipMorphIcon(
     next: Boolean,
-    trigger: String,
+    trigger: Int,
     tint: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -3375,12 +3378,15 @@ fun MiniPlayer(
                     )
                 }
             }
+            // Own press counter only: song changes must not animate
+            // this glyph (user 2026-12-30, per-button animation).
+            var nextPresses by remember { mutableIntStateOf(0) }
             IconButton(
-                onClick = onNext,
+                onClick = { nextPresses++; onNext() },
                 modifier = Modifier.liquidStretch().testTag("mini_player_next"),
             ) {
                 SkipMorphIcon(
-                    next = true, trigger = song.id, tint = Color.White,
+                    next = true, trigger = nextPresses, tint = Color.White,
                     modifier = Modifier.size(26.dp),
                 )
             }

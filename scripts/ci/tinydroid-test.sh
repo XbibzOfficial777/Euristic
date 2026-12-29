@@ -251,6 +251,24 @@ fixture_screen 32_font font 'font|Font'
 fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
+# Transport per tombol (user 2026-12-30): pencet next HANYA next yang
+# beranimasi, prev HANYA prev. Screenshot segera sesudah tap buat
+# bukti visual glyph sebelahnya diam; isolasinya di kode (trigger =
+# counter tombol itu sendiri, bukan song.id).
+for btn in np_next np_previous; do
+  dump="$(dump_ui "35b_$btn")"
+  coords="$(node_center "$dump" "$btn" || true)"
+  if [ -n "$coords" ]; then
+    # shellcheck disable=SC2086
+    adb shell input tap $coords >/dev/null 2>&1
+    shot "35b_${btn}_press" >/dev/null
+    sleep 1
+    app_alive && record "transport:$btn" PASS "tap $btn, screenshot 35b_${btn}_press" \
+      || record "transport:$btn" FAIL "proses mati sesudah tap $btn"
+  else
+    record "transport:$btn" WARN "tombol $btn tidak ketemu di dump NP"
+  fi
+done
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'

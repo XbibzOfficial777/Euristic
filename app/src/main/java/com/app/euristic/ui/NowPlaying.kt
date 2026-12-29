@@ -1668,8 +1668,15 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(26.dp),
                 )
             }
-            IconButton(onClick = { vm.player.previous() }, modifier = Modifier.liquidStretch().testTag("np_previous")) {
-                SkipMorphIcon(next = false, trigger = song.id, tint = Color.White,
+            // Per-button press counters: only the pressed glyph
+            // lunges, never its neighbours (user 2026-12-30).
+            var prevPresses by remember { mutableIntStateOf(0) }
+            var nextPresses by remember { mutableIntStateOf(0) }
+            IconButton(
+                onClick = { prevPresses++; vm.player.previous() },
+                modifier = Modifier.liquidStretch().testTag("np_previous"),
+            ) {
+                SkipMorphIcon(next = false, trigger = prevPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
             Surface(
@@ -1691,8 +1698,11 @@ fun NowPlayingScreen(
                     }
                 }
             }
-            IconButton(onClick = { vm.player.next() }, modifier = Modifier.liquidStretch().testTag("np_next")) {
-                SkipMorphIcon(next = true, trigger = song.id, tint = Color.White,
+            IconButton(
+                onClick = { nextPresses++; vm.player.next() },
+                modifier = Modifier.liquidStretch().testTag("np_next"),
+            ) {
+                SkipMorphIcon(next = true, trigger = nextPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
