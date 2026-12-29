@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -469,6 +470,7 @@ fun CacheScreen(
 
     confirmDeleteSong?.let { song ->
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { confirmDeleteSong = null },
             title = { Text(stringResource(R.string.download_delete)) },
             text = { Text("${song.title} — ${song.artist}") },
@@ -493,6 +495,7 @@ fun CacheScreen(
     }
     confirmCategory?.let { category ->
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { confirmCategory = null },
             title = {
                 Text(
@@ -527,6 +530,7 @@ fun CacheScreen(
     }
     if (confirmAll) {
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { confirmAll = false },
             title = { Text(stringResource(R.string.cache_clear_all)) },
             text = { Text(stringResource(R.string.cache_clear_all_body)) },

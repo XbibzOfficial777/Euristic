@@ -1356,6 +1356,7 @@ fun NowPlayingScreen(
                     DropdownMenu(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
                         VideoQuality.entries.forEach { option ->
@@ -1646,8 +1647,8 @@ fun NowPlayingScreen(
                 )
             }
             IconButton(onClick = { vm.player.previous() }, modifier = Modifier.liquidStretch().testTag("np_previous")) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.previous),
-                    tint = Color.White, modifier = Modifier.size(40.dp))
+                SkipMorphIcon(next = false, trigger = song.id, tint = Color.White,
+                    modifier = Modifier.size(40.dp))
             }
             Surface(
                 shape = CircleShape, color = Color.Transparent,
@@ -1655,48 +1656,22 @@ fun NowPlayingScreen(
                     .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    AnimatedContent(
-                        targetState = when {
-                            state.resolving -> "loading"
-                            state.isPlaying -> "pause"
-                            else -> "play"
-                        },
-                        transitionSpec = {
-                            (fadeIn(tween(if (reduceMotion) 0 else 160)) +
-                                scaleIn(
-                                    animationSpec = if (reduceMotion) tween(0)
-                                        else spring(0.55f, 460f),
-                                    initialScale = if (reduceMotion) 1f else 0.55f,
-                                )) togetherWith
-                                (fadeOut(tween(if (reduceMotion) 0 else 120)) +
-                                    scaleOut(
-                                        animationSpec = tween(if (reduceMotion) 0 else 140),
-                                        targetScale = if (reduceMotion) 1f else 0.55f,
-                                    ))
-                        },
-                        label = "npPlayPauseMorph",
-                    ) { mode ->
-                        when (mode) {
-                            "loading" -> CircularProgressIndicator(
-                                color = Color.White, modifier = Modifier.size(32.dp),
-                            )
-                            "pause" -> Icon(
-                                Icons.Rounded.Pause,
-                                contentDescription = stringResource(R.string.pause),
-                                tint = Color.White, modifier = Modifier.size(54.dp),
-                            )
-                            else -> Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.play),
-                                tint = Color.White, modifier = Modifier.size(54.dp),
-                            )
-                        }
+                    if (state.resolving) {
+                        CircularProgressIndicator(
+                            color = Color.White, modifier = Modifier.size(32.dp),
+                        )
+                    } else {
+                        PlayPauseMorphIcon(
+                            isPlaying = state.isPlaying,
+                            tint = Color.White,
+                            modifier = Modifier.size(54.dp),
+                        )
                     }
                 }
             }
             IconButton(onClick = { vm.player.next() }, modifier = Modifier.liquidStretch().testTag("np_next")) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
-                    tint = Color.White, modifier = Modifier.size(40.dp))
+                SkipMorphIcon(next = true, trigger = song.id, tint = Color.White,
+                    modifier = Modifier.size(40.dp))
             }
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
                 Icon(
@@ -2835,7 +2810,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         softWrap = false,
                     )
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
                         onClick = {}, enabled = false,
@@ -3641,7 +3616,7 @@ fun QueueSheet(
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
                                     onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
@@ -3831,7 +3806,7 @@ fun QueueSheet(
                             enabled = selectedSongs.isNotEmpty(),
                             modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },

@@ -923,6 +923,7 @@ private fun EditProfileDialog(
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var handle by rememberSaveable { mutableStateOf(initial.handle) }
     AlertDialog(
+        containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.you_edit_profile)) },
         text = {

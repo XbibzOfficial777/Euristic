@@ -267,7 +267,7 @@ private fun ArtistTopBar(
                 size = 44.dp,
                 onClick = { menuOpen = true },
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                 if (detail != null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.artist_similar)) },

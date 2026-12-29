@@ -234,6 +234,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
 
     if (showNotifRationale) {
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { showNotifRationale = false },
             title = { Text(stringResource(R.string.update_notif_permission_title)) },
             text = { Text(stringResource(R.string.update_notif_permission_body)) },

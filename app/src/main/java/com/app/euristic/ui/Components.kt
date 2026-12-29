@@ -292,6 +292,125 @@ fun Modifier.chromaticEdge(
  * RenderNode tree stack-overflows RenderThread in libhwui prepareTreeImpl.
  * Surfaces inside the recorded layer must pass `backdrop = null`.
  */
+
+/**
+ * Play<->pause shape morph (user tegas 2026-12-29: "JANGAN KAKU"):
+ * the triangle literally splits into the two pause bars (and merges
+ * back) on a bouncy spring, with a squash scale through the morph.
+ */
+@Composable
+fun PlayPauseMorphIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 320f)
+        },
+        label = "playPauseMorph",
+    )
+    Canvas(
+        modifier.graphicsLayer {
+            val squash = 1f - 0.16f * kotlin.math.sin(
+                progress.coerceIn(0f, 1f) * Math.PI.toFloat(),
+            )
+            scaleX = squash
+            scaleY = 2f - squash
+        },
+    ) {
+        val w = size.width; val h = size.height
+        fun lerp(a: Float, b: Float) = a + (b - a) * progress
+        fun poly(points: List<Pair<Float, Float>>) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(points[0].first * w, points[0].second * h)
+                points.drop(1).forEach { lineTo(it.first * w, it.second * h) }
+                close()
+            }
+            drawPath(path, tint)
+        }
+        // Left half: play flank -> left pause bar.
+        poly(listOf(
+            lerp(0.34f, 0.30f) to lerp(0.24f, 0.26f),
+            lerp(0.54f, 0.44f) to lerp(0.37f, 0.26f),
+            lerp(0.54f, 0.44f) to lerp(0.63f, 0.74f),
+            lerp(0.34f, 0.30f) to lerp(0.76f, 0.74f),
+        ))
+        // Right half: play tip -> right pause bar.
+        poly(listOf(
+            lerp(0.54f, 0.56f) to lerp(0.37f, 0.26f),
+            lerp(0.80f, 0.70f) to lerp(0.50f, 0.26f),
+            lerp(0.80f, 0.70f) to lerp(0.50f, 0.74f),
+            lerp(0.54f, 0.56f) to lerp(0.63f, 0.74f),
+        ))
+    }
+}
+
+/**
+ * Prev/next icon: triangle + bar that slides toward its direction
+ * and elastically scales whenever [trigger] (song id) changes, so
+ * skipping feels like the glyph itself lunges. Press stretch comes
+ * from liquidStretch at the call site.
+ */
+@Composable
+fun SkipMorphIcon(
+    next: Boolean,
+    trigger: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val lunge = remember { androidx.compose.animation.core.Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(trigger) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (!reduceMotion) {
+            lunge.snapTo(1f)
+            lunge.animateTo(
+                0f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = 0.45f, stiffness = 300f,
+                ),
+            )
+        }
+    }
+    Canvas(
+        modifier.graphicsLayer {
+            val dir = if (next) 1f else -1f
+            translationX = dir * lunge.value * size.width * 0.22f
+            val scale = 1f + 0.18f * kotlin.math.abs(lunge.value)
+            scaleX = scale
+            scaleY = 2f - scale
+        },
+    ) {
+        val w = size.width; val h = size.height
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (next) {
+                moveTo(w * 0.22f, h * 0.26f)
+                lineTo(w * 0.62f, h * 0.50f)
+                lineTo(w * 0.22f, h * 0.74f)
+            } else {
+                moveTo(w * 0.78f, h * 0.26f)
+                lineTo(w * 0.38f, h * 0.50f)
+                lineTo(w * 0.78f, h * 0.74f)
+            }
+            close()
+        }
+        drawPath(path, tint)
+        val barX = if (next) w * 0.68f else w * 0.24f
+        drawRoundRect(
+            tint,
+            topLeft = androidx.compose.ui.geometry.Offset(barX, h * 0.26f),
+            size = androidx.compose.ui.geometry.Size(w * 0.09f, h * 0.48f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.045f),
+        )
+    }
+}
+
 @Composable
 fun Modifier.liquidGlass(
     backdrop: Backdrop?,
@@ -3244,20 +3363,23 @@ fun MiniPlayer(
             if (resolving) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
-                IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = Color.White,
+                IconButton(
+                    onClick = onToggle,
+                    modifier = Modifier.liquidStretch().testTag("mini_player_toggle"),
+                ) {
+                    PlayPauseMorphIcon(
+                        isPlaying = isPlaying, tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
-                Icon(
-                    Icons.Rounded.FastForward,
-                    contentDescription = stringResource(R.string.next),
-                    tint = Color.White, modifier = Modifier.size(26.dp),
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.liquidStretch().testTag("mini_player_next"),
+            ) {
+                SkipMorphIcon(
+                    next = true, trigger = song.id, tint = Color.White,
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }

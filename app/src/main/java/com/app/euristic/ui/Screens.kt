@@ -1732,6 +1732,7 @@ fun LibraryScreen(
 
     if (showCreate) {
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { showCreate = false },
             title = { Text(stringResource(R.string.create_playlist)) },
             text = {
@@ -2197,6 +2198,7 @@ fun SongListScreen(
 
     if (showRename && playlist != null) {
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(R.string.rename)) },
             text = {
@@ -2218,6 +2220,7 @@ fun SongListScreen(
     }
     if (showDelete && playlist != null) {
         AlertDialog(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
             onDismissRequest = { showDelete = false },
             title = { Text(stringResource(R.string.playlist_delete_title)) },
             text = { Text(stringResource(R.string.playlist_delete_body, playlist.name)) },
