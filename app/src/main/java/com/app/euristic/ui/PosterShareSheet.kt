@@ -155,7 +155,7 @@ fun PosterShareSheet(
                         android.media.MediaMetadataRetriever().apply {
                             setDataSource(
                                 context,
-                                android.net.state.backgroundPhotoUri.toUri(),
+                                state.backgroundPhotoUri.toUri(),
                             )
                         }
                     }.getOrNull()
