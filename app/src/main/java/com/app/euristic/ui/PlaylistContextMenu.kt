@@ -244,10 +244,11 @@ fun PlaylistContextMenu(
                     ) { }
                     .contextMenuDragSelect()
                     .testTag("playlist_context_menu"),
-                reverseLayout = dragAnchor != null &&
-                    dragAnchor.y > screenHeightPx / 2f,
             ) {
                 // Header pill: collage + name/owner, tap opens the detail.
+                MenuHeaderPanel(
+                    aboveAnchor = menuAboveAnchor(),
+                    header = {
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
                         .graphicsLayer {
@@ -299,7 +300,8 @@ fun PlaylistContextMenu(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                    },
+                    panel = {
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
@@ -507,6 +509,8 @@ fun PlaylistContextMenu(
                     }
                     }
                 }
+                    },
+                )
             }
     }
 }

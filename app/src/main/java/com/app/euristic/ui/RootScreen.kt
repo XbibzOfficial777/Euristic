@@ -1068,7 +1068,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             },
                             onOpenArtistSong = { song -> openArtist(song) },
                             onArtistMenu = { menuArtist = it },
-                        onEntryMenu = { menuEntry = it },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1192,6 +1191,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             navigate(Route.PlaylistDetail(playlist.id))
                         },
                         onArtistMenu = { menuArtist = it },
+                        onEntryMenu = { menuEntry = it },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -2440,12 +2440,11 @@ fun SongContextMenu(
                     ) { }
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
-                // Item low: panel above, header card below it
-                // (reference 2026-12-29); item high: header first.
-                reverseLayout = dragAnchor != null &&
-                    dragAnchor.y > screenHeightPx / 2f,
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
+                MenuHeaderPanel(
+                    aboveAnchor = menuAboveAnchor(),
+                    header = {
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
                         .cheapPanelGlass(backdrop)
@@ -2472,7 +2471,8 @@ fun SongContextMenu(
                     Icon(CupertinoChevronRightIcon, contentDescription = null,
                         tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
-                Spacer(Modifier.height(8.dp))
+                    },
+                    panel = {
                 Column(
                     Modifier.fillMaxWidth()
                         .cheapPanelGlass(backdrop)
@@ -2583,6 +2583,8 @@ fun SongContextMenu(
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
                 }
+                    },
+                )
             }
     }
 }

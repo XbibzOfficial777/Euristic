@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.BrowseEntry
 import com.app.euristic.data.Song
+import com.app.euristic.data.toOrigin
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
 import compose.icons.lucideicons.Download
@@ -147,12 +148,10 @@ fun ArtistContextMenu(
                 ) { }
                 .contextMenuDragSelect()
                 .testTag("artist_context_menu"),
-            // Item low on screen: menu above it, header card below
-            // the panel (reference 2026-12-29); item high: header
-            // first, menu below.
-            reverseLayout = dragAnchor != null &&
-                dragAnchor.y > screenHeightPx / 2f,
         ) {
+            MenuHeaderPanel(
+                aboveAnchor = menuAboveAnchor(),
+                header = {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
                     .cheapPanelGlass(backdrop)
@@ -196,7 +195,8 @@ fun ArtistContextMenu(
                     )
                 }
             }
-            Spacer(Modifier.size(8.dp))
+                },
+                panel = {
             Column(
                 Modifier.fillMaxWidth()
                     .cheapPanelGlass(backdrop)
@@ -261,6 +261,8 @@ fun ArtistContextMenu(
                     }
                 }
             }
+                },
+            )
         }
     }
 }
@@ -360,9 +362,10 @@ fun EntryContextMenu(
                 ) { }
                 .contextMenuDragSelect()
                 .testTag("entry_context_menu"),
-            reverseLayout = dragAnchor != null &&
-                dragAnchor.y > screenHeightPx / 2f,
         ) {
+            MenuHeaderPanel(
+                aboveAnchor = menuAboveAnchor(),
+                header = {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
                     .cheapPanelGlass(backdrop)
@@ -409,7 +412,8 @@ fun EntryContextMenu(
                     )
                 }
             }
-            Spacer(Modifier.size(8.dp))
+                },
+                panel = {
             Column(
                 Modifier.fillMaxWidth()
                     .cheapPanelGlass(backdrop)
@@ -543,6 +547,8 @@ fun EntryContextMenu(
                     )
                 }
             }
+                },
+            )
         }
     }
 }
