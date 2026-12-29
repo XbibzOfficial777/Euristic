@@ -92,8 +92,12 @@ jobs:
           print(f"artifacts: {len(artifacts)} total, {deleted} dihapus, "
                 f"{freed/1e9:.2f} GB dibebaskan")
 
-          # --- Cache: hapus yang tidak diakses > 3 hari (sisakan terbaru
-          # per jenis), dan bila total > 8 GB pangkas yang tertua.
+          # --- Cache penting JANGAN dihapus (user 2026-12-29): cache
+          # Gradle/npm aktif yang mempercepat build dipertahankan.
+          # Hanya cache basi yang dibuang: bukan yang terbaru per jenis
+          # DAN tidak diakses > 7 hari. Cache terbaru per jenis tidak
+          # pernah dihapus cleanup ini, berapa pun total ukurannya
+          # (GitHub sendiri mengevict LRU di atas 10 GB per repo).
           caches = paginate("/actions/caches", "actions_caches")
           caches.sort(key=lambda c: c["last_accessed_at"], reverse=True)
           seen, deleted, freed, total = set(), 0, 0, sum(
@@ -103,9 +107,7 @@ jobs:
               newest = kind not in seen
               seen.add(kind)
               age = now - parse(c["last_accessed_at"])
-              if (age > timedelta(days=3) and not newest) or total > 8_000_000_000:
-                  if newest and total <= 8_000_000_000:
-                      continue
+              if not newest and age > timedelta(days=7):
                   api("DELETE", f"/actions/caches/{c['id']}")
                   deleted += 1
                   freed += c["size_in_bytes"]
