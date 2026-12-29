@@ -1344,7 +1344,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 Route.About -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     AboutScreen(
                         onBack = { goBack() },
-                        onOpenLicenses = { navigate(Route.Feature(SettingsEntry.LICENSES)) },
                         bottomPadding = bottomPadding,
                     )
                 }

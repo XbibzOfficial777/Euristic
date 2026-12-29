@@ -179,9 +179,6 @@
     <string name="about_developer_role">Developer of Euristic</string>
     <string name="about_followers">Followers %1$d · Following %2$d · Repositories %3$d</string>
     <string name="about_profile_offline">Profile could not be loaded. Tap to open GitHub.</string>
-    <string name="about_repo_title">Source code on GitHub</string>
-    <string name="about_license_title">Open-source license</string>
-    <string name="about_license_body">Euristic is free and open-source software under the MIT License.</string>
     <string name="about_donate_title">Donate</string>
     <string name="about_donate_body">Support development via Sociabuzz</string>
     <string name="now_playing">Now playing</string>

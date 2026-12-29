@@ -2004,7 +2004,7 @@ private fun updatePercent(downloadedBytes: Long, totalBytes: Long): Int =
 
 @Composable
 fun AboutScreen(
-    onBack: () -> Unit, onOpenLicenses: () -> Unit,
+    onBack: () -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
@@ -2214,17 +2214,6 @@ fun AboutScreen(
             stringResource(R.string.about_donate_body) +
                 " · sociabuzz.com/xbibzofficial", "about_donate",
         ) { openUrl(DeveloperProfileStore.donateUrl(profile?.blog)) }
-        SettingsRow(
-            SimpleIcons.Github, stringResource(R.string.about_repo_title),
-            "github.com/XbibzOfficial777/Euristic", "about_repo",
-        ) { openUrl(DeveloperProfileStore.REPO_URL) }
-        SettingsRow(
-            LucideIcons.Shield, stringResource(R.string.about_license_title),
-            stringResource(R.string.about_license_body), "about_license",
-        ) { openUrl(DeveloperProfileStore.LICENSE_URL) }
-        Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
-            Text(stringResource(R.string.settings_licenses))
-        }
         // Scroll clear of the floating mini-player + navbar.
         Spacer(Modifier.height(bottomPadding.calculateBottomPadding() + 24.dp))
     }

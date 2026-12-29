@@ -178,9 +178,6 @@
     <string name="about_developer_role">Euristic 开发者</string>
     <string name="about_followers">关注者 %1$d · 正在关注 %2$d · 仓库 %3$d</string>
     <string name="about_profile_offline">暂时无法加载资料。点按打开 GitHub。</string>
-    <string name="about_repo_title">GitHub 上的源代码</string>
-    <string name="about_license_title">开源许可证</string>
-    <string name="about_license_body">Euristic 是 MIT 许可证下的免费开源软件。</string>
     <string name="about_donate_title">捐赠支持</string>
     <string name="about_donate_body">通过 Sociabuzz 支持开发</string>
     <string name="now_playing">正在播放</string>
