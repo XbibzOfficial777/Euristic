@@ -623,6 +623,12 @@ fun Modifier.glassTap(
                     val downChange = downEvent.changes
                         .firstOrNull { it.pressed && !it.previousPressed }
                         ?: continue
+                    // A nested clickable (e.g. the X on a search-history
+                    // row) already consumed this down in the Main pass
+                    // (children run before parents there). Firing anyway
+                    // ran BOTH actions: remove + re-search, and the
+                    // re-search re-recorded the entry being deleted.
+                    if (downChange.isConsumed) continue
                     downChange.consume()
                     val id = downChange.id
                     val downPos = downChange.position
@@ -649,7 +655,9 @@ fun Modifier.glassTap(
                             }
                         } else {
                             upPos = change.position
-                            if (!cancelled && maxExcursion <= cancelPx) {
+                            if (!cancelled && !change.isConsumed &&
+                                maxExcursion <= cancelPx
+                            ) {
                                 val margin = 8.dp.toPx()
                                 val inside = upPos.x in -margin..(size.width + margin) &&
                                     upPos.y in -margin..(size.height + margin)

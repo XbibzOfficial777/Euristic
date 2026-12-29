@@ -1187,6 +1187,33 @@ run_locale() {
     record "search:$locale" WARN "search via coordinate fallback"
   fi
   shot "${tag}_20_search"
+  # Search-history X regression (user 2026-12-29): tapping the per-item
+  # X re-ran the search instead of deleting (row glassTap ignored the
+  # consumed click, commit() re-recorded the entry). Seed two entries,
+  # tap the first X, the entry must vanish, the other stays, and no
+  # search may be committed (explore/history view remains).
+  if [ "$locale" = "id-ID" ]; then
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    adb shell run-as "$PACKAGE" sh -c \
+      'mkdir -p shared_prefs && printf %s "<?xml version='\''1.0'\'' encoding='\''utf-8'\'' standalone='\''yes'\'' ?><map><string name=\"search_history\">[&quot;ajeng&quot;,&quot;coldplay&quot;]</string></map>" > shared_prefs/euristic_search.xml' \
+      >/dev/null 2>&1 || true
+    launch_app
+    tap_match 'Cari|euristic_search' || tap_rel 0.90 0.94
+    sleep 1
+    shot "${tag}_20a_search_history"
+    if tap_match 'search_history_remove'; then
+      sleep 1
+      shot "${tag}_20b_search_history_after_x"
+      hist_dump="$(dump_ui "${tag}_20b_search_history_after_x")"
+      if grep -q 'coldplay' "$hist_dump" && ! grep -q 'ajeng' "$hist_dump"; then
+        record "search-history-x:$locale" PASS "X deleted only its entry, no re-search"
+      else
+        record "search-history-x:$locale" FAIL "ajeng still present or coldplay gone after X"
+      fi
+    else
+      record "search-history-x:$locale" FAIL "search_history_remove X not found"
+    fi
+  fi
   # Leaving search takes TWO backs when the keyboard is up (first back
   # only closes the IME, search stays) - a single back left the settings
   # screenshot showing the search screen. Back until search_screen is

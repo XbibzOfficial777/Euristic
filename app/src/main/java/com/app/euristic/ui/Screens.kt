@@ -1,5 +1,9 @@
 package com.app.euristic.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +52,8 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +77,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
@@ -565,6 +573,10 @@ fun SearchScreen(
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
     val focusRequester = remember { FocusRequester() }
+    // Entries animating out after their X is tapped; the actual store
+    // removal lands after the exit so the row can fade/shrink first.
+    var removingHistory by remember { mutableStateOf(emptySet<String>()) }
+    val historyScope = rememberCoroutineScope()
 
     fun commit(text: String) {
         query = text
@@ -778,40 +790,72 @@ fun SearchScreen(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         searchHistory.forEach { entry ->
-                            Row(
-                                Modifier.liquidStretch().fillMaxWidth()
-                                    .clip(RoundedRectangle(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .glassTap { commit(entry) }
-                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                                    .testTag("search_history_item"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    CupertinoSearchIcon, contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    entry,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = { vm.removeSearchHistory(entry) },
-                                    modifier = Modifier.liquidStretch().size(36.dp)
-                                        .testTag("search_history_remove"),
+                            key(entry) {
+                                AnimatedVisibility(
+                                    visible = entry !in removingHistory,
+                                    exit = fadeOut(tween(200)) +
+                                        shrinkVertically(tween(240)),
                                 ) {
-                                    Icon(
-                                        CupertinoCloseIcon,
-                                        contentDescription = stringResource(
-                                            R.string.search_history_remove,
-                                        ),
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    Row(
+                                        Modifier.liquidStretch().fillMaxWidth()
+                                            .clip(RoundedRectangle(16.dp))
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceContainer,
+                                            )
+                                            .glassTap { commit(entry) }
+                                            .padding(
+                                                start = 14.dp, end = 2.dp,
+                                                top = 4.dp, bottom = 4.dp,
+                                            )
+                                            .testTag("search_history_item"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            CupertinoSearchIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            entry,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        // 48dp touch target (was 36dp); its
+                                        // click is consumed so the row's
+                                        // glassTap must not also re-search.
+                                        IconButton(
+                                            onClick = {
+                                                if (entry !in removingHistory) {
+                                                    removingHistory =
+                                                        removingHistory + entry
+                                                    historyScope.launch {
+                                                        delay(
+                                                            if (reduceMotion) 0 else 240,
+                                                        )
+                                                        vm.removeSearchHistory(entry)
+                                                        removingHistory =
+                                                            removingHistory - entry
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.liquidStretch()
+                                                .size(48.dp)
+                                                .testTag("search_history_remove"),
+                                        ) {
+                                            Icon(
+                                                CupertinoCloseIcon,
+                                                contentDescription = stringResource(
+                                                    R.string.search_history_remove,
+                                                ),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
