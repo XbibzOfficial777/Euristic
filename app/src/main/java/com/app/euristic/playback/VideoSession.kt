@@ -611,9 +611,9 @@ private object HardwareVideoSupport {
     ): Boolean {
         if (width <= 0 || height <= 0) return true
         val decoderType = when {
-            codecs.startsWith("avc1") -> MimeTypes.VIDEO_H264
-            codecs.startsWith("vp09") || codecs.startsWith("vp9") -> MimeTypes.VIDEO_VP9
-            codecs.startsWith("av01") -> MimeTypes.VIDEO_AV1
+            codecs.startsWith("avc1") -> "video/avc"
+            codecs.startsWith("vp09") || codecs.startsWith("vp9") -> "video/x-vnd.on2.vp9"
+            codecs.startsWith("av01") -> "video/av01"
             mimeType.isNotBlank() -> mimeType.substringBefore(';').trim()
             else -> return true
         }
