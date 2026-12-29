@@ -221,7 +221,7 @@ class ListenTogetherClient(
         intentionalClose = true
         reconnectJob?.cancel()
         pingJob?.cancel()
-        runCatching { socket?.send(ClientMessages.leave()) }
+        val _ = runCatching { socket?.send(ClientMessages.leave()) }
         disconnectSocket()
         clearSession()
         _lastDriftMs.value = null
@@ -301,7 +301,7 @@ class ListenTogetherClient(
     private fun disconnectSocket() {
         generation++
         pingJob?.cancel()
-        runCatching { socket?.close(1000, null) }
+        val _ = runCatching { socket?.close(1000, null) }
         socket = null
     }
 
@@ -315,7 +315,7 @@ class ListenTogetherClient(
                 while (true) {
                     delay(PING_MS)
                     if (stale()) break
-                    runCatching {
+                    val _ = runCatching {
                         webSocket.send(ClientMessages.ping(System.currentTimeMillis()))
                     }
                 }
@@ -483,7 +483,7 @@ class ListenTogetherClient(
     }
 
     private fun sendTaste(profile: TasteProfile) {
-        runCatching { socket?.send(ClientMessages.taste(profile)) }
+        val _ = runCatching { socket?.send(ClientMessages.taste(profile)) }
     }
 
     private inline fun updateConnected(

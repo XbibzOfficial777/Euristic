@@ -460,7 +460,7 @@ fun ListenTogetherScreen(
                                 )
                             }
                         }
-                        if (connected != null && !connected.isHost) {
+                        if (!connected.isHost) {
                             BodyText(stringResource(R.string.listen_blend_guest_note))
                         }
                         PrimaryAction(
