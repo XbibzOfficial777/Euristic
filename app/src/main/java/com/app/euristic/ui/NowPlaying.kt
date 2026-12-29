@@ -1,5 +1,10 @@
 package com.app.euristic.ui
 
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import android.app.Activity
 import android.view.SurfaceView
 import androidx.core.view.WindowCompat
@@ -4381,18 +4386,18 @@ internal fun AnimatedTrashIcon(
 @Composable
 internal fun VideoErrorLottie(modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
-    val composition by com.airbnb.lottie.compose.rememberLottieComposition(
-        com.airbnb.lottie.compose.LottieCompositionSpec.RawRes(
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(
             com.app.euristic.R.raw.video_error,
         ),
     )
-    val progress by com.airbnb.lottie.compose.animateLottieCompositionAsState(
+    val progress by animateLottieCompositionAsState(
         composition = composition,
         iterations = if (reduceMotion) 1 else
-            com.airbnb.lottie.compose.LottieConstants.IterateForever,
+            LottieConstants.IterateForever,
         isPlaying = !reduceMotion,
     )
-    com.airbnb.lottie.compose.LottieAnimation(
+    LottieAnimation(
         composition = composition,
         progress = { progress },
         modifier = modifier,

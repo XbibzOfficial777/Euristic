@@ -21,3 +21,5 @@ Adding a row here is a claim that the dependency is really used in the
 stated way; the audit still fails for any catalog entry that is neither
 referenced from a build file nor imported, and for stale coordinates
 without import evidence.
+
+| `lottie-compose` | Lottie user untuk state video error saja | `implementation(libs.lottie.compose)` + res/raw/video_error.json |
