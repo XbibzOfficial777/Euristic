@@ -4,7 +4,7 @@
 // (old Euristic manifest + an MB Account manifest to preserve), and
 // dummy APKs play the release assets.
 //
-//   node scripts/ci/update-server/test-assemble.mjs
+//   node server/update-server/test-assemble.mjs
 //
 // Covers: only-latest assemble (old version folder absent, universal
 // validated but not hosted, manifest format + baseVersionCode),

@@ -71,7 +71,7 @@ jobs:
           mkdir -p /tmp/cf-check-assets
           echo '{"ok":true}' > /tmp/cf-check-assets/health.json
           npx --yes "wrangler@${WRANGLER_VERSION}" deploy --dry-run \
-            --config scripts/ci/update-server/wrangler.jsonc \
+            --config server/update-server/wrangler.jsonc \
             --assets /tmp/cf-check-assets
 
       - name: Write probe (throwaway Worker deploy + delete)

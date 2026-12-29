@@ -38,6 +38,27 @@ export default {
       );
     }
 
+    // Website resmi Euristic di host euristic.* (update.* tetap indeks).
+    if (path === "/index.html" || path.startsWith("/web/") ||
+        (url.hostname.startsWith("euristic.") && path === "/")) {
+      const assetPath = path === "/" ? "/index.html" : path;
+      const asset = await env.ASSETS.fetch(new Request(new URL(assetPath, url)));
+      if (asset.ok) {
+        const headers = new Headers(asset.headers);
+        // Static Assets uploaded via API may carry octet-stream; browsers
+        // then download the page as a file named "download". Force the
+        // real type by extension and never send a disposition here.
+        const types = { html: "text/html; charset=utf-8", webp: "image/webp", png: "image/png", jpg: "image/jpeg", svg: "image/svg+xml", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
+        const ext = assetPath.split(".").pop().toLowerCase();
+        if (types[ext]) headers.set("content-type", types[ext]);
+        headers.delete("content-disposition");
+        headers.set("cache-control", path === "/"
+          ? "public, max-age=300, must-revalidate"
+          : "public, max-age=86400");
+        return new Response(request.method === "HEAD" ? null : asset.body, { status: 200, headers });
+      }
+    }
+
     if (path === "/latest.json" || path === "/") {
       const apps = [];
       for (const app of APPS) {

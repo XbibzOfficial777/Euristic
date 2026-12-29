@@ -46,7 +46,7 @@
 //   --verify-only  verify live against an already-assembled --out-dir
 //
 // Usage:
-//   node scripts/ci/update-server/deploy-update-server.mjs \
+//   node server/update-server/deploy-update-server.mjs \
 //     --assets-dir release-assets --version 1.1.4 \
 //     --out-dir update-server-public --deploy
 //   [--app euristic] [--base-version-code 114]
@@ -95,14 +95,14 @@ const APPS = [
   { id: "mb-account", name: "MB Account", packageName: "app.mb.account", available: false, origin: "https://update.xbibzsubdo.web.id", filePrefix: null },
 ];
 
-const here = path.dirname(fileURLToPath(import.meta.url)); // scripts/ci/update-server
-const repoRoot = path.resolve(here, "..", "..", "..");
+const here = path.dirname(fileURLToPath(import.meta.url)); // server/update-server
+const repoRoot = path.resolve(here, "..", "..");
 
 function parseArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (["--dry-run", "--deploy", "--no-verify", "--verify-only", "--help", "-h"].includes(arg)) {
+    if (["--dry-run", "--deploy", "--no-verify", "--verify-only", "--preserve-all", "--help", "-h"].includes(arg)) {
       opts[arg.replace(/^--/, "")] = true;
     } else if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
@@ -491,6 +491,7 @@ async function assemble(opts, app, base, preserveBase, fallbackBase) {
       `(base ${baseVersionCode}), ${HOSTED_ABIS.length} hosted assets`,
   );
 
+  await copyWebsite(outDir);
   const preserved = {};
   for (const other of APPS) {
     if (other.id === app.id) continue;
@@ -499,6 +500,33 @@ async function assemble(opts, app, base, preserveBase, fallbackBase) {
   }
 
   return { outDir, manifest, preserved, previousVersion, previousArm64 };
+}
+
+// Website resmi (public-src/: index.html + web/*.webp) ikut setiap
+// deploy; tanpa ini static-assets deploy menghapus website.
+async function copyWebsite(outDir) {
+  const src = path.join(here, "public-src");
+  if (!(await exists(path.join(src, "index.html")))) {
+    throw new Error(`website source missing: ${src}/index.html`);
+  }
+  await cp(src, outDir, { recursive: true });
+  console.log("assembled website (index.html + web/)");
+}
+
+// Deploy website/worker saja: preserve SEMUA app dari live (manifest +
+// APK terverifikasi hash), tambah website, tanpa rilis versi baru.
+async function assemblePreserveAll(opts) {
+  const outDir = guardOutDir(opts["out-dir"] || "update-server-public");
+  await rm(outDir, { recursive: true, force: true });
+  await mkdir(outDir, { recursive: true });
+  await copyWebsite(outDir);
+  const preserved = {};
+  for (const app of APPS) {
+    const kept = await preserveApp(app.origin, app, outDir);
+    if (kept) preserved[app.id] = kept;
+  }
+  if (!preserved.euristic) throw new Error("live euristic manifest missing; refusing preserve-all deploy");
+  return { outDir, manifest: preserved.euristic, preserved, previousVersion: null, previousArm64: null };
 }
 
 function wranglerCommand(outDir) {
@@ -661,7 +689,9 @@ async function main() {
     }
   }
 
-  const assembled = await assemble(opts, app, base, preserveBase, fallbackBase);
+  const assembled = opts["preserve-all"]
+    ? await assemblePreserveAll(opts)
+    : await assemble(opts, app, base, preserveBase, fallbackBase);
   await writeFile(
     `${assembled.outDir}.deploy-state.json`,
     JSON.stringify({

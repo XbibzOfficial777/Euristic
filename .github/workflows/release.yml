@@ -10,7 +10,7 @@ name: Release
 # publish the GitHub Release. GitHub Releases stay as the internal
 # archive (repo goes private later); the assets server
 # (https://euristic.xbibzsubdo.web.id/euristic/latest.json, Worker +
-# Workers Static Assets, vendored in scripts/ci/update-server/) is
+# Workers Static Assets, vendored in server/update-server/) is
 # what in-app auto-update reads. Each deploy replaces the whole asset
 # set with ONLY the newest Euristic version (old versions are deleted
 # from the server, never accumulated) while preserving other apps
@@ -168,7 +168,7 @@ jobs:
           echo "Cloudflare secrets present"
 
       # Checkout first: the update-server deploy step needs
-      # scripts/ci/update-server/, app/build.gradle.kts
+      # server/update-server/, app/build.gradle.kts
       # (appVersionCode) and CHANGELOG.md from the released tag.
       # It must run before the artifact download, whose untracked
       # release-assets/ a later checkout would clean away.
@@ -242,7 +242,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          node scripts/ci/update-server/deploy-update-server.mjs \
+          node server/update-server/deploy-update-server.mjs \
             --assets-dir release-assets \
             --version "${VERSION}" \
             --out-dir update-server-public \
@@ -256,7 +256,7 @@ jobs:
       - name: Verify update server live
         run: |
           set -euo pipefail
-          node scripts/ci/update-server/deploy-update-server.mjs \
+          node server/update-server/deploy-update-server.mjs \
             --out-dir update-server-public \
             --verify-only \
             --verify-attempts 30 \

@@ -1,0 +1,26 @@
+{
+  // euristic-server — Titik Temu + Dengar Bersama backend.
+  // Deploy goes through the Muse Cloudflare connector OAuth
+  // (scripts/deploy.mjs); this file mirrors the deployed bindings so a
+  // future `wrangler deploy` produces the same Worker. No KV/R2/D1.
+  "name": "euristic-server",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "ListenRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ListenRoom"] }
+  ],
+  "services": [
+    // Update passthrough target (manifest + APKs live on update-server).
+    { "binding": "UPDATE_SERVER", "service": "update-server" }
+  ],
+  "observability": { "enabled": true }
+}

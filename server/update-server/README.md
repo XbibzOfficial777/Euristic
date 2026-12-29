@@ -62,17 +62,17 @@ tetap versi lama).
 
 ```bash
 # assemble + dry-run (tidak deploy)
-node scripts/ci/update-server/deploy-update-server.mjs \
+node server/update-server/deploy-update-server.mjs \
   --assets-dir release-assets --version 1.1.4 \
   --out-dir update-server-public --dry-run
 
 # assemble + deploy + verifikasi live (butuh 2 secret di env)
-node scripts/ci/update-server/deploy-update-server.mjs \
+node server/update-server/deploy-update-server.mjs \
   --assets-dir release-assets --version 1.1.4 \
   --out-dir update-server-public --deploy
 
 # verifikasi live saja terhadap tree yang sudah di-assemble
-node scripts/ci/update-server/deploy-update-server.mjs \
+node server/update-server/deploy-update-server.mjs \
   --out-dir update-server-public --verify-only
 ```
 
@@ -87,7 +87,7 @@ atau basi akan menghapus isi server. Selalu lewat script di atas.
 ## Tes lokal
 
 ```bash
-node scripts/ci/update-server/test-assemble.mjs
+node server/update-server/test-assemble.mjs
 ```
 
 Fixture dummy (APK kecil + SHA256SUMS + server HTTP lokal yang

@@ -1,0 +1,15 @@
+{
+  "description": "Euristic website + auto-update host (Worker + Static Assets) at euristic.xbibzsubdo.web.id",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "name": "xbibz-update-server-vendored",
+  "private": true,
+  "scripts": {
+    "assemble": "node deploy-update-server.mjs --dry-run",
+    "deploy": "node deploy-update-server.mjs --deploy",
+    "test": "node test-assemble.mjs",
+    "verify": "node deploy-update-server.mjs --verify-only"
+  },
+  "version": "1.0.0"
+}

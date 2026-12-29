@@ -45,8 +45,8 @@ __pycache__/
 TASK.md
 docs/
 
-# Assembled update-server asset tree (scripts/ci/update-server deploy)
+# Assembled update-server asset tree (server/update-server deploy)
 update-server-public/
 update-server-public.deploy-state.json
-scripts/ci/update-server/public/
+server/update-server/public/
 .wrangler/

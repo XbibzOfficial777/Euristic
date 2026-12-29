@@ -1,0 +1,82 @@
+name: Server deploy
+
+# Deploy website + backend Euristic (server/) ke Cloudflare pakai
+# Wrangler + secrets repo. Update-server di-deploy preserve-all:
+# manifest + APK live semua app di-preserve (hash terverifikasi),
+# website dari server/update-server/public-src ikut; tidak ada versi
+# baru yang dirilis dari workflow ini.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/server-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Euristic server (Cloudflare)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_VERSION: "4.177.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Secrets present (values never printed)
+        run: |
+          missing=()
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || missing+=("CLOUDFLARE_API_TOKEN")
+          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || missing+=("CLOUDFLARE_ACCOUNT_ID")
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing secret(s): ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Unit tests (server logic + assemble)
+        run: |
+          node --test server/euristic-server/test/unit.test.mjs
+          node server/update-server/test-assemble.mjs
+          node server/update-server/test-abi.mjs
+
+      - name: Deploy update-server (website + preserve live apps)
+        run: |
+          node server/update-server/deploy-update-server.mjs \
+            --preserve-all --out-dir update-server-public --deploy
+
+      - name: Deploy euristic-server (Titik Temu + Dengar Bersama API)
+        run: |
+          npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
+            --config server/euristic-server/wrangler.jsonc
+
+      - name: Verify live (website, manifest, API health)
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if curl -fsS https://euristic.xbibzsubdo.web.id/ -o /tmp/site.html \
+               && grep -qi "Euristic" /tmp/site.html \
+               && curl -fsS https://euristic.xbibzsubdo.web.id/euristic/latest.json \
+                    | jq -e '.app == "euristic" and .assets["arm64-v8a"].sha256' >/dev/null \
+               && curl -fsS https://euristic.xbibzsubdo.web.id/health | jq -e '.ok == true' >/dev/null; then
+              echo "Live OK: website + manifest + API health"
+              exit 0
+            fi
+            echo "attempt $i not ready yet; retrying"
+            sleep 10
+          done
+          echo "::error::live verification failed"
+          exit 1

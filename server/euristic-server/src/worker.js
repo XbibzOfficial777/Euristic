@@ -1,0 +1,678 @@
+// euristic-server — Titik Temu + Dengar Bersama backend for Euristic.
+// Worker (routing, room creation, update passthrough) + one Durable Object
+// per room (ListenRoom) using the WebSocket hibernation API.
+// Storage is intentionally tiny: room meta, last playback state, and the
+// opt-in taste map. No KV / R2 / D1. Host tokens are stored only as
+// SHA-256 hashes and are never logged.
+
+import {
+  VERSION,
+  MAX_PARTICIPANTS,
+  MAX_STATE_BYTES,
+  MAX_TASTE_BYTES,
+  MAX_MESSAGE_BYTES,
+  STATE_RATE_PER_SECOND,
+  EMPTY_TTL_MS,
+  generateCode,
+  normalizeCode,
+  sanitizeName,
+  validateState,
+  validateTaste,
+  computeBlend,
+  alarmTarget,
+  expiryDecision,
+  rateLimited,
+} from "./logic.js";
+
+const BASE = "https://euristic.xbibzsubdo.web.id";
+const UPDATE_ORIGIN = "https://update.xbibzsubdo.web.id";
+const ROOM_CREATE_LIMIT = 10; // per IP per minute, per isolate (see README)
+const STATE_PERSIST_THROTTLE_MS = 2000;
+
+// ---------------------------------------------------------------- helpers
+
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+  "access-control-max-age": "86400",
+};
+
+function json(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
+  });
+}
+
+function html(body, status = 200) {
+  return new Response(body, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
+function base64Url(bytes) {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// Coarse per-IP room-creation limiter. In-memory per isolate: isolates are
+// per-PoP and ephemeral, so this is a speed bump against casual spam, not a
+// hard global quota (documented in README). No IP addresses are stored
+// anywhere durable.
+const createWindows = new Map();
+function roomCreateRateLimited(request) {
+  const ip =
+    request.headers.get("cf-connecting-ip") ||
+    (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+    "unknown";
+  const now = Date.now();
+  if (createWindows.size > 5000) {
+    for (const [key, win] of createWindows) {
+      while (win.length && now - win[0] >= 60000) win.shift();
+      if (!win.length) createWindows.delete(key);
+    }
+  }
+  let win = createWindows.get(ip);
+  if (!win) {
+    win = [];
+    createWindows.set(ip, win);
+  }
+  return rateLimited(win, now, ROOM_CREATE_LIMIT, 60000);
+}
+
+// ------------------------------------------------------------------- HTML
+
+function pageShell(title, inner) {
+  return `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; min-height:100svh; display:grid; place-items:center;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(120% 120% at 20% 0%, #2b1a4d 0%, #12081f 55%, #0a0514 100%);
+    color:#f4f0ff; padding:24px; box-sizing:border-box; }
+  main { max-width:440px; width:100%; text-align:center;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14);
+    border-radius:28px; padding:36px 28px; backdrop-filter: blur(14px); }
+  h1 { font-size:28px; margin:0 0 8px; letter-spacing:-.02em; }
+  p { color:#cfc6ea; line-height:1.55; margin:8px 0; }
+  .code { font-size:40px; font-weight:800; letter-spacing:.18em; margin:20px 0 4px;
+    font-variant-numeric: tabular-nums; }
+  a.btn { display:block; margin:24px 0 8px; padding:16px 20px; border-radius:999px;
+    background:#8b5cf6; color:#fff; font-weight:700; text-decoration:none; font-size:17px; }
+  a.btn:active { transform: scale(.98); }
+  a { color:#c4b5fd; }
+  .small { font-size:13px; color:#a99cc9; }
+</style>
+</head>
+<body><main>${inner}</main></body>
+</html>`;
+}
+
+function indexPage() {
+  return pageShell(
+    "Euristic — Titik Temu & Dengar Bersama",
+    `<h1>Titik Temu &amp; Dengar Bersama</h1>
+     <p>Server sesi Euristic. Buat ruangan Dengar Bersama dari aplikasi,
+        lalu bagikan kode atau tautan undangannya ke temanmu.</p>
+     <p>Di Titik Temu, selera musik peserta yang ikut berbagi digabungkan
+        jadi satu daftar artis bersama.</p>
+     <p class="small">Status server: <a href="/health">/health</a></p>`,
+  );
+}
+
+function joinPage(code) {
+  const deepLink = `euristic://join/${code}`;
+  return pageShell(
+    `Gabung sesi Euristic ${code}`,
+    `<h1>Dengar Bersama</h1>
+     <p>Kamu diundang gabung sesi Euristic.</p>
+     <div class="code">${escapeHtml(code)}</div>
+     <p class="small">Kode ruangan</p>
+     <a class="btn" href="${deepLink}">Buka di aplikasi Euristic</a>
+     <p class="small">Tombol tidak bereaksi? Buka Euristic, masuk ke
+        Dengar Bersama, lalu ketik kode <b>${escapeHtml(code)}</b> secara manual.</p>`,
+  );
+}
+
+function joinNotFoundPage() {
+  return pageShell(
+    "Kode tidak valid — Euristic",
+    `<h1>Kode tidak valid</h1>
+     <p>Tautan undangan ini tidak lengkap atau kodenya salah.
+        Minta tautan baru dari teman yang mengundangmu.</p>
+     <p class="small"><a href="/">Kembali ke awal</a></p>`,
+  );
+}
+
+// ------------------------------------------------------- update passthrough
+
+async function passthroughUpdate(request, env, url) {
+  const target = new URL(url.pathname + url.search, UPDATE_ORIGIN);
+  const headers = new Headers();
+  for (const name of ["range", "if-none-match", "if-modified-since", "accept-encoding"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const upstreamRequest = new Request(target, { method: request.method, headers });
+  // Prefer the service binding (same-zone fetch to another Worker's custom
+  // domain is unreliable); fall back to a plain fetch when unbound (tests).
+  const upstream = env.UPDATE_SERVER
+    ? await env.UPDATE_SERVER.fetch(upstreamRequest)
+    : await fetch(upstreamRequest, { cf: { cacheEverything: false } });
+
+  const out = new Headers();
+  for (const name of [
+    "content-type", "content-length", "content-range", "content-disposition",
+    "accept-ranges", "etag", "last-modified",
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  const isApk = url.pathname.endsWith(".apk");
+  // Upstream static assets may be octet-stream, which makes phones
+  // download the homepage as a file named "download". Force real types
+  // for web/manifest paths; APKs keep attachment disposition.
+  if (url.pathname === "/" || url.pathname.endsWith(".html")) {
+    out.set("content-type", "text/html; charset=utf-8");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".webp")) {
+    out.set("content-type", "image/webp");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".json")) {
+    out.set("content-type", "application/json; charset=utf-8");
+    out.delete("content-disposition");
+  }
+  // Never cache APKs in this Worker; manifest keeps a short cache.
+  out.set("cache-control", isApk ? "no-store" : "public, max-age=60, must-revalidate");
+  return new Response(request.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    headers: out,
+  });
+}
+
+// ------------------------------------------------------------------ Worker
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (request.method === "GET" && path === "/health") {
+      return json({
+        ok: true,
+        service: "euristic-server",
+        version: VERSION,
+        time: new Date().toISOString(),
+      });
+    }
+
+    // Website resmi Euristic: asetnya di update-server, diteruskan ke sini
+    // supaya satu subdomain melayani web + manifest + API.
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        (path === "/" || path.startsWith("/web/"))) {
+      const siteUrl = new URL(url);
+      if (path === "/") siteUrl.pathname = "/index.html";
+      return passthroughUpdate(request, env, siteUrl);
+    }
+
+    // Update passthrough so every Euristic request uses one subdomain.
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      (path === "/euristic/latest.json" || /^\/euristic\/[^/]+\/[^/]+\.apk$/.test(path))
+    ) {
+      return passthroughUpdate(request, env, url);
+    }
+
+    if (path === "/api/rooms" && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (path === "/api/rooms" && request.method === "POST") {
+      if (roomCreateRateLimited(request)) {
+        return json(
+          { ok: false, error: "rate_limited", message: "Terlalu banyak ruangan dibuat. Coba lagi sebentar lagi." },
+          429,
+          { ...CORS_HEADERS, "retry-after": "60" },
+        );
+      }
+      let body = {};
+      const raw = await request.text();
+      if (raw.length > 2048) {
+        return json({ ok: false, error: "body_too_large" }, 413, CORS_HEADERS);
+      }
+      if (raw.trim()) {
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          return json({ ok: false, error: "bad_json" }, 400, CORS_HEADERS);
+        }
+      }
+      const hostName = sanitizeName(body?.name) || "Tamu";
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = generateCode(crypto.getRandomValues(new Uint8Array(8)));
+        const hostToken = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+        const hostTokenHash = await sha256Hex(hostToken);
+        const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+        const init = await stub.fetch("https://room.internal/init", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code, hostTokenHash, hostName }),
+        });
+        if (init.status === 409) continue; // code collision, draw again
+        if (!init.ok) {
+          return json({ ok: false, error: "room_create_failed" }, 500, CORS_HEADERS);
+        }
+        return json(
+          {
+            code,
+            hostToken,
+            inviteUrl: `${BASE}/join/${code}`,
+            wsUrl: `wss://euristic.xbibzsubdo.web.id/api/rooms/${code}/ws`,
+          },
+          201,
+          CORS_HEADERS,
+        );
+      }
+      return json({ ok: false, error: "room_create_failed" }, 500, CORS_HEADERS);
+    }
+
+    const joinMatch = path.match(/^\/join\/([^/]+)\/?$/);
+    if (request.method === "GET" && joinMatch) {
+      const code = normalizeCode(decodeURIComponent(joinMatch[1]));
+      if (!code) return html(joinNotFoundPage(), 404);
+      return html(joinPage(code));
+    }
+
+    const wsMatch = path.match(/^\/api\/rooms\/([^/]+)\/ws$/);
+    if (request.method === "GET" && wsMatch) {
+      const code = normalizeCode(decodeURIComponent(wsMatch[1]));
+      if (!code) {
+        return json({ ok: false, error: "room_not_found" }, 404);
+      }
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      // Forward as-is; the DO validates existence, capacity, name, token.
+      // The token is only ever read from the query string and hashed.
+      return stub.fetch(request);
+    }
+
+    return json({ ok: false, error: "not_found" }, 404);
+  },
+};
+
+// ------------------------------------------------------------ Durable Object
+
+export class ListenRoom {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.meta = undefined; // cached room meta (null = no room)
+    this.stateCache = undefined; // last playback state (null = none yet)
+    this.tastesCache = undefined; // { participantId: taste }
+    this.lastStatePersistAt = 0;
+    this.cleanedUp = new Set();
+  }
+
+  async loadMeta() {
+    if (this.meta === undefined) {
+      this.meta = (await this.ctx.storage.get("meta")) ?? null;
+    }
+    return this.meta;
+  }
+
+  async saveMeta() {
+    await this.ctx.storage.put("meta", this.meta);
+  }
+
+  async loadState() {
+    if (this.stateCache === undefined) {
+      this.stateCache = (await this.ctx.storage.get("state")) ?? null;
+    }
+    return this.stateCache;
+  }
+
+  async loadTastes() {
+    if (this.tastesCache === undefined) {
+      this.tastesCache = (await this.ctx.storage.get("tastes")) ?? {};
+    }
+    return this.tastesCache;
+  }
+
+  participants() {
+    return this.ctx
+      .getWebSockets()
+      .map((ws) => ws.deserializeAttachment())
+      .filter(Boolean)
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((a) => ({ id: a.id, name: a.name, isHost: a.isHost }));
+  }
+
+  blend() {
+    const tastes = this.tastesCache ?? {};
+    // Only count tastes from participants who are still connected.
+    const connected = new Set(this.participants().map((p) => p.id));
+    return computeBlend(
+      Object.entries(tastes)
+        .filter(([id]) => connected.has(id))
+        .map(([, taste]) => taste),
+    );
+  }
+
+  broadcast(message, exceptId = null) {
+    const text = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment();
+      if (!att || att.id === exceptId) continue;
+      try {
+        ws.send(text);
+      } catch {
+        try { ws.close(1011, "send_failed"); } catch { /* already gone */ }
+      }
+    }
+  }
+
+  sendError(ws, code, message) {
+    try {
+      ws.send(JSON.stringify({ type: "error", code, message }));
+    } catch { /* socket already gone */ }
+  }
+
+  async scheduleAlarm() {
+    if (!this.meta) return;
+    const target = alarmTarget({
+      lastActivityAt: this.meta.lastActivityAt,
+      emptySince: this.meta.emptySince,
+      connectionCount: this.ctx.getWebSockets().length,
+    });
+    if (target === null) return;
+    const current = await this.ctx.storage.getAlarm();
+    // Avoid an alarm write on every message; only move it when it matters.
+    if (current === null || Math.abs(current - target) > 60000) {
+      await this.ctx.storage.setAlarm(Math.max(target, Date.now() + 1000));
+    }
+  }
+
+  async touchActivity(persist = false) {
+    if (!this.meta) return;
+    const now = Date.now();
+    const stale = now - (this.meta.lastActivityAt ?? 0) > 60000;
+    this.meta.lastActivityAt = now;
+    if (persist || stale) await this.saveMeta();
+    await this.scheduleAlarm();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/init" && request.method === "POST") {
+      const existing = await this.loadMeta();
+      if (existing) return json({ ok: false, error: "room_exists" }, 409);
+      const body = await request.json();
+      const now = Date.now();
+      this.meta = {
+        code: body.code,
+        hostTokenHash: body.hostTokenHash,
+        hostName: sanitizeName(body.hostName) || "Tamu",
+        createdAt: now,
+        lastActivityAt: now,
+        emptySince: now, // expires in 10 min if the host never connects
+      };
+      await this.saveMeta();
+      await this.ctx.storage.setAlarm(now + EMPTY_TTL_MS);
+      return json({ ok: true }, 201);
+    }
+
+    // WebSocket join (forwarded by the Worker).
+    const meta = await this.loadMeta();
+    if (!meta) return json({ ok: false, error: "room_not_found" }, 404);
+
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length >= MAX_PARTICIPANTS) {
+      return json({ ok: false, error: "room_full" }, 429);
+    }
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return json({ ok: false, error: "upgrade_required" }, 426);
+    }
+
+    const name = sanitizeName(url.searchParams.get("name") ?? "") || "Tamu";
+    const token = url.searchParams.get("token");
+    let isHost = false;
+    if (token) {
+      isHost = timingSafeEqual(await sha256Hex(token), meta.hostTokenHash);
+    }
+
+    const participantId = crypto.randomUUID();
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      id: participantId,
+      name,
+      isHost,
+      joinedAt: Date.now(),
+      stateWindow: [],
+      tasteWindow: [],
+    });
+
+    // Host takeover: a reconnecting host replaces any zombie host socket.
+    if (isHost) {
+      for (const ws of this.ctx.getWebSockets()) {
+        const att = ws.deserializeAttachment();
+        if (att && att.isHost && att.id !== participantId) {
+          try { ws.close(4001, "host_reconnected"); } catch { /* gone */ }
+        }
+      }
+    }
+
+    this.meta.emptySince = null;
+    await this.touchActivity(true);
+    await this.loadTastes();
+
+    server.send(
+      JSON.stringify({
+        type: "welcome",
+        participantId,
+        isHost,
+        code: meta.code,
+        participants: this.participants(),
+        state: await this.loadState(),
+        blend: this.blend(),
+        serverTime: Date.now(),
+      }),
+    );
+    this.broadcast(
+      { type: "participants", participants: this.participants() },
+      participantId,
+    );
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, message) {
+    const att = ws.deserializeAttachment();
+    if (!att) return;
+    if (typeof message !== "string") {
+      this.sendError(ws, "bad_message", "Pesan harus berupa teks JSON.");
+      return;
+    }
+    if (message.length > MAX_MESSAGE_BYTES) {
+      this.sendError(ws, "message_too_large", "Pesan terlalu besar.");
+      return;
+    }
+    let msg;
+    try {
+      msg = JSON.parse(message);
+    } catch {
+      this.sendError(ws, "bad_json", "Pesan bukan JSON yang valid.");
+      return;
+    }
+
+    switch (msg?.type) {
+      case "ping": {
+        ws.send(JSON.stringify({ type: "pong", t: msg.t ?? null, serverTime: Date.now() }));
+        return;
+      }
+      case "leave": {
+        try { ws.close(1000, "leave"); } catch { /* gone */ }
+        return;
+      }
+      case "state": {
+        if (!att.isHost) {
+          this.sendError(ws, "not_host", "Hanya host yang bisa mengubah pemutaran.");
+          return;
+        }
+        const now = Date.now();
+        if (rateLimited(att.stateWindow, now, STATE_RATE_PER_SECOND)) {
+          ws.serializeAttachment(att);
+          this.sendError(ws, "rate_limited", "Terlalu cepat, tunggu sebentar.");
+          return;
+        }
+        ws.serializeAttachment(att);
+        if (JSON.stringify(msg.state ?? null).length > MAX_STATE_BYTES) {
+          this.sendError(ws, "state_too_large", "State pemutaran terlalu besar.");
+          return;
+        }
+        const validated = validateState(msg.state);
+        if (!validated.ok) {
+          this.sendError(ws, "invalid_state", validated.error);
+          return;
+        }
+        const state = validated.state;
+        const previous = this.stateCache;
+        this.stateCache = state;
+        this.broadcast({ type: "state", state, serverTime: now }, att.id);
+        // Persist the last state, throttled to save storage writes; song or
+        // play/pause changes always persist immediately, and host
+        // disconnect flushes whatever is in memory.
+        const material =
+          !previous ||
+          previous.songId !== state.songId ||
+          previous.playing !== state.playing;
+        if (material || now - this.lastStatePersistAt >= STATE_PERSIST_THROTTLE_MS) {
+          this.lastStatePersistAt = now;
+          await this.ctx.storage.put("state", state);
+        }
+        await this.touchActivity(false);
+        return;
+      }
+      case "taste": {
+        const now = Date.now();
+        if (rateLimited(att.tasteWindow, now, 2, 5000)) {
+          ws.serializeAttachment(att);
+          this.sendError(ws, "rate_limited", "Terlalu cepat, tunggu sebentar.");
+          return;
+        }
+        ws.serializeAttachment(att);
+        if (JSON.stringify(msg.taste ?? null).length > MAX_TASTE_BYTES) {
+          this.sendError(ws, "taste_too_large", "Data selera terlalu besar.");
+          return;
+        }
+        const validated = validateTaste(msg.taste);
+        if (!validated.ok) {
+          this.sendError(ws, "invalid_taste", validated.error);
+          return;
+        }
+        const tastes = await this.loadTastes();
+        tastes[att.id] = validated.taste;
+        await this.ctx.storage.put("tastes", tastes);
+        // Everyone (including the sender) gets the fresh blend.
+        this.broadcast({ type: "blend", blend: this.blend(), serverTime: now });
+        await this.touchActivity(false);
+        return;
+      }
+      default:
+        this.sendError(ws, "unknown_type", "Tipe pesan tidak dikenal.");
+    }
+  }
+
+  async cleanup(ws) {
+    const att = ws.deserializeAttachment();
+    if (!att || this.cleanedUp.has(att.id)) return;
+    this.cleanedUp.add(att.id);
+    const meta = await this.loadMeta();
+    if (!meta) return;
+
+    // Drop the leaver's taste so the blend only reflects people present.
+    const tastes = await this.loadTastes();
+    if (tastes[att.id]) {
+      delete tastes[att.id];
+      if (Object.keys(tastes).length) await this.ctx.storage.put("tastes", tastes);
+      else await this.ctx.storage.delete("tastes");
+      this.broadcast({ type: "blend", blend: this.blend(), serverTime: Date.now() });
+    }
+
+    const remaining = this.participants().filter((p) => p.id !== att.id);
+    this.broadcast({ type: "participants", participants: remaining });
+
+    if (att.isHost && !remaining.some((p) => p.isHost)) {
+      // Room stays alive for the host to reconnect with the same token.
+      this.broadcast({ type: "host_left" });
+      if (this.stateCache) await this.ctx.storage.put("state", this.stateCache);
+    }
+
+    if (remaining.length === 0) {
+      this.meta.emptySince = Date.now();
+      await this.touchActivity(true);
+      await this.ctx.storage.setAlarm(Date.now() + EMPTY_TTL_MS);
+    } else {
+      await this.touchActivity(true);
+    }
+  }
+
+  async webSocketClose(ws) {
+    await this.cleanup(ws);
+  }
+
+  async webSocketError(ws) {
+    await this.cleanup(ws);
+  }
+
+  async alarm() {
+    const meta = await this.loadMeta();
+    if (!meta) return;
+    const now = Date.now();
+    const connectionCount = this.ctx.getWebSockets().length;
+    const decision = expiryDecision({
+      now,
+      lastActivityAt: meta.lastActivityAt,
+      emptySince: meta.emptySince,
+      connectionCount,
+    });
+    if (decision === "delete") {
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.close(1001, "room_expired"); } catch { /* gone */ }
+      }
+      await this.ctx.storage.deleteAll();
+      this.meta = null;
+      this.stateCache = null;
+      this.tastesCache = {};
+      return;
+    }
+    await this.scheduleAlarm();
+  }
+}
