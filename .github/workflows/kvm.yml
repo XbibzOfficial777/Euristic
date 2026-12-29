@@ -50,7 +50,7 @@ permissions:
 # Push baru membatalkan KVM lama yang masih antre/jalan di ref yang sama:
 # antrean macet oleh run basi (keluhan user, KVM 52135140287).
 concurrency:
-  group: kvm-${{ github.ref }}
+  group: kvm-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
