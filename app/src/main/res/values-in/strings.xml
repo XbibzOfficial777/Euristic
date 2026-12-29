@@ -884,7 +884,7 @@
     <string name="share_tool_color">Warna</string>
     <string name="share_tool_lines">Baris</string>
     <string name="share_tool_clip">Potongan</string>
-    <string name="share_volume">Volume</string>
+    <string name="share_volume">Suara lagu</string>
     <string name="share_aspect_status">Status</string>
     <string name="share_aspect_post">Postingan</string>
     <string name="share_aspect_square">Kotak</string>
@@ -903,10 +903,12 @@
     <string name="share_save_gallery">Simpan ke galeri</string>
     <string name="share_saved_gallery">Tersimpan di galeri</string>
     <string name="share_exporting">Mengekspor… %1$d%%</string>
+    <string name="share_fetching_audio">Mengambil suara lagu… %1$d%%</string>
     <string name="share_include_audio">Sertakan suara lagu</string>
     <string name="share_error_no_lines">Pilih minimal satu baris lirik dulu.</string>
     <string name="share_error_encoder">Ekspor video gagal di perangkat ini. Coba lagi atau pilih potongan lebih pendek.</string>
-    <string name="share_error_audio_unavailable">Suara lagu belum ada di perangkat ini. Unduh lagunya dulu, atau matikan Volume.</string>
+    <string name="share_error_audio_unavailable">Suara lagu tidak tersedia untuk lagu ini. Coba lagu lain, atau matikan Suara lagu.</string>
+    <string name="share_error_audio_network">Gagal mengambil suara lagu. Periksa koneksi internet, lalu coba lagi.</string>
     <string name="share_error_audio_unsupported">Format suara lagu ini tidak bisa dimasukkan ke video.</string>
     <string name="share_error_muxer">File video tidak bisa ditulis. Periksa sisa penyimpanan lalu coba lagi.</string>
     <string name="share_error_gallery">Tidak bisa menyimpan ke galeri.</string>
@@ -995,7 +997,7 @@
     <string name="poster_tab_motion">Foto bergerak</string>
     <string name="poster_tab_image">Gambar</string>
     <string name="poster_duration">Durasi</string>
-    <string name="poster_sound">Suara</string>
+    <string name="poster_sound">Suara lagu</string>
     <string name="poster_sound_song">Lagu</string>
     <string name="poster_sound_none">Tanpa suara</string>
     <string name="poster_start_from">Mulai dari</string>
@@ -1253,7 +1255,7 @@
     <string name="release_empty">Belum ada lagu untuk rilis ini.</string>
     <string name="release_fixture_single">Single Contoh</string>
     <string name="poster_bg_photo">Latar foto custom</string>
-    <string name="poster_bg_pick">Pilih foto dari galeri</string>
+    <string name="poster_bg_pick">Pilih foto atau video dari galeri</string>
     <string name="poster_bg_remove">Hapus foto</string>
     <string name="poster_bg_position">Posisi foto</string>
     <string name="poster_bg_zoom">Perbesar</string>

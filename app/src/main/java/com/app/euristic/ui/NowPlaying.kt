@@ -331,9 +331,34 @@ fun NowPlayingScreen(
     var showQueue by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showLyrics) { onLyricsOpenChanged(showLyrics) }
     DisposableEffect(Unit) { onDispose { onLyricsOpenChanged(false) } }
-    // Video mode is real player state (muxed stream + attached surface),
-    // never a local lookalike toggle. fixtureVideo only previews layout.
-    val videoMode = state.isVideoEnabled || fixtureVideo
+    // Video UI mode latches on the user's Video tap (or real video
+    // starting) and only the Audio tap releases it. It must NOT be
+    // the player's raw isVideoEnabled: that flips true on the video
+    // item swap and false ~250ms later when the decoder/service
+    // fallback returns to audio, which made the quality chip
+    // flicker Otomatis -> Otomatis • 720p -> gone, collapsed the
+    // Coming Soon banner and bounced the pill back to Audio on
+    // every tap (verdict video 2026-12-29, frames 0.25-4.62s).
+    // Playback itself stays honest player state underneath: audio
+    // keeps playing while the stable Video UI shows Coming Soon.
+    // fixtureVideo only previews layout. See VideoQualityPolicy.
+    // Latch is a MODE, not per-song: it survives track changes
+    // (like the player's video intent) until the Audio tap. The
+    // chip height is per-song so a new track never claims the
+    // previous track's rendition.
+    var videoUiLatched by rememberSaveable { mutableStateOf(false) }
+    var latchedVideoHeight by rememberSaveable(song.id) { mutableIntStateOf(0) }
+    val videoMode = VideoQualityPolicy.videoUiModeVisible(
+        state.isVideoEnabled, fixtureVideo, videoUiLatched,
+    )
+    LaunchedEffect(state.isVideoEnabled) {
+        if (state.isVideoEnabled) videoUiLatched = true
+    }
+    LaunchedEffect(state.videoHeight) {
+        latchedVideoHeight = VideoQualityPolicy.latchedVideoHeight(
+            state.videoHeight, latchedVideoHeight,
+        )
+    }
     var videoPending by remember(song.id) { mutableStateOf(false) }
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
     // One SurfaceView moved between the inline box and the fullscreen
@@ -763,37 +788,37 @@ fun NowPlayingScreen(
                 else -> "artwork"
             },
             transitionSpec = {
-                // Lyrics enter/exit: slide up + fade + slight scale
-                // (verdict 2026-12-28: no visible transition before).
+                // Sequential, never crossfade (double-exposure
+                // verdict): artwork/video/lyrics are transparent
+                // over the full-bleed cover, so the old simultaneous
+                // fade+slide+scale kept BOTH modes' text/picture
+                // readable stacked. The outgoing mode is gone in
+                // 120ms; only then does the incoming one fade+rise.
                 val enter = if (reduceMotion) {
                     fadeIn(androidx.compose.animation.core.tween(0))
                 } else {
                     fadeIn(
                         androidx.compose.animation.core.tween(
-                            280, easing = EuristicMotion.easing,
+                            200, delayMillis = 110, easing = EuristicMotion.easing,
                         ),
                     ) + androidx.compose.animation.slideInVertically(
-                        androidx.compose.animation.core.spring(0.94f, 260f),
-                    ) { it / 10 } + androidx.compose.animation.scaleIn(
-                        androidx.compose.animation.core.spring(0.94f, 260f),
-                        initialScale = 0.985f,
-                    )
+                        androidx.compose.animation.core.tween(
+                            260, delayMillis = 110, easing = EuristicMotion.easing,
+                        ),
+                    ) { it / 14 }
                 }
                 val exit = if (reduceMotion) {
                     fadeOut(androidx.compose.animation.core.tween(0))
                 } else {
                     fadeOut(
                         androidx.compose.animation.core.tween(
-                            220, easing = EuristicMotion.easing,
+                            120, easing = EuristicMotion.easing,
                         ),
-                    ) + androidx.compose.animation.slideOutVertically(
-                        androidx.compose.animation.core.spring(0.95f, 300f),
-                    ) { it / 12 } + androidx.compose.animation.scaleOut(
-                        androidx.compose.animation.core.spring(0.95f, 300f),
-                        targetScale = 0.99f,
                     )
                 }
-                enter togetherWith exit
+                (enter togetherWith exit).apply {
+                    targetContentZIndex = 1f
+                }
             },
             label = "nowPlayingContent",
             modifier = Modifier.weight(1f),
@@ -846,7 +871,7 @@ fun NowPlayingScreen(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
                     )
-                    if (state.isVideoEnabled || fixtureVideo) {
+                    if (videoMode) {
                         IconButton(
                             onClick = { videoFullscreen = true },
                             modifier = Modifier.align(Alignment.BottomEnd)
@@ -887,8 +912,14 @@ fun NowPlayingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
+                        // Near-full width (was 18dp inset on an
+                        // already-inset column: the banner read
+                        // narrow), capped so landscape/tablet does
+                        // not stretch the 900x260 vector huge.
                         ComingSoonBanner(
-                            Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                            Modifier.fillMaxWidth()
+                                .widthIn(max = 560.dp)
+                                .padding(horizontal = 10.dp)
                                 .aspectRatio(900f / 260f)
                                 .testTag("np_video_coming_soon_banner"),
                         )
@@ -897,6 +928,8 @@ fun NowPlayingScreen(
                             stringResource(R.string.video_coming_soon_body),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.75f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 }
@@ -1241,7 +1274,14 @@ fun NowPlayingScreen(
                     active = !videoMode && !videoPending,
                     testTag = "np_audio_toggle",
                 ) {
+                    // Audio tap is the only thing that releases the
+                    // Video UI latch; also drop the stale video error
+                    // so its banner does not linger in Audio mode.
+                    videoUiLatched = false
                     videoPending = false
+                    if (state.error?.contains("video") == true) {
+                        vm.player.clearError()
+                    }
                     vm.player.setVideoEnabled(false)
                 }
                 AudioVideoSegment(
@@ -1252,9 +1292,17 @@ fun NowPlayingScreen(
                 ) {
                     if (song.isLocal && !fixtureVideo) {
                         videoNotice = true
-                    } else if (!state.isVideoEnabled) {
-                        videoPending = true
-                        vm.player.setVideoEnabled(true)
+                    } else {
+                        // Latch first, in the same tap: chip + banner
+                        // appear once and stay, whatever the player
+                        // resolve/fallback does underneath. Tapping
+                        // again while latched retries the real video
+                        // path without the UI collapsing.
+                        videoUiLatched = true
+                        if (!state.isVideoEnabled) {
+                            videoPending = true
+                            vm.player.setVideoEnabled(true)
+                        }
                     }
                 }
             }
@@ -1274,10 +1322,16 @@ fun NowPlayingScreen(
                 } else {
                     quality.label
                 }
-                val actualLabel = if (videoMode && state.videoHeight > 0 &&
-                    (quality.isAuto || state.videoHeight != quality.height)
+                // Latched height: fallback resets the player's
+                // videoHeight to 0, which flipped the label
+                // "Otomatis • 720p" -> "Otomatis" mid-flicker.
+                val chipHeight = VideoQualityPolicy.latchedVideoHeight(
+                    state.videoHeight, latchedVideoHeight,
+                )
+                val actualLabel = if (videoMode && chipHeight > 0 &&
+                    (quality.isAuto || chipHeight != quality.height)
                 ) {
-                    " \u2022 ${state.videoHeight}p"
+                    " \u2022 ${chipHeight}p"
                 } else {
                     ""
                 }
@@ -1503,7 +1557,14 @@ fun NowPlayingScreen(
             )
         }
 
-        state.error?.let { errorCode ->
+        // While the Video UI is latched, the Coming Soon banner is
+        // the explanation; the red video-unavailable banner under
+        // the title was the same message flashing on every fallback
+        // (and pushing the layout). Metered keeps its own reason.
+        val visibleError = state.error?.takeUnless {
+            it == "video_unavailable" && videoMode
+        }
+        visibleError?.let { errorCode ->
             Row(
                 Modifier.fillMaxWidth().padding(top = 10.dp)
                     .clip(RoundedRectangle(16.dp))
@@ -1866,7 +1927,16 @@ private fun AudioVideoSegment(
         animationSpec = tween(if (reduceMotion) 0 else 220),
         label = "npAudioVideoBg",
     )
-    val fg = if (active) Color.Black else Color.White.copy(alpha = 0.75f)
+    // Foreground animates on the SAME spec as the background: it
+    // used to flip instantly, so the incoming segment showed black
+    // text on the still-dark pill and the outgoing one white text
+    // on the still-white pill -- both labels blank for ~220ms on
+    // every Audio<->Video flip (frames 0.25/0.50/3.62s).
+    val fg by animateColorAsState(
+        targetValue = if (active) Color.Black else Color.White.copy(alpha = 0.75f),
+        animationSpec = tween(if (reduceMotion) 0 else 220),
+        label = "npAudioVideoFg",
+    )
     Row(
         Modifier.liquidStretch().clip(Capsule()).background(bg)
             .glassTap { onClick() }
@@ -3321,6 +3391,9 @@ fun QueueSheet(
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = sheetTint,
         contentColor = Color.White,
+        // Opaque sheet + deep scrim: the NP text behind must not
+        // stay readable through/above the sheet (double-exposure).
+        scrimColor = Color.Black.copy(alpha = 0.62f),
         dragHandle = null,
         modifier = Modifier.testTag("queue_sheet"),
     ) {
@@ -3649,6 +3722,7 @@ fun QueueSheet(
             onDismissRequest = { showClearConfirm = false },
             containerColor = sheetTint,
             contentColor = Color.White,
+            scrimColor = Color.Black.copy(alpha = 0.62f),
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
@@ -4075,21 +4149,40 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
         )
         drawRect(red, Offset(x(46f), y(42f)), Size(x(8f), y(8f)))
         drawContext.canvas.nativeCanvas.apply {
+            // sy is already px-per-SVG-unit (density included); the
+            // old extra 2.2x/1.55x multipliers double-counted it and
+            // blew every text past its SVG bounds -- hero "Coming"
+            // started left of the banner and was cut off
+            // (verdict video 2026-12-29 frame 4s). Sizes now derive
+            // from the 900x260 viewBox, with a readable floor for
+            // the micro labels on phone widths, and every string is
+            // measured and shrunk to fit its slot, never clipped.
             val labelPaint = android.graphics.Paint(
                 android.graphics.Paint.ANTI_ALIAS_FLAG,
             ).apply {
                 color = android.graphics.Color.rgb(191, 188, 183)
-                textSize = 11f * sy * 2.2f
+                textSize = maxOf(11f * sy, 8.5.dp.toPx())
                 typeface = android.graphics.Typeface.MONOSPACE
                 letterSpacing = 0.2f
             }
-            drawText("STATUS // IN DEVELOPMENT", x(68f), y(50f), labelPaint)
+            val status = "STATUS // IN DEVELOPMENT"
+            val statusMax = x(760f) - x(68f)
+            val statusWidth = labelPaint.measureText(status)
+            if (statusWidth > statusMax) {
+                labelPaint.textSize *= statusMax / statusWidth
+            }
+            drawText(status, x(68f), y(50f), labelPaint)
             val footPaint = android.graphics.Paint(labelPaint).apply {
                 color = android.graphics.Color.rgb(163, 161, 159)
-                textSize = 10f * sy * 2.2f
+                textSize = maxOf(10f * sy, 8.dp.toPx())
             }
             drawText("REV // 01", x(46f), y(222f), footPaint)
             val dev = "Developer By Xbibz Official"
+            val devMax = x(854f) - x(300f)
+            val devWidth = footPaint.measureText(dev)
+            if (devWidth > devMax) {
+                footPaint.textSize *= devMax / devWidth
+            }
             drawText(dev, x(854f) - footPaint.measureText(dev), y(222f), footPaint)
         }
         // hazard stripes marquee (clip 778..854)
@@ -4114,20 +4207,38 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
             val heroPaint = android.graphics.Paint(
                 android.graphics.Paint.ANTI_ALIAS_FLAG,
             ).apply {
-                textSize = 70f * sy * 1.55f
+                // 70 SVG units, no density multiplier (sy already
+                // carries it; the old 1.55x pushed startX negative
+                // and cut the "C" off the banner).
+                textSize = 70f * sy
                 typeface = android.graphics.Typeface.create(
                     android.graphics.Typeface.DEFAULT,
                     android.graphics.Typeface.BOLD,
                 )
+                letterSpacing = -0.02f
                 alpha = (255 * reveal).toInt()
             }
             val coming = "Coming"
             val soon = "Soon"
+            // Fit the SVG text slot (x 46..628, text-anchor end at
+            // 628) by measured width: shrink if this font runs
+            // wide, grow a little if it runs narrow, so the hero
+            // always fills the banner and never overflows it.
+            val slotWidth = x(628f) - x(46f)
+            val rawWidth = heroPaint.measureText(coming) +
+                heroPaint.measureText(soon) + x(16f)
+            if (rawWidth > 0f) {
+                heroPaint.textSize *= (slotWidth / rawWidth).coerceAtMost(1.18f)
+            }
             val soonWidth = heroPaint.measureText(soon)
             val comingWidth = heroPaint.measureText(coming)
             val startX = x(628f) - comingWidth - soonWidth - x(16f)
             val baseY = y(146f) + (1f - reveal) * y(68f)
             heroPaint.color = android.graphics.Color.rgb(255, 251, 235)
+            // SVG text-mask clip: the reveal rises inside
+            // 46..636 x 72..172 instead of sliding over the footer.
+            save()
+            clipRect(x(46f), y(72f), x(636f), y(172f))
             drawText(coming, startX, baseY, heroPaint)
             val sheenX = startX + comingWidth + x(16f) +
                 (sheenPhase * 2.4f - 1.2f) * soonWidth
@@ -4142,6 +4253,7 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
                 android.graphics.Shader.TileMode.CLAMP,
             )
             drawText(soon, startX + comingWidth + x(16f), baseY, heroPaint)
+            restore()
         }
         // hopping square dots
         listOf(649.5f to red, 669.5f to yellow, 689.5f to cream)

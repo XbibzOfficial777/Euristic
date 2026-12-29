@@ -75,7 +75,7 @@ data class LyricShareConfig(
     val highlightIndex: Int = 0,
     /** Sweep the active line word by word (Isi kata). */
     val fillWords: Boolean = true,
-    /** Include the song audio clip in a video export (Volume toggle). */
+    /** Include the song audio clip in a video export (Suara lagu toggle). */
     val volume: Boolean = true,
     /** Where in the song the video clip starts (Potongan). */
     val clipStartMs: Long = 0L,
@@ -103,6 +103,8 @@ enum class ShareExportError {
     NO_LINES,
     ENCODER_FAILED,
     AUDIO_UNAVAILABLE,
+    /** Song audio could not be fetched over the network; retry can help. */
+    AUDIO_NETWORK,
     AUDIO_UNSUPPORTED,
     MUXER_FAILED,
     GALLERY_FAILED,
@@ -823,11 +825,12 @@ object ShareRender {
     /**
      * Lyric video export. With [LyricShareConfig.volume] on, the song clip
      * starting at [LyricShareConfig.clipStartMs] is muxed in (AAC copied,
-     * other codecs transcoded to AAC); if no local audio exists for the song
-     * the export fails with [ShareExportError.AUDIO_UNAVAILABLE] instead of
-     * silently producing a mute video. [audioUri] lets callers pass a
-     * resolved stream/download file explicitly. Success is only returned
-     * after the file validates: exact resolution, expected duration, and an
+     * other codecs transcoded to AAC). Callers pass [audioUri] from
+     * [ShareAudioFetcher], which fetches a streaming song automatically
+     * into a temporary cache — no manual download. Without it, only a
+     * local/downloaded file is used and a streaming song fails with
+     * [ShareExportError.AUDIO_UNAVAILABLE] instead of silently producing
+     * a mute video. Success is only returned after the file validates: exact resolution, expected duration, and an
      * audio track when volume was on.
      */
     suspend fun renderLyricVideo(
@@ -1007,7 +1010,8 @@ object ShareRender {
     /**
      * Where the song audio can be read from locally: an explicit URI, the
      * local/downloaded file, or the offline download cache. Streaming songs
-     * without a download return null (caller surfaces AUDIO_UNAVAILABLE).
+     * without a download return null here; [ShareAudioFetcher] is the path
+     * that fetches them automatically for an export.
      */
     fun resolveAudioSource(context: Context, song: Song, explicit: Uri? = null): Uri? {
         if (explicit != null) return explicit

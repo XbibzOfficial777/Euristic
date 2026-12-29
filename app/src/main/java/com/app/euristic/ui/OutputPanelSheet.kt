@@ -150,8 +150,12 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SheetGlass.copy(alpha = 0.97f),
+        // Opaque container + deep scrim (was alpha 0.97 over the
+        // default light scrim): page text stayed readable through
+        // and above the sheet -- double-exposure.
+        containerColor = SheetGlass,
         contentColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = 0.62f),
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
         modifier = Modifier.testTag("output_panel_sheet"),
     ) {

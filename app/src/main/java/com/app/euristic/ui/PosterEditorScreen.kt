@@ -180,8 +180,11 @@ fun PosterEditorScreen(
             vm.showMessageRes(R.string.share_error_gallery)
         }
     }
+    // System photo picker (foto + video), never the generic Files
+    // browser GetContent("*/*") opened. PickVisualMedia backports to
+    // ACTION_OPEN_DOCUMENT with image/video types on old Android.
     val backgroundPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent(),
+        ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
             try {
@@ -192,9 +195,21 @@ fun PosterEditorScreen(
                 // Non-persistable grant: session read still works.
             }
             val type = context.contentResolver.getType(uri).orEmpty()
+            val isVideo = type.startsWith("video/") || (type.isBlank() &&
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO,
+                        ) == "yes"
+                    } finally {
+                        retriever.release()
+                    }
+                }.getOrDefault(false))
             state = state.copy(
                     backgroundPhotoUri = uri.toString(),
-                    backgroundIsVideo = type.startsWith("video/"),
+                    backgroundIsVideo = isVideo,
                     backgroundZoom = 1f, backgroundOffsetX = 0f,
                     backgroundOffsetY = 0f, backgroundFill = true,
                     backgroundRotationDeg = 0, backgroundMirror = false,
@@ -572,12 +587,20 @@ fun PosterEditorScreen(
             AnimatedContent(
                 targetState = tool,
                 transitionSpec = {
+                    // Sequential, never crossfade: both tool panels
+                    // are transparent over the opaque SectionCard,
+                    // so simultaneous fade kept e.g. Susun sliders
+                    // and Teks controls readable stacked
+                    // (double-exposure). Old panel is gone in
+                    // 110ms; only then the new one fades+rises.
                     if (reduceMotion) {
-                        fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     } else {
-                        (fadeIn(tween(220)) +
-                            slideInVertically(tween(220)) { it / 6 }) togetherWith
-                            fadeOut(tween(160))
+                        (fadeIn(tween(180, delayMillis = 100)) +
+                            slideInVertically(
+                                tween(220, delayMillis = 100),
+                            ) { it / 10 }) togetherWith
+                            fadeOut(tween(110))
                     }
                 },
                 label = "posterToolPanel",
@@ -631,7 +654,14 @@ fun PosterEditorScreen(
                             SecondaryAction(
                                 stringResource(R.string.poster_bg_pick),
                                 "poster_bg_pick",
-                            ) { backgroundPicker.launch("*/*") }
+                            ) {
+                                backgroundPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia
+                                            .ImageAndVideo,
+                                    ),
+                                )
+                            }
                             if (state.backgroundPhotoUri.isNotBlank()) {
                                 Text(
                                     stringResource(R.string.poster_bg_position),

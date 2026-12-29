@@ -12,8 +12,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -146,24 +144,23 @@ fun AnimatedDetailOverlay(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
+        // Opaque slide only, NO fade/scale: the content box below
+        // is opaque, but the old fadeIn/fadeOut made the whole
+        // editor translucent mid-transition, so editor text and
+        // the sheet/page text under it were readable stacked
+        // (double-exposure). Sliding opaque keeps the two texts
+        // side by side, never superimposed.
         enter = if (reduceMotion) {
             fadeIn(tween(0))
         } else {
             slideInVertically(
                 spring(EuristicMotion.DAMPING, EuristicMotion.OVERLAY_STIFFNESS),
-            ) { it } +
-                fadeIn(tween(240, easing = EuristicMotion.easing)) +
-                scaleIn(
-                    spring(EuristicMotion.DAMPING, EuristicMotion.OVERLAY_STIFFNESS),
-                    initialScale = 0.99f,
-                )
+            ) { it }
         },
         exit = if (reduceMotion) {
             fadeOut(tween(0))
         } else {
-            slideOutVertically(spring(0.95f, 290f)) { it } +
-                fadeOut(tween(200, easing = EuristicMotion.easing)) +
-                scaleOut(spring(0.95f, 290f), targetScale = 0.99f)
+            slideOutVertically(spring(0.95f, 290f)) { it }
         },
     ) {
         Box(

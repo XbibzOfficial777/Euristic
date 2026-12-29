@@ -890,7 +890,7 @@
     <string name="share_tool_color">Color</string>
     <string name="share_tool_lines">Lines</string>
     <string name="share_tool_clip">Clip</string>
-    <string name="share_volume">Volume</string>
+    <string name="share_volume">Song audio</string>
     <string name="share_aspect_status">Status</string>
     <string name="share_aspect_post">Post</string>
     <string name="share_aspect_square">Square</string>
@@ -909,10 +909,12 @@
     <string name="share_save_gallery">Save to gallery</string>
     <string name="share_saved_gallery">Saved to gallery</string>
     <string name="share_exporting">Exporting… %1$d%%</string>
+    <string name="share_fetching_audio">Fetching song audio… %1$d%%</string>
     <string name="share_include_audio">Include song audio</string>
     <string name="share_error_no_lines">Select at least one lyric line first.</string>
     <string name="share_error_encoder">Video export failed on this device. Try again or pick a shorter clip.</string>
-    <string name="share_error_audio_unavailable">Song audio is not on this device yet. Download the song first, or turn Volume off.</string>
+    <string name="share_error_audio_unavailable">Song audio is not available for this song. Try another song, or turn Song audio off.</string>
+    <string name="share_error_audio_network">Could not fetch the song audio. Check your internet connection, then try again.</string>
     <string name="share_error_audio_unsupported">This song audio format cannot be put into a video.</string>
     <string name="share_error_muxer">Could not write the video file. Check free storage and try again.</string>
     <string name="share_error_gallery">Could not save to the gallery.</string>
@@ -1003,7 +1005,7 @@
     <string name="poster_tab_motion">Motion photo</string>
     <string name="poster_tab_image">Image</string>
     <string name="poster_duration">Duration</string>
-    <string name="poster_sound">Sound</string>
+    <string name="poster_sound">Song audio</string>
     <string name="poster_sound_song">Song</string>
     <string name="poster_sound_none">No sound</string>
     <string name="poster_start_from">Start from</string>
@@ -1267,7 +1269,7 @@
     <string name="release_empty">No songs available for this release yet.</string>
     <string name="release_fixture_single">Sample Single</string>
     <string name="poster_bg_photo">Custom photo background</string>
-    <string name="poster_bg_pick">Pick photo from gallery</string>
+    <string name="poster_bg_pick">Pick a photo or video from gallery</string>
     <string name="poster_bg_remove">Remove photo</string>
     <string name="poster_bg_position">Photo position</string>
     <string name="poster_bg_zoom">Zoom</string>

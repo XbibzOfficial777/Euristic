@@ -61,6 +61,7 @@ object ExportPolicy {
         -> true
         ShareExportError.NO_LINES,
         ShareExportError.AUDIO_UNAVAILABLE,
+        ShareExportError.AUDIO_NETWORK,
         ShareExportError.AUDIO_UNSUPPORTED,
         ShareExportError.GALLERY_FAILED,
         ShareExportError.IMAGE_FAILED,

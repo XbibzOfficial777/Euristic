@@ -220,7 +220,11 @@ fun PlaylistContextMenu(
                 placement
                     .width(332.dp)
                     .graphicsLayer {
-                        alpha = panelAlpha.value
+                        // No panel alpha fade: an opaque panel that only
+                        // scales can never show both screens' text at
+                        // once (enter/at rest). Fade only while closing,
+                        // shrinking into the origin over the scrim.
+                        alpha = if (closing) panelAlpha.value else 1f
                         scaleX = panelScale.value
                         scaleY = panelScale.value
                         transformOrigin = when {

@@ -79,6 +79,7 @@ import com.app.euristic.lyrics.LyricLine
 import com.app.euristic.share.LyricShareConfig
 import com.app.euristic.share.LyricShareStyle
 import com.app.euristic.share.ShareAspect
+import com.app.euristic.share.ShareAudioFetcher
 import com.app.euristic.share.ShareBackdrop
 import com.app.euristic.share.ShareExportError
 import com.app.euristic.share.ShareExportException
@@ -92,6 +93,7 @@ internal fun shareExportErrorRes(failure: Throwable): Int =
     when ((failure as? ShareExportException)?.error) {
         ShareExportError.NO_LINES -> R.string.share_error_no_lines
         ShareExportError.AUDIO_UNAVAILABLE -> R.string.share_error_audio_unavailable
+        ShareExportError.AUDIO_NETWORK -> R.string.share_error_audio_network
         ShareExportError.AUDIO_UNSUPPORTED -> R.string.share_error_audio_unsupported
         ShareExportError.MUXER_FAILED -> R.string.share_error_muxer
         ShareExportError.GALLERY_FAILED -> R.string.share_error_gallery
@@ -413,6 +415,8 @@ private fun LyricShareEditor(
     var tool by remember { mutableStateOf(EditorTool.STYLE) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var fetchingAudio by remember { mutableStateOf(false) }
+    var stageProgress by remember { mutableFloatStateOf(0f) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
     var exported by remember { mutableStateOf<File?>(null) }
     var previewPlaying by remember { mutableStateOf(video) }
@@ -459,12 +463,54 @@ private fun LyricShareEditor(
         if (busy) return
         busy = true
         progress = 0f
+        stageProgress = 0f
+        fetchingAudio = false
         errorRes = null
         scope.launch {
             val result: Result<File> = if (video) {
-                ShareRender.renderLyricVideo(
-                    context, song, artwork, effectiveLines, config,
-                ) { value -> progress = value }
+                // Suara lagu on: fetch the song audio automatically
+                // (temporary cache / VISIONOS-first stream) instead of
+                // demanding a manual download first.
+                val audioResult = if (config.volume) {
+                    fetchingAudio = true
+                    try {
+                        Result.success(
+                            ShareAudioFetcher.fetch(
+                                context, vm.innerTube, song,
+                                clipStartMs = config.clipStartMs,
+                                durationMs = config.durationMs,
+                            ) { fraction ->
+                                stageProgress = fraction
+                                progress = fraction * 0.35f
+                            },
+                        )
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Result.failure(failure)
+                    } finally {
+                        fetchingAudio = false
+                        stageProgress = 0f
+                    }
+                } else {
+                    Result.success(null)
+                }
+                audioResult.fold(
+                    onSuccess = { audioUri ->
+                        ShareRender.renderLyricVideo(
+                            context, song, artwork, effectiveLines, config,
+                            audioUri = audioUri,
+                        ) { value ->
+                            stageProgress = value
+                            progress = if (audioUri != null) {
+                                0.35f + value * 0.65f
+                            } else {
+                                value
+                            }
+                        }
+                    },
+                    onFailure = { failure -> Result.failure(failure) },
+                )
             } else {
                 runCatching {
                     val bitmap = ShareRender.renderLyricCard(song, effectiveLines, artwork, config)
@@ -475,6 +521,7 @@ private fun LyricShareEditor(
                 }
             }
             busy = false
+            fetchingAudio = false
             result.onSuccess { file ->
                 exported = file
                 shareExported(file)
@@ -577,8 +624,16 @@ private fun LyricShareEditor(
                     modifier = Modifier.fillMaxWidth().testTag("share_editor_progress"),
                 )
                 Text(
-                    stringResource(R.string.share_exporting, (progress * 100).toInt()),
+                    stringResource(
+                        if (fetchingAudio) {
+                            R.string.share_fetching_audio
+                        } else {
+                            R.string.share_exporting
+                        },
+                        (stageProgress.coerceIn(0f, 1f) * 100).toInt(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("share_editor_stage"),
                 )
             }
         }
@@ -591,6 +646,18 @@ private fun LyricShareEditor(
                     .padding(horizontal = 20.dp, vertical = 6.dp)
                     .testTag("share_editor_error"),
             )
+            if (!busy) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 2.dp),
+                ) {
+                    SecondaryAction(
+                        text = stringResource(R.string.retry),
+                        testTag = "share_editor_retry",
+                        enabled = !busy,
+                    ) { export() }
+                }
+            }
         }
         exported?.let { file ->
             Row(

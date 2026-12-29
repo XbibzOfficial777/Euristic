@@ -583,11 +583,13 @@ fun ContextMenuOverlay(
         Modifier.fillMaxSize()
             .onSizeChanged { windowSize = it }
             .drawBehind {
-                // Long-press preview pattern: background fully blurred/dimmed
-                // behind the lifted preview card + menu panel.
+                // Deep scrim: at 0.38 the page text behind the menu
+                // stayed readable around/through the panel
+                // (double-exposure); 0.55 dims it below readability
+                // while the opaque panel carries the menu text.
                 drawRect(
                     Color.Black.copy(
-                        alpha = (if (strongScrim) 0.58f else 0.38f) *
+                        alpha = (if (strongScrim) 0.68f else 0.55f) *
                             scrimAlpha(),
                     ),
                 )

@@ -79,6 +79,35 @@ object VideoQualityPolicy {
         videoMode || videoPending
 
     /**
+     * Video-mode UI visibility (verdict video 2026-12-29: the quality
+     * chip flickered Otomatis -> Otomatis • 720p -> gone every ~1s).
+     * Root cause: the UI mode was the player's raw isVideoEnabled,
+     * which flips true when the video item swaps in and false again
+     * ~250ms later when the decoder/service fallback returns to
+     * audio, so chip, banner and pill all collapsed and the user
+     * tapped Video again. The UI mode therefore latches on the
+     * user's Video tap (or on real video starting) and only the
+     * Audio tap releases it; a player-side fallback keeps audio
+     * playing under the stable Video UI (Coming Soon banner)
+     * instead of bouncing the whole mode.
+     */
+    fun videoUiModeVisible(
+        isVideoEnabled: Boolean,
+        fixtureVideo: Boolean,
+        latched: Boolean,
+    ): Boolean = isVideoEnabled || fixtureVideo || latched
+
+    /**
+     * Rendition height shown on the quality chip. The player resets
+     * videoHeight to 0 on fallback, which flipped the chip label
+     * "Otomatis • 720p" -> "Otomatis" (width jump) in the same
+     * flicker; the last real height for this song stays latched
+     * until a newer rendition reports or the song changes.
+     */
+    fun latchedVideoHeight(currentHeight: Int, latchedHeight: Int): Int =
+        if (currentHeight > 0) currentHeight else latchedHeight
+
+    /**
      * One Audio<->Video (or quality) item swap, planned from the live
      * player facts. Position is preserved exactly (clamped into the
      * known duration), and play state follows playWhenReady — not

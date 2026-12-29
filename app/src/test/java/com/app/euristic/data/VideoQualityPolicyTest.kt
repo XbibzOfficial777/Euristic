@@ -85,4 +85,31 @@ class VideoQualityPolicyTest {
         assertTrue(VideoQualityPolicy.qualityChipVisible(true, false))
         assertTrue(VideoQualityPolicy.qualityChipVisible(false, true))
     }
+
+    @Test
+    fun `video ui mode latches through player fallback to audio`() {
+        // Tap Video: latched before the player reports anything.
+        assertTrue(VideoQualityPolicy.videoUiModeVisible(false, false, latched = true))
+        // Video item swapped in, then decoder fallback flips
+        // isVideoEnabled back off: UI mode (chip + banner) must not
+        // collapse with it -- that bounce was the flicker.
+        assertTrue(VideoQualityPolicy.videoUiModeVisible(true, false, latched = true))
+        assertTrue(VideoQualityPolicy.videoUiModeVisible(false, false, latched = true))
+        // Only releasing the latch (Audio tap) leaves Video UI.
+        assertFalse(VideoQualityPolicy.videoUiModeVisible(false, false, latched = false))
+        // Real video / fixture still show without a latch.
+        assertTrue(VideoQualityPolicy.videoUiModeVisible(true, false, latched = false))
+        assertTrue(VideoQualityPolicy.videoUiModeVisible(false, true, latched = false))
+    }
+
+    @Test
+    fun `chip height stays latched when fallback resets video height`() {
+        assertEquals(720, VideoQualityPolicy.latchedVideoHeight(720, 0))
+        // Fallback resets the player height to 0: label keeps 720p
+        // instead of flipping "Otomatis • 720p" -> "Otomatis".
+        assertEquals(720, VideoQualityPolicy.latchedVideoHeight(0, 720))
+        // A newer rendition wins over the latched one.
+        assertEquals(360, VideoQualityPolicy.latchedVideoHeight(360, 720))
+        assertEquals(0, VideoQualityPolicy.latchedVideoHeight(0, 0))
+    }
 }

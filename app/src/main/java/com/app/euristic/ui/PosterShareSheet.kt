@@ -62,6 +62,7 @@ import com.app.euristic.data.Song
 import com.app.euristic.share.ExportPolicy
 import com.app.euristic.share.PosterRatio
 import com.app.euristic.share.PosterState
+import com.app.euristic.share.ShareAudioFetcher
 import com.app.euristic.share.ShareExportError
 import com.app.euristic.share.ShareExportException
 import com.app.euristic.share.ShareRender
@@ -70,6 +71,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 enum class PosterShareTab { VIDEO, MOTION, IMAGE }
+
+/** Share of the overall progress bar spent fetching the song audio. */
+private const val AUDIO_FETCH_SHARE = 0.35f
 
 private data class PosterReady(
     val file: File,
@@ -108,7 +112,13 @@ fun PosterShareSheet(
     var imageFormat by remember { mutableStateOf(ExportPolicy.PosterImageFormat.PNG) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    // Stage label under the bar: fetching the song audio first (automatic,
+    // no manual download), then rendering. stageProgress is that stage's
+    // own fraction; progress is the overall bar.
+    var fetchingAudio by remember { mutableStateOf(false) }
+    var stageProgress by remember { mutableFloatStateOf(0f) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var lastExportTab by remember { mutableStateOf<PosterShareTab?>(null) }
     var ready by remember { mutableStateOf<PosterReady?>(null) }
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -135,8 +145,11 @@ fun PosterShareSheet(
         if (busy) return
         busy = true
         progress = 0f
+        stageProgress = 0f
+        fetchingAudio = false
         errorRes = null
         ready = null
+        lastExportTab = if (motion) PosterShareTab.MOTION else PosterShareTab.VIDEO
         scope.launch {
             try {
                 val artworkByUrl = loadPosterArtwork(context, vm, state)
@@ -167,11 +180,28 @@ fun PosterShareSheet(
                 )?.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
                 var bgFrameCache: Pair<Long, android.graphics.Bitmap?>? = null
                 val spec = if (motion) motionSpec else videoSpec
+                // Suara lagu on: fetch the song audio automatically
+                // (local/downloaded file, temporary cache, or the
+                // VISIONOS-first stream) for the Mulai dari + duration
+                // segment. Never force a manual download first.
                 val audioUri = if (!motion && withSound) {
                     val song = selectedSong
                         ?: throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE)
-                    ShareRender.resolveAudioSource(context, song)
-                        ?: throw ShareExportException(ShareExportError.AUDIO_UNAVAILABLE)
+                    fetchingAudio = true
+                    try {
+                        ShareAudioFetcher.fetch(
+                            context, vm.innerTube, song,
+                            clipStartMs = (startSec.coerceIn(0f, maxStartSec) * 1000)
+                                .toLong(),
+                            durationMs = spec.durationMs,
+                        ) { fraction ->
+                            stageProgress = fraction
+                            progress = fraction * AUDIO_FETCH_SHARE
+                        }
+                    } finally {
+                        fetchingAudio = false
+                        stageProgress = 0f
+                    }
                 } else {
                     null
                 }
@@ -208,7 +238,14 @@ fun PosterShareSheet(
                     },
                     audioUri = audioUri,
                     clipStartMs = (startSec.coerceIn(0f, maxStartSec) * 1000).toLong(),
-                ) { fraction -> progress = fraction }
+                ) { fraction ->
+                    stageProgress = fraction
+                    progress = if (audioUri != null) {
+                        AUDIO_FETCH_SHARE + fraction * (1f - AUDIO_FETCH_SHARE)
+                    } else {
+                        fraction
+                    }
+                }
                 result.onSuccess { file ->
                     ready = PosterReady(
                         file, "video/mp4", video = true,
@@ -222,6 +259,7 @@ fun PosterShareSheet(
                 fail(failure)
             } finally {
                 busy = false
+                fetchingAudio = false
             }
         }
     }
@@ -230,8 +268,11 @@ fun PosterShareSheet(
         if (busy) return
         busy = true
         progress = 0f
+        stageProgress = 0f
+        fetchingAudio = false
         errorRes = null
         ready = null
+        lastExportTab = PosterShareTab.IMAGE
         scope.launch {
             try {
                 val bitmap = renderPosterBitmap(context, vm, state)
@@ -277,7 +318,7 @@ fun PosterShareSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF2141618),
+        containerColor = Color(0xFF141618),
         modifier = Modifier.testTag("poster_share_sheet"),
     ) {
         // Cap the sheet height and keep the primary action in a sticky
@@ -528,9 +569,17 @@ fun PosterShareSheet(
                         modifier = Modifier.fillMaxWidth().testTag("poster_share_progress"),
                     )
                     Text(
-                        stringResource(R.string.share_exporting, (progress * 100).toInt()),
+                        stringResource(
+                            if (fetchingAudio) {
+                                R.string.share_fetching_audio
+                            } else {
+                                R.string.share_exporting
+                            },
+                            (stageProgress.coerceIn(0f, 1f) * 100).toInt(),
+                        ),
                         color = Color.White.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("poster_share_stage"),
                     )
                 }
                 errorRes?.let { res ->
@@ -540,6 +589,20 @@ fun PosterShareSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag("poster_share_error"),
                     )
+                    if (!busy && ready == null && lastExportTab != null) {
+                        SecondaryAction(
+                            text = stringResource(R.string.retry),
+                            testTag = "poster_share_retry",
+                            enabled = !busy,
+                        ) {
+                            when (lastExportTab) {
+                                PosterShareTab.VIDEO -> exportVideo(motion = false)
+                                PosterShareTab.MOTION -> exportVideo(motion = true)
+                                PosterShareTab.IMAGE -> exportImage()
+                                null -> Unit
+                            }
+                        }
+                    }
                 }
 
                 val currentReady = ready

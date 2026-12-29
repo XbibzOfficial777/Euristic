@@ -188,6 +188,9 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // Deep scrim: page text must not stay readable above the
+        // sheet while it slides (double-exposure).
+        scrimColor = Color.Black.copy(alpha = 0.62f),
         modifier = Modifier.testTag("share_song_sheet"),
     ) {
         // Cap + scroll like PosterShareSheet: the square preview cards

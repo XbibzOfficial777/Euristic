@@ -2179,7 +2179,12 @@ internal fun Modifier.cheapPanelGlass(
 ): Modifier = liquidGlass(
     backdrop = null,
     shape = RoundedRectangle(28.dp),
-    tint = Color(0xFF101214).copy(alpha = 0.82f),
+    // Fully opaque panel (was alpha 0.82): library rows/artwork
+    // stayed readable THROUGH the context-menu panel at rest and
+    // through its fade -- two screens' text stacked
+    // (double-exposure verdict video 2026-12-29, frames 9.5-13s).
+    // The specular edge/gradient still reads as glass on top.
+    tint = Color(0xFF101214),
     chromatic = false,
 )
 
@@ -2273,7 +2278,11 @@ fun SongContextMenu(
                 placement
                     .width(332.dp)
                     .graphicsLayer {
-                        alpha = panelAlpha.value
+                        // No panel alpha fade: an opaque panel that only
+                        // scales can never show both screens' text at
+                        // once (enter/at rest). Fade only while closing,
+                        // shrinking into the origin over the scrim.
+                        alpha = if (closing) panelAlpha.value else 1f
                         scaleX = panelScale.value
                         scaleY = panelScale.value
                         transformOrigin = when {

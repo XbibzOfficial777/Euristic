@@ -884,7 +884,7 @@
     <string name="share_tool_color">颜色</string>
     <string name="share_tool_lines">歌词行</string>
     <string name="share_tool_clip">片段</string>
-    <string name="share_volume">音量</string>
+    <string name="share_volume">歌曲声音</string>
     <string name="share_aspect_status">状态</string>
     <string name="share_aspect_post">帖子</string>
     <string name="share_aspect_square">方形</string>
@@ -903,10 +903,12 @@
     <string name="share_save_gallery">保存到相册</string>
     <string name="share_saved_gallery">已保存到相册</string>
     <string name="share_exporting">正在导出… %1$d%%</string>
+    <string name="share_fetching_audio">正在获取歌曲声音… %1$d%%</string>
     <string name="share_include_audio">包含歌曲音频</string>
     <string name="share_error_no_lines">请先选择至少一行歌词。</string>
     <string name="share_error_encoder">此设备上视频导出失败。请重试或选择更短的片段。</string>
-    <string name="share_error_audio_unavailable">歌曲音频尚未在此设备上。请先下载歌曲，或关闭音量。</string>
+    <string name="share_error_audio_unavailable">此歌曲没有可用的歌曲声音。请换一首歌，或关闭歌曲声音。</string>
+    <string name="share_error_audio_network">无法获取歌曲声音。请检查网络连接后重试。</string>
     <string name="share_error_audio_unsupported">此歌曲音频格式无法放入视频。</string>
     <string name="share_error_muxer">无法写入视频文件。请检查可用存储空间后重试。</string>
     <string name="share_error_gallery">无法保存到相册。</string>
@@ -995,7 +997,7 @@
     <string name="poster_tab_motion">动态照片</string>
     <string name="poster_tab_image">图片</string>
     <string name="poster_duration">时长</string>
-    <string name="poster_sound">声音</string>
+    <string name="poster_sound">歌曲声音</string>
     <string name="poster_sound_song">歌曲</string>
     <string name="poster_sound_none">无声</string>
     <string name="poster_start_from">开始于</string>
@@ -1253,7 +1255,7 @@
     <string name="release_empty">此发行暂无歌曲。</string>
     <string name="release_fixture_single">示例单曲</string>
     <string name="poster_bg_photo">自定义照片背景</string>
-    <string name="poster_bg_pick">从图库选择照片</string>
+    <string name="poster_bg_pick">从图库选择照片或视频</string>
     <string name="poster_bg_remove">移除照片</string>
     <string name="poster_bg_position">照片位置</string>
     <string name="poster_bg_zoom">放大</string>
