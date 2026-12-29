@@ -2967,42 +2967,73 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         if (dragged) manualScroll = true
                     }
                 }
-                suspend fun scrollToActiveLine(animated: Boolean) {
+                val lyricsDensity = LocalDensity.current
+                suspend fun scrollToActiveLine(
+                    animated: Boolean,
+                    gentleReturn: Boolean = false,
+                ) {
                     val target = activeIndex
                     if (target < 0) return
                     // First frame after opening, the viewport may not
-                    // be measured yet; wait a frame so the centre
+                    // be measured yet; wait a frame so the anchor
                     // offset is real instead of pinning to the top.
                     if (listState.layoutInfo.viewportSize.height <= 0) {
                         withFrameMillis { }
                     }
                     val viewport = listState.layoutInfo.viewportSize.height
                     if (viewport <= 0) return
-                    // Optical centre by the line's REAL measured
-                    // height (wrapped + translation included). The
-                    // old fixed 36% top anchor left tall active
-                    // lines far too low (verdict 2026-12-29).
+                    // Active block centre at the upper-middle anchor
+                    // by its REAL measured height (wrapped +
+                    // translation as one item), top content padding
+                    // accounted for (verdict 2026-12-29 19:12: the
+                    // white line sat a full 120dp too low).
+                    val topPaddingPx = with(lyricsDensity) { 120.dp.roundToPx() }
                     fun measuredOffset(): Int? =
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
                             ?.let {
-                                LyricsMotion.centerScrollOffsetPx(viewport, it.size)
+                                LyricsMotion.anchorScrollOffsetPx(
+                                    viewport, it.size, topPaddingPx,
+                                )
                             }
-                    var offset = measuredOffset()
-                    if (offset == null) {
-                        // Not composed yet (opening / far jump):
-                        // land near centre first, measure, then
-                        // correct exactly on the next frame.
-                        listState.scrollToItem(target, -(viewport / 2))
-                        withFrameMillis { }
-                        offset = measuredOffset() ?: -(viewport / 2)
-                        listState.scrollToItem(target, offset)
-                        return
+                    // Far target not composed yet: estimate its
+                    // height from visible neighbours and still GLIDE
+                    // there -- the old code instant-jumped first,
+                    // which is the harsh snap the user rejected for
+                    // the idle return (2026-12-29 19:12).
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val estimatedHeight = if (visible.isEmpty()) {
+                        viewport / 4
+                    } else {
+                        visible.sumOf { it.size } / visible.size
                     }
+                    val offset = measuredOffset() ?: LyricsMotion
+                        .anchorScrollOffsetPx(viewport, estimatedHeight, topPaddingPx)
                     if (animated && !reduceMotion) {
-                        listState.animateScrollToItem(target, offset)
+                        // Idle return: long soft landing, never a
+                        // snap. Line-to-line follow: shorter glide.
+                        listState.animateScrollToItem(
+                            target,
+                            offset,
+                            tween(
+                                durationMillis = if (gentleReturn) 950 else 550,
+                                easing = EuristicMotion.easing,
+                            ),
+                        )
+                        // Estimate may be off by the real height;
+                        // settle the last pixels gently too.
+                        val exact = measuredOffset()
+                        if (exact != null && kotlin.math.abs(exact - offset) > 2) {
+                            listState.animateScrollToItem(
+                                target,
+                                exact,
+                                tween(280, easing = EuristicMotion.easing),
+                            )
+                        }
                     } else {
                         listState.scrollToItem(target, offset)
+                        withFrameMillis { }
+                        measuredOffset()?.let { listState.scrollToItem(target, it) }
                     }
                 }
                 // Idle return (verdict 2026-12-28): after a manual
@@ -3030,7 +3061,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // this coroutine mid-animation. A fresh drag
                     // during the return re-arms manual + idle return.
                     manualScroll = false
-                    lyricsScope.launch { scrollToActiveLine(animated = true) }
+                    lyricsScope.launch {
+                        scrollToActiveLine(animated = true, gentleReturn = true)
+                    }
                 }
                 // Opening lyrics (or a new song/result) jumps straight
                 // to the current line instead of animating through
