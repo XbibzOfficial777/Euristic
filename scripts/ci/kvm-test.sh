@@ -1529,10 +1529,10 @@ run_locale() {
   else
     record "share-sheet-structure:$locale" WARN "missing/extra:$share_missing"
   fi
-  # Playlist detail 135 lagu (verdict HP 2026-12-29): header must not
+  # Playlist detail impor 134 lagu judul emoji (verdict HP 2026-12-29): header must not
   # squeeze into a vertical letter column; title node width proves it.
   fixture_screen "${tag}_64c_playlist_detail" "playlist-detail" \
-    'song_list_title|song_list_count|135' 0 notap
+    'song_list_title|song_list_count|134' 0 notap
   playlist_detail_dump="$(dump_ui "${tag}_64c_playlist_detail")"
   if python3 - "$playlist_detail_dump" <<'PYEOF'
 import re, sys
@@ -1543,7 +1543,7 @@ if not m:
 sys.exit(0 if m and int(m.group(3)) - int(m.group(1)) > 400 else 1)
 PYEOF
   then
-    record "playlist-detail-header:$locale" PASS "135-song playlist title node wide, no vertical squeeze"
+    record "playlist-detail-header:$locale" PASS "134-song imported emoji playlist title node wide, no vertical squeeze"
   else
     record "playlist-detail-header:$locale" FAIL "playlist title squeezed/missing (see 64c screenshot/dump)"
   fi
@@ -2589,7 +2589,7 @@ hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"
 # width in the dump proves it, screenshot shows Putar/Acak/Ganti nama/Hapus
 # (id tail) or Play/Shuffle/Rename/Delete (en quick).
 fixture_screen "83a_playlist_detail" "playlist-detail" \
-  'song_list_title|song_list_count|135' 0 notap
+  'song_list_title|song_list_count|134' 0 notap
 dismiss_dialogs
 shot "83a_playlist_detail"
 playlist_detail_dump="$(dump_ui "83a_playlist_detail")"
@@ -2602,7 +2602,7 @@ if not m:
 sys.exit(0 if m and int(m.group(3)) - int(m.group(1)) > 400 else 1)
 PYEOF
 then
-  record "playlist-detail-header" PASS "135-song playlist title node wide, no vertical squeeze"
+  record "playlist-detail-header" PASS "134-song imported emoji playlist title node wide, no vertical squeeze"
 else
   record "playlist-detail-header" FAIL "playlist title squeezed/missing (see 83a screenshot/dump)"
 fi

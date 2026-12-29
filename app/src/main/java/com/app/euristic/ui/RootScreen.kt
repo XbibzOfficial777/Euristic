@@ -789,24 +789,28 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         menuPlaylist = fixturePlaylist
                     }
                     "playlist-detail", "detail-playlist" -> {
-                        // 135-song imported playlist detail (verdict HP
-                        // 2026-12-29: header squeezed into a vertical
-                        // letter column). Long title + source badge +
-                        // actions must stay readable in Indonesian.
-                        val fixtureName = "Playlist Impor Seratus Tiga Puluh Lima Lagu"
+                        // Imported YTM playlist detail, 134 songs, emoji
+                        // title (verdict HP 2026-12-29 "Mode Cool 134
+                        // songs": header squeezed into a vertical letter
+                        // column, actions floating mid-screen, English
+                        // UI). Emoji title + source badge + actions must
+                        // stay readable, default Indonesian.
+                        val fixtureName = "Mode Cool 😎🔥"
                         val existing = vm.library.playlists.value
                             .firstOrNull { it.name == fixtureName }
                         val fixturePlaylist = existing ?: vm.library.createPlaylist(
                             fixtureName,
-                            (1..135).map { index ->
+                            (1..134).map { index ->
                                 Song(
-                                    id = "euristic-fixture-pl135-$index",
+                                    id = "euristic-fixture-pl134-$index",
                                     title = "Lagu Contoh Nomor $index",
                                     artist = fixtureArtist,
                                     durationMs = 180_000L + index * 1_000L,
-                                    source = SongSource.LOCAL,
+                                    source = SongSource.YOUTUBE,
                                 )
                             },
+                            origin = "YOUTUBE",
+                            sourcePlaylistId = "euristic-fixture-mode-cool",
                         )
                         route = Route.PlaylistDetail(fixturePlaylist.id)
                     }
