@@ -28,6 +28,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.MutatePriority
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -2962,6 +2963,12 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 val draggedState = listState.interactionSource
                     .collectIsDraggedAsState()
                 var manualScroll by remember(song?.id) { mutableStateOf(false) }
+                // True while the idle-return glide runs: the follow
+                // effect must not start a competing scroll mutation
+                // when the active line changes mid-return (competing
+                // scrollBy mutations cancel each other and the list
+                // never moves -- KVM frames manual==settled).
+                var returning by remember(song?.id) { mutableStateOf(false) }
                 val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
                     snapshotFlow { draggedState.value }.collect { dragged ->
@@ -3028,7 +3035,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 val eased = EuristicMotion.easing
                                     .transform(fraction)
                                 val current = deltaPx * eased
-                                listState.scrollBy(current - applied)
+                                listState.scroll(MutatePriority.PreventUserInput) {
+                                    scrollBy(current - applied)
+                                }
                                 applied = current
                                 if (fraction >= 1f) return
                             }
@@ -3095,9 +3104,14 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // flipping the effect key would otherwise cancel
                     // this coroutine mid-animation. A fresh drag
                     // during the return re-arms manual + idle return.
+                    returning = true
                     manualScroll = false
                     lyricsScope.launch {
-                        scrollToActiveLine(animated = true, gentleReturn = true)
+                        try {
+                            scrollToActiveLine(animated = true, gentleReturn = true)
+                        } finally {
+                            returning = false
+                        }
                     }
                 }
                 // Opening lyrics (or a new song/result) jumps straight
@@ -3107,7 +3121,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 var didInitialScroll by remember(result) { mutableStateOf(false) }
                 LaunchedEffect(activeIndex, settings.lyricsFollow) {
                     if (!settings.lyricsFollow || activeIndex < 0 ||
-                        manualScroll || draggedState.value
+                        manualScroll || returning || draggedState.value
                     ) {
                         return@LaunchedEffect
                     }
