@@ -2531,6 +2531,16 @@ hold_switch_shot() {
   local name="$1" tag="$2"
   local dump xy x y
   dismiss_dialogs
+  # The switch may sit below the fold after fixture_screen's keyword
+  # scroll (83c lyrics_follow flaked in 52430069448): scroll-search the
+  # tag before giving up instead of failing on the first dump.
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    dump="$(dump_ui "${name}_rest")"
+    grep -q "$tag" "$dump" 2>/dev/null && break
+    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    sleep 1
+  done
   shot "${name}_rest"
   dump="$(dump_ui "${name}_rest")"
   xy="$(python3 - "$dump" "$tag" <<'PYEOF'
