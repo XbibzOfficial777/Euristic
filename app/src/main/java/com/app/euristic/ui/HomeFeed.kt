@@ -1823,6 +1823,7 @@ internal fun HomeCardContextMenu(
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
     val reduceMotion = settings.reduceMotion
 
     fun fetchEntrySongs(entry: HomeEntry, onSongs: (List<Song>) -> Unit) {
@@ -1941,7 +1942,7 @@ internal fun HomeCardContextMenu(
                             "home_entry_menu_artist",
                         ) { onDismiss(); openEntryFromMenu(entry) },
                     )
-                    val following = vm.followedArtists.value
+                    val following = followedArtists
                         .any { it.browseId == entry.id }
                     add(
                         HomeMenuRow(
