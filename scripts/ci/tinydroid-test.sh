@@ -332,6 +332,12 @@ if [ -n "${SPOOF_APK:-}" ] && [ -f "${SPOOF_APK:-}" ]; then
   adb install -r -g "$SPOOF_APK" >"$OUT/install-spoof.log" 2>&1 || true
   if grep -q Success "$OUT/install-spoof.log"; then
     record spoof35-install PASS "$SPOOF_APK"
+    # Paksa dari sisi sistem dulu: setprop ro.build.version.sdk=35.
+    # Kalau tinydroid mengizinkan, proses app baru membaca SDK_INT=35
+    # dari SystemProperties (jalur resmi), bukan hack Unsafe di app.
+    adb shell setprop ro.build.version.sdk 35 >/dev/null 2>&1 || true
+    adb shell setprop ro.build.version.release 15 >/dev/null 2>&1 || true
+    record spoof35-setprop PASS "getprop sesudah setprop: sdk=$(adb shell getprop ro.build.version.sdk 2>/dev/null) release=$(adb shell getprop ro.build.version.release 2>/dev/null)"
     adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
     adb shell am start -W -n "$PKG/$ACT" >"$OUT/launch-spoof.log" 2>&1 || true
     sleep 6
@@ -348,13 +354,17 @@ if [ -n "${SPOOF_APK:-}" ] && [ -f "${SPOOF_APK:-}" ]; then
     adb logcat -d > "$OUT/logcat-spoof.txt" 2>&1 || true
     if grep -q "FATAL EXCEPTION" "$OUT/logcat-spoof.txt"; then
       record spoof35-agsl WARN "CRASH jalur API35 di framework AOSP11: $(grep -A3 'FATAL EXCEPTION' "$OUT/logcat-spoof.txt" | head -4 | tr '\n' ' ')"
+    elif app_alive && echo "$spoof_line" | grep -qE 'applied=true|now=35'; then
+      record spoof35-agsl PASS "SDK_INT=35 terbaca app, hidup + navbar glass digeser tanpa FATAL (spoof angka, bukan Android 15 asli)"
     elif app_alive; then
-      record spoof35-agsl PASS "app hidup + navbar glass digeser tanpa FATAL (spoof angka, bukan Android 15 asli)"
+      record spoof35-agsl WARN "app hidup tapi spoof tidak terpasang ($spoof_line); jalur AGSL API35 BELUM teruji"
     else
       record spoof35-agsl WARN "proses mati tanpa FATAL tercatat (lihat logcat-spoof.txt)"
     fi
     adb shell getprop ro.build.version.sdk > "$OUT/sdk-after-spoof.txt" || true
-    record spoof35-real-sdk PASS "getprop tetap $(cat "$OUT/sdk-after-spoof.txt") (framework tidak berubah)"
+    record spoof35-real-sdk PASS "getprop sdk=$(cat "$OUT/sdk-after-spoof.txt") (framework AOSP 11 tidak berubah, hanya angka prop)"
+    adb shell setprop ro.build.version.sdk 30 >/dev/null 2>&1 || true
+    adb shell setprop ro.build.version.release 11 >/dev/null 2>&1 || true
   else
     record spoof35-install WARN "install APK spoof gagal: $(tail -3 "$OUT/install-spoof.log" | tr '\n' ' ')"
   fi
