@@ -1192,13 +1192,13 @@ run_locale() {
   # consumed click, commit() re-recorded the entry). Seed two entries,
   # tap the first X, the entry must vanish, the other stays, and no
   # search may be committed (explore/history view remains).
-  if [ "$locale" = "id-ID" ]; then
+  if [ "$locale" = "id-ID" ] || [ "$locale" = "en-US" ]; then
     adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
     adb shell run-as "$PACKAGE" sh -c \
       'mkdir -p shared_prefs && printf %s "<?xml version='\''1.0'\'' encoding='\''utf-8'\'' standalone='\''yes'\'' ?><map><string name=\"search_history\">[&quot;ajeng&quot;,&quot;coldplay&quot;]</string></map>" > shared_prefs/euristic_search.xml' \
       >/dev/null 2>&1 || true
     launch_app
-    tap_match 'Cari|euristic_search' || tap_rel 0.90 0.94
+    tap_match 'Cari|Search|euristic_search' || tap_rel 0.90 0.94
     sleep 1
     shot "${tag}_20a_search_history"
     if tap_match 'search_history_remove'; then
