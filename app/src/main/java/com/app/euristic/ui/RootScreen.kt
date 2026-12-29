@@ -998,7 +998,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // While the NP morph runs the tab behind it must already
             // clear the mini capsule it is merging into, otherwise the
             // revealed content jumps when the morph settles.
-            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 112.dp else 28.dp
+            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 124.dp else 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -1778,8 +1778,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         .padding(end = 16.dp, bottom = 12.dp)
                         // Narrower capsule: 66%/600dp covered most of
                         // the landscape card row underneath it.
-                        .fillMaxWidth(0.52f)
-                        .widthIn(max = 480.dp),
+                        .fillMaxWidth(0.44f)
+                        .widthIn(max = 420.dp),
                 )
             }
           }
@@ -1902,6 +1902,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             },
             onShare = { menuSong = null; shareSong = song },
             onOpenArtist = { menuSong = null; showNowPlaying = false; openArtist(song) },
+            onOpenAlbum = {
+                menuSong = null; showNowPlaying = false
+                vm.resolveAlbumEntry(song.album, song.artist) { entry ->
+                    navigate(
+                        Route.Release(
+                            com.app.euristic.releases.ReleaseCandidate(
+                                id = entry.id, title = entry.title,
+                                artistName = song.artist,
+                                artworkUrl = entry.artworkUrl,
+                                year = entry.year,
+                            ),
+                        ),
+                    )
+                }
+            },
             onPoster = {
                 // NP overlay sits above routes: without closing it the
                 // poster editor opens invisibly (dead button verdict
@@ -2375,6 +2390,31 @@ internal fun Modifier.cheapPanelGlass(
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
 @Composable
+private fun HeaderLine(
+    text: String,
+    testTag: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    fontWeight: androidx.compose.ui.text.font.FontWeight,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp))
+            .contextDragTarget(testTag) { onClick() }
+            .glassTap { onClick() }
+            .padding(vertical = 3.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = style, fontWeight = fontWeight, color = color,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Icon(CupertinoChevronRightIcon, contentDescription = null,
+            tint = Color(0xFF8E9299), modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
 fun SongContextMenu(
     vm: AppViewModel,
     song: Song,
@@ -2383,6 +2423,7 @@ fun SongContextMenu(
     onOpenAmbient: () -> Unit,
     onShare: () -> Unit,
     onOpenArtist: () -> Unit = {},
+    onOpenAlbum: () -> Unit = {},
     onPoster: () -> Unit,
     onInfo: () -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
@@ -2498,31 +2539,34 @@ fun SongContextMenu(
                 MenuHeaderPanel(
                     aboveAnchor = menuAboveAnchor(),
                     header = {
+                // Each header line is its own target (verdict
+                // 2026-12-29): title -> song card/info, artist ->
+                // artist page, album -> album page, chevron per line.
                 Row(
-                    Modifier.liquidStretch().fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         .cheapPanelGlass(backdrop)
                         .clip(RoundedRectangle(28.dp))
-                        .contextDragTarget("context_header") { onInfo() }
-                        .glassTap { onInfo() }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(song, Modifier.size(48.dp), corner = 12, requestPx = 192)
+                    Artwork(song, Modifier.size(52.dp)
+                        .contextDragTarget("context_header_song") { onInfo() }
+                        .glassTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(song.title, style = MaterialTheme.typography.titleMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.artist, style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB9BDC2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        HeaderLine(song.title, "context_header_song",
+                            MaterialTheme.typography.titleMedium, Color.White,
+                            androidx.compose.ui.text.font.FontWeight.SemiBold) { onInfo() }
+                        HeaderLine(song.artist, "context_header_artist",
+                            MaterialTheme.typography.bodyMedium, Color(0xFFC9CDD3),
+                            androidx.compose.ui.text.font.FontWeight.Normal) { onOpenArtist() }
                         if (song.album.isNotBlank()) {
-                            Text(song.album, style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8E9299), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            HeaderLine(song.album, "context_header_album",
+                                MaterialTheme.typography.bodyMedium, Color(0xFF9BA0A8),
+                                androidx.compose.ui.text.font.FontWeight.Normal) { onOpenAlbum() }
                         }
                     }
-                    Icon(CupertinoChevronRightIcon, contentDescription = null,
-                        tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
                     },
                     panel = {
@@ -2904,7 +2948,7 @@ internal fun ContextRow(
         Modifier.liquidStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
             .glassTap(enabled = enabled) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

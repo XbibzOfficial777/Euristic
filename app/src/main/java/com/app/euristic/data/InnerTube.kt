@@ -28,8 +28,17 @@ class InnerTube(
     private val visitorDataProvider: () -> String?,
 ) {
     private val locale: Locale get() = Locale.getDefault()
-    private val language: String get() = locale.language.ifBlank { "en" }
-    private val country: String get() = locale.country.ifBlank { "US" }
+    // AppLocale wraps Indonesian as legacy "in" for resource matching;
+    // YouTube ignores hl=in and falls back to English server strings
+    // (artist stats verdict 2026-12-29), so normalize to "id"/ID here.
+    private val language: String
+        get() = when (locale.language) {
+            "in", "id" -> "id"
+            "" -> "en"
+            else -> locale.language
+        }
+    private val country: String
+        get() = locale.country.ifBlank { if (language == "id") "ID" else "US" }
 
     @Volatile private var cachedWebVersion: String? = null
     @Volatile private var cachedWebVersionAtMs: Long = 0L
@@ -2356,7 +2365,7 @@ object RendererParser {
             name = name,
             artworkUrl = h?.let { thumbnail(it) }.orEmpty(),
             sections = collectSections(root),
-            topSongs = own(topSongs),
+            topSongs = own(topSongs).distinctBy { it.title.lowercase().substringBefore("(").trim() + "|" + it.artist.lowercase() },
             albums = albums,
             description = description,
             subscribersText = subscribers,

@@ -128,8 +128,15 @@ fun ArtistScreen(
     var showTopSongs by rememberSaveable(browseId) { mutableStateOf(false) }
     BackHandler(enabled = showTopSongs) { showTopSongs = false }
     Box(Modifier.fillMaxSize().testTag("artist_screen")) {
+      // Opaque slide between artist <-> Lagu teratas: instant swap +
+      // item fades read as double-exposure (verdict 2026-12-29).
+      AnimatedDetailNav(
+        targetState = showTopSongs && detail != null,
+        depth = { if (it) 1 else 0 },
+        label = "artistTopSongsNav",
+      ) { topSongsOpen ->
         when {
-            detail != null && showTopSongs -> ArtistTopSongsPage(
+            detail != null && topSongsOpen -> ArtistTopSongsPage(
                 vm = vm,
                 detail = detail,
                 name = name,
@@ -172,6 +179,7 @@ fun ArtistScreen(
             }
             else -> ArtistLoading(name, artworkUrl)
         }
+      }
         if (!showTopSongs) ArtistTopBar(
             vm = vm,
             browseId = browseId,
