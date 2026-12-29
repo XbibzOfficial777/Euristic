@@ -2640,9 +2640,10 @@ if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
 PYEOF
 )"
   [[ -n "$icon_xy" ]] && break
-  if grep -q 'settings_app_icon_e03' "$icon_dump" 2>/dev/null; then
-    # Tile exists but is clipped at the top: scroll back down.
-    adb shell input swipe 540 900 540 1500 300 >/dev/null 2>&1 || true
+  # fixture_screen lands scrolled past the card (only E6..E8 in
+  # the dump), so E3 is ABOVE: scroll down first, then up.
+  if [[ "$icon_attempt" -le 5 ]]; then
+    adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
   else
     adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
   fi
