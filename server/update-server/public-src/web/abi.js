@@ -1,7 +1,5 @@
-// Deteksi ABI multi-sinyal — port JS dari server/web-ts/src/lib/abi.ts
-// (jaga keduanya sinkron). Client Hints -> UA -> GPU WebGL -> Android
-// modern layar sentuh. Fallback maaf hanya bila bukan Android /
-// sinyal bertentangan. Brave menyembunyikan architecture/bitness.
+// Deteksi ABI multi-sinyal lintas browser — port JS dari server/web-ts/src/lib/abi.ts
+// Client Hints -> navigator.oscpu/platform (Firefox/Gecko) -> UA -> GPU WebGL1/2 -> Android layar sentuh.
 (function (root) {
   function fromHints(arch, bitness) {
     arch = String(arch || "").toLowerCase();
@@ -18,11 +16,21 @@
     }
     return null;
   }
+  function fromPlatformString(str) {
+    var s = String(str || "").toLowerCase();
+    if (!s) return null;
+    if (/aarch64|arm64/.test(s)) return "arm64-v8a";
+    if (/armeabi|armv7|armhf/.test(s)) return "armeabi-v7a";
+    if (/armv8l/.test(s)) return "armeabi-v7a";
+    if (/x86_64|amd64|win64|wow64/.test(s)) return "x86_64";
+    if (/i686|i386|\bx86\b/.test(s)) return "x86";
+    return null;
+  }
   function fromUserAgent(ua) {
     ua = String(ua || "").toLowerCase();
     if (/aarch64|arm64/.test(ua)) return "arm64-v8a";
     if (/armeabi|armv7|armv8l|armhf/.test(ua)) return "armeabi-v7a";
-    if (/x86_64|amd64/.test(ua)) return "x86_64";
+    if (/x86_64|amd64|win64|wow64/.test(ua)) return "x86_64";
     if (/i686|i386|\bx86\b/.test(ua)) return "x86";
     return null;
   }
@@ -48,11 +56,14 @@
     var gpu = String(signals.webglRenderer || "").trim();
     var gpuFam = gpuFamily(gpu);
     var touch = signals.maxTouchPoints || 0;
+    var isTouchLike = touch > 0 || Boolean(signals.pointerCoarse) || Boolean(hints.mobile);
+    var navPlatform = String(signals.navigatorPlatform || "").trim();
+    var oscpu = String(signals.oscpu || "").trim();
     var pv = parseFloat(String(hints.platformVersion || ""));
     var vm = /android[ /](\d+(?:\.\d+)?)/i.exec(u);
     var version = isFinite(pv) && pv > 0 ? pv : vm ? parseFloat(vm[1]) : null;
 
-    var isAndroid = /^android$/i.test(platform) || /android/i.test(u);
+    var isAndroid = /^android$/i.test(platform) || /android/i.test(u) || /android/i.test(oscpu);
     var isIos = /iphone|ipad|ipod/i.test(u) || /^ios$/i.test(platform);
     var hintsSummary = platform
       ? "Terdeteksi: " + platform + " · " + (arch || "arsitektur tidak dilaporkan") +
@@ -78,14 +89,31 @@
       "Terdeteksi: Android" + (version ? " " + version : "") + (model ? " · " + model : "");
     var hintAbi = fromHints(arch, bitness);
     var uaAbi = fromUserAgent(u);
+    var geckoStr = oscpu || navPlatform;
+    var geckoAbi = fromPlatformString(geckoStr);
+    var isArmv8lOnly = /armv8l/i.test(geckoStr) && !/aarch64|arm64/i.test(geckoStr);
 
     if (hintAbi && uaAbi && familyOf(hintAbi) !== familyOf(uaAbi)) {
+      return unsupported("tidak-diketahui", base + " · sinyal bertentangan",
+        "Sinyal arsitektur dari browser ini bertentangan, jadi kami tidak berani menebak APK yang cocok.");
+    }
+    if (hintAbi && geckoAbi && familyOf(hintAbi) !== familyOf(geckoAbi)) {
       return unsupported("tidak-diketahui", base + " · sinyal bertentangan",
         "Sinyal arsitektur dari browser ini bertentangan, jadi kami tidak berani menebak APK yang cocok.");
     }
     if (hintAbi) return { abi: hintAbi, supported: true, detected: true, confidence: "pasti",
       summary: base + " → " + hintAbi, reason: "",
       note: "Terdeteksi pasti dari Client Hints perangkat ini" };
+    if (geckoAbi) {
+      if (isArmv8lOnly && gpuFam === "arm" && (version === null || version >= 9)) {
+        return { abi: "arm64-v8a", supported: true, detected: true, confidence: "perkiraan-kuat",
+          summary: base + " · " + geckoStr + " · GPU " + gpu + " → arm64-v8a", reason: "",
+          note: "Perkiraan kuat: browser 32-bit di Android modern dengan GPU ARM" };
+      }
+      return { abi: geckoAbi, supported: true, detected: true, confidence: "perkiraan",
+        summary: base + " · " + geckoStr + " → " + geckoAbi, reason: "",
+        note: "Perkiraan dari platform browser (Firefox/Gecko)" };
+    }
     if (uaAbi) return { abi: uaAbi, supported: true, detected: true, confidence: "perkiraan",
       summary: base + " · " + uaAbi + " di User-Agent → " + uaAbi, reason: "",
       note: "Perkiraan dari User-Agent — browser ini menyembunyikan Client Hints arsitektur" };
@@ -95,7 +123,7 @@
         summary: base + " · GPU " + gpu + " → " + abi, reason: "",
         note: "Perkiraan kuat dari GPU " + gpu + " — browser ini menyembunyikan arsitektur prosesor" };
     }
-    if ((version === null || version >= 8) && (touch > 0 || hints.mobile)) {
+    if ((version === null || version >= 8) && isTouchLike) {
       return { abi: "arm64-v8a", supported: true, detected: true, confidence: "perkiraan-kuat",
         summary: base + " · layar sentuh → arm64-v8a", reason: "",
         note: "Perkiraan kuat: Android modern layar sentuh — browser ini menyembunyikan arsitektur prosesor" };
@@ -104,6 +132,6 @@
       "Arsitektur prosesor Android ini tidak bisa dipastikan dari browser, jadi kami tidak berani menebak APK yang cocok.");
   }
 
-  root.EuristicAbi = { detectAbi: detectAbi, fromHints: fromHints, fromUserAgent: fromUserAgent, gpuFamily: gpuFamily };
+  root.EuristicAbi = { detectAbi: detectAbi, fromHints: fromHints, fromPlatformString: fromPlatformString, fromUserAgent: fromUserAgent, gpuFamily: gpuFamily };
   if (typeof module !== "undefined" && module.exports) module.exports = root.EuristicAbi;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -122,7 +122,9 @@ export default function EuristicLogo({ className = "" }: { className?: string })
                         </filter>
 
                         <style>{`
-                            /* 1. ULTRA-SMOOTH PUZZLE INTRO */
+                            /* LOOP TERUS: siklus 9 detik — puzzle merakit (stagger),
+                               logo utuh diam ~6 detik, lalu lepas halus balik ke
+                               pose awal (0% = 100%) supaya loop mulus tanpa lompat. */
                             .puzzle-piece {
                                 opacity: 0;
                                 transform-box: fill-box;
@@ -131,68 +133,76 @@ export default function EuristicLogo({ className = "" }: { className?: string })
                             }
 
                             .piece-note-head {
-                                animation: p-head 1.0s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+                                animation: p-head 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes p-head {
                                 0% { opacity: 0; transform: translate(-28px, 24px) scale(0.9); }
-                                100% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                12%, 88% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                100% { opacity: 0; transform: translate(-28px, 24px) scale(0.9); }
                             }
 
                             .piece-stem {
-                                animation: p-stem 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.22s forwards;
+                                animation: p-stem 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes p-stem {
-                                0% { opacity: 0; transform: translate(-6px, 30px) scaleY(0.75); }
-                                100% { opacity: 1; transform: translate(0, 0) scaleY(1); }
+                                0%, 2% { opacity: 0; transform: translate(-6px, 30px) scaleY(0.75); }
+                                14%, 86% { opacity: 1; transform: translate(0, 0) scaleY(1); }
+                                98%, 100% { opacity: 0; transform: translate(-6px, 30px) scaleY(0.75); }
                             }
 
                             .piece-ribbon-bot {
-                                animation: p-bot 1.0s cubic-bezier(0.16, 1, 0.3, 1) 0.36s forwards;
+                                animation: p-bot 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes p-bot {
-                                0% { opacity: 0; transform: translate(36px, 10px) scale(0.94); }
-                                100% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                0%, 4% { opacity: 0; transform: translate(36px, 10px) scale(0.94); }
+                                16%, 84% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                96%, 100% { opacity: 0; transform: translate(36px, 10px) scale(0.94); }
                             }
 
                             .piece-ribbon-mid {
-                                animation: p-mid 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.50s forwards;
+                                animation: p-mid 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes p-mid {
-                                0% { opacity: 0; transform: translate(-34px, -10px) scale(0.95); }
-                                100% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                0%, 6% { opacity: 0; transform: translate(-34px, -10px) scale(0.95); }
+                                18%, 82% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                94%, 100% { opacity: 0; transform: translate(-34px, -10px) scale(0.95); }
                             }
 
                             .piece-ribbon-top {
-                                animation: p-top 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.64s forwards;
+                                animation: p-top 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes p-top {
-                                0% { opacity: 0; transform: translate(32px, -28px) scale(0.95); }
-                                100% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                0%, 8% { opacity: 0; transform: translate(32px, -28px) scale(0.95); }
+                                20%, 80% { opacity: 1; transform: translate(0, 0) scale(1); }
+                                92%, 100% { opacity: 0; transform: translate(32px, -28px) scale(0.95); }
                             }
 
-                            /* Tapered Swoosh Reveal */
+                            /* Tapered Swoosh Reveal (ikut siklus 9 detik) */
                             .swoosh-reveal {
                                 opacity: 0;
-                                animation: swoosh-in 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.88s forwards;
+                                animation: swoosh-in 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes swoosh-in {
-                                0% { opacity: 0; transform: scale(0.96); }
-                                100% { opacity: 1; transform: scale(1); }
+                                0%, 10% { opacity: 0; transform: scale(0.96); }
+                                24%, 82% { opacity: 1; transform: scale(1); }
+                                96%, 100% { opacity: 0; transform: scale(0.96); }
                             }
 
                             .intro-fade {
                                 opacity: 0;
-                                animation: fade-soft 1.0s cubic-bezier(0.16, 1, 0.3, 1) 1.2s forwards;
+                                animation: fade-soft 9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
                             }
                             @keyframes fade-soft {
-                                from { opacity: 0; transform: translateY(6px); }
-                                to { opacity: 1; transform: translateY(0); }
+                                0%, 12% { opacity: 0; transform: translateY(6px); }
+                                24%, 84% { opacity: 1; transform: translateY(0); }
+                                96%, 100% { opacity: 0; transform: translateY(6px); }
                             }
 
-                            /* 2. ELEGANT AMBIENT MOTION */
+                            /* AMBIENT MOTION — infinite, delay negatif = fase awal
+                               (tanpa jeda diam / pose salah di detik pertama) */
                             .emblem-float {
                                 transform-origin: 256px 256px;
-                                animation: float-gentle 6.5s ease-in-out 1.8s infinite;
+                                animation: float-gentle 6.5s ease-in-out infinite;
                             }
                             @keyframes float-gentle {
                                 0%, 100% { transform: translateY(0px); }
@@ -200,7 +210,7 @@ export default function EuristicLogo({ className = "" }: { className?: string })
                             }
 
                             .shimmer-sweep {
-                                animation: sweep 5.5s cubic-bezier(0.25, 0.1, 0.25, 1) 1.9s infinite;
+                                animation: sweep 5.5s cubic-bezier(0.25, 0.1, 0.25, 1) -2s infinite;
                             }
                             @keyframes sweep {
                                 0% { transform: translateX(-340px) skewX(-24deg); }
@@ -216,10 +226,10 @@ export default function EuristicLogo({ className = "" }: { className?: string })
                             }
 
                             .note-float-1 {
-                                animation: bob-1 5.2s ease-in-out 1.3s infinite;
+                                animation: bob-1 5.2s ease-in-out -1.3s infinite;
                             }
                             .note-float-2 {
-                                animation: bob-2 5.8s ease-in-out 1.4s infinite;
+                                animation: bob-2 5.8s ease-in-out -2.9s infinite;
                             }
                             @keyframes bob-1 {
                                 0%, 100% { transform: translate(394px, 98px) rotate(0deg); }
@@ -229,10 +239,12 @@ export default function EuristicLogo({ className = "" }: { className?: string })
                                 0%, 100% { transform: translate(84px, 256px) scale(0.84) rotate(0deg); }
                                 50% { transform: translate(82px, 246px) scale(0.86) rotate(-4deg); }
                             }
-                        
+
                             @media (prefers-reduced-motion: reduce) {
                                 .puzzle-piece, .swoosh-reveal, .intro-fade { opacity: 1 !important; animation: none !important; }
                                 .emblem-float, .shimmer-sweep, .vinyl-pulse, .note-float-1, .note-float-2 { animation: none !important; }
+                                .note-float-1 { transform: translate(394px, 98px); }
+                                .note-float-2 { transform: translate(84px, 256px) scale(0.84); }
                             }
 `}</style>
                     </defs>
