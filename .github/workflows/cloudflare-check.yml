@@ -88,8 +88,12 @@ jobs:
           npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
             --config /tmp/cf-probe/wrangler.jsonc
           echo "Throwaway Worker deployed: token has Workers write access."
-          npx --yes "wrangler@${WRANGLER_VERSION}" delete \
-            --config /tmp/cf-probe/wrangler.jsonc --force
+          # wrangler delete also probes KV namespaces (permission the
+          # release token does not need); delete via API directly.
+          curl -fsS -X DELETE \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/euristic-ci-probe" \
+            | jq -e '.success' >/dev/null
           echo "Throwaway Worker deleted."
 
       - name: Live manifest + APK hash (euristic subdomain)
