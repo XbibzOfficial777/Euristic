@@ -28,6 +28,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -2967,42 +2968,107 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         if (dragged) manualScroll = true
                     }
                 }
-                suspend fun scrollToActiveLine(animated: Boolean) {
+                val lyricsDensity = LocalDensity.current
+                suspend fun scrollToActiveLine(
+                    animated: Boolean,
+                    gentleReturn: Boolean = false,
+                ) {
                     val target = activeIndex
                     if (target < 0) return
                     // First frame after opening, the viewport may not
-                    // be measured yet; wait a frame so the centre
+                    // be measured yet; wait a frame so the anchor
                     // offset is real instead of pinning to the top.
                     if (listState.layoutInfo.viewportSize.height <= 0) {
                         withFrameMillis { }
                     }
                     val viewport = listState.layoutInfo.viewportSize.height
                     if (viewport <= 0) return
-                    // Optical centre by the line's REAL measured
-                    // height (wrapped + translation included). The
-                    // old fixed 36% top anchor left tall active
-                    // lines far too low (verdict 2026-12-29).
+                    // Active block centre at the upper-middle anchor
+                    // by its REAL measured height (wrapped +
+                    // translation as one item), top content padding
+                    // accounted for (verdict 2026-12-29 19:12: the
+                    // white line sat a full 120dp too low).
+                    val topPaddingPx = with(lyricsDensity) { 120.dp.roundToPx() }
                     fun measuredOffset(): Int? =
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
                             ?.let {
-                                LyricsMotion.centerScrollOffsetPx(viewport, it.size)
+                                LyricsMotion.anchorScrollOffsetPx(
+                                    viewport, it.size, topPaddingPx,
+                                )
                             }
-                    var offset = measuredOffset()
-                    if (offset == null) {
-                        // Not composed yet (opening / far jump):
-                        // land near centre first, measure, then
-                        // correct exactly on the next frame.
-                        listState.scrollToItem(target, -(viewport / 2))
-                        withFrameMillis { }
-                        offset = measuredOffset() ?: -(viewport / 2)
-                        listState.scrollToItem(target, offset)
-                        return
+                    // Far target not composed yet: estimate its
+                    // height from visible neighbours and still GLIDE
+                    // there -- the old code instant-jumped first,
+                    // which is the harsh snap the user rejected for
+                    // the idle return (2026-12-29 19:12).
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val estimatedHeight = if (visible.isEmpty()) {
+                        viewport / 4
+                    } else {
+                        visible.sumOf { it.size } / visible.size
                     }
+                    val offset = measuredOffset() ?: LyricsMotion
+                        .anchorScrollOffsetPx(viewport, estimatedHeight, topPaddingPx)
                     if (animated && !reduceMotion) {
-                        listState.animateScrollToItem(target, offset)
+                        // Manual per-frame glide (animateScrollToItem
+                        // takes no spec here): idle return gets a
+                        // long soft landing, never a snap; line-to-
+                        // line follow a shorter glide. A fresh drag
+                        // interrupts it instead of fighting.
+                        suspend fun glideBy(deltaPx: Float, durationMs: Int) {
+                            if (kotlin.math.abs(deltaPx) < 1f) return
+                            var applied = 0f
+                            val startMs = withFrameMillis { it }
+                            while (true) {
+                                val nowMs = withFrameMillis { it }
+                                if (draggedState.value) return
+                                val fraction = ((nowMs - startMs).toFloat() /
+                                    durationMs).coerceIn(0f, 1f)
+                                val eased = EuristicMotion.easing
+                                    .transform(fraction)
+                                val current = deltaPx * eased
+                                listState.scrollBy(current - applied)
+                                applied = current
+                                if (fraction >= 1f) return
+                            }
+                        }
+                        fun desiredTopPx(heightPx: Int): Float =
+                            viewport * LyricsMotion.ANCHOR_FRACTION -
+                                heightPx / 2f
+                        val spacingPx = with(lyricsDensity) {
+                            spacing.dp.toPx()
+                        }
+                        val targetItem = visible.firstOrNull {
+                            it.index == target
+                        }
+                        val firstItem = visible.firstOrNull()
+                        val delta = when {
+                            targetItem != null ->
+                                targetItem.offset - desiredTopPx(targetItem.size)
+                            firstItem != null -> {
+                                val estimatedTop = firstItem.offset +
+                                    (target - firstItem.index) *
+                                    (estimatedHeight + spacingPx)
+                                estimatedTop - desiredTopPx(estimatedHeight)
+                            }
+                            else -> 0f
+                        }
+                        glideBy(delta, if (gentleReturn) 950 else 550)
+                        // Estimate/offset semantics may leave a
+                        // residual; settle it gently by measurement.
+                        val settled = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == target }
+                        if (settled != null && !draggedState.value) {
+                            glideBy(
+                                settled.offset - desiredTopPx(settled.size),
+                                280,
+                            )
+                        }
                     } else {
                         listState.scrollToItem(target, offset)
+                        withFrameMillis { }
+                        measuredOffset()?.let { listState.scrollToItem(target, it) }
                     }
                 }
                 // Idle return (verdict 2026-12-28): after a manual
@@ -3030,7 +3096,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // this coroutine mid-animation. A fresh drag
                     // during the return re-arms manual + idle return.
                     manualScroll = false
-                    lyricsScope.launch { scrollToActiveLine(animated = true) }
+                    lyricsScope.launch {
+                        scrollToActiveLine(animated = true, gentleReturn = true)
+                    }
                 }
                 // Opening lyrics (or a new song/result) jumps straight
                 // to the current line instead of animating through
