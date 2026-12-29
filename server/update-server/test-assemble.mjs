@@ -157,8 +157,13 @@ try {
     manifest.assets["arm64-v8a"].sha256 === sha256(arm64Body)
     && manifest.assets["arm64-v8a"].size === arm64Body.length
     && manifest.assets["arm64-v8a"].url === `${base}/euristic/1.1.4/Euristic-1.1.4-arm64-v8a.apk`);
-  const mbServed = await readFile(path.join(out1, "mb-account", "latest.json"), "utf8");
-  check("preserved manifest verbatim", mbServed === JSON.stringify(mbManifest, null, 2) + "\n");
+  const mbServed = JSON.parse(await readFile(path.join(out1, "mb-account", "latest.json"), "utf8"));
+  check("preserved manifest, asset URLs rewritten to app origin",
+    mbServed.versionName === mbManifest.versionName
+    && mbServed.assets["arm64-v8a"].sha256 === mbManifest.assets["arm64-v8a"].sha256
+    && mbServed.assets["arm64-v8a"].url
+      === "https://update.xbibzsubdo.web.id/mb-account/1.6.1/MBAccount-1.6.1-arm64-v8a.apk");
+  check("website assembled into tree", tree.includes("index.html") && tree.includes("web/abi.js"));
   const mbBody = await readFile(path.join(out1, "mb-account", "1.6.1", "MBAccount-1.6.1-arm64-v8a.apk"));
   check("preserved APK bytes identical", mbBody.equals(mbApks["arm64-v8a"]));
 
