@@ -1194,8 +1194,8 @@ run_locale() {
   # search may be committed (explore/history view remains).
   if [ "$locale" = "id-ID" ] || [ "$locale" = "en-US" ]; then
     adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
-    adb shell run-as "$PACKAGE" sh -c \
-      'mkdir -p shared_prefs && printf %s "<?xml version='\''1.0'\'' encoding='\''utf-8'\'' standalone='\''yes'\'' ?><map><string name=\"search_history\">[&quot;ajeng&quot;,&quot;coldplay&quot;]</string></map>" > shared_prefs/euristic_search.xml' \
+    # Base64 seed: nested adb/device-shell quoting mangled raw XML.
+    adb shell "run-as $PACKAGE sh -c 'mkdir -p shared_prefs && echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz48bWFwPjxzdHJpbmcgbmFtZT0ic2VhcmNoX2hpc3RvcnkiPlsmcXVvdDthamVuZyZxdW90OywmcXVvdDtjb2xkcGxheSZxdW90O108L3N0cmluZz48L21hcD4= | base64 -d > shared_prefs/euristic_search.xml'" \
       >/dev/null 2>&1 || true
     launch_app
     tap_match 'Cari|Search|euristic_search' || tap_rel 0.90 0.94
