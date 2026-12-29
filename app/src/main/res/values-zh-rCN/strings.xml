@@ -177,6 +177,10 @@
     <string name="about_developer_title">开发者</string>
     <string name="about_developer_role">Euristic 开发者</string>
     <string name="about_followers">关注者 %1$d · 正在关注 %2$d · 仓库 %3$d</string>
+    <string name="about_stat_followers">关注者</string>
+    <string name="about_stat_following">正在关注</string>
+    <string name="about_stat_repos">仓库</string>
+    <string name="about_open_github">打开 GitHub</string>
     <string name="about_profile_offline">暂时无法加载资料。点按打开 GitHub。</string>
     <string name="about_donate_title">捐赠支持</string>
     <string name="about_donate_body">通过 Sociabuzz 支持开发</string>
@@ -609,6 +613,14 @@
     <string name="you_week_title">本周</string>
     <string name="you_week_total">本周聆听 %1$s</string>
     <string name="you_week_empty">本周还没有记录。聆听时柱状图会增长。</string>
+    <string name="you_week_detail_title">本周详情</string>
+    <string name="you_week_songs">歌曲</string>
+    <string name="you_week_artists">艺人</string>
+    <string name="you_week_active_days">活跃天数</string>
+    <string name="you_week_top_songs">本周热门歌曲</string>
+    <string name="you_week_top_artists">本周热门艺人</string>
+    <string name="you_week_per_day">每日</string>
+    <string name="you_week_plays">播放 %1$d 次</string>
     <string name="duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
     <string name="duration_minutes_only">%1$d 分钟</string>
     <string name="you_recap_title">回顾</string>

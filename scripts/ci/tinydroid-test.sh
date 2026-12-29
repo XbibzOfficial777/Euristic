@@ -208,7 +208,7 @@ fixture_screen 16_settings_toggle_on settings-toggle-on 'switch_usb_dac|Utamakan
 fixture_screen 17_settings_notifications settings-notifications 'switch_release_notifications|Notifikasi rilis|New release'
 fixture_screen 18_cache cache 'cache|Cache'
 fixture_screen 19_licenses licenses 'lisensi|license|Apache|MIT'
-fixture_screen 20_about about 'about_donate|about_developer' 4
+fixture_screen 20_about about 'about_developer_github|about_developer_name|Pengembang|Developer' 6
 fixture_screen 21_import import 'accounts_import_screen|Akun & impor|Accounts & import'
 fixture_screen 22_import_youtube import-youtube 'music\.youtube\.com/playlist' 4
 fixture_screen 23_import_spotify import-spotify 'open\.spotify\.com/playlist' 4
@@ -225,7 +225,9 @@ fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
+fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
+fixture_screen 37b_you_week you-week 'you_week_detail|Detail Pekan Ini|This Week in Detail'
 fixture_screen 38_artist artist 'artist_screen|artist_hero|Artis Contoh|Sample Artist|artist_play'
 fixture_screen 38b_artist_top artist-top 'artist_top_songs|artist_top_count|24 lagu|24 songs|Lagu teratas|Top songs'
 fixture_screen 39_share share 'share_song_sheet|share_card|Kirim kartu lagu|Send song card'

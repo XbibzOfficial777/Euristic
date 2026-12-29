@@ -326,6 +326,8 @@ fun LyricsSelectionScreen(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
         ModalBottomSheet(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+            scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { sendSheetOpen = false },
             sheetState = sheetState,
             modifier = Modifier.testTag("lyrics_send_sheet"),

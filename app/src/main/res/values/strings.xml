@@ -178,6 +178,10 @@
     <string name="about_developer_title">Developer</string>
     <string name="about_developer_role">Developer of Euristic</string>
     <string name="about_followers">Followers %1$d · Following %2$d · Repositories %3$d</string>
+    <string name="about_stat_followers">Followers</string>
+    <string name="about_stat_following">Following</string>
+    <string name="about_stat_repos">Repositories</string>
+    <string name="about_open_github">Open GitHub</string>
     <string name="about_profile_offline">Profile could not be loaded. Tap to open GitHub.</string>
     <string name="about_donate_title">Donate</string>
     <string name="about_donate_body">Support development via Sociabuzz</string>
@@ -617,6 +621,14 @@
     <string name="you_week_title">This week</string>
     <string name="you_week_total">%1$s listened this week</string>
     <string name="you_week_empty">Nothing this week yet. Your bars will grow as you listen.</string>
+    <string name="you_week_detail_title">This Week in Detail</string>
+    <string name="you_week_songs">Songs</string>
+    <string name="you_week_artists">Artists</string>
+    <string name="you_week_active_days">Active days</string>
+    <string name="you_week_top_songs">Top songs this week</string>
+    <string name="you_week_top_artists">Top artists this week</string>
+    <string name="you_week_per_day">Per day</string>
+    <string name="you_week_plays">%1$d plays</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="duration_minutes_only">%1$d min</string>
     <string name="you_recap_title">Kilas Balik</string>

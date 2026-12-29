@@ -2141,80 +2141,152 @@ fun AboutScreen(
                 stringResource(R.string.about_developer_title), "about_developer_title",
             )
         }
-        Row(
-            Modifier.liquidStretch().fillMaxWidth()
-                .clip(RoundedRectangle(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .glassTap { openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL) }
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+        // Premium developer card (verdict 2026-12-29: kartu lama
+        // terlalu basic, teks stats kepotong wrap): big ringed
+        // avatar, name, handle, bio, three stat cells (never one
+        // wrapping line), full-width GitHub button.
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedRectangle(24.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    RoundedRectangle(24.dp),
+                )
+                .padding(horizontal = 20.dp, vertical = 22.dp)
                 .testTag("about_developer"),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val avatarUrl = profile?.avatarUrl.orEmpty()
-            if (avatarUrl.isNotBlank()) {
-                coil3.compose.AsyncImage(
-                    model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 192),
-                    contentDescription = profile?.name,
-                    modifier = Modifier.size(56.dp).clip(CircleShape)
-                        .testTag("about_developer_avatar"),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                )
-            } else {
-                Box(
-                    Modifier.size(56.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceBright)
-                        .testTag("about_developer_avatar"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        DeveloperProfileStore.DEVELOPER_NAME.first().uppercase(),
-                        style = MaterialTheme.typography.headlineSmall,
+            Box(
+                Modifier.size(92.dp).clip(CircleShape)
+                    .border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                        CircleShape,
                     )
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (avatarUrl.isNotBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = com.app.euristic.data.RendererParser
+                            .resizeArtwork(avatarUrl, 320),
+                        contentDescription = profile?.name,
+                        modifier = Modifier.size(84.dp).clip(CircleShape)
+                            .testTag("about_developer_avatar"),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier.size(84.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceBright)
+                            .testTag("about_developer_avatar"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            DeveloperProfileStore.DEVELOPER_NAME.first().uppercase(),
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    profile?.name ?: DeveloperProfileStore.DEVELOPER_NAME,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("about_developer_name"),
-                )
-                Text(
-                    "@" + DeveloperProfileStore.GITHUB_LOGIN + " · " +
-                        DeveloperProfileStore.DEVELOPER_NAME,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    profile?.bio?.takeIf { it.isNotBlank() }
-                        ?: stringResource(
-                            if (profile == null) {
-                                R.string.about_profile_offline
-                            } else {
-                                R.string.about_developer_role
-                            },
-                        ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("about_developer_bio"),
-                )
-                profile?.let {
-                    Text(
-                        stringResource(
-                            R.string.about_followers,
-                            it.followers, it.following, it.publicRepos,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("about_developer_followers"),
-                    )
-                }
-            }
-            Icon(
-                SimpleIcons.Github, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+            Text(
+                profile?.name ?: DeveloperProfileStore.DEVELOPER_NAME,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("about_developer_name"),
             )
+            Surface(
+                shape = Capsule(),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    "@" + DeveloperProfileStore.GITHUB_LOGIN,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        .testTag("about_developer_handle"),
+                )
+            }
+            Text(
+                profile?.bio?.takeIf { it.isNotBlank() }
+                    ?: stringResource(
+                        if (profile == null) {
+                            R.string.about_profile_offline
+                        } else {
+                            R.string.about_developer_role
+                        },
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("about_developer_bio"),
+            )
+            profile?.let { p ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedRectangle(16.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                                .copy(alpha = 0.55f),
+                        )
+                        .padding(vertical = 14.dp)
+                        .testTag("about_developer_followers"),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    listOf(
+                        p.followers to R.string.about_stat_followers,
+                        p.following to R.string.about_stat_following,
+                        p.publicRepos to R.string.about_stat_repos,
+                    ).forEach { (value, labelRes) ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                value.toString(),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                maxLines = 1, softWrap = false,
+                            )
+                            Text(
+                                stringResource(labelRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL)
+                },
+                modifier = Modifier.liquidStretch().fillMaxWidth()
+                    .height(50.dp).testTag("about_developer_github"),
+            ) {
+                Icon(
+                    SimpleIcons.Github, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.about_open_github))
+            }
         }
         SettingsRow(
             LucideIcons.Heart, stringResource(R.string.about_donate_title),

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -271,6 +272,8 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     ModalBottomSheet(
+        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = { dismiss() },
         sheetState = sheetState,
         modifier = modifier.testTag("update_sheet"),

@@ -394,6 +394,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureFlameGallery by remember { mutableStateOf(false) }
     var fixtureIsland by rememberSaveable { mutableStateOf(false) }
     var fixtureBlend by rememberSaveable { mutableStateOf(false) }
+    var fixtureWeekDetail by rememberSaveable { mutableStateOf(false) }
     // Debug fixture only (home-rich): fully populated Beranda offline.
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
@@ -552,6 +553,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureFlameStreak = null
                 fixtureFlameGallery = false
                 fixtureBlend = false
+                fixtureWeekDetail = false
                 fixtureHomeRich = false
                 fixtureIsland = false
                 fixtureLyrics = false
@@ -621,6 +623,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "you", "profile" -> goTab(2)
                     "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
+                    "you-week", "pekan-ini" -> { goTab(2); fixtureWeekDetail = true }
                     "recap", "kilas-balik", "stats" -> route = Route.Recap
                     "ask", "tanya" -> route = Route.Ask
                     "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
@@ -1111,6 +1114,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             fixtureStreak = fixtureFlameStreak,
                             fixtureHomeRich = fixtureHomeRich,
                             fixtureBlend = fixtureBlend,
+                            fixtureWeekDetail = fixtureWeekDetail,
                             homeMenuBridge = homeMenuBridge,
                             onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
                             onPlaylistMenu = { menuPlaylist = it },
@@ -2139,6 +2143,7 @@ private fun TabPage(
     fixtureStreak: StreakStats?,
     fixtureHomeRich: Boolean,
     fixtureBlend: Boolean,
+    fixtureWeekDetail: Boolean = false,
     homeMenuBridge: HomeMenuBridge,
     onOpenPlaylist: (Playlist) -> Unit,
     onPlaylistMenu: (Playlist) -> Unit,
@@ -2192,6 +2197,7 @@ private fun TabPage(
             onOpenAsk = onOpenAsk,
             bottomPadding = bottomPadding,
             fixtureBlend = fixtureBlend,
+            fixtureWeekDetail = fixtureWeekDetail,
             onSongMenu = onSongMenu,
         )
     }
@@ -2386,31 +2392,27 @@ private fun IslandLeaf(
 }
 
 /**
- * Panel surface for large sheets/menus (context menu, home card menu):
- * FLAT TINT, no backdrop blur/lens at all. The old cheapPanelGlass ran
- * blur(4dp)+lens over the whole ~332x600dp panel, re-sampled on every
- * open/close animation frame and every drag frame behind it -- the
- * single largest blur surface in the app, over a page already dimmed
- * by the overlay scrim, where the refraction was barely readable.
- * A slightly more opaque tint + specular edge (liquidGlass fallback)
- * reads the same over the scrim and costs one cached layer. Chrome
- * glass (navbar/mini-player) is already dropped while an overlay is
- * open, so an open menu now has ZERO backdrop blur surfaces.
- * [backdrop] is kept in the signature so call sites stay unchanged.
+ * Panel surface for menus: REAL frosted liquid glass (verdict
+ * 2026-12-29 23:27: "menu konteks NP tidak liquid glass, panel
+ * pekat"). Kyant0 backdrop blur + vibrancy of the content behind
+ * (artwork colours show through, blurred), translucent tint, fine
+ * highlight rim. No lens refraction pass (that is the expensive
+ * half and unreadable at panel size); blur radius follows
+ * DeviceTier. Below API 31 / no backdrop: translucent tint +
+ * specular gradient, still see-through, never opaque.
+ * Readability: tint alpha keeps menu text contrast over bright
+ * artwork while the blurred colours remain visible.
  */
 @Composable
 internal fun Modifier.cheapPanelGlass(
-    @Suppress("UNUSED_PARAMETER") backdrop: com.kyant.backdrop.Backdrop?,
+    backdrop: com.kyant.backdrop.Backdrop?,
 ): Modifier = liquidGlass(
-    backdrop = null,
+    backdrop = backdrop,
     shape = RoundedRectangle(28.dp),
-    // Fully opaque panel (was alpha 0.82): library rows/artwork
-    // stayed readable THROUGH the context-menu panel at rest and
-    // through its fade -- two screens' text stacked
-    // (double-exposure verdict video 2026-12-29, frames 9.5-13s).
-    // The specular edge/gradient still reads as glass on top.
-    tint = Color(0xFF101214),
+    tint = Color(0xFF101214).copy(alpha = 0.66f),
     chromatic = false,
+    refract = true,
+    lensAmountDp = 24f,
 )
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
@@ -2831,7 +2833,7 @@ fun SongContextMenu(
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showDeleteDownload = false },
-            containerColor = Color(0xFF1C2023),
+            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
             title = {
                 Text(
                     stringResource(R.string.delete_download_title),

@@ -177,6 +177,10 @@
     <string name="about_developer_title">Pengembang</string>
     <string name="about_developer_role">Pengembang Euristic</string>
     <string name="about_followers">Pengikut %1$d · Mengikuti %2$d · Repositori %3$d</string>
+    <string name="about_stat_followers">Pengikut</string>
+    <string name="about_stat_following">Mengikuti</string>
+    <string name="about_stat_repos">Repositori</string>
+    <string name="about_open_github">Buka GitHub</string>
     <string name="about_profile_offline">Profil belum bisa dimuat. Ketuk untuk membuka GitHub.</string>
     <string name="about_donate_title">Donasi</string>
     <string name="about_donate_body">Dukung pengembangan lewat Sociabuzz</string>
@@ -609,6 +613,14 @@
     <string name="you_week_title">Pekan Ini</string>
     <string name="you_week_total">%1$s didengar pekan ini</string>
     <string name="you_week_empty">Belum ada apa-apa pekan ini. Batangmu akan tumbuh sambil kamu mendengar.</string>
+    <string name="you_week_detail_title">Detail Pekan Ini</string>
+    <string name="you_week_songs">Lagu</string>
+    <string name="you_week_artists">Artis</string>
+    <string name="you_week_active_days">Hari aktif</string>
+    <string name="you_week_top_songs">Lagu teratas pekan ini</string>
+    <string name="you_week_top_artists">Artis teratas pekan ini</string>
+    <string name="you_week_per_day">Per hari</string>
+    <string name="you_week_plays">%1$d kali diputar</string>
     <string name="duration_hours_minutes">%1$d jam %2$d menit</string>
     <string name="duration_minutes_only">%1$d menit</string>
     <string name="you_recap_title">Kilas Balik</string>

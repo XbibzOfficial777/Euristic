@@ -269,6 +269,8 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
         ),
     )
     ModalBottomSheet(
+        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         modifier = Modifier.testTag("streak_sheet"),

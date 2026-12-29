@@ -333,7 +333,7 @@ fun Modifier.liquidGlass(
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default.copy(alpha = 0.38f) },
+            highlight = { Highlight.Default.copy(alpha = 0.55f) },
             shadow = {
                 Shadow(
                     radius = DeviceTierPolicy.chromeShadowDp(tier).dp,
@@ -707,7 +707,7 @@ fun Modifier.glassButtonSurface(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     if (backdrop != null && glassEffectsSupported) {
-        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false, refract = false)
+        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 16f, chromatic = false, refract = true)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
     val borderColor = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
@@ -1634,9 +1634,9 @@ fun LiquidGlassNavbar(
                 Box(
                     Modifier.fillMaxSize()
                         .liquidGlass(
-                            backdrop, shape = LensShape, lensAmountDp = 24f,
-                            chromatic = false, refract = false,
-                            tint = Color(0xFF101214).copy(alpha = 0.94f),
+                            backdrop, shape = LensShape, lensAmountDp = 26f,
+                            chromatic = false, refract = true,
+                            tint = Color(0xFF101214).copy(alpha = 0.62f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -1780,7 +1780,7 @@ fun LiquidGlassNavbar(
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false, tint = Color(0xFF101214).copy(alpha = 0.94f))
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 20f, chromatic = false, refract = true, tint = Color(0xFF101214).copy(alpha = 0.62f))
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
@@ -3178,7 +3178,7 @@ fun MiniPlayer(
             // container + buttons stay anchored in portrait and
             // landscape; only the content row below moves, clipped
             // by this capsule shape.
-            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false, refract = false)
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 20f, chromatic = false, refract = true, tint = Color(0xFF101214).copy(alpha = 0.62f))
             .clip(Capsule())
             .testTag("mini_player"),
     ) {

@@ -74,10 +74,13 @@ object DeviceTierPolicy {
     }
 
     /** Backdrop blur radius per glass surface. */
+    // Strong underwater blur (user 2026-12-29: "agak blur kayak di
+    // dalam air"): content behind glass must read submerged, not
+    // merely dimmed. 5dp on MEDIUM was barely visible.
     fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 4f
-        DeviceTier.MEDIUM -> 5f
-        DeviceTier.FULL -> 8f
+        DeviceTier.LOW -> 8f
+        DeviceTier.MEDIUM -> 14f
+        DeviceTier.FULL -> 20f
     }
 
     /** Vibrancy is a second colour pass over the blurred backdrop:
@@ -85,7 +88,7 @@ object DeviceTierPolicy {
      *  pass on each of navbar bar / search / mini-player per frame the
      *  recorded layer changed, for a saturation lift the tint already
      *  approximates. */
-    fun glassVibrancy(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
+    fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
     /** Inner shadow is another SDF pass per glass surface. */
     fun glassInnerShadow(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
