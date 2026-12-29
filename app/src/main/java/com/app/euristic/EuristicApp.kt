@@ -47,7 +47,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         // periodic work with the toggle + followed count (schedules
         // only when both say so, cancels otherwise). Off-main, KEEP
         // policy, so this never pushes the next check out.
-        com.app.euristic.releases.ReleaseScheduler.refreshAsync(this)
+        val _ = runCatching { com.app.euristic.releases.ReleaseScheduler.refreshAsync(this) }
         // Re-apply the persisted per-app language before any activity shows.
         CoroutineScope(Dispatchers.IO).launch { val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) } }
         // IO, not Main: this read raced the first frame for the main

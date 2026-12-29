@@ -160,6 +160,19 @@ if app_alive; then record launch PASS "proses hidup"; else record launch FAIL "p
 shot 01_home >/dev/null
 dump_ui 01_home >/dev/null
 
+# Fresh install/data kosong: clear data lalu launch pertama (FC verdict).
+adb shell pm clear "$PKG" >/dev/null 2>&1; sleep 1
+adb logcat -c >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/$ACT" >"$OUT/fresh-launch.log" 2>&1 || true
+sleep 4
+adb logcat -d > "$OUT/fresh-logcat.txt" 2>&1 || true
+if app_alive && ! grep -q "FATAL EXCEPTION" "$OUT/fresh-logcat.txt"; then
+  record fresh-install PASS "launch pertama data kosong hidup tanpa FATAL"
+else
+  record fresh-install FAIL "FC launch pertama: $(grep -A5 'FATAL EXCEPTION' "$OUT/fresh-logcat.txt" | head -6 | tr '\n' ' ')"
+fi
+shot 01a_fresh_home >/dev/null
+
 # Splash Rive cold start: beberapa frame + frame stats + durasi log.
 adb shell am force-stop "$PKG" >/dev/null 2>&1; sleep 1
 adb logcat -c >/dev/null 2>&1 || true

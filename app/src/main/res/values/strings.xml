@@ -495,7 +495,7 @@
     <string name="speed_value">%1$s×</string>
     <plurals name="stats_plays_value">
         <item quantity="one">%1$d play</item>
-        <item quantity="other">%1$d plays</item>
+        <item quantity="other">%1$d× played</item>
     </plurals>
     <string name="home_date_today">Today</string>
     <string name="search_title">Search</string>
@@ -628,7 +628,7 @@
     <string name="you_week_top_songs">Top songs this week</string>
     <string name="you_week_top_artists">Top artists this week</string>
     <string name="you_week_per_day">Per day</string>
-    <string name="you_week_plays">%1$d plays</string>
+    <string name="you_week_plays">%1$d× played</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="duration_minutes_only">%1$d min</string>
     <string name="you_recap_title">Kilas Balik</string>
