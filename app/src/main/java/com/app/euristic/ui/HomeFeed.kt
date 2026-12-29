@@ -1957,7 +1957,14 @@ internal fun HomeCardContextMenu(
                             "home_entry_menu_follow",
                         ) {
                             onDismiss()
-                            vm.toggleFollowArtistEntry(entry)
+                            vm.toggleFollowArtistEntry(
+                                BrowseEntry(
+                                    id = entry.id, title = entry.title,
+                                    subtitle = entry.subtitle,
+                                    artworkUrl = entry.artworkUrl,
+                                    kind = entry.kind,
+                                ),
+                            )
                         },
                     )
                 } else {

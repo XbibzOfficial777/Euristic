@@ -214,7 +214,7 @@ fun PlaylistContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
-        strongScrim = favoritesPreview,
+        strongScrim = favoritesPreview || dragAnchor != null,
     ) { placement ->
             Column(
                 placement
@@ -244,6 +244,8 @@ fun PlaylistContextMenu(
                     ) { }
                     .contextMenuDragSelect()
                     .testTag("playlist_context_menu"),
+                reverseLayout = dragAnchor != null &&
+                    dragAnchor.y > screenHeightPx / 2f,
             ) {
                 // Header pill: collage + name/owner, tap opens the detail.
                 Row(

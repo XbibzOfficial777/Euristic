@@ -381,6 +381,7 @@ fun YouScreen(
                 profileName = profile.name.ifBlank { connected?.accountName.orEmpty() },
                 onOpenListenTogether = onOpenListenTogether,
                 initiallyExpanded = fixtureBlend,
+                onSongMenu = onSongMenu,
             )
         }
 
@@ -941,6 +942,7 @@ private fun BlendCard(
     profileName: String,
     onOpenListenTogether: () -> Unit,
     initiallyExpanded: Boolean,
+    onSongMenu: (Song) -> Unit = {},
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }

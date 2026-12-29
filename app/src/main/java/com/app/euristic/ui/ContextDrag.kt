@@ -610,7 +610,9 @@ fun ContextMenuOverlay(
                             window = windowSize,
                             marginPx = 12.dp.roundToPx(),
                             topMarginPx = statusTop + 12.dp.roundToPx(),
-                            bottomMarginPx = navBottom + 12.dp.roundToPx(),
+                            // Reserve mini-player + navbar chrome so the panel
+                            // never slides under them (2026-12-29).
+                            bottomMarginPx = navBottom + 148.dp.roundToPx(),
                             gapPx = 14.dp.roundToPx(),
                         )
                     }

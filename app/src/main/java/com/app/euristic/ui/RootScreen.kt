@@ -2407,6 +2407,7 @@ fun SongContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = dragAnchor != null,
         anchorTopRight = fromNowPlaying && dragAnchor == null,
     ) { placement ->
             Column(
@@ -2433,22 +2434,25 @@ fun SongContextMenu(
                                 androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                         }
                     }
-                    .cheapPanelGlass(backdrop)
-                    .clip(RoundedRectangle(28.dp))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
                     ) { }
-                    .padding(vertical = 10.dp)
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
+                // Item low: panel above, header card below it
+                // (reference 2026-12-29); item high: header first.
+                reverseLayout = dragAnchor != null &&
+                    dragAnchor.y > screenHeightPx / 2f,
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
                         .contextDragTarget("context_header") { onInfo() }
                         .glassTap { onInfo() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2468,7 +2472,13 @@ fun SongContextMenu(
                     Icon(CupertinoChevronRightIcon, contentDescription = null,
                         tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
-                ContextDivider()
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier.fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
+                        .padding(vertical = 10.dp),
+                ) {
                 ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                     "context_sound") { onOpenEqualizer() }
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
@@ -2572,6 +2582,7 @@ fun SongContextMenu(
                     "context_share") { onShare() }
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
+                }
             }
     }
 }

@@ -121,6 +121,7 @@ fun ArtistContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = dragAnchor != null,
     ) { placement ->
         Column(
             placement
@@ -146,6 +147,11 @@ fun ArtistContextMenu(
                 ) { }
                 .contextMenuDragSelect()
                 .testTag("artist_context_menu"),
+            // Item low on screen: menu above it, header card below
+            // the panel (reference 2026-12-29); item high: header
+            // first, menu below.
+            reverseLayout = dragAnchor != null &&
+                dragAnchor.y > screenHeightPx / 2f,
         ) {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
@@ -328,6 +334,7 @@ fun EntryContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = dragAnchor != null,
     ) { placement ->
         Column(
             placement
@@ -353,6 +360,8 @@ fun EntryContextMenu(
                 ) { }
                 .contextMenuDragSelect()
                 .testTag("entry_context_menu"),
+            reverseLayout = dragAnchor != null &&
+                dragAnchor.y > screenHeightPx / 2f,
         ) {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
