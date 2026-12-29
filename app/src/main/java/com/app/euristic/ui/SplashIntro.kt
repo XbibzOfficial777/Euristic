@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -236,7 +237,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxSize()
             .background(Color.Black)
-            .androidx.compose.ui.draw.alpha(fade.value)
+            .alpha(fade.value)
             .clearAndSetSemantics {}
             .testTag("splash_intro"),
     ) {
