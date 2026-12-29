@@ -543,17 +543,48 @@ class InnerTube(
         val entries: List<BrowseEntry> = emptyList(),
     )
 
-    /** Full discography list behind a shelf "more" endpoint. */
+    /**
+     * Full discography/top-songs list behind a shelf "more" endpoint,
+     * paging continuations until exhausted (verdict 2026-12-29: Raim
+     * Laode showed only a handful of songs). Same bounds as playlists;
+     * dedupe by id and normalized title (audio/video duplicates).
+     */
     suspend fun artistSection(ref: ArtistSectionRef): ArtistSectionPage {
         val body = webBody().put("browseId", ref.browseId)
             .also { if (ref.params.isNotBlank()) it.put("params", ref.params) }
-        val json = post("browse", body, clientVersion = webRemixVersion())
-        val entries = BrowseEntry.Kind.entries.flatMap { kind ->
-            RendererParser.collectEntries(json, kind)
-        }.distinctBy { it.id }
+        var json = post("browse", body, clientVersion = webRemixVersion())
+        val songs = mutableListOf<Song>()
+        val entries = mutableListOf<BrowseEntry>()
+        val seenTokens = mutableSetOf<String>()
+        var hops = 0
+        while (true) {
+            songs += RendererParser.collectSongs(json)
+            entries += BrowseEntry.Kind.entries.flatMap { kind ->
+                RendererParser.collectEntries(json, kind)
+            }
+            val continuation = RendererParser.findContinuation(json)
+            if (continuation.isNullOrBlank() || !seenTokens.add(continuation) ||
+                hops >= MAX_CONTINUATION_HOPS ||
+                (songs.size >= MAX_PLAYLIST_SONGS && entries.size >= MAX_PLAYLIST_SONGS)
+            ) break
+            hops++
+            json = runCatching {
+                post(
+                    "browse",
+                    webBody().put("continuation", continuation),
+                    clientVersion = webRemixVersion(),
+                )
+            }.getOrNull() ?: break
+        }
         return ArtistSectionPage(
-            songs = RendererParser.collectSongs(json).distinctBy { it.id },
-            entries = entries,
+            songs = songs.distinctBy { it.id }
+                .distinctBy {
+                    it.title.lowercase().substringBefore("(").trim() +
+                        "|" + it.artist.lowercase()
+                }
+                .take(MAX_PLAYLIST_SONGS),
+            entries = entries.distinctBy { it.id }
+                .distinctBy { it.title.lowercase().trim() + "|" + it.kind },
         )
     }
 

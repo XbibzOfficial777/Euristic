@@ -776,6 +776,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (_artistState.value.browseId == browseId) {
                         _artistState.value =
                             ArtistUiState(browseId, detail = detail)
+                        // Full counts, not shelf previews: page every
+                        // section continuation in the background.
+                        detail.moreEndpoints.keys.forEach { expandArtistTab(it) }
                     }
                 }
             } catch (e: Exception) {
@@ -889,7 +892,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             artist = song.artist.ifBlank { current.name },
                             artistId = song.artistId.ifBlank { current.browseId },
                         )
-                    }).distinctBy { it.id },
+                    }).distinctBy { it.id }
+                        .distinctBy {
+                            it.title.lowercase().substringBefore("(").trim() +
+                                "|" + it.artist.lowercase()
+                        },
                 )
                 "VIDEOS" -> current.copy(
                     videos = (current.videos + page.songs).distinctBy { it.id },
