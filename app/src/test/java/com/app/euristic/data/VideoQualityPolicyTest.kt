@@ -126,7 +126,7 @@ class VideoQualityPolicyTest {
         )
         assertEquals(listOf(720, 468, 360, 144), menu.map { it.height })
         assertEquals("720p60", menu.first().label)
-        assertEquals(emptyList(), VideoQualityPolicy.sourceQualities(emptyList()))
+        assertTrue(VideoQualityPolicy.sourceQualities(emptyList()).isEmpty())
     }
 
     @Test
