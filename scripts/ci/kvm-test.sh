@@ -661,7 +661,7 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
   adb shell am start -a android.intent.action.VIEW \
     -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
   sleep 1
-  local dump attempt=0 wait_attempt=0 anr_retried=0
+  local dump attempt=0 wait_attempt=0 anr_retried=0 np_retried=0
   while true; do
     dump="$(dump_ui "$name")"
     # Once-only battery prompt can appear over a fixture (first playback):
@@ -689,6 +689,17 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
       anr_retried=$((anr_retried + 1))
       record "anr-dialog:$name" WARN "system ANR dialog over fixture; dismissing and reopening fixture"
       dismiss_anr_dialog || true
+      adb shell am start -a android.intent.action.VIEW \
+        -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
+      sleep 2
+      continue
+    fi
+    # Now Playing overlay swallows fixture deep links (83c lyrics
+    # settings stayed on NP in 52433487694): close it and reopen.
+    if [[ "$np_retried" -lt 2 && "$path" != *now-playing* ]] && grep -q 'resource-id="now_playing"' "$dump" 2>/dev/null; then
+      np_retried=$((np_retried + 1))
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 1
       adb shell am start -a android.intent.action.VIEW \
         -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
       sleep 2
