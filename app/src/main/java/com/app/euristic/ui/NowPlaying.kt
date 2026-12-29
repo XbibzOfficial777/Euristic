@@ -134,6 +134,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.core.graphics.withSave
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -4237,7 +4238,7 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
             heroPaint.color = android.graphics.Color.rgb(255, 251, 235)
             // SVG text-mask clip: the reveal rises inside
             // 46..636 x 72..172 instead of sliding over the footer.
-            save()
+            withSave {
             clipRect(x(46f), y(72f), x(636f), y(172f))
             drawText(coming, startX, baseY, heroPaint)
             val sheenX = startX + comingWidth + x(16f) +
@@ -4253,7 +4254,7 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
                 android.graphics.Shader.TileMode.CLAMP,
             )
             drawText(soon, startX + comingWidth + x(16f), baseY, heroPaint)
-            restore()
+            }
         }
         // hopping square dots
         listOf(649.5f to red, 669.5f to yellow, 689.5f to cream)
