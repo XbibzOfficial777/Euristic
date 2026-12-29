@@ -204,6 +204,21 @@ async function passthroughUpdate(request, env, url) {
   } else if (url.pathname.endsWith(".webp")) {
     out.set("content-type", "image/webp");
     out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".png")) {
+    out.set("content-type", "image/png");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".ico")) {
+    out.set("content-type", "image/x-icon");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".txt")) {
+    out.set("content-type", "text/plain; charset=utf-8");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".xml")) {
+    out.set("content-type", "application/xml; charset=utf-8");
+    out.delete("content-disposition");
+  } else if (url.pathname.endsWith(".webmanifest")) {
+    out.set("content-type", "application/manifest+json; charset=utf-8");
+    out.delete("content-disposition");
   } else if (url.pathname.endsWith(".json")) {
     out.set("content-type", "application/json; charset=utf-8");
     out.delete("content-disposition");
@@ -235,7 +250,8 @@ export default {
     // Website resmi Euristic: asetnya di update-server, diteruskan ke sini
     // supaya satu subdomain melayani web + manifest + API.
     if ((request.method === "GET" || request.method === "HEAD") &&
-        (path === "/" || path.startsWith("/web/"))) {
+        (path === "/" || path.startsWith("/web/") ||
+         ["/favicon.ico","/robots.txt","/sitemap.xml","/llms.txt","/site.webmanifest"].includes(path))) {
       const siteUrl = new URL(url);
       if (path === "/") siteUrl.pathname = "/index.html";
       return passthroughUpdate(request, env, siteUrl);

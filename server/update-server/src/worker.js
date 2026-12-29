@@ -40,6 +40,7 @@ export default {
 
     // Website resmi Euristic di host euristic.* (update.* tetap indeks).
     if (path === "/index.html" || path.startsWith("/web/") ||
+        ["/favicon.ico","/robots.txt","/sitemap.xml","/llms.txt","/site.webmanifest"].includes(path) ||
         (url.hostname.startsWith("euristic.") && path === "/")) {
       const assetPath = path === "/" ? "/index.html" : path;
       const asset = await env.ASSETS.fetch(new Request(new URL(assetPath, url)));
@@ -48,7 +49,7 @@ export default {
         // Static Assets uploaded via API may carry octet-stream; browsers
         // then download the page as a file named "download". Force the
         // real type by extension and never send a disposition here.
-        const types = { html: "text/html; charset=utf-8", webp: "image/webp", png: "image/png", jpg: "image/jpeg", svg: "image/svg+xml", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
+        const types = { html: "text/html; charset=utf-8", webp: "image/webp", png: "image/png", jpg: "image/jpeg", svg: "image/svg+xml", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", ico: "image/x-icon", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8", webmanifest: "application/manifest+json; charset=utf-8" };
         const ext = assetPath.split(".").pop().toLowerCase();
         if (types[ext]) headers.set("content-type", types[ext]);
         headers.delete("content-disposition");

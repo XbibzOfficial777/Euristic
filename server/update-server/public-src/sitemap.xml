@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="https://www.w3.org/1999/xhtml" xmlns:image="https://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://euristic.xbibzsubdo.web.id/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://euristic.xbibzsubdo.web.id/" />
+    <xhtml:link rel="alternate" hreflang="id" href="https://euristic.xbibzsubdo.web.id/" />
+    <image:image>
+      <image:loc>https://euristic.xbibzsubdo.web.id/web/og.png</image:loc>
+      <image:title>Euristic — pemutar musik Android</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://euristic.xbibzsubdo.web.id/web/beranda.webp</image:loc>
+      <image:title>Layar Beranda Euristic</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://euristic.xbibzsubdo.web.id/web/lirik.webp</image:loc>
+      <image:title>Lirik per kata di Euristic</image:title>
+    </image:image>
+  </url>
+</urlset>

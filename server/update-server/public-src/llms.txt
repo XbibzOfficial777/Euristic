@@ -1,0 +1,23 @@
+# Euristic
+
+> Euristic adalah pemutar musik Android gratis tanpa iklan oleh Xbibz Official Technology ID. Lirik menyala per kata mengikuti suara penyanyi, antarmuka kaca cair sampai 120 fps, APK rilis sekitar 19 MB, unduh langsung dari server resmi.
+
+## Unduh
+
+- [Website resmi](https://euristic.xbibzsubdo.web.id/): fitur, FAQ, dan unduhan APK per arsitektur (arm64-v8a, armeabi-v7a, x86_64, x86). Website mendeteksi arsitektur perangkat dan hanya menampilkan berkas yang cocok.
+- [Manifest rilis](https://euristic.xbibzsubdo.web.id/euristic/latest.json): versi terbaru, ukuran, dan SHA-256 tiap APK. Manifest yang sama dipakai auto-update di aplikasi.
+
+## Fitur utama
+
+- Lirik otomatis per kata, turun ke per baris lalu teks biasa, dengan terjemahan
+- Dengar Bersama: sesi dengar sinkron antar HP lewat kode atau tautan
+- Titik Temu: paduan selera dari riwayat dengar nyata dua pengguna
+- Impor playlist Spotify, Apple Music, dan YouTube Music dengan tanda asal
+- Poster lagu gambar/video dengan latar foto atau video dari galeri
+- Unduhan offline, berkas lokal termasuk FLAC, Android Auto, equalizer AutoEq
+- Syarat: Android 8.0 (API 26) ke atas. Paket: com.app.euristic
+
+## Catatan
+
+- Video musik masih Coming Soon; audionya berjalan normal.
+- Dukung pengembangan: https://sociabuzz.com/xbibzofficial
