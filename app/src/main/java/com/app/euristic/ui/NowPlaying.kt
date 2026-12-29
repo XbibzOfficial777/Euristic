@@ -869,7 +869,11 @@ fun NowPlayingScreen(
                                         vm.player.attachVideoSurface(surface)
                                         surface
                                     },
-                                    modifier = surfaceModifier.graphicsLayer { alpha = videoAlpha },
+                                    // SurfaceView opaque: alpha/clip on
+                                    // it is unreliable (black hole /
+                                    // flicker). Crossfade happens on
+                                    // the artwork overlay above instead.
+                                    modifier = surfaceModifier,
                                     // Re-attach on recompose: leaving
                                     // fullscreen moves this same surface
                                     // back inline, and the controller
@@ -881,6 +885,14 @@ fun NowPlayingScreen(
                             }
                         }
                       }
+                    if (videoAlpha < 0.99f) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .graphicsLayer { alpha = 1f - videoAlpha },
+                        ) {
+                            Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                        }
+                    }
                     Badge(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
@@ -1342,10 +1354,13 @@ fun NowPlayingScreen(
                 Spacer(Modifier.width(8.dp))
                 var qualityMenuOpen by remember(song.id) { mutableStateOf(false) }
                 val quality = state.videoQuality
-                val qualityLabel = if (quality.isAuto) {
-                    stringResource(R.string.pb_quality_auto)
-                } else {
-                    quality.label
+                val qualityLabel = when {
+                    state.videoQualityHeight > 0 ->
+                        state.availableVideoQualities
+                            .firstOrNull { it.height == state.videoQualityHeight }
+                            ?.label ?: "${state.videoQualityHeight}p"
+                    quality.isAuto -> stringResource(R.string.pb_quality_auto)
+                    else -> quality.label
                 }
                 // Latched height: fallback resets the player's
                 // videoHeight to 0, which flipped the label
@@ -1381,32 +1396,48 @@ fun NowPlayingScreen(
                         containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
-                        VideoQuality.entries.forEach { option ->
+                        // Otomatis (ABR adaptif jaringan) + daftar
+                        // resolusi NYATA dari format source lagu/
+                        // episode ini (user 2026-12-30) — bukan enum
+                        // tebakan. Belum ter-resolve = hanya Otomatis.
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.pb_quality_auto))
+                                    Text(
+                                        stringResource(R.string.video_quality_auto_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (state.videoQualityHeight == 0 && quality.isAuto) {
+                                        Icons.Rounded.CheckCircle
+                                    } else {
+                                        Icons.Rounded.RadioButtonUnchecked
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                qualityMenuOpen = false
+                                vm.updateSettings {
+                                    it.copy(
+                                        videoQuality = VideoQuality.OTOMATIS,
+                                        videoQualityHeight = 0,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("np_video_quality_OTOMATIS"),
+                        )
+                        state.availableVideoQualities.forEach { option ->
                             DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(
-                                            if (option.isAuto) {
-                                                stringResource(R.string.pb_quality_auto)
-                                            } else {
-                                                option.label
-                                            },
-                                        )
-                                        if (option.isAuto) {
-                                            Text(
-                                                stringResource(
-                                                    R.string.video_quality_auto_body,
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme
-                                                    .onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                },
+                                text = { Text(option.label) },
                                 leadingIcon = {
                                     Icon(
-                                        if (option == quality) {
+                                        if (state.videoQualityHeight == option.height) {
                                             Icons.Rounded.CheckCircle
                                         } else {
                                             Icons.Rounded.RadioButtonUnchecked
@@ -1416,10 +1447,12 @@ fun NowPlayingScreen(
                                 },
                                 onClick = {
                                     qualityMenuOpen = false
-                                    vm.updateSettings { it.copy(videoQuality = option) }
+                                    vm.updateSettings {
+                                        it.copy(videoQualityHeight = option.height)
+                                    }
                                 },
                                 modifier = Modifier.testTag(
-                                    "np_video_quality_$option",
+                                    "np_video_quality_${option.height}p",
                                 ),
                             )
                         }

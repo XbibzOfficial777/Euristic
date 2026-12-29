@@ -22,7 +22,7 @@ class VideoQualityPolicyTest {
 
     @Test
     fun `otomatis ceiling follows network with metered cap`() {
-        assertEquals(720, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, metered = false))
+        assertEquals(1080, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, metered = false))
         assertEquals(360, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, metered = true))
         // No floor: lag/buffer drain may drop ABR to the lowest rendition.
         assertEquals(0, VideoQualityPolicy.minHeight(VideoQuality.OTOMATIS))
@@ -111,5 +111,30 @@ class VideoQualityPolicyTest {
         // A newer rendition wins over the latched one.
         assertEquals(360, VideoQualityPolicy.latchedVideoHeight(360, 720))
         assertEquals(0, VideoQualityPolicy.latchedVideoHeight(0, 0))
+    }
+
+    @Test
+    fun `manual menu lists only real source resolutions`() {
+        val menu = VideoQualityPolicy.sourceQualities(
+            listOf(
+                Triple(144, "144p", 100_000),
+                Triple(360, "360p", 400_000),
+                Triple(468, "468p", 700_000),
+                Triple(720, "720p60", 2_000_000),
+                Triple(720, "720p", 1_200_000),
+            ),
+        )
+        assertEquals(listOf(720, 468, 360, 144), menu.map { it.height })
+        assertEquals("720p60", menu.first().label)
+        assertEquals(emptyList(), VideoQualityPolicy.sourceQualities(emptyList()))
+    }
+
+    @Test
+    fun `manual source height pins exactly, auto adapts to network`() {
+        assertEquals(468, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, false, 468))
+        assertEquals(468, VideoQualityPolicy.minHeight(VideoQuality.OTOMATIS, 468))
+        assertEquals(1080, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, false, 0))
+        assertEquals(360, VideoQualityPolicy.maxHeight(VideoQuality.OTOMATIS, true, 0))
+        assertEquals(0, VideoQualityPolicy.minHeight(VideoQuality.OTOMATIS, 0))
     }
 }

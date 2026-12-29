@@ -210,6 +210,8 @@ data class EuristicSettings(
     val videoEnabled: Boolean = false,
     /** Video quality (Settings + Now Playing card); OTOMATIS = ABR. */
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
+    /** Manual pick from the real source ladder (height px); 0 = none. */
+    val videoQualityHeight: Int = 0,
     val shareVolume: Boolean = false,
     // --- Pengaturan Pemutaran (referensi video 2026-12-28) ---
     val qualityPreset: QualityPreset = QualityPreset.JERNIH,
@@ -349,6 +351,7 @@ class SettingsStore(private val context: Context) {
         val dynamicIslandExplicit = booleanPreferencesKey("dynamic_island_explicit_v1")
         val videoEnabled = booleanPreferencesKey("video_enabled")
         val videoQuality = stringPreferencesKey("video_quality")
+        val videoQualityHeight = intPreferencesKey("video_quality_height")
         val shareVolume = booleanPreferencesKey("share_volume")
         val uiParityV11 = booleanPreferencesKey("ui_parity_v11")
         val qualityPreset = stringPreferencesKey("quality_preset")
@@ -448,6 +451,7 @@ class SettingsStore(private val context: Context) {
         },
         videoEnabled = this[Keys.videoEnabled] ?: false,
         videoQuality = enumOr(this[Keys.videoQuality], VideoQuality.OTOMATIS),
+        videoQualityHeight = this[Keys.videoQualityHeight] ?: 0,
         shareVolume = this[Keys.shareVolume] ?: false,
         qualityPreset = enumOr(this[Keys.qualityPreset], QualityPreset.JERNIH),
         wifiQuality = enumOr(this[Keys.wifiQuality], NetworkQuality.TINGGI),
@@ -557,6 +561,7 @@ class SettingsStore(private val context: Context) {
                 p[Keys.dynamicIslandExplicit] = true
                 p[Keys.videoEnabled] = next.videoEnabled
                 p[Keys.videoQuality] = next.videoQuality.name
+                p[Keys.videoQualityHeight] = next.videoQualityHeight
                 p[Keys.shareVolume] = next.shareVolume
                 p[Keys.qualityPreset] = next.qualityPreset.name
                 p[Keys.wifiQuality] = next.wifiQuality.name

@@ -31,7 +31,7 @@ enum class VideoQuality(val height: Int) {
  */
 object VideoQualityPolicy {
     /** OTOMATIS ceiling on an unmetered network (perf/data balance). */
-    const val AUTO_MAX_HEIGHT_WIFI = 720
+    const val AUTO_MAX_HEIGHT_WIFI = 1080
 
     /** OTOMATIS ceiling on a metered network: ABR may still go lower
      *  when the link lags, it just never climbs past this. */
@@ -46,7 +46,18 @@ object VideoQualityPolicy {
      * explicit fixed choice is the user's own call and is respected
      * even on metered data.
      */
-    fun maxHeight(quality: VideoQuality, metered: Boolean): Int = when {
+    fun maxHeight(quality: VideoQuality, metered: Boolean): Int =
+        maxHeight(quality, metered, customHeight = 0)
+
+    /**
+     * [customHeight] is a manual pick from the REAL source ladder of
+     * the current song/episode (user 2026-12-30: daftar resolusi
+     * hasil cek format source dulu, bisa dipilih manual). It pins
+     * exactly that rendition height, even when it is not one of the
+     * fixed enum heights (468p, 720p60, ...). 0 = no manual pick.
+     */
+    fun maxHeight(quality: VideoQuality, metered: Boolean, customHeight: Int): Int = when {
+        customHeight > 0 -> customHeight
         quality.isAuto && metered -> AUTO_MAX_HEIGHT_METERED
         quality.isAuto -> AUTO_MAX_HEIGHT_WIFI
         else -> quality.height
@@ -59,7 +70,42 @@ object VideoQualityPolicy {
      * rendition and only falls below when the source lacks it.
      */
     fun minHeight(quality: VideoQuality): Int =
-        if (quality.isAuto) 0 else quality.height
+        minHeight(quality, customHeight = 0)
+
+    fun minHeight(quality: VideoQuality, customHeight: Int): Int = when {
+        customHeight > 0 -> customHeight
+        quality.isAuto -> 0
+        else -> quality.height
+    }
+
+    /** One real rendition of the current source, for the manual menu. */
+    data class SourceQuality(
+        val height: Int,
+        val label: String,
+        val bitrate: Int = 0,
+        val fps: Int = 0,
+    )
+
+    /**
+     * Menu daftar resolusi dari format source lagu/episode ini saja:
+     * hanya height yang benar-benar ada, label dari source
+     * (qualityLabel, mis. "720p60"), urut menurun, dedupe per height
+     * (bitrate tertinggi menang). Tidak ada tebakan enum.
+     */
+    fun sourceQualities(
+        renditions: List<Triple<Int, String, Int>>,
+    ): List<SourceQuality> = renditions
+        .filter { it.first > 0 }
+        .groupBy { it.first }
+        .map { (height, group) ->
+            val best = group.maxByOrNull { it.third }!!
+            SourceQuality(
+                height = height,
+                label = best.second.ifBlank { "${height}p" },
+                bitrate = best.third,
+            )
+        }
+        .sortedByDescending { it.height }
 
     /**
      * Whether video may start without an explicit tap (settings

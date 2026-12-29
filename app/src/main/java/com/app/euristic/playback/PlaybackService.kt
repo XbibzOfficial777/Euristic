@@ -531,8 +531,12 @@ class EuristicPlaybackService : MediaLibraryService() {
      */
     private fun applyVideoTrackParams(settings: EuristicSettings, metered: Boolean) {
         val exo = player ?: return
-        val maxHeight = VideoQualityPolicy.maxHeight(settings.videoQuality, metered)
-        val minHeight = VideoQualityPolicy.minHeight(settings.videoQuality)
+        val maxHeight = VideoQualityPolicy.maxHeight(
+            settings.videoQuality, metered, settings.videoQualityHeight,
+        )
+        val minHeight = VideoQualityPolicy.minHeight(
+            settings.videoQuality, settings.videoQualityHeight,
+        )
         val current = exo.trackSelectionParameters
         if (current.maxVideoHeight == maxHeight && current.minVideoHeight == minHeight) {
             return

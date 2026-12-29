@@ -86,6 +86,10 @@ data class PlayerState(
     val videoNotice: String? = null,
     /** Persisted video-quality choice (OTOMATIS = ABR default). */
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
+    /** Real source ladder of the current song/episode (manual menu). */
+    val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
+    /** Manual source-height pick; 0 = Otomatis/enum. */
+    val videoQualityHeight: Int = 0,
     /** User volume level (0..1), independent of sleep/crossfade fades. */
     val volume: Float = 1f,
     val outputRouteLabel: String = "",
@@ -597,6 +601,7 @@ class PlayerController(
                 _state.value = _state.value.copy(
                     videoWidth = 0, videoHeight = 0,
                     videoFrameRendered = false,
+                    availableVideoQualities = emptyList(),
                 )
                 if (videoWanted && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
@@ -824,9 +829,12 @@ class PlayerController(
                     // exact same position with the new ceiling.
                     val qualityWas = lastVideoQuality
                     lastVideoQuality = settings.videoQuality
-                    if (_state.value.videoQuality != settings.videoQuality) {
+                    if (_state.value.videoQuality != settings.videoQuality ||
+                        _state.value.videoQualityHeight != settings.videoQualityHeight
+                    ) {
                         _state.value = _state.value.copy(
                             videoQuality = settings.videoQuality,
+                            videoQualityHeight = settings.videoQualityHeight,
                         )
                     }
                     if (qualityWas != null && qualityWas != settings.videoQuality &&
@@ -2113,7 +2121,9 @@ class PlayerController(
             return
         }
         val quality = latestSettings?.videoQuality ?: _state.value.videoQuality
-        val heightCap = VideoQualityPolicy.maxHeight(quality, metered)
+        val heightCap = VideoQualityPolicy.maxHeight(
+            quality, metered, latestSettings?.videoQualityHeight ?: 0,
+        )
         lastEffectiveVideoCap = heightCap
         val generation = ++videoApplyGeneration
         scope.launch {
@@ -2143,6 +2153,7 @@ class PlayerController(
                 // that has no video (official-audio uploads).
                 _state.value = _state.value.copy(
                     isVideoEnabled = false,
+                    availableVideoQualities = emptyList(),
                     isVideoAvailable = stream?.isVideoAvailable ?: false,
                     error = if (userInitiated) "video_unavailable" else null,
                 )
@@ -2180,6 +2191,17 @@ class PlayerController(
                     videoWatchdogDeadlineMs = System.currentTimeMillis() +
                         VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
                     _state.value = _state.value.copy(
+                        availableVideoQualities = VideoQualityPolicy.sourceQualities(
+                            stream.videoRenditions.map {
+                                Triple(it.height, it.qualityLabel, it.bitrate)
+                            }.ifEmpty {
+                                if (stream.height > 0) {
+                                    listOf(Triple(stream.height, "", 0))
+                                } else {
+                                    emptyList()
+                                }
+                            },
+                        ),
                         isVideoEnabled = true,
                         videoFrameRendered = false,
                         isVideoAvailable = true,

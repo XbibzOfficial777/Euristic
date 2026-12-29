@@ -738,6 +738,8 @@ class InnerTube(
         val indexStart: Long = -1L,
         val indexEnd: Long = -1L,
         val contentLength: Long = 0L,
+        /** Source qualityLabel, e.g. "720p60"; "" when absent. */
+        val qualityLabel: String = "",
     ) {
         val hasRanges: Boolean
             get() = initStart >= 0 && initEnd >= initStart &&
@@ -1265,6 +1267,7 @@ class InnerTube(
                 indexStart = indexStart,
                 indexEnd = indexEnd,
                 contentLength = format.optString("contentLength").toLongOrNull() ?: 0L,
+                qualityLabel = format.optString("qualityLabel"),
             )
         }
 

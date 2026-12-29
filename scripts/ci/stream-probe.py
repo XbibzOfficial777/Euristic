@@ -172,6 +172,19 @@ def main():
               f"directAudio={len(direct_audio)} cipherAudio={len(cipher_audio)} "
               f"dash={'yes' if streaming.get('dashManifestUrl') else 'no'} "
               f"hls={'yes' if streaming.get('hlsManifestUrl') else 'no'}")
+        # Video ladder facts (no URLs): real source resolutions the
+        # manual menu must list for this song/episode.
+        direct_video = [f for f in adaptive
+                        if str(f.get("mimeType", "")).startswith("video/")
+                        and f.get("url")]
+        ladder = sorted({(f.get("height") or 0, f.get("qualityLabel") or "")
+                         for f in direct_video if f.get("height")})
+        print(f"directVideo={len(direct_video)} ladder={ladder} "
+              f"muxedHeights={sorted({f.get('height') for f in progressive if f.get('url') and f.get('height')})}")
+        if direct_video:
+            top = max(direct_video, key=lambda f: f.get("height") or 0)
+            print(f"  videoProbe top {top.get('qualityLabel')} "
+                  f"itag={top.get('itag')}: {probe(top['url'], ua, 0, 65535)}")
         muxed = [f for f in progressive if f.get("url")]
         if status != "OK" or (not direct_audio and not muxed):
             continue
