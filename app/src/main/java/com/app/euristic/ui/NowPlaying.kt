@@ -957,12 +957,14 @@ fun NowPlayingScreen(
                         // already-inset column: the banner read
                         // narrow), capped so landscape/tablet does
                         // not stretch the 900x260 vector huge.
-                        ComingSoonBanner(
+                        // Animasi Lottie user HANYA saat video error;
+                        // video asli source tampil kalau tidak error.
+                        VideoErrorLottie(
                             Modifier.fillMaxWidth()
-                                .widthIn(max = 560.dp)
+                                .widthIn(max = 420.dp)
                                 .padding(horizontal = 10.dp)
-                                .aspectRatio(900f / 260f)
-                                .testTag("np_video_coming_soon_banner"),
+                                .aspectRatio(1120f / 960f)
+                                .testTag("np_video_error_lottie"),
                         )
                         Spacer(Modifier.height(14.dp))
                         Text(
@@ -4369,6 +4371,32 @@ internal fun AnimatedTrashIcon(
             )
         }
     }
+}
+
+/**
+ * Lottie user (res/raw/video_error.json, 60fps) untuk state video
+ * error saja. Komposisi hanya dibuat saat error tampil, jalur video
+ * asli tidak disentuh.
+ */
+@Composable
+internal fun VideoErrorLottie(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val composition by com.airbnb.lottie.compose.rememberLottieComposition(
+        com.airbnb.lottie.compose.LottieCompositionSpec.RawRes(
+            com.app.euristic.R.raw.video_error,
+        ),
+    )
+    val progress by com.airbnb.lottie.compose.animateLottieCompositionAsState(
+        composition = composition,
+        iterations = if (reduceMotion) 1 else
+            com.airbnb.lottie.compose.LottieConstants.IterateForever,
+        isPlaying = !reduceMotion,
+    )
+    com.airbnb.lottie.compose.LottieAnimation(
+        composition = composition,
+        progress = { progress },
+        modifier = modifier,
+    )
 }
 
 /**

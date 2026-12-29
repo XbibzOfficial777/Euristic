@@ -233,6 +233,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.common)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
     implementation(libs.androidx.datastore)
