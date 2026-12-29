@@ -89,6 +89,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -3296,7 +3298,7 @@ fun QueueSheet(
     val upcoming = queue.drop((currentIndex + 1).coerceAtLeast(0))
     val remainingMs = state.remainingMs
     val offsets = remember(upcoming, remainingMs) {
-        queueStartOffsetsMs(upcoming.map { it.durationMs }, remainingMs)
+        queueStartOffsetsMs(upcoming.map { if (it.durationMs > 0) it.durationMs else 210_000L }, remainingMs)
     }
     val timeFormat = remember(locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale) }
     val modeLabel = when {
@@ -3497,14 +3499,18 @@ fun QueueSheet(
                                         isCurrent = false, isPlaying = false,
                                         editMode = editMode, selected = i in selected,
                                         isFavorite = favorites.any { it.id == song.id },
-                                        subtitle = formatDuration(song.durationMs),
+                                        subtitle = if (song.durationMs > 0) formatDuration(song.durationMs) else "~3:30",
                                         onToggleSelect = {
                                             selected = if (i in selected) selected - i else selected + i
                                         },
                                         onClick = { vm.player.seekToQueueIndex(i) },
                                         onRemoved = {
                                             scope.launch {
-                                                val result = snackbar.showSnackbar(removedLabel, undoLabel)
+                                                snackbar.currentSnackbarData?.dismiss()
+                                                val result = snackbar.showSnackbar(
+                                                    removedLabel, undoLabel,
+                                                    duration = SnackbarDuration.Long,
+                                                )
                                                 if (result == SnackbarResult.ActionPerformed) {
                                                     vm.player.undoRemove()
                                                 }
@@ -3553,7 +3559,7 @@ fun QueueSheet(
                                 isCurrent = false, isPlaying = false,
                                 editMode = editMode, selected = index in selected,
                                 isFavorite = favorites.any { it.id == song.id },
-                                subtitle = formatDuration(song.durationMs),
+                                subtitle = if (song.durationMs > 0) formatDuration(song.durationMs) else "~3:30",
                                 trailing = startAt,
                                 onToggleSelect = {
                                     selected = if (index in selected) selected - index else selected + index
@@ -3561,7 +3567,11 @@ fun QueueSheet(
                                 onClick = { vm.player.seekToQueueIndex(index) },
                                 onRemoved = {
                                     scope.launch {
-                                        val result = snackbar.showSnackbar(removedLabel, undoLabel)
+                                        snackbar.currentSnackbarData?.dismiss()
+                                                val result = snackbar.showSnackbar(
+                                                    removedLabel, undoLabel,
+                                                    duration = SnackbarDuration.Long,
+                                                )
                                         if (result == SnackbarResult.ActionPerformed) {
                                             vm.player.undoRemove()
                                         }
@@ -3630,7 +3640,7 @@ fun QueueSheet(
                     }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 196.dp).testTag("queue_snackbar"))
         }
     }
 
@@ -3921,10 +3931,10 @@ private fun QueueRow(
                 contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd)
                     Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                Icon(
+                if (direction != SwipeToDismissBoxValue.StartToEnd) {
+                    AnimatedTrashIcon(dismissState)
+                } else Icon(
                     when {
-                        direction != SwipeToDismissBoxValue.StartToEnd ->
-                            CupertinoCloseIcon
                         // Swipe performs the opposite of the current
                         // state: filled = will like, outline = will unlike.
                         isFavorite ->
@@ -3944,6 +3954,59 @@ private fun QueueRow(
             }
         },
     ) { rowContent() }
+}
+
+
+/** Animated trash: lid opens + body wiggles with swipe progress. */
+@Composable
+internal fun AnimatedTrashIcon(
+    dismissState: androidx.compose.material3.SwipeToDismissBoxState,
+) {
+    androidx.compose.foundation.Canvas(Modifier.size(28.dp).testTag("queue_trash_icon")) {
+        val progress = try {
+            (kotlin.math.abs(dismissState.requireOffset()) / size.width * 8f)
+                .coerceIn(0f, 1f)
+        } catch (_: IllegalStateException) {
+            0f
+        }
+        val wiggle = kotlin.math.sin(progress * Math.PI * 3).toFloat() * 4f * progress
+        val cx = size.width / 2f + wiggle
+        val lidAngle = -38f * progress
+        // body
+        drawRoundRect(
+            Color.White,
+            Offset(cx - size.width * 0.30f, size.height * 0.38f),
+            Size(size.width * 0.60f, size.height * 0.52f),
+            CornerRadius(size.width * 0.08f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(size.width * 0.09f),
+        )
+        // ribs
+        listOf(-0.14f, 0f, 0.14f).forEach { dx ->
+            drawLine(
+                Color.White,
+                Offset(cx + size.width * dx, size.height * 0.48f),
+                Offset(cx + size.width * dx, size.height * 0.80f),
+                size.width * 0.07f,
+            )
+        }
+        // lid (rotates open around left hinge with progress)
+        withTransform({
+            rotate(lidAngle, Offset(cx - size.width * 0.36f, size.height * 0.30f))
+        }) {
+            drawLine(
+                Color.White,
+                Offset(cx - size.width * 0.38f, size.height * 0.30f),
+                Offset(cx + size.width * 0.38f, size.height * 0.30f),
+                size.width * 0.10f,
+            )
+            drawLine(
+                Color.White,
+                Offset(cx - size.width * 0.14f, size.height * 0.20f),
+                Offset(cx + size.width * 0.14f, size.height * 0.20f),
+                size.width * 0.09f,
+            )
+        }
+    }
 }
 
 /**
