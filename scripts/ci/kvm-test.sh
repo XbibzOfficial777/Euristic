@@ -1401,6 +1401,35 @@ run_locale() {
     'listen_together_screen|DENGAR12|Dengar Bersama|Listen together|一起听' 0 notap
   fixture_screen "${tag}_35n_listen_blend" "listen-together-room" \
     'listen_share_taste|Bagikan selera|Share my taste|分享我的品味' 3 notap
+  # Real browser path (user verdict 2026-12-29: tapping "Buka di
+  # aplikasi Euristic" on the /join landing force-closed the app):
+  # IMPLICIT VIEW intents, no -n component, exactly like Brave sends.
+  # Valid code, invalid code, and the https invite must all land on
+  # Dengar Bersama with the process alive (crash gate reads logcat).
+  local join_case join_uri join_dump
+  for join_case in \
+    "valid|euristic://join/6RM4B65G|6RM4B65G" \
+    "invalid|euristic://join/!!!|listen_together_screen" \
+    "https|https://euristic.xbibzsubdo.web.id/join/6RM4B65G|6RM4B65G"; do
+    local join_name="${join_case%%|*}"
+    join_uri="$(echo "$join_case" | cut -d'|' -f2)"
+    local join_expect="${join_case##*|}"
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    sleep 1
+    adb shell am start -a android.intent.action.VIEW \
+      -c android.intent.category.BROWSABLE -d "$join_uri" >/dev/null 2>&1 || true
+    sleep 4
+    shot "${tag}_35o_join_${join_name}"
+    join_dump="$(dump_ui "${tag}_35o_join_${join_name}")"
+    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
+       grep -qE "$join_expect|listen_together_screen" "$join_dump" 2>/dev/null; then
+      record "join-deeplink-${join_name}" PASS \
+        "implicit VIEW $join_uri opened Dengar Bersama, process alive"
+    else
+      record "join-deeplink-${join_name}" FAIL \
+        "implicit VIEW $join_uri did not land on Dengar Bersama or process died (see screenshot/logcat)"
+    fi
+  done
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'
