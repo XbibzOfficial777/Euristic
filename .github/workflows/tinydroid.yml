@@ -68,12 +68,15 @@ jobs:
         run: bash scripts/ci/tinydroid-test.sh
       - name: Upload tinydroid artifacts
         if: always()
+        # Kuota artifact pernah penuh (52538639807): suite hijau tidak
+        # boleh jadi merah hanya karena upload screenshot gagal.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: euristic-tinydroid-${{ github.run_id }}
           path: ci-out/tinydroid/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
       - name: Timing summary
         if: always()

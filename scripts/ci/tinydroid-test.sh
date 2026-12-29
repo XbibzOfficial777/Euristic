@@ -231,7 +231,7 @@ fixture_screen 39_share share 'share_song_sheet|share_card|Kirim kartu lagu|Send
 fixture_screen 40_playlist_detail playlist-detail 'song_list_title|song_list_count|134'
 fixture_screen 41_playlist_context playlist-context 'playlist_context_menu|playlist_context_header|Disematkan|Pinned'
 fixture_screen 42_poster_editor poster-editor 'poster_screen|poster_canvas|Editor poster|Poster editor'
-fixture_screen 43_song_info song-info 'song_info_sheet|Info lagu|Song info'
+fixture_screen 43_song_info song-info 'song_info_sheet|Info lagu|Song info|statistik|stats|diputar|played' 4
 fixture_screen 44_queue queue 'queue_sheet|antrean|queue'
 fixture_screen 45_queue_clear queue-clear 'queue_clear_confirm|Kosongkan antrean|Clear queue'
 adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
