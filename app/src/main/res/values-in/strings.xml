@@ -333,8 +333,8 @@
     <string name="listen_sync_waiting">Menunggu host memutar lagu</string>
     <string name="listen_host_now">Host sedang memutar: %1$s</string>
     <string name="listen_error_network">Server Titik Temu tidak terjangkau. Periksa koneksimu lalu coba lagi.</string>
-    <string name="listen_error_not_found">Ruangan itu tidak ditemukan atau sudah kedaluwarsa. Kode menunggu peserta selama 10 menit lalu dihapus; minta tautan undangan baru.</string>
-    <string name="listen_error_expired">Tidak ada peserta yang bergabung dalam 10 menit, jadi kode itu kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.</string>
+    <string name="listen_error_not_found">Ruangan itu tidak ditemukan atau sudah kedaluwarsa. Kode menunggu peserta selama 10 menit tiap ruangan kosong, lalu dihapus; minta tautan undangan baru.</string>
+    <string name="listen_error_expired">Tidak ada peserta di ruangan selama 10 menit, jadi kode itu kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.</string>
     <string name="listen_room_expires_in">Menunggu peserta · kode berlaku %1$s lagi</string>
     <string name="listen_create_new_code">Buat kode baru</string>
     <string name="listen_error_full">Ruangan itu sudah penuh.</string>

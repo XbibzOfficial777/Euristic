@@ -333,8 +333,8 @@
     <string name="listen_sync_waiting">等待主持人播放歌曲</string>
     <string name="listen_host_now">主持人正在播放：%1$s</string>
     <string name="listen_error_network">无法连接 Titik Temu 服务器。请检查网络后重试。</string>
-    <string name="listen_error_not_found">未找到该房间，或它已过期。代码等待参与者 10 分钟后会被删除；请索取新的邀请链接。</string>
-    <string name="listen_error_expired">10 分钟内没有参与者加入，该代码已过期，房间已从服务器删除。创建新代码即可再次邀请。</string>
+    <string name="listen_error_not_found">未找到该房间，或它已过期。房间无人时代码等待参与者 10 分钟后会被删除；请索取新的邀请链接。</string>
+    <string name="listen_error_expired">房间 10 分钟内没有参与者，该代码已过期，房间已从服务器删除。创建新代码即可再次邀请。</string>
     <string name="listen_room_expires_in">等待参与者 · 代码还有效 %1$s</string>
     <string name="listen_create_new_code">创建新代码</string>
     <string name="listen_error_full">该房间已满。</string>

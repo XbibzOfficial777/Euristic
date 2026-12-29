@@ -662,7 +662,23 @@ private fun RoomCountdown(expiresAtMs: Long) {
     var remainingMs by remember(expiresAtMs) {
         mutableStateOf(RoomExpiry.remainingMs(expiresAtMs, System.currentTimeMillis()))
     }
-    LaunchedEffect(expiresAtMs) {
+    // Per-second tick only while this screen is actually visible
+    // (RESUMED); recomputed from the wall clock on return, so the
+    // countdown stays in sync with the server deadline.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = lifecycleOwner.lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        resumed = lifecycleOwner.lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(expiresAtMs, resumed) {
+        if (!resumed) return@LaunchedEffect
         while (true) {
             remainingMs = RoomExpiry.remainingMs(expiresAtMs, System.currentTimeMillis())
             if (remainingMs <= 0L) break

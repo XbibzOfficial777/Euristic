@@ -26,7 +26,7 @@ object ListenTogetherProtocol {
     const val CODE_LENGTH = 8
     const val MAX_TASTE_ARTISTS = 20
 
-    /** Join deadline: codes wait 10 minutes for the first participant. */
+    /** Idle deadline: codes wait 10 minutes whenever no participant is in. */
     const val JOIN_DEADLINE_MS = 10 * 60 * 1000L
 
     fun inviteUrl(code: String): String = "$BASE_URL/join/${code.trim().uppercase()}"
@@ -350,8 +350,8 @@ sealed interface ServerMessage {
         val state: RoomPlaybackState?,
         val serverTimeMs: Long,
         val blend: RoomBlend? = null,
-        /** Join deadline (server clock) while waiting for the first
-         *  participant; 0 once a guest joined / unknown. */
+        /** Idle deadline (server clock) while the room has no
+         *  participant; 0 while a guest is in / unknown. */
         val expiresAtMs: Long = 0L,
     ) : ServerMessage
 
@@ -373,7 +373,7 @@ sealed interface ServerMessage {
 
     data object HostLeft : ServerMessage
 
-    /** Nobody joined within 10 minutes; server deleted the room. */
+    /** No participant for 10 minutes; server deleted the room. */
     data class RoomExpired(val message: String = "") : ServerMessage
 
     data class Unknown(val type: String) : ServerMessage
@@ -526,7 +526,7 @@ object ReconnectPolicy {
         delaysMs.getOrNull(attempt - 1)?.takeIf { attempt <= MAX_ATTEMPTS }
 }
 
-/** Countdown math for the 10-minute join deadline (pure, unit-tested). */
+/** Countdown math for the 10-minute idle deadline (pure, unit-tested). */
 object RoomExpiry {
     /**
      * Convert a server-clock expiry to the local clock using the

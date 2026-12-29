@@ -167,7 +167,7 @@ function joinExpiredPage() {
   return pageShell(
     "Kode kedaluwarsa — Euristic",
     `<h1>Kode kedaluwarsa</h1>
-     <p>Tidak ada peserta yang bergabung dalam 10 menit, jadi kode ini
+     <p>Tidak ada peserta di ruangan selama 10 menit, jadi kode ini
         kedaluwarsa dan ruangannya sudah dihapus dari server. Minta host
         membuat kode baru, lalu gabung dengan kode yang baru itu.</p>
      <p class="small"><a href="/">Kembali ke awal</a></p>`,
@@ -178,8 +178,8 @@ function joinNotFoundPage() {
   return pageShell(
     "Kode tidak ditemukan — Euristic",
     `<h1>Kode tidak ditemukan atau sudah kedaluwarsa</h1>
-     <p>Kode ruangan menunggu peserta selama 10 menit; kalau tidak ada
-        yang bergabung, kode kedaluwarsa dan dihapus dari server. Minta
+     <p>Kode ruangan menunggu peserta selama 10 menit; kalau ruangan
+        kosong peserta terus, kode kedaluwarsa dan dihapus dari server. Minta
         host membuat kode baru dan bagikan tautannya lagi.</p>
      <p class="small"><a href="/">Kembali ke awal</a></p>`,
   );
@@ -412,6 +412,13 @@ export class ListenRoom {
     return this.tastesCache;
   }
 
+  guestCount(exceptId = null) {
+    return this.ctx.getWebSockets().filter((ws) => {
+      const att = ws.deserializeAttachment();
+      return att && !att.isHost && att.id !== exceptId && !this.cleanedUp.has(att.id);
+    }).length;
+  }
+
   participants() {
     return this.ctx
       .getWebSockets()
@@ -457,6 +464,7 @@ export class ListenRoom {
       createdAt: this.meta.createdAt,
       expiresAt: this.meta.expiresAt,
       guestJoinedAt: this.meta.guestJoinedAt,
+      guestCount: this.guestCount(),
       lastActivityAt: this.meta.lastActivityAt,
       emptySince: this.meta.emptySince,
       connectionCount: this.ctx.getWebSockets().length,
@@ -479,7 +487,7 @@ export class ListenRoom {
   }
 
   /**
-   * Join-deadline expiry (nobody joined within 10 minutes): tell the
+   * Idle-deadline expiry (no participant for 10 minutes): tell the
    * waiting host in Indonesian, disconnect cleanly, then wipe ALL
    * Durable Object storage so the code leaves no trash. Idempotent.
    */
@@ -490,7 +498,7 @@ export class ListenRoom {
     this.broadcast({
       type: "room_expired",
       code,
-      message: "Tidak ada peserta yang bergabung dalam 10 menit, jadi kode ini kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.",
+      message: "Tidak ada peserta di ruangan selama 10 menit, jadi kode ini kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.",
       serverTime: Date.now(),
     });
     for (const ws of this.ctx.getWebSockets()) {
@@ -540,20 +548,20 @@ export class ListenRoom {
     if (url.pathname === "/status" && request.method === "GET") {
       const meta = await this.loadMeta();
       if (!meta) return json({ ok: false, error: "room_not_found" }, 404);
-      if (isJoinDeadlineExpired(meta, Date.now())) {
+      if (isJoinDeadlineExpired(meta, Date.now(), this.guestCount())) {
         await this.expireRoom();
         return json(
           { ok: false, error: "room_expired", message: "Kode ini sudah kedaluwarsa. Minta host membuat kode baru." },
           410,
         );
       }
-      return json({ ok: true, code: meta.code, expiresAt: meta.guestJoinedAt ? null : (meta.expiresAt ?? joinDeadlineAt(meta.createdAt)) });
+      return json({ ok: true, code: meta.code, expiresAt: meta.expiresAt ?? null });
     }
 
     // WebSocket join (forwarded by the Worker).
     const meta = await this.loadMeta();
     if (!meta) return json({ ok: false, error: "room_not_found" }, 404);
-    if (isJoinDeadlineExpired(meta, Date.now())) {
+    if (isJoinDeadlineExpired(meta, Date.now(), this.guestCount())) {
       await this.expireRoom();
       return json(
         { ok: false, error: "room_expired", message: "Kode ini sudah kedaluwarsa. Minta host membuat kode baru." },
@@ -599,10 +607,11 @@ export class ListenRoom {
       }
     }
 
-    if (!isHost && !this.meta.guestJoinedAt) {
-      // First participant arrived: the 10-minute deadline is cancelled
-      // and the room now lives for the whole session.
+    if (!isHost) {
+      // Participant arrived: idle deadline cancelled, room lives for
+      // the session. It restarts when the last guest leaves.
       this.meta.guestJoinedAt = Date.now();
+      this.meta.expiresAt = null;
     }
     this.meta.emptySince = null;
     await this.touchActivity(true);
@@ -618,10 +627,8 @@ export class ListenRoom {
         state: await this.loadState(),
         blend: this.blend(),
         createdAt: meta.createdAt,
-        // Countdown only while waiting for the first participant.
-        expiresAt: meta.guestJoinedAt
-          ? null
-          : (meta.expiresAt ?? joinDeadlineAt(meta.createdAt)),
+        // Countdown only while the room has no participant.
+        expiresAt: meta.expiresAt ?? null,
         ttlMs: meta.ttlMs ?? JOIN_DEADLINE_MS,
         serverTime: Date.now(),
       }),
@@ -630,7 +637,7 @@ export class ListenRoom {
       {
         type: "participants",
         participants: this.participants(),
-        expiresAt: this.meta.guestJoinedAt ? null : this.meta.expiresAt,
+        expiresAt: this.meta.expiresAt ?? null,
         serverTime: Date.now(),
       },
       participantId,
@@ -758,10 +765,15 @@ export class ListenRoom {
     }
 
     const remaining = this.participants().filter((p) => p.id !== att.id);
+    if (!att.isHost && !remaining.some((p) => !p.isHost)) {
+      // Last participant left (host alone again): the 10-minute idle
+      // timer restarts from now; rejoining before it ends cancels it.
+      this.meta.expiresAt = Date.now() + (this.meta.ttlMs ?? JOIN_DEADLINE_MS);
+    }
     this.broadcast({
       type: "participants",
       participants: remaining,
-      expiresAt: meta.guestJoinedAt ? null : meta.expiresAt,
+      expiresAt: meta.expiresAt ?? null,
       serverTime: Date.now(),
     });
 
@@ -798,6 +810,7 @@ export class ListenRoom {
       createdAt: meta.createdAt,
       expiresAt: meta.expiresAt,
       guestJoinedAt: meta.guestJoinedAt,
+      guestCount: this.guestCount(),
       lastActivityAt: meta.lastActivityAt,
       emptySince: meta.emptySince,
       connectionCount,

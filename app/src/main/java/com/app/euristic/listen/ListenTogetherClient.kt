@@ -54,8 +54,8 @@ sealed interface ListenStatus {
         val participants: List<RoomParticipant> = emptyList(),
         val blend: RoomBlend? = null,
         val hostState: RoomPlaybackState? = null,
-        /** Local-clock join deadline while waiting for the first
-         *  participant; 0 once a guest joined / unknown. */
+        /** Local-clock idle deadline while the room has no
+         *  participant; 0 while a guest is in / unknown. */
         val expiresAtMs: Long = 0L,
     ) : ListenStatus
 
@@ -251,6 +251,16 @@ class ListenTogetherClient(
         if (_status.value is ListenStatus.Connected) {
             sendTaste(if (enabled) tasteProvider() else TasteProfile())
         }
+    }
+
+    /**
+     * KVM fixture only: seed a status without network so screenshots can
+     * cover waiting-countdown / joined / expired states. Never called
+     * from production UI paths.
+     */
+    fun fixtureStatus(status: ListenStatus) {
+        disconnectSocket()
+        _status.value = status
     }
 
     /** Name the room will use when the field is left blank (profile name). */
@@ -488,6 +498,8 @@ class ListenTogetherClient(
     }
 
     private fun failTerminal(kind: ListenErrorKind) {
+        // Deliberately never touches the player: when a room expires
+        // the host's music keeps playing, only the session ends.
         fatalClose = true
         reconnectJob?.cancel()
         disconnectSocket()
@@ -504,7 +516,12 @@ class ListenTogetherClient(
         )
     }
 
-    /** Socket dropped without intent: bounded automatic reconnect. */
+    /**
+     * Socket dropped without intent: bounded automatic reconnect.
+     * Every reconnect re-handshakes with the server, which revalidates
+     * the idle deadline; a room that expired meanwhile answers 410 and
+     * lands in the terminal ROOM_EXPIRED state instead of looping.
+     */
     private fun onSocketGone() {
         pingJob?.cancel()
         socket = null

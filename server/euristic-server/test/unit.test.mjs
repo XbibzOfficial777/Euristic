@@ -134,42 +134,35 @@ test("rateLimited sliding window", () => {
   assert.equal(rateLimited(win, 1001, 4), false); // window slid
 });
 
-test("join deadline: 10m waiting for first guest, join cancels it", () => {
+test("idle deadline: runs while no guest, join cancels, leave restarts", () => {
   const t0 = 1_000_000;
   assert.equal(JOIN_DEADLINE_MS, 10 * 60 * 1000);
   assert.equal(joinDeadlineAt(t0), t0 + JOIN_DEADLINE_MS);
-  assert.equal(isJoinDeadlineExpired({ createdAt: t0 }, t0 + JOIN_DEADLINE_MS - 1), false);
-  assert.equal(isJoinDeadlineExpired({ createdAt: t0 }, t0 + JOIN_DEADLINE_MS), true);
-  // A guest joined in time: deadline cancelled forever.
-  const joined = { createdAt: t0, guestJoinedAt: t0 + 60_000 };
-  assert.equal(isJoinDeadlineExpired(joined, t0 + JOIN_DEADLINE_MS + 999_999), false);
+  // Waiting for the first participant.
+  assert.equal(isJoinDeadlineExpired({ createdAt: t0, expiresAt: t0 + JOIN_DEADLINE_MS }, t0 + JOIN_DEADLINE_MS - 1), false);
+  assert.equal(isJoinDeadlineExpired({ createdAt: t0, expiresAt: t0 + JOIN_DEADLINE_MS }, t0 + JOIN_DEADLINE_MS), true);
+  // Guest inside: never expires, deadline cleared.
+  assert.equal(isJoinDeadlineExpired({ createdAt: t0, expiresAt: null, guestJoinedAt: t0 }, t0 + 999_999_999, 1), false);
+  // Guest left at t1: fresh deadline t1+10m, host alone again.
+  const t1 = t0 + 30 * 60 * 1000;
+  const restarted = { createdAt: t0, expiresAt: t1 + JOIN_DEADLINE_MS, guestJoinedAt: t0 };
+  assert.equal(isJoinDeadlineExpired(restarted, t1 + JOIN_DEADLINE_MS - 1, 0), false);
+  assert.equal(isJoinDeadlineExpired(restarted, t1 + JOIN_DEADLINE_MS, 0), true);
   assert.equal(
-    expiryDecision({
-      now: t0 + JOIN_DEADLINE_MS, createdAt: t0,
-      lastActivityAt: t0, emptySince: null, connectionCount: 1,
-    }),
-    "delete", // host alone, nobody joined
+    expiryDecision({ now: t1 + JOIN_DEADLINE_MS, ...restarted, guestCount: 0, lastActivityAt: t1, emptySince: null, connectionCount: 1 }),
+    "delete",
   );
   assert.equal(
-    expiryDecision({
-      now: t0 + JOIN_DEADLINE_MS + 60_000, createdAt: t0,
-      guestJoinedAt: t0 + 60_000,
-      lastActivityAt: t0 + JOIN_DEADLINE_MS, emptySince: null, connectionCount: 2,
-    }),
-    "reschedule", // session lives past the deadline
+    expiryDecision({ now: t1 + JOIN_DEADLINE_MS, ...restarted, guestCount: 1, lastActivityAt: t1, emptySince: null, connectionCount: 2 }),
+    "reschedule",
+  );
+  // Alarm targets the idle deadline only while guest-empty.
+  assert.equal(
+    alarmTarget({ createdAt: t0, expiresAt: t1 + JOIN_DEADLINE_MS, guestCount: 0, lastActivityAt: t1, emptySince: null, connectionCount: 1 }),
+    t1 + JOIN_DEADLINE_MS,
   );
   assert.equal(
-    alarmTarget({
-      createdAt: t0, lastActivityAt: t0, emptySince: null, connectionCount: 1,
-    }),
-    t0 + JOIN_DEADLINE_MS,
-  );
-  // After a guest joined, alarm falls back to idle cleanup, not deadline.
-  assert.equal(
-    alarmTarget({
-      createdAt: t0, guestJoinedAt: t0 + 1000, lastActivityAt: t0,
-      emptySince: null, connectionCount: 2,
-    }),
-    t0 + IDLE_TTL_MS,
+    alarmTarget({ createdAt: t0, expiresAt: null, guestCount: 1, lastActivityAt: t1, emptySince: null, connectionCount: 2 }),
+    t1 + IDLE_TTL_MS,
   );
 });

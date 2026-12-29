@@ -738,6 +738,51 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // (deep-link landing), without touching the network.
                     "listen-together-room", "dengar-bersama" ->
                         route = Route.ListenTogether(initialCode = "DENGAR12")
+                    // KVM fixtures for the 10-minute idle deadline states
+                    // (no network): waiting countdown, guest joined
+                    // (countdown gone), expired with new-code button.
+                    "listen-waiting" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Connected(
+                                code = "DENGAR12", isHost = true,
+                                participantId = "fixture-host",
+                                participants = listOf(
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-host", "Host", true,
+                                    ),
+                                ),
+                                expiresAtMs = System.currentTimeMillis() + 9 * 60_000L + 59_000L,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
+                    "listen-joined" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Connected(
+                                code = "DENGAR12", isHost = true,
+                                participantId = "fixture-host",
+                                participants = listOf(
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-host", "Host", true,
+                                    ),
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-guest", "Tamu", false,
+                                    ),
+                                ),
+                                expiresAtMs = 0L,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
+                    "listen-expired" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Error(
+                                com.app.euristic.listen.ListenErrorKind.ROOM_EXPIRED,
+                                code = "DENGAR12", canRetry = false,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {

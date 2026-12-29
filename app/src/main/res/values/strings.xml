@@ -334,8 +334,8 @@
     <string name="listen_sync_waiting">Waiting for the host to play something</string>
     <string name="listen_host_now">Host is playing: %1$s</string>
     <string name="listen_error_network">Could not reach the Titik Temu server. Check your connection and try again.</string>
-    <string name="listen_error_not_found">That room was not found or has expired. Codes wait 10 minutes for a participant, then are deleted; ask for a new invite link.</string>
-    <string name="listen_error_expired">Nobody joined within 10 minutes, so that code expired and the room was deleted from the server. Create a new code to invite again.</string>
+    <string name="listen_error_not_found">That room was not found or has expired. Codes wait 10 minutes for a participant whenever the room is empty, then are deleted; ask for a new invite link.</string>
+    <string name="listen_error_expired">No participant was in the room for 10 minutes, so that code expired and the room was deleted from the server. Create a new code to invite again.</string>
     <string name="listen_room_expires_in">Waiting for a participant · code valid for %1$s more</string>
     <string name="listen_create_new_code">Create a new code</string>
     <string name="listen_error_full">That room is full.</string>

@@ -57,14 +57,15 @@ Base: `https://euristic.xbibzsubdo.web.id`
 
 ### Umur ruangan
 
-Kode menunggu peserta pertama selama **10 menit sejak dibuat**. Kalau
-tidak ada yang join dalam batas itu, ruangan dihapus beneran (storage DO
+Setiap ruangan tanpa peserta (baru dibuat, atau peserta terakhir baru
+keluar) menjalankan timer idle **10 menit**. Kalau tidak ada yang
+(re)join dalam batas itu, ruangan dihapus beneran (storage DO
 `deleteAll`), host yang menunggu menerima pesan `room_expired` berbahasa
 Indonesia lalu diputus rapi, dan link/kode lama ditolak kedaluwarsa
-(410 / halaman "Kode kedaluwarsa"). Begitu peserta join, batas itu batal
-dan ruangan hidup selama sesi; alarm DO sesudahnya hanya menghapus
-ruangan setelah **10 menit tanpa koneksi sama sekali** atau **6 jam
-tanpa aktivitas**. Host yang putus tidak menghapus ruangan selama
+(410 / halaman "Kode kedaluwarsa"). Peserta join membatalkan timer dan
+ruangan hidup selama sesi; alarm DO sesudahnya hanya menghapus ruangan
+setelah **10 menit tanpa koneksi sama sekali** atau **6 jam tanpa
+aktivitas**. Countdown di app tampil tiap ruangan kosong peserta. Host yang putus tidak menghapus ruangan selama
 peserta lain masih ada.
 
 ## Deploy

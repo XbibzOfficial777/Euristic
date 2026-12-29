@@ -105,7 +105,7 @@ test("nobody joins in time: storage wiped, host told, old code rejected", async 
   assert.equal(store.size, 0); // meta/state/tastes/alarm all gone
   const msg = sockets[0].sent.find((m) => m.type === "room_expired");
   assert.ok(msg, "room_expired message sent");
-  assert.match(msg.message, /Tidak ada peserta yang bergabung dalam 10 menit/);
+  assert.match(msg.message, /Tidak ada peserta di ruangan selama 10 menit/);
   assert.equal(sockets[0].closed?.reason, "room_expired");
 
   const late = await join(room, "ABCD2345", "Telat");
@@ -151,4 +151,42 @@ test("join after deadline before alarm: 410 kedaluwarsa, storage wiped", async (
   assert.equal(body.error, "room_expired");
   assert.match(body.message, /kedaluwarsa/);
   assert.equal(store.size, 0);
+});
+
+test("last guest leaves: timer restarts, rejoin cancels, empty again expires", async () => {
+  const { room, store, sockets } = makeRoom();
+  const ttlMs = 150;
+  await createRoom(room, "GHJK4567", ttlMs);
+  await join(room, "GHJK4567", "Host", true);
+  await join(room, "GHJK4567", "Tamu");
+  const guest = sockets[1];
+
+  // Guest leaves: host alone -> countdown returns with a fresh deadline.
+  guest.close(1000, "leave");
+  await room.webSocketClose(guest);
+  const hostUpdate = sockets[0].sent.filter((m) => m.type === "participants").at(-1);
+  assert.ok(hostUpdate.expiresAt > Date.now(), "countdown restarted for host");
+  assert.ok(hostUpdate.expiresAt <= Date.now() + ttlMs);
+
+  // Rejoin before the restarted deadline ends: cancelled again.
+  await sleep(60);
+  const rejoin = await join(room, "GHJK4567", "TamuLagi");
+  assert.equal(rejoin.status101, true);
+  await sleep(ttlMs + 40);
+  await room.alarm();
+  assert.ok(store.has("meta"), "rejoin cancelled the restarted timer");
+  assert.equal(sockets[0].closed, null);
+
+  // That guest leaves too and nobody returns: expired + deleted.
+  const guest2 = sockets[2];
+  guest2.close(1000, "leave");
+  await room.webSocketClose(guest2);
+  await sleep(ttlMs + 40);
+  await room.alarm();
+  assert.equal(store.size, 0);
+  const msg = sockets[0].sent.find((m) => m.type === "room_expired");
+  assert.ok(msg, "host told room expired after empty idle window");
+  assert.equal(sockets[0].closed?.reason, "room_expired");
+  const late = await join(room, "GHJK4567", "Telat");
+  assert.equal(late.status, 404);
 });

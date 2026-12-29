@@ -1401,6 +1401,14 @@ run_locale() {
     'listen_together_screen|DENGAR12|Dengar Bersama|Listen together|一起听' 0 notap
   fixture_screen "${tag}_35n_listen_blend" "listen-together-room" \
     'listen_share_taste|Bagikan selera|Share my taste|分享我的品味' 3 notap
+  # Idle-deadline states: waiting countdown, guest joined (no
+  # countdown), expired with the create-new-code button.
+  fixture_screen "${tag}_35n2_listen_waiting" "listen-waiting" \
+    'listen_room_expires_in|Menunggu peserta|Waiting for a participant|等待参与者' 0 notap
+  fixture_screen "${tag}_35n3_listen_joined" "listen-joined" \
+    'listen_participant_fixture-guest|Tamu' 0 notap
+  fixture_screen "${tag}_35n4_listen_expired" "listen-expired" \
+    'listen_create_new_code|Buat kode baru|Create a new code|创建新代码' 0 notap
   # Real browser path (user verdict 2026-12-29: tapping "Buka di
   # aplikasi Euristic" on the /join landing force-closed the app):
   # IMPLICIT VIEW intents, no -n component, exactly like Brave sends.
