@@ -833,6 +833,21 @@ fun NowPlayingScreen(
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Stable artwork base: never alternates with the
+                    // surface (flicker verdict). Video crossfades in
+                    // over it once a frame rendered; Coming Soon
+                    // crossfades over it only when settled unavailable.
+                    Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                    val videoAlpha by animateFloatAsState(
+                        targetValue = if (state.isVideoEnabled &&
+                            state.videoFrameRendered
+                        ) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            if (reduceMotion) 0 else 320,
+                            easing = EuristicMotion.easing,
+                        ),
+                        label = "videoCrossfade",
+                    )
                     if (state.isVideoEnabled) {
                         BoxWithConstraints(
                             Modifier.fillMaxSize(),
@@ -854,7 +869,8 @@ fun NowPlayingScreen(
                                         vm.player.attachVideoSurface(surface)
                                         surface
                                     },
-                                    modifier = surfaceModifier,
+                                    modifier = surfaceModifier
+                                .graphicsLayer { alpha = videoAlpha },
                                     // Re-attach on recompose: leaving
                                     // fullscreen moves this same surface
                                     // back inline, and the controller
@@ -865,11 +881,7 @@ fun NowPlayingScreen(
                                 )
                             }
                         }
-                      } else {
-                        // Debug fixture layout preview only; real playback
-                        // never fakes video with artwork.
-                        Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
-                    }
+                      }
                     Badge(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
@@ -908,9 +920,20 @@ fun NowPlayingScreen(
                     // area instead of a confusing black screen. Audio
                     // keeps playing; vector slot ic_coming_soon is
                     // replaced by the user's own file when it arrives.
-                    Column(
+                    val comingSoonAlpha by animateFloatAsState(
+                        targetValue = if (!state.isVideoEnabled &&
+                            !videoPending && !state.resolving
+                        ) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            if (reduceMotion) 0 else 320,
+                            easing = EuristicMotion.easing,
+                        ),
+                        label = "comingSoonCrossfade",
+                    )
+                    if (comingSoonAlpha > 0.01f) Column(
                         Modifier.fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .graphicsLayer { alpha = comingSoonAlpha }
+                            .background(Color.Black.copy(alpha = 0.88f))
                             .testTag("np_video_coming_soon"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -1316,7 +1339,7 @@ fun NowPlayingScreen(
             // service — no restart, position/speed untouched. The
             // label shows the rendition actually playing under
             // OTOMATIS so the adaptation is visible, not claimed.
-            if (VideoQualityPolicy.qualityChipVisible(videoMode, videoPending)) {
+            if (VideoQualityPolicy.qualityChipVisible(videoMode || videoUiLatched, videoPending)) {
                 Spacer(Modifier.width(8.dp))
                 var qualityMenuOpen by remember(song.id) { mutableStateOf(false) }
                 val quality = state.videoQuality
@@ -1808,7 +1831,8 @@ fun NowPlayingScreen(
                                 vm.player.attachVideoSurface(surface)
                                 surface
                             },
-                            modifier = surfaceModifier,
+                            modifier = surfaceModifier
+                                .graphicsLayer { alpha = videoAlpha },
                             update = { surface ->
                                 vm.player.attachVideoSurface(surface)
                             },

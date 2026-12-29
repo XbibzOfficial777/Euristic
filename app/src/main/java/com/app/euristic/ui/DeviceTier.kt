@@ -78,9 +78,9 @@ object DeviceTierPolicy {
     // dalam air"): content behind glass must read submerged, not
     // merely dimmed. 5dp on MEDIUM was barely visible.
     fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 8f
-        DeviceTier.MEDIUM -> 14f
-        DeviceTier.FULL -> 20f
+        DeviceTier.LOW -> 12f
+        DeviceTier.MEDIUM -> 24f
+        DeviceTier.FULL -> 32f
     }
 
     /** Vibrancy is a second colour pass over the blurred backdrop:

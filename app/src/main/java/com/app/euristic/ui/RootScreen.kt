@@ -2409,7 +2409,7 @@ internal fun Modifier.cheapPanelGlass(
 ): Modifier = liquidGlass(
     backdrop = backdrop,
     shape = RoundedRectangle(28.dp),
-    tint = Color(0xFF101214).copy(alpha = 0.66f),
+    tint = Color(0xFF101214).copy(alpha = 0.58f),
     chromatic = false,
     refract = true,
     lensAmountDp = 24f,
