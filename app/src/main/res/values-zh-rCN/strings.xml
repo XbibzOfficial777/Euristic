@@ -1364,6 +1364,6 @@
     <string name="poster_card_reset">还原卡片</string>
     <string name="poster_card_delete">删除卡片</string>
     <string name="poster_rearrange">重新排列</string>
-    <string name="video_coming_soon">Coming Soon</string>
-    <string name="video_coming_soon_body">视频播放即将到来，音频继续播放。</string>
+    <string name="video_loading_body">正在准备视频播放，音频继续播放。</string>
+    <string name="video_error_body">此歌曲的视频无法播放，音频继续播放。</string>
 </resources>

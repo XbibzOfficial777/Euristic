@@ -189,6 +189,9 @@ import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoOverlay
+import com.app.euristic.data.VideoPhase
+import com.app.euristic.data.VideoPlaybackPolicy
 import com.app.euristic.data.VideoQualityPolicy
 import com.app.euristic.data.formatDuration
 import com.app.euristic.fonts.FontCatalog
@@ -252,6 +255,7 @@ private data class NpChromeState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val isVideoEnabled: Boolean = false,
     val videoFrameRendered: Boolean = false,
+    val videoPhase: VideoPhase = VideoPhase.OFF,
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
     val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
     val videoQualityHeight: Int = 0,
@@ -327,6 +331,7 @@ fun NowPlayingScreen(
                 repeatMode = player.repeatMode,
                 isVideoEnabled = player.isVideoEnabled,
                 videoFrameRendered = player.videoFrameRendered,
+                videoPhase = player.videoPhase,
                 videoQuality = player.videoQuality,
                 availableVideoQualities = player.availableVideoQualities,
                 videoQualityHeight = player.videoQualityHeight,
@@ -352,7 +357,7 @@ fun NowPlayingScreen(
     // Coming Soon banner and bounced the pill back to Audio on
     // every tap (verdict video 2026-12-29, frames 0.25-4.62s).
     // Playback itself stays honest player state underneath: audio
-    // keeps playing while the stable Video UI shows Coming Soon.
+    // keeps playing while the stable Video UI shows the latched phase overlay.
     // fixtureVideo only previews layout. See VideoQualityPolicy.
     // Latch is a MODE, not per-song: it survives track changes
     // (like the player's video intent) until the Audio tap. The
@@ -371,7 +376,9 @@ fun NowPlayingScreen(
             state.videoHeight, latchedVideoHeight,
         )
     }
-    var videoPending by remember(song.id) { mutableStateOf(false) }
+    // No local videoPending anymore: LOADING is a controller phase,
+    // shown once per attempt (see VideoPlaybackPolicy).
+    val videoPending = state.videoPhase == VideoPhase.LOADING
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
     // One SurfaceView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
@@ -390,11 +397,6 @@ fun NowPlayingScreen(
         state.videoWidth.toFloat() / state.videoHeight.toFloat()
     } else {
         16f / 9f
-    }
-    LaunchedEffect(state.isVideoEnabled, state.error) {
-        if (state.isVideoEnabled || state.error?.contains("video") == true) {
-            videoPending = false
-        }
     }
     val upNext = state.queue.getOrNull(state.queueIndex + 1)
     val reduceMotion = LocalReduceMotion.current
@@ -906,7 +908,7 @@ fun NowPlayingScreen(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
                     )
-                    if (videoMode) {
+                    if (videoMode && state.videoPhase == VideoPhase.PLAYING) {
                         IconButton(
                             onClick = { videoFullscreen = true },
                             modifier = Modifier.align(Alignment.BottomEnd)
@@ -924,61 +926,72 @@ fun NowPlayingScreen(
                             )
                         }
                     }
-                    // Spinner only for real waiting: resolving the
-                    // switch, genuine buffering, or no frame has
-                    // reached the surface yet (bounded by the
-                    // first-frame watchdog fallback). Once a frame
-                    // rendered and playback is READY, no spinner
-                    // ever overlays the picture.
-                    if (state.resolving || videoPending || state.buffering ||
-                        (state.isVideoEnabled && !state.videoFrameRendered)
-                    ) {
-                        CircularProgressIndicator(color = Color.White)
-                    }
-                    // Video does not work on the user's phone yet
-                    // (verdict 2026-12-29): Coming Soon over the video
-                    // area instead of a confusing black screen. Audio
-                    // keeps playing; vector slot ic_coming_soon is
-                    // replaced by the user's own file when it arrives.
-                    val comingSoonAlpha by animateFloatAsState(
-                        targetValue = if (!state.isVideoEnabled &&
-                            !videoPending && !state.resolving
-                        ) 1f else 0f,
-                        animationSpec = androidx.compose.animation.core.tween(
-                            if (reduceMotion) 0 else 320,
-                            easing = EuristicMotion.easing,
-                        ),
-                        label = "comingSoonCrossfade",
-                    )
-                    if (comingSoonAlpha > 0.01f) Column(
-                        Modifier.fillMaxSize()
-                            .graphicsLayer { alpha = comingSoonAlpha }
-                            .background(Color.Black.copy(alpha = 0.88f))
-                            .testTag("np_video_coming_soon"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        // Near-full width (was 18dp inset on an
-                        // already-inset column: the banner read
-                        // narrow), capped so landscape/tablet does
-                        // not stretch the 900x260 vector huge.
-                        // Animasi Lottie user HANYA saat video error;
-                        // video asli source tampil kalau tidak error.
-                        VideoErrorLottie(
-                            Modifier.fillMaxWidth()
-                                .widthIn(max = 420.dp)
-                                .padding(horizontal = 10.dp)
-                                .aspectRatio(1120f / 960f)
-                                .testTag("np_video_error_lottie"),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            stringResource(R.string.video_coming_soon_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
+                    // ONE overlay, driven by the controller's video
+                    // phase alone (VideoPlaybackPolicy.overlay):
+                    // LOADING once per attempt (spinner + text on a
+                    // solid scrim, no Lottie), ERROR only on a real
+                    // latched failure (user Lottie + clear text +
+                    // Coba lagi), nothing over PLAYING. Resolving /
+                    // buffering blips underneath never toggle it --
+                    // deriving it from those booleans was the flicker
+                    // tumpang tindih artwork the user reported.
+                    when (VideoPlaybackPolicy.overlay(state.videoPhase)) {
+                        VideoOverlay.LOADING -> Column(
+                            Modifier.fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.88f))
+                                .testTag("np_video_loading"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(color = Color.White)
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                stringResource(R.string.video_loading_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                        }
+                        VideoOverlay.ERROR -> Column(
+                            Modifier.fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.88f))
+                                .testTag("np_video_error"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            VideoErrorLottie(
+                                Modifier.fillMaxWidth()
+                                    .widthIn(max = 420.dp)
+                                    .padding(horizontal = 10.dp)
+                                    .aspectRatio(1120f / 960f)
+                                    .testTag("np_video_error_lottie"),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                stringResource(R.string.video_error_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Row(
+                                Modifier.clip(Capsule())
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .glassTap { vm.player.retryVideo() }
+                                    .padding(horizontal = 20.dp, vertical = 11.dp)
+                                    .testTag("np_video_retry"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.retry),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        VideoOverlay.NONE -> Unit
                     }
                 }
                 else -> Box(
@@ -1326,7 +1339,6 @@ fun NowPlayingScreen(
                     // Video UI latch; also drop the stale video error
                     // so its banner does not linger in Audio mode.
                     videoUiLatched = false
-                    videoPending = false
                     if (state.error?.contains("video") == true) {
                         vm.player.clearError()
                     }
@@ -1341,14 +1353,15 @@ fun NowPlayingScreen(
                     if (song.isLocal && !fixtureVideo) {
                         videoNotice = true
                     } else {
-                        // Latch first, in the same tap: chip + banner
+                        // Latch first, in the same tap: chip + overlay
                         // appear once and stay, whatever the player
                         // resolve/fallback does underneath. Tapping
                         // again while latched retries the real video
                         // path without the UI collapsing.
                         videoUiLatched = true
                         if (!state.isVideoEnabled) {
-                            videoPending = true
+                            // Also the retry path from the latched
+                            // error: a user tap always may retry.
                             vm.player.setVideoEnabled(true)
                         }
                     }
@@ -1627,10 +1640,9 @@ fun NowPlayingScreen(
             )
         }
 
-        // While the Video UI is latched, the Coming Soon banner is
-        // the explanation; the red video-unavailable banner under
-        // the title was the same message flashing on every fallback
-        // (and pushing the layout). Metered keeps its own reason.
+        // Video failure is explained by the latched error overlay
+        // on the video area itself; a second red banner under the
+        // title would duplicate it and push the layout.
         val visibleError = state.error?.takeUnless {
             it == "video_unavailable" && videoMode
         }
