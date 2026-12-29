@@ -698,10 +698,8 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
     # settings stayed on NP in 52433487694): close it and reopen.
     if [[ "$np_retried" -lt 2 && "$path" != *now-playing* ]] && grep -q 'resource-id="now_playing"' "$dump" 2>/dev/null; then
       np_retried=$((np_retried + 1))
-      adb shell input keyevent 4 >/dev/null 2>&1 || true
-      sleep 1
-      # Extra form: VIEW deep link was swallowed while NP was top
-      # (83c repeated); the fixture extra always re-routes.
+      # No BACK here: it exited to HOME (logcat 52449554070) and the
+      # re-route never landed. Extra form always re-routes in-app.
       adb shell am start -n "$ACTIVITY" \
         --es euristic_fixture "$path" >/dev/null 2>&1 || true
       sleep 2
