@@ -2985,17 +2985,20 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // return in KVM (manual frame == settled frame,
                 // list never came back): also arm from real scroll
                 // movement that is not ours.
+                var lastMovementMs by remember(song?.id) {
+                    mutableLongStateOf(0L)
+                }
                 LaunchedEffect(listState) {
                     var lastPosition = -1
                     snapshotFlow {
                         listState.firstVisibleItemIndex * 100_000 +
                             listState.firstVisibleItemScrollOffset
                     }.collect { position ->
-                        if (lastPosition >= 0 && position != lastPosition &&
-                            listState.isScrollInProgress &&
-                            !programmaticScroll && !returning
-                        ) {
-                            manualScroll = true
+                        if (lastPosition >= 0 && position != lastPosition) {
+                            lastMovementMs = System.currentTimeMillis()
+                            if (!programmaticScroll && !returning) {
+                                manualScroll = true
+                            }
                         }
                         lastPosition = position
                     }
@@ -3107,37 +3110,50 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     }
                     programmaticScroll = false
                 }
-                // Idle return (verdict 2026-12-28): after a manual
-                // scroll, 2s with NO movement (no drag, no fling)
-                // glides back to the synced line. Any movement
-                // restarts the 2s; the return never fights a gesture
-                // because it only starts once fully settled + idle.
-                LaunchedEffect(manualScroll, settings.lyricsFollow) {
-                    if (!manualScroll || !settings.lyricsFollow) {
-                        return@LaunchedEffect
-                    }
+                // Idle return watchdog (verdicts 2026-12-28 +
+                // 2026-12-29 19:12): list settled 2s with the active
+                // line off-anchor glides back gently (950ms soft
+                // landing, never a snap). Arming from drag/manual
+                // flags proved unreliable in KVM (manual frame ==
+                // settled frame, list never came back), so this
+                // keys only off real movement + measured position.
+                LaunchedEffect(settings.lyricsFollow) {
+                    if (!settings.lyricsFollow) return@LaunchedEffect
                     while (true) {
-                        snapshotFlow {
-                            draggedState.value || listState.isScrollInProgress
-                        }.first { !it }
-                        delay(2_000)
-                        if (!draggedState.value &&
-                            !listState.isScrollInProgress
+                        delay(400)
+                        if (draggedState.value || programmaticScroll ||
+                            returning || activeIndex < 0
                         ) {
-                            break
+                            continue
                         }
-                    }
-                    // Clear manual first, scroll on a separate scope:
-                    // flipping the effect key would otherwise cancel
-                    // this coroutine mid-animation. A fresh drag
-                    // during the return re-arms manual + idle return.
-                    returning = true
-                    manualScroll = false
-                    lyricsScope.launch {
+                        val idleMs = System.currentTimeMillis() -
+                            lastMovementMs
+                        if (lastMovementMs == 0L || idleMs < 2_000) continue
+                        val viewport =
+                            listState.layoutInfo.viewportSize.height
+                        if (viewport <= 0) continue
+                        val item = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == activeIndex }
+                            ?: continue
+                        val desiredTop = viewport *
+                            LyricsMotion.ANCHOR_FRACTION - item.size / 2f
+                        val offAnchorPx = kotlin.math.abs(
+                            item.offset - desiredTop,
+                        )
+                        val thresholdPx = with(lyricsDensity) {
+                            24.dp.toPx()
+                        }
+                        if (offAnchorPx <= thresholdPx) continue
+                        returning = true
+                        manualScroll = false
                         try {
-                            scrollToActiveLine(animated = true, gentleReturn = true)
+                            scrollToActiveLine(
+                                animated = true,
+                                gentleReturn = true,
+                            )
                         } finally {
                             returning = false
+                            lastMovementMs = System.currentTimeMillis()
                         }
                     }
                 }
