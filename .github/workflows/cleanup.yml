@@ -1,0 +1,104 @@
+name: Cleanup artifacts + cache (harian)
+
+# User 2026-12-29: "sering-sering bersih-bersih". Artifact sempat
+# 1114 buah / ~39,5 GB sampai kuota storage habis dan upload tinydroid
+# gagal. Workflow ini jalan tiap hari: hapus artifact lama (sisakan
+# terbaru per kategori) dan cache yang tidak diakses > 3 hari.
+on:
+  schedule:
+    - cron: "17 20 * * *" # 03:17 WIB
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Hapus artifact + cache lama
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          from datetime import datetime, timezone, timedelta
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          now = datetime.now(timezone.utc)
+
+          def api(method, path):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}{path}",
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                  },
+              )
+              with urllib.request.urlopen(req) as r:
+                  body = r.read()
+                  return json.loads(body) if body else {}
+
+          def paginate(path, key):
+              items, page = [], 1
+              while True:
+                  data = api("GET", f"{path}?per_page=100&page={page}")
+                  batch = data.get(key, [])
+                  items += batch
+                  if len(batch) < 100:
+                      return items
+                  page += 1
+
+          def parse(ts):
+              return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+          # --- Artifacts: sisakan terbaru per kategori, hapus yang > 2 hari.
+          # Kategori terbaru tetap disimpan walau tua (maks 7 hari) supaya
+          # preview/rilis terakhir masih bisa diunduh.
+          artifacts = paginate("/actions/artifacts", "artifacts")
+          artifacts.sort(key=lambda a: a["created_at"], reverse=True)
+          seen, deleted, freed = set(), 0, 0
+          for a in artifacts:
+              cat = re.sub(r"-\d{8,}.*$", "", a["name"])
+              if a["name"].startswith("euristic-release-"):
+                  cat = "euristic-release"
+              newest = cat not in seen
+              seen.add(cat)
+              age = now - parse(a["created_at"])
+              if age > timedelta(days=2) and not (newest and age <= timedelta(days=7)):
+                  api("DELETE", f"/actions/artifacts/{a['id']}")
+                  deleted += 1
+                  freed += a["size_in_bytes"]
+          print(f"artifacts: {len(artifacts)} total, {deleted} dihapus, "
+                f"{freed/1e9:.2f} GB dibebaskan")
+
+          # --- Cache: hapus yang tidak diakses > 3 hari (sisakan terbaru
+          # per jenis), dan bila total > 8 GB pangkas yang tertua.
+          caches = paginate("/actions/caches", "actions_caches")
+          caches.sort(key=lambda c: c["last_accessed_at"], reverse=True)
+          seen, deleted, freed, total = set(), 0, 0, sum(
+              c["size_in_bytes"] for c in caches)
+          for c in caches:
+              kind = c["key"].split("-Linux")[0]
+              newest = kind not in seen
+              seen.add(kind)
+              age = now - parse(c["last_accessed_at"])
+              if (age > timedelta(days=3) and not newest) or total > 8_000_000_000:
+                  if newest and total <= 8_000_000_000:
+                      continue
+                  api("DELETE", f"/actions/caches/{c['id']}")
+                  deleted += 1
+                  freed += c["size_in_bytes"]
+                  total -= c["size_in_bytes"]
+          print(f"caches: {len(caches)} total, {deleted} dihapus, "
+                f"{freed/1e9:.2f} GB dibebaskan, sisa {total/1e9:.2f} GB")
+          PY

@@ -135,7 +135,8 @@ jobs:
           name: euristic-release-${{ steps.version.outputs.version }}
           path: ci-out/release-assets/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
+          compression-level: 0
 
   publish:
     name: Draft, deploy update server, verify, publish GitHub Release

@@ -108,7 +108,8 @@ jobs:
           name: euristic-kvm-apk-${{ github.run_id }}
           path: ci-out/kvm-apk/euristic-x86_64.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
+          compression-level: 0
 
   emulator:
     name: Emulator API ${{ matrix.api-level }} (${{ matrix.suite }})
@@ -266,4 +267,5 @@ jobs:
           name: euristic-kvm-api${{ matrix.api-level }}-${{ matrix.suite }}-${{ github.run_id }}
           path: ci-out/kvm-api${{ matrix.api-level }}-${{ matrix.suite }}/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
+          compression-level: 9

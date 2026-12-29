@@ -76,7 +76,8 @@ jobs:
           name: euristic-tinydroid-${{ github.run_id }}
           path: ci-out/tinydroid/
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 2
+          compression-level: 9
 
       - name: Timing summary
         if: always()
