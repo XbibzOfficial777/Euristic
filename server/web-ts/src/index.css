@@ -18,3 +18,11 @@ canvas {
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
 }
+
+/* Logo SVG animasi: sama seperti gambar, tidak bisa diseleksi/di-drag/long-press. */
+svg.euristic-logo {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
