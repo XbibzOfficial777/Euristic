@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
         // Permission prompt after the splash, not over it: launching it
         // before setContent put a system dialog on top of the intro and
         // delayed the first frame on a fresh install.
-        window.decorView.postDelayed(permissionRunnable, 1_400L)
+        window.decorView.postDelayed(permissionRunnable, 2_400L)
         setContent {
             val vm: AppViewModel = viewModel()
             EuristicRoot(

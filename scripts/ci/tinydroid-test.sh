@@ -172,6 +172,7 @@ else
   record fresh-install FAIL "FC launch pertama: $(grep -A5 'FATAL EXCEPTION' "$OUT/fresh-logcat.txt" | head -6 | tr '\n' ' ')"
 fi
 shot 01a_fresh_home >/dev/null
+record cold-start-fresh PASS "am start -W: $(grep -E 'TotalTime|WaitTime' "$OUT/fresh-launch.log" | tr '\n' ' ')"
 
 # Splash Rive cold start: beberapa frame + frame stats + durasi log.
 adb shell am force-stop "$PKG" >/dev/null 2>&1; sleep 1

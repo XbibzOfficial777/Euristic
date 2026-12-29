@@ -32,6 +32,13 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Prewarm Rive native runtime off the main thread: first
+        // splash frame used to pay Rive.init (native lib load) inline
+        // in the AndroidView factory, holding a black window on a
+        // fresh install (user 2026-12-30: hitam lama lalu FC).
+        Thread {
+            val _ = runCatching { app.rive.runtime.kotlin.core.Rive.init(this) }
+        }.apply { name = "rive-prewarm"; isDaemon = true; start() }
         // Auto-updater: periodic background checks, stale APK cleanup,
         // and one initial check so a new release is found without the
         // user ever opening About. All three are fire-and-forget on
