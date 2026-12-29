@@ -361,7 +361,10 @@ async function preserveApp(base, app, outDir) {
     } catch {
       throw new Error(`preserve ${app.id}: invalid asset url for ${abi}: ${JSON.stringify(url)}`);
     }
-    if (parsed.origin !== baseOrigin || parsed.pathname !== `/${app.id}/${version}/${fileName}`) {
+    // Manifest lama boleh menunjuk host indeks (update.*) sebelum
+    // subdomain app ada; dua host tepercaya saja, path harus persis.
+    const trusted = new Set([baseOrigin, new URL(INDEX_ORIGIN).origin, new URL(app.origin).origin]);
+    if (!trusted.has(parsed.origin) || parsed.pathname !== `/${app.id}/${version}/${fileName}`) {
       throw new Error(
         `preserve ${app.id}: asset url for ${abi} is ${url}, expected ` +
           `${base}/${app.id}/${version}/${fileName}; refusing to guess`,
@@ -377,10 +380,14 @@ async function preserveApp(base, app, outDir) {
     const got = await downloadVerified(url, dest, { size, sha256 }, `preserve ${app.id} ${abi}`);
     console.log(`preserved ${app.id}/${version}/${fileName} (${got.size} bytes, sha256 ok)`);
   }
-  // Manifest verbatim, after its APKs: it must never point at files
-  // that are not in the tree.
+  // Manifest after its APKs: it must never point at files that are
+  // not in the tree. Asset URLs are rewritten to the app's own origin
+  // (migrates update.* URLs to euristic.*); everything else verbatim.
+  for (const [abi, asset] of entries) {
+    asset.url = `${app.origin}/${app.id}/${version}/${asset.fileName}`;
+  }
   await mkdir(path.join(outDir, app.id), { recursive: true });
-  await writeFile(path.join(outDir, app.id, "latest.json"), text.endsWith("\n") ? text : text + "\n");
+  await writeFile(path.join(outDir, app.id, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`preserved ${app.id} manifest v${version} (${entries.length} assets)`);
   return manifest;
 }
