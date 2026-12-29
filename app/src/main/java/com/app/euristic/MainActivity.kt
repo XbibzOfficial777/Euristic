@@ -322,7 +322,8 @@ class MainActivity : ComponentActivity() {
                 // Bersama with the code filled in (join stays explicit).
                 "join" -> RootIntent(
                     id,
-                    joinCode = data.pathSegments.firstOrNull().orEmpty().uppercase(),
+                    joinCode = com.app.euristic.listen.ListenTogetherProtocol
+                        .sanitizeJoinCode(data.pathSegments.firstOrNull()),
                 )
                 "blend", "titik-temu" -> RootIntent(id, fixture = "blend")
                 "recap", "kilas-balik", "stats" -> RootIntent(id, fixture = "recap")
@@ -357,8 +358,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         return RootIntent(
                             id,
-                            joinCode = data.pathSegments.getOrNull(1)
-                                .orEmpty().uppercase(),
+                            joinCode = com.app.euristic.listen.ListenTogetherProtocol
+                                .sanitizeJoinCode(data.pathSegments.getOrNull(1)),
                         )
                     }
                     return when {

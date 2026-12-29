@@ -67,6 +67,17 @@ object ListenTogetherProtocol {
      * Server codes are Crockford base32 (no I/L/O/U); typed look-alikes
      * normalize the same way the server does (O->0, I/L->1).
      */
+    /**
+     * Deep-link path segment -> safe join code, or "" when it is not a
+     * plausible room code. The join screen must never receive junk
+     * (user verdict 2026-12-29: tapping the landing button force-closed
+     * the release app; invalid segments now land on a blank join form).
+     */
+    fun sanitizeJoinCode(raw: String?): String {
+        val code = normalizeCode(raw.orEmpty())
+        return if (codePattern.matches(code)) code else ""
+    }
+
     fun normalizeCode(raw: String): String = raw.trim().uppercase()
         .replace('O', '0').replace('I', '1').replace('L', '1')
         .replace(Regex("[\\s-]"), "")

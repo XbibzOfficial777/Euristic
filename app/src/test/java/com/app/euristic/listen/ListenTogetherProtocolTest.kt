@@ -40,6 +40,15 @@ class ListenTogetherProtocolTest {
     }
 
     @Test
+    fun `deep link join code is sanitized`() {
+        assertEquals("6RM4B65G", ListenTogetherProtocol.sanitizeJoinCode("6rm4b65g"))
+        assertEquals("", ListenTogetherProtocol.sanitizeJoinCode("!!!"))
+        assertEquals("", ListenTogetherProtocol.sanitizeJoinCode(null))
+        assertEquals("", ListenTogetherProtocol.sanitizeJoinCode(""))
+        assertEquals("", ListenTogetherProtocol.sanitizeJoinCode("a".repeat(64)))
+    }
+
+    @Test
     fun `legacy payload and junk are not invite codes`() {
         assertNull(
             ListenTogetherProtocol.parseInviteCode(

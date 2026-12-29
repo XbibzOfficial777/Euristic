@@ -934,8 +934,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                 }
             }
-            request.joinCode.isNotBlank() ->
-                navigate(Route.ListenTogether(initialCode = request.joinCode))
+            request.joinCode.isNotBlank() -> {
+                // Host tapping their own invite link while already on
+                // Dengar Bersama must not stack a second copy of the
+                // screen over the connected session.
+                if (route !is Route.ListenTogether) {
+                    navigate(Route.ListenTogether(initialCode = request.joinCode))
+                }
+            }
             request.release != null ->
                 navigate(Route.Release(request.release, request.releaseAutoplay))
             request.importLink.isNotBlank() ->
