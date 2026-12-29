@@ -28,6 +28,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -3010,24 +3011,58 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     val offset = measuredOffset() ?: LyricsMotion
                         .anchorScrollOffsetPx(viewport, estimatedHeight, topPaddingPx)
                     if (animated && !reduceMotion) {
-                        // Idle return: long soft landing, never a
-                        // snap. Line-to-line follow: shorter glide.
-                        listState.animateScrollToItem(
-                            target,
-                            offset,
-                            tween(
-                                durationMillis = if (gentleReturn) 950 else 550,
-                                easing = EuristicMotion.easing,
-                            ),
-                        )
-                        // Estimate may be off by the real height;
-                        // settle the last pixels gently too.
-                        val exact = measuredOffset()
-                        if (exact != null && kotlin.math.abs(exact - offset) > 2) {
-                            listState.animateScrollToItem(
-                                target,
-                                exact,
-                                tween(280, easing = EuristicMotion.easing),
+                        // Manual per-frame glide (animateScrollToItem
+                        // takes no spec here): idle return gets a
+                        // long soft landing, never a snap; line-to-
+                        // line follow a shorter glide. A fresh drag
+                        // interrupts it instead of fighting.
+                        suspend fun glideBy(deltaPx: Float, durationMs: Int) {
+                            if (kotlin.math.abs(deltaPx) < 1f) return
+                            var applied = 0f
+                            val startMs = withFrameMillis { it }
+                            while (true) {
+                                val nowMs = withFrameMillis { it }
+                                if (draggedState.value) return
+                                val fraction = ((nowMs - startMs).toFloat() /
+                                    durationMs).coerceIn(0f, 1f)
+                                val eased = EuristicMotion.easing
+                                    .transform(fraction)
+                                val current = deltaPx * eased
+                                listState.scrollBy(current - applied)
+                                applied = current
+                                if (fraction >= 1f) return
+                            }
+                        }
+                        fun desiredTopPx(heightPx: Int): Float =
+                            viewport * LyricsMotion.ANCHOR_FRACTION -
+                                heightPx / 2f
+                        val spacingPx = with(lyricsDensity) {
+                            spacing.dp.toPx()
+                        }
+                        val targetItem = visible.firstOrNull {
+                            it.index == target
+                        }
+                        val firstItem = visible.firstOrNull()
+                        val delta = when {
+                            targetItem != null ->
+                                targetItem.offset - desiredTopPx(targetItem.size)
+                            firstItem != null -> {
+                                val estimatedTop = firstItem.offset +
+                                    (target - firstItem.index) *
+                                    (estimatedHeight + spacingPx)
+                                estimatedTop - desiredTopPx(estimatedHeight)
+                            }
+                            else -> 0f
+                        }
+                        glideBy(delta, if (gentleReturn) 950 else 550)
+                        // Estimate/offset semantics may leave a
+                        // residual; settle it gently by measurement.
+                        val settled = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == target }
+                        if (settled != null && !draggedState.value) {
+                            glideBy(
+                                settled.offset - desiredTopPx(settled.size),
+                                280,
                             )
                         }
                     } else {
