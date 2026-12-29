@@ -74,6 +74,24 @@ jobs:
             --config scripts/ci/update-server/wrangler.jsonc \
             --assets /tmp/cf-check-assets
 
+      - name: Write probe (throwaway Worker deploy + delete)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cf-probe
+          cat > /tmp/cf-probe/worker.js <<'JS'
+          export default { fetch: () => new Response("ok") };
+          JS
+          cat > /tmp/cf-probe/wrangler.jsonc <<'JSON'
+          { "name": "euristic-ci-probe", "main": "worker.js",
+            "compatibility_date": "2026-01-01", "workers_dev": false }
+          JSON
+          npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
+            --config /tmp/cf-probe/wrangler.jsonc
+          echo "Throwaway Worker deployed: token has Workers write access."
+          npx --yes "wrangler@${WRANGLER_VERSION}" delete \
+            --config /tmp/cf-probe/wrangler.jsonc --force
+          echo "Throwaway Worker deleted."
+
       - name: Live manifest + APK hash (euristic subdomain)
         run: |
           set -euo pipefail
