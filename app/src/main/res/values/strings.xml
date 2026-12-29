@@ -1277,4 +1277,15 @@
     <string name="poster_bg_whole">Show whole</string>
     <string name="poster_bg_rotate">Rotate</string>
     <string name="poster_bg_mirror">Mirror</string>
+    <string name="poster_card_width">Width</string>
+    <string name="poster_card_tilt_x">Tilt left-right</string>
+    <string name="poster_card_tilt_y">Tilt up-down</string>
+    <string name="poster_card_float">Float height</string>
+    <string name="poster_card_second">Song second</string>
+    <string name="poster_card_change_song">Change song</string>
+    <string name="poster_card_front">Bring to front</string>
+    <string name="poster_card_straighten">Straighten</string>
+    <string name="poster_card_reset">Reset card</string>
+    <string name="poster_card_delete">Delete card</string>
+    <string name="poster_rearrange">Rearrange</string>
 </resources>

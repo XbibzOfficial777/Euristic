@@ -611,7 +611,6 @@ fun PosterShareSheet(
                                     ).onSuccess {
                                         vm.showMessageRes(R.string.share_saved_gallery)
                                     }.onFailure { failure -> fail(failure) }
-                runCatching { bgRetriever?.release() }
                                 }
                             }
                         }

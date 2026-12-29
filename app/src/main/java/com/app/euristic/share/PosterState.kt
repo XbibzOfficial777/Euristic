@@ -44,6 +44,10 @@ data class PosterCard(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val depth: Float = 0f,
+    val tiltXDeg: Float = 0f,
+    val tiltYDeg: Float = 0f,
+    val floatHeightPx: Float = 72f,
+    val songSecond: Float = 0f,
 )
 
 data class PosterState(

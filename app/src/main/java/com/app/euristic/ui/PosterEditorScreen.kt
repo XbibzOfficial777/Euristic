@@ -30,6 +30,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,15 +188,13 @@ fun PosterEditorScreen(
                 )
             }
             val type = context.contentResolver.getType(uri).orEmpty()
-            edit(
-                state.copy(
+            state = state.copy(
                     backgroundPhotoUri = uri.toString(),
                     backgroundIsVideo = type.startsWith("video/"),
                     backgroundZoom = 1f, backgroundOffsetX = 0f,
                     backgroundOffsetY = 0f, backgroundFill = true,
                     backgroundRotationDeg = 0, backgroundMirror = false,
-                ),
-            )
+                )
         }
     }
     fun withGalleryPermission(action: () -> Unit) {
@@ -394,10 +398,45 @@ fun PosterEditorScreen(
                         .rotate(card.rotationDeg)
                         .graphicsLayer {
                             val phase = floatPhase.value
-                            translationY = sin(phase + index * 0.9f) * 7.dp.toPx()
-                            rotationY = sin(phase + index) * 7f
-                            rotationX = sin(phase * 0.8f + index) * 4f
+                            translationY = sin(phase + index * 0.9f) *
+                                card.floatHeightPx.dp.toPx() / 10f
+                            rotationY = card.tiltXDeg + sin(phase + index) * 7f
+                            rotationX = card.tiltYDeg + sin(phase * 0.8f + index) * 4f
                             cameraDistance = 18f * density
+                        }
+                        .pointerInput(index, canvasW, canvasH) {
+                            detectTransformGestures { _, pan, zoom, rotation ->
+                                val current = state.cards.getOrNull(index)
+                                    ?: return@detectTransformGestures
+                                state = state.copy(selectedIndex = index)
+                                    .updateCard(index) { c ->
+                                        c.copy(
+                                            x = (c.x + pan.x / size.width *
+                                                (cardSize.value / canvasW.value))
+                                                .coerceIn(0.02f, 0.98f),
+                                            y = (c.y + pan.y / size.height *
+                                                (cardSize.value * 1.42f / canvasH.value))
+                                                .coerceIn(0.02f, 0.98f),
+                                            scale = (c.scale * zoom)
+                                                .coerceIn(0.3f, 1.8f),
+                                            rotationDeg = c.rotationDeg + rotation,
+                                        )
+                                    }
+                            }
+                        }
+                        .drawBehind {
+                            if (index == state.selectedIndex) {
+                                drawRoundRect(
+                                    color = Color.White,
+                                    cornerRadius = CornerRadius(22.dp.toPx()),
+                                    style = Stroke(
+                                        width = 2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(
+                                            floatArrayOf(14f, 10f),
+                                        ),
+                                    ),
+                                )
+                            }
                         }
                         .shadow(18.dp, RoundedCornerShape(22.dp))
                         .clip(RoundedCornerShape(22.dp))
@@ -754,8 +793,8 @@ fun PosterEditorScreen(
                                     onValueChangeFinished = { finishLiveEdit() },
                                 )
                                 LabeledSlider(
-                                    stringResource(R.string.poster_scale),
-                                    "%.2f".format(card.scale),
+                                    stringResource(R.string.poster_card_width),
+                                    "${(card.scale * 378).toInt()} px",
                                     card.scale, 0.3f..1.8f, "poster_card_scale",
                                     onValueChange = { value ->
                                         liveEdit(state.updateCard(index) { c ->
@@ -776,6 +815,114 @@ fun PosterEditorScreen(
                                     },
                                     onValueChangeFinished = { finishLiveEdit() },
                                 )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_card_tilt_x),
+                                    card.tiltXDeg.toInt().toString() + "°",
+                                    card.tiltXDeg, -45f..45f, "poster_card_tilt_x",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(tiltXDeg = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_card_tilt_y),
+                                    card.tiltYDeg.toInt().toString() + "°",
+                                    card.tiltYDeg, -45f..45f, "poster_card_tilt_y",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(tiltYDeg = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_card_float),
+                                    "${card.floatHeightPx.toInt()} px",
+                                    card.floatHeightPx, 0f..160f, "poster_card_float",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(floatHeightPx = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_card_second),
+                                    "%d:%02d".format(
+                                        card.songSecond.toInt() / 60,
+                                        card.songSecond.toInt() % 60,
+                                    ),
+                                    card.songSecond, 0f..240f, "poster_card_second",
+                                    onValueChange = { value ->
+                                        liveEdit(state.updateCard(index) { c ->
+                                            c.copy(songSecond = value)
+                                        })
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_card_change_song),
+                                        "poster_card_change_song",
+                                    ) { tool = PosterTool.SONGS }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_card_front),
+                                        "poster_card_front",
+                                    ) {
+                                        val maxDepth = state.cards.maxOfOrNull {
+                                            it.depth
+                                        } ?: 0f
+                                        edit(state.updateCard(index) { c ->
+                                            c.copy(depth = maxDepth + 1f)
+                                        })
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_card_straighten),
+                                        "poster_card_straighten",
+                                    ) {
+                                        edit(state.updateCard(index) { c ->
+                                            c.copy(
+                                                rotationDeg = 0f,
+                                                tiltXDeg = 0f, tiltYDeg = 0f,
+                                            )
+                                        })
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_card_reset),
+                                        "poster_card_reset",
+                                    ) {
+                                        edit(state.updateCard(index) { c ->
+                                            c.copy(
+                                                scale = 1f, rotationDeg = 0f,
+                                                tiltXDeg = 0f, tiltYDeg = 0f,
+                                                floatHeightPx = 72f,
+                                                songSecond = 0f,
+                                            )
+                                        })
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_card_delete),
+                                        "poster_card_delete",
+                                    ) {
+                                        edit(
+                                            state.copy(
+                                                cards = state.cards.filterIndexed {
+                                                    i, _ -> i != index
+                                                },
+                                                selectedIndex = -1,
+                                            ),
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_rearrange),
+                                        "poster_rearrange",
+                                    ) { edit(state.applyLayout(state.layout)) }
+                                }
                             }
                         }
                         PosterTool.GLASS -> {
