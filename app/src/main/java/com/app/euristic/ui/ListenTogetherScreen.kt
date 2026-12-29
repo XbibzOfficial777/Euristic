@@ -73,6 +73,7 @@ fun ListenTogetherScreen(
     val status by client.status.collectAsState()
     val shareTaste by client.shareTaste.collectAsState()
     val driftMs by client.lastDriftMs.collectAsState()
+    val notice by client.notice.collectAsState()
     val history by vm.library.history.collectAsState()
     val playerKey by remember(vm) {
         vm.playerState.map { it.current to it.isPlaying }.distinctUntilChanged()
@@ -174,6 +175,31 @@ fun ListenTogetherScreen(
                 bottomPadding = bottomPadding,
             ) {
                 BodyText(stringResource(R.string.listen_online_body))
+                notice?.let { kind ->
+                    SectionCard {
+                        BodyText(
+                            stringResource(
+                                when (kind) {
+                                    ListenErrorKind.HOST_LEFT ->
+                                        R.string.listen_error_host_left
+                                    ListenErrorKind.NETWORK ->
+                                        R.string.listen_error_network
+                                    ListenErrorKind.ROOM_NOT_FOUND ->
+                                        R.string.listen_error_not_found
+                                    ListenErrorKind.ROOM_EXPIRED ->
+                                        R.string.listen_error_expired
+                                    ListenErrorKind.ROOM_FULL ->
+                                        R.string.listen_error_full
+                                    ListenErrorKind.INVALID_CODE ->
+                                        R.string.listen_error_invalid
+                                    ListenErrorKind.SERVER ->
+                                        R.string.listen_error_server
+                                },
+                            ),
+                            MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
 
                 // ------------------------------------------------ status
                 SectionCard {
@@ -464,7 +490,7 @@ fun ListenTogetherScreen(
                                     )
                                 }
                                 Text(
-                                    blendScoreText(artist.score),
+                                    blendScoreText(artist.score, blend.artists.firstOrNull()?.score ?: artist.score),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -605,8 +631,12 @@ private fun Badge(text: String) {
     }
 }
 
-/** Server scores may be 0..1 or already a percentage; render honestly. */
-private fun blendScoreText(score: Double): String {
-    val percent = if (score <= 1.0) score * 100 else score
+/**
+ * Server blend scores are weighted sums (shared artists score above
+ * 1.0), so render each as a percentage of the top artist: honest and
+ * comparable within the list.
+ */
+private fun blendScoreText(score: Double, topScore: Double): String {
+    val percent = if (topScore > 0) score / topScore * 100 else 0.0
     return percent.roundToInt().coerceIn(0, 100).toString() + "%"
 }

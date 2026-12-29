@@ -194,7 +194,7 @@ class ListenTogetherProtocolTest {
             songId = "s1", positionMs = 0, playing = true, sentAtMs = 1,
         )
         val clamped = ancient.toPayload(serverTimeMs = 999_999_999, nowMs = 50_000)
-        assertEquals(50_000L - 5 * 60_000L, clamped.timestampMs)
+        assertEquals(50_000L - 10 * 60_000L, clamped.timestampMs)
 
         // sentAtMs = 0 means unknown: age is 0, never invented.
         val unknown = RoomPlaybackState(
@@ -361,7 +361,7 @@ class ListenTogetherProtocolTest {
             listOf(historyEntry("Hindia", playCount = 3, id = "h1")),
             genreBySongId = mapOf("h1" to "Indie"),
         )
-        assertEquals(listOf("Indie"), profile.genres)
+        assertEquals(listOf("Indie"), profile.genres.map { it.name })
         val wire = JSONObject(ClientMessages.taste(profile))
         assertEquals("taste", wire.getString("type"))
         val taste = wire.getJSONObject("taste")
@@ -369,7 +369,7 @@ class ListenTogetherProtocolTest {
         assertEquals(1, artists.length())
         assertEquals("Hindia", artists.getJSONObject(0).getString("name"))
         assertEquals(1.0, artists.getJSONObject(0).getDouble("weight"), 0.0001)
-        assertEquals("Indie", taste.getJSONArray("genres").getString(0))
+        assertEquals("Indie", taste.getJSONArray("genres").getJSONObject(0).getString("name"))
     }
 
     // ------------------------------------------------------------- blend
@@ -407,6 +407,44 @@ class ListenTogetherProtocolTest {
     }
 
     // ---------------------------------------------------- client messages
+
+    @Test
+    fun `blank artwork is omitted so server validation accepts state`() {
+        val json = JSONObject(
+            ClientMessages.state(
+                RoomPlaybackState(songId = "s1", title = "", artworkUrl = ""),
+            ),
+        ).getJSONObject("state")
+        assertFalse(json.has("artworkUrl"))
+        assertFalse(json.has("title"))
+        val withArt = JSONObject(
+            ClientMessages.state(
+                RoomPlaybackState(
+                    songId = "s1", artworkUrl = "https://img.example/x.jpg",
+                ),
+            ),
+        ).getJSONObject("state")
+        assertEquals("https://img.example/x.jpg", withArt.getString("artworkUrl"))
+    }
+
+    @Test
+    fun `typed crockford look-alikes normalize like the server`() {
+        assertEquals("ABCD2345", ListenTogetherProtocol.parseInviteCode("ABCD2345"))
+        assertEquals("0BJWX7XA", ListenTogetherProtocol.normalizeCode("OBJWX7XA"))
+        assertEquals("1BJWX7XA", ListenTogetherProtocol.normalizeCode("IBJWX7XA"))
+    }
+
+    @Test
+    fun `welcome carries the current blend`() {
+        val welcome = ServerMessageParser.parse(
+            """{"type":"welcome","participantId":"p2","isHost":false,"code":"ABCD2345",
+                "participants":[],"state":null,"serverTime":5,
+                "blend":{"artists":[{"name":"Hindia","score":2.85,"fromBoth":true}],
+                         "genres":[],"participants":2}}""",
+        ) as ServerMessage.Welcome
+        assertEquals("Hindia", welcome.blend?.artists?.firstOrNull()?.name)
+        assertEquals(2, welcome.blend?.participantCount)
+    }
 
     @Test
     fun `client messages follow the locked wire shapes`() {

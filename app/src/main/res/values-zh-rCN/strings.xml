@@ -333,7 +333,7 @@
     <string name="listen_error_not_found">未找到该房间。请检查代码，或索取新的邀请链接。</string>
     <string name="listen_error_expired">该房间已过期。请让主持人新建一个。</string>
     <string name="listen_error_full">该房间已满。</string>
-    <string name="listen_error_host_left">主持人已离开，房间结束。</string>
+    <string name="listen_error_host_left">主持人已离开。如果主持人重新连接，房间仍会开放；你可以等待或离开。</string>
     <string name="listen_error_invalid">无法读取该代码或链接。</string>
     <string name="listen_error_server">Titik Temu 服务器返回错误。请稍后重试。</string>
     <string name="listen_share_taste">分享我的品味</string>

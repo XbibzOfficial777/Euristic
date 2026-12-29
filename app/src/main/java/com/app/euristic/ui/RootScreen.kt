@@ -733,7 +733,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // Fixture: Dengar Bersama with an invite code filled in
                     // (deep-link landing), without touching the network.
                     "listen-together-room", "dengar-bersama" ->
-                        route = Route.ListenTogether(initialCode = "EURIST1C")
+                        route = Route.ListenTogether(initialCode = "DENGAR12")
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {

@@ -334,7 +334,7 @@
     <string name="listen_error_not_found">That room was not found. Check the code or ask for a new invite link.</string>
     <string name="listen_error_expired">That room has expired. Ask the host to create a new one.</string>
     <string name="listen_error_full">That room is full.</string>
-    <string name="listen_error_host_left">The host left, so the room ended.</string>
+    <string name="listen_error_host_left">The host left. The room stays open if they reconnect; you can wait or leave.</string>
     <string name="listen_error_invalid">That code or link could not be read.</string>
     <string name="listen_error_server">The Titik Temu server returned an error. Try again in a moment.</string>
     <string name="listen_share_taste">Share my taste</string>

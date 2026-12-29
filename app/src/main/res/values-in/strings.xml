@@ -333,7 +333,7 @@
     <string name="listen_error_not_found">Ruangan itu tidak ditemukan. Periksa kodenya atau minta tautan undangan baru.</string>
     <string name="listen_error_expired">Ruangan itu sudah kedaluwarsa. Minta host membuat ruangan baru.</string>
     <string name="listen_error_full">Ruangan itu sudah penuh.</string>
-    <string name="listen_error_host_left">Host keluar, jadi ruangan berakhir.</string>
+    <string name="listen_error_host_left">Host keluar. Ruangan tetap terbuka bila host terhubung lagi; kamu bisa menunggu atau keluar.</string>
     <string name="listen_error_invalid">Kode atau tautan itu tidak bisa dibaca.</string>
     <string name="listen_error_server">Server Titik Temu mengembalikan kesalahan. Coba lagi sebentar lagi.</string>
     <string name="listen_share_taste">Bagikan selera</string>

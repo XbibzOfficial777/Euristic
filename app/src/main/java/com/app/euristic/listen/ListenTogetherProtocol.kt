@@ -53,12 +53,20 @@ object ListenTogetherProtocol {
     fun parseInviteCode(text: String): String? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
-        inviteInText.find(trimmed)?.let { return it.groupValues[1].uppercase() }
+        inviteInText.find(trimmed)?.let { return normalizeCode(it.groupValues[1]) }
         // Raw code, possibly with spaces/dashes a human typed between groups.
         val compact = trimmed.replace(Regex("[\\s-]"), "")
-        if (codePattern.matches(compact)) return compact.uppercase()
+        if (codePattern.matches(compact)) return normalizeCode(compact)
         return null
     }
+
+    /**
+     * Server codes are Crockford base32 (no I/L/O/U); typed look-alikes
+     * normalize the same way the server does (O->0, I/L->1).
+     */
+    fun normalizeCode(raw: String): String = raw.trim().uppercase()
+        .replace('O', '0').replace('I', '1').replace('L', '1')
+        .replace(Regex("[\\s-]"), "")
 
     /** True when [text] is a legacy manual-sync payload, not a room invite. */
     fun isLegacyPayload(text: String): Boolean =
@@ -87,16 +95,22 @@ data class RoomPlaybackState(
     val playing: Boolean = false,
     val sentAtMs: Long = 0L,
 ) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("songId", songId)
-        .put("title", title)
-        .put("artist", artist)
-        .put("album", album)
-        .put("durationMs", durationMs)
-        .put("artworkUrl", artworkUrl)
-        .put("positionMs", positionMs)
-        .put("playing", playing)
-        .put("sentAtMs", sentAtMs)
+    fun toJson(): JSONObject {
+        // Omit blank optional fields: the server validates artworkUrl as
+        // an http(s) URL when present, so an empty string would reject
+        // the whole state and silently break sync for artwork-less songs.
+        val o = JSONObject().put("songId", songId)
+        if (title.isNotBlank()) o.put("title", title)
+        if (artist.isNotBlank()) o.put("artist", artist)
+        if (album.isNotBlank()) o.put("album", album)
+        o.put("durationMs", durationMs)
+        if (artworkUrl.startsWith("http://") || artworkUrl.startsWith("https://")) {
+            o.put("artworkUrl", artworkUrl)
+        }
+        return o.put("positionMs", positionMs)
+            .put("playing", playing)
+            .put("sentAtMs", sentAtMs)
+    }
 
     /**
      * Map to the existing [ListenTogetherPayload] so guests reuse
@@ -108,7 +122,7 @@ data class RoomPlaybackState(
      */
     fun toPayload(serverTimeMs: Long, nowMs: Long): ListenTogetherPayload {
         val ageMs = if (serverTimeMs > 0 && sentAtMs > 0) {
-            (serverTimeMs - sentAtMs).coerceIn(0L, 5 * 60_000L)
+            (serverTimeMs - sentAtMs).coerceIn(0L, 10 * 60_000L)
         } else {
             0L
         }
@@ -168,7 +182,7 @@ data class TasteArtist(val name: String, val weight: Double)
  */
 data class TasteProfile(
     val artists: List<TasteArtist> = emptyList(),
-    val genres: List<String> = emptyList(),
+    val genres: List<TasteArtist> = emptyList(),
 ) {
     val isEmpty: Boolean get() = artists.isEmpty()
 
@@ -185,7 +199,18 @@ data class TasteProfile(
                 }
             },
         )
-        .put("genres", JSONArray(genres))
+        .put(
+            "genres",
+            JSONArray().also { arr ->
+                genres.forEach { genre ->
+                    arr.put(
+                        JSONObject()
+                            .put("name", genre.name)
+                            .put("weight", genre.weight),
+                    )
+                }
+            },
+        )
 
     companion object {
         /**
@@ -240,10 +265,13 @@ data class TasteProfile(
                         weight = if (top > 0) score / top else 0.0,
                     )
                 }
+            val topGenre = genreScore.values.maxOrNull() ?: 0.0
             val genres = genreScore.entries
                 .sortedByDescending { it.value }
                 .take(10)
-                .map { it.key }
+                .map { (name, score) ->
+                    TasteArtist(name, if (topGenre > 0) score / topGenre else 0.0)
+                }
             return TasteProfile(artists = artists, genres = genres)
         }
 
@@ -318,6 +346,7 @@ sealed interface ServerMessage {
         val participants: List<RoomParticipant>,
         val state: RoomPlaybackState?,
         val serverTimeMs: Long,
+        val blend: RoomBlend? = null,
     ) : ServerMessage
 
     data class Participants(val participants: List<RoomParticipant>) : ServerMessage
@@ -346,6 +375,7 @@ object ServerMessageParser {
                 participants = parseParticipants(o.optJSONArray("participants")),
                 state = RoomPlaybackState.fromJson(o.optJSONObject("state")),
                 serverTimeMs = o.optLong("serverTime"),
+                blend = RoomBlend.fromJson(o.optJSONObject("blend")),
             )
             "participants" -> ServerMessage.Participants(
                 parseParticipants(o.optJSONArray("participants")),

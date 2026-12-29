@@ -1384,10 +1384,10 @@ run_locale() {
   past_deadline && return
   fixture_screen "${tag}_35l_ask" "ask" 'ask_screen|Tanya Euristic|Ask Euristic|ask_input'
   # Dengar Bersama online: deep-link landing with the invite code filled
-  # in (fixture code EURIST1C, no network), then the taste/blend card
+  # in (fixture code DENGAR12, no network), then the taste/blend card
   # below the fold. notap: never tap Gabung/Buat ruangan in KVM.
   fixture_screen "${tag}_35m_listen_together" "listen-together-room" \
-    'listen_together_screen|EURIST1C|Dengar Bersama|Listen together|一起听' 0 notap
+    'listen_together_screen|DENGAR12|Dengar Bersama|Listen together|一起听' 0 notap
   fixture_screen "${tag}_35n_listen_blend" "listen-together-room" \
     'listen_share_taste|Bagikan selera|Share my taste|分享我的品味' 3 notap
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'

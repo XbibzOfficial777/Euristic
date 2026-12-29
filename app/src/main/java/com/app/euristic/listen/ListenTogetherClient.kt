@@ -110,6 +110,14 @@ class ListenTogetherClient(
     private val _lastSyncAtMs = MutableStateFlow(0L)
     val lastSyncAtMs: StateFlow<Long> = _lastSyncAtMs.asStateFlow()
 
+    /**
+     * Non-fatal notice while connected (host left but room stays alive
+     * for their reconnect, rate limit, rejected state). Cleared when the
+     * situation resolves; never replaces the Connected status.
+     */
+    private val _notice = MutableStateFlow<ListenErrorKind?>(null)
+    val notice: StateFlow<ListenErrorKind?> = _notice.asStateFlow()
+
     /** Code of the last session (for prefill / retry), blank when none. */
     val lastRoomCode: String get() = prefs.getString(KEY_CODE, "").orEmpty()
 
@@ -226,6 +234,7 @@ class ListenTogetherClient(
         clearSession()
         _lastDriftMs.value = null
         _lastSyncAtMs.value = 0L
+        _notice.value = null
         _status.value = ListenStatus.Disconnected
     }
 
@@ -327,8 +336,15 @@ class ListenTogetherClient(
             val message = ServerMessageParser.parse(text) ?: return
             when (message) {
                 is ServerMessage.Welcome -> onWelcome(message)
-                is ServerMessage.Participants -> updateConnected {
-                    it.copy(participants = message.participants)
+                is ServerMessage.Participants -> {
+                    if (message.participants.any { it.isHost } &&
+                        _notice.value == ListenErrorKind.HOST_LEFT
+                    ) {
+                        _notice.value = null
+                    }
+                    updateConnected {
+                        it.copy(participants = message.participants)
+                    }
                 }
                 is ServerMessage.State -> onRemoteState(message.state, message.serverTimeMs)
                 is ServerMessage.Blend -> updateConnected {
@@ -342,7 +358,12 @@ class ListenTogetherClient(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (!stale()) onSocketGone()
+            if (stale()) return
+            if (reason.contains("expired", ignoreCase = true)) {
+                failTerminal(ListenErrorKind.ROOM_EXPIRED)
+            } else {
+                onSocketGone()
+            }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -352,7 +373,7 @@ class ListenTogetherClient(
             when (response?.code) {
                 404 -> return failTerminal(ListenErrorKind.ROOM_NOT_FOUND)
                 410 -> return failTerminal(ListenErrorKind.ROOM_EXPIRED)
-                403 -> return failTerminal(ListenErrorKind.ROOM_FULL)
+                403, 429 -> return failTerminal(ListenErrorKind.ROOM_FULL)
             }
             onSocketGone()
         }
@@ -360,6 +381,7 @@ class ListenTogetherClient(
 
     private fun onWelcome(message: ServerMessage.Welcome) {
         reconnectAttempt = 0
+        _notice.value = null
         val code = message.code.ifBlank { roomCode }.uppercase()
         roomCode = code
         if (message.isHost && !hostToken.isNullOrBlank()) {
@@ -377,7 +399,8 @@ class ListenTogetherClient(
             isHost = message.isHost,
             participantId = message.participantId,
             participants = message.participants,
-            blend = (_status.value as? ListenStatus.Connected)?.blend,
+            blend = message.blend
+                ?: (_status.value as? ListenStatus.Connected)?.blend,
             hostState = message.state,
         )
         if (message.isHost) {
@@ -413,22 +436,33 @@ class ListenTogetherClient(
 
     private fun onServerError(message: ServerMessage.Error) {
         val kind = errorKindForCode(message.code)
-        if (kind == ListenErrorKind.SERVER) {
-            // Non-fatal protocol error: surface it, keep the socket.
-            _status.value = ListenStatus.Error(kind, code = roomCode)
+        val fatal = kind == ListenErrorKind.ROOM_NOT_FOUND ||
+            kind == ListenErrorKind.ROOM_EXPIRED ||
+            kind == ListenErrorKind.ROOM_FULL
+        if (!fatal && _status.value is ListenStatus.Connected) {
+            // Non-fatal (not_host, rate_limited, invalid_state, ...):
+            // surface a notice, keep the session and socket alive.
+            _notice.value = kind
+            return
+        }
+        if (kind == ListenErrorKind.HOST_LEFT) {
+            onHostLeft()
             return
         }
         failTerminal(kind)
     }
 
     private fun onHostLeft() {
-        fatalClose = true
-        reconnectJob?.cancel()
-        disconnectSocket()
-        clearSession()
-        _status.value = ListenStatus.Error(
-            ListenErrorKind.HOST_LEFT, code = roomCode, canRetry = false,
-        )
+        // The room stays alive server-side so the host can reconnect
+        // with their token; guests keep the socket and see an honest
+        // notice instead of being kicked out of a living room.
+        if (_status.value is ListenStatus.Connected) {
+            _notice.value = ListenErrorKind.HOST_LEFT
+        } else {
+            _status.value = ListenStatus.Error(
+                ListenErrorKind.HOST_LEFT, code = roomCode, canRetry = false,
+            )
+        }
     }
 
     private fun failTerminal(kind: ListenErrorKind) {
