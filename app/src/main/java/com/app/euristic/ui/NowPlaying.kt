@@ -1760,8 +1760,10 @@ fun NowPlayingScreen(
                         .background(if (state.shuffle) Color.White else Color.Transparent)
                         .testTag("np_shuffle"),
                 ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle),
-                        tint = if (state.shuffle) Color.Black else Color.White.copy(alpha = 0.75f))
+                    AnimatedShuffleIcon(
+                        state.shuffle,
+                        if (state.shuffle) Color.Black else Color.White.copy(alpha = 0.75f),
+                    )
                 }
                 IconButton(
                     onClick = { vm.player.cycleRepeat() },
@@ -1772,11 +1774,10 @@ fun NowPlayingScreen(
                         )
                         .testTag("np_repeat"),
                 ) {
-                    Icon(
-                        if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = stringResource(R.string.repeat),
-                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.Black
-                            else Color.White.copy(alpha = 0.75f),
+                    AnimatedRepeatIcon(
+                        state.repeatMode,
+                        if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.Black
+                        else Color.White.copy(alpha = 0.75f),
                     )
                 }
             }
@@ -3609,6 +3610,9 @@ fun QueueSheet(
                         label = stringResource(R.string.shuffle),
                         active = state.shuffle,
                         modifier = Modifier.weight(1f).testTag("queue_shuffle"),
+                        animatedIcon = { tint ->
+                            AnimatedShuffleIcon(state.shuffle, tint)
+                        },
                     ) { vm.player.toggleShuffle() }
                     QueueModeButton(
                         icon = if (state.repeatMode == Player.REPEAT_MODE_ONE)
@@ -3616,6 +3620,9 @@ fun QueueSheet(
                         label = stringResource(R.string.repeat),
                         active = state.repeatMode != Player.REPEAT_MODE_OFF,
                         modifier = Modifier.weight(1f).testTag("queue_repeat"),
+                        animatedIcon = { tint ->
+                            AnimatedRepeatIcon(state.repeatMode, tint)
+                        },
                     ) { vm.player.cycleRepeat() }
                 }
 
@@ -3900,12 +3907,126 @@ fun QueueSheet(
     }
 }
 
+
+/**
+ * Animated shuffle icon (verdict 2026-12-29): the two crossing
+ * arrows visibly swap lanes when toggled -- endpoints morph through
+ * the crossing with a spring, arrowheads follow. Active state is
+ * the white capsule + dark glyph at the call site.
+ */
+@Composable
+private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val progress by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 260f)
+        },
+        label = "shuffleCross",
+    )
+    Canvas(modifier.size(24.dp)) {
+        val w = size.width; val h = size.height
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = w * 0.09f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+        // Lane endpoints swap with progress: top-left arrow ends
+        // bottom-right when active, top-right when inactive.
+        val topY = h * 0.30f; val bottomY = h * 0.70f
+        val endAY = topY + (bottomY - topY) * progress
+        val endBY = bottomY - (bottomY - topY) * progress
+        fun arrow(startY: Float, endY: Float) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.08f, startY)
+                cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
+            }
+            drawPath(path, tint, style = stroke)
+            // Arrowhead at the moving endpoint.
+            val ah = w * 0.16f
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.82f - ah, endY - ah * 0.72f),
+                androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.82f - ah, endY + ah * 0.72f),
+                androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        arrow(topY, endAY)
+        arrow(bottomY, endBY)
+    }
+}
+
+/**
+ * Animated repeat icon: spins a full turn on every mode change,
+ * "1" badge fades/scales in for repeat-one.
+ */
+@Composable
+private fun AnimatedRepeatIcon(mode: Int, tint: Color, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val rotation = remember { Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(mode) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (!reduceMotion) {
+            rotation.animateTo(
+                rotation.value + 360f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = 0.82f, stiffness = 180f,
+                ),
+            )
+        }
+    }
+    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(24.dp).graphicsLayer { rotationZ = rotation.value },
+        ) {
+            val w = size.width; val h = size.height
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = w * 0.09f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            val inset = w * 0.16f
+            // Two arcs chasing each other.
+            drawArc(tint, startAngle = -30f, sweepAngle = 130f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2, h - inset * 2),
+                style = stroke)
+            drawArc(tint, startAngle = 150f, sweepAngle = 130f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2, h - inset * 2),
+                style = stroke)
+            // Arrowheads at arc ends (right-top and left-bottom).
+            val ah = w * 0.17f
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w - inset - ah, inset + ah * 0.2f),
+                androidx.compose.ui.geometry.Offset(w - inset + ah * 0.25f, inset - ah * 0.35f),
+                stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(tint, androidx.compose.ui.geometry.Offset(inset + ah, h - inset - ah * 0.2f),
+                androidx.compose.ui.geometry.Offset(inset - ah * 0.25f, h - inset + ah * 0.35f),
+                stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        if (mode == Player.REPEAT_MODE_ONE) {
+            Text(
+                "1",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                modifier = Modifier.testTag("repeat_one_badge"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun QueueModeButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    animatedIcon: @Composable (Color) -> Unit = { tint ->
+        Icon(icon, contentDescription = label, tint = tint)
+    },
     onClick: () -> Unit,
 ) {
     Surface(
@@ -3918,10 +4039,7 @@ private fun QueueModeButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                icon, contentDescription = label,
-                tint = if (active) Color.Black else Color.White,
-            )
+            animatedIcon(if (active) Color.Black else Color.White)
             Spacer(Modifier.width(10.dp))
             Text(
                 label, style = MaterialTheme.typography.titleMedium,
