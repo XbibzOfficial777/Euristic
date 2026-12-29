@@ -56,13 +56,46 @@ for (const [ua, abi] of [
   assert.equal(r.abi, abi);
   assert.equal(r.supported, true);
   assert.equal(r.confidence, "perkiraan");
-  assert.match(r.summary, /perkiraan dari User-Agent/);
+  assert.match(r.note, /Perkiraan dari User-Agent/);
 }
 
-// Android UA tanpa arsitektur -> tidak menebak, fallback maaf
+// Android UA tanpa arsitektur + tanpa sinyal lain -> fallback maaf
 const unknown = detectAbi({}, "Mozilla/5.0 (Linux; Android 14; Redmi Note 13)");
 assert.equal(unknown.supported, false);
 assert.equal(unknown.abi, null);
+
+// Brave-like: hints Android tanpa architecture/bitness + GPU Mali-G57
+// (Redmi Note 13) -> arm64-v8a perkiraan-kuat, BUKAN fallback maaf
+const brave = detectAbi(
+  { platform: "Android", platformVersion: "14" },
+  "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+  { webglRenderer: "ANGLE (Mali-G57 MC2, OpenGL ES 3.2)", maxTouchPoints: 5 },
+);
+assert.equal(brave.abi, "arm64-v8a");
+assert.equal(brave.supported, true);
+assert.equal(brave.confidence, "perkiraan-kuat");
+assert.match(brave.summary, /Mali-G57.*arm64-v8a/);
+
+// Brave tanpa GPU terbaca: Android modern layar sentuh -> arm64
+const braveNoGpu = detectAbi(
+  { platform: "Android" },
+  "Mozilla/5.0 (Linux; Android 10; K) Mobile Safari/537.36",
+  { webglRenderer: "", maxTouchPoints: 5 },
+);
+assert.equal(braveNoGpu.abi, "arm64-v8a");
+assert.equal(braveNoGpu.supported, true);
+
+// GPU Adreno -> arm64; GPU Intel di Android -> x86_64
+assert.equal(detectAbi({platform:"Android"}, "Android 13", {webglRenderer:"Adreno (TM) 619", maxTouchPoints:5}).abi, "arm64-v8a");
+assert.equal(detectAbi({platform:"Android"}, "Android 13", {webglRenderer:"Intel(R) UHD Graphics", maxTouchPoints:5}).abi, "x86_64");
+
+// Sinyal bertentangan hints vs UA -> fallback
+const conflict = detectAbi(
+  { platform: "Android", architecture: "x86", bitness: "64" },
+  "Mozilla/5.0 (Linux; Android 14; aarch64)",
+  { maxTouchPoints: 5 },
+);
+assert.equal(conflict.supported, false);
 
 // iOS / desktop / tak dikenal -> tidak didukung
 const ios = detectAbi({}, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)");

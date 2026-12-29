@@ -1,10 +1,7 @@
-// Deteksi ABI device pengunjung website Euristic — beneran, bukan tebakan.
-// Port JS dari server/web-ts/src/lib/abi.ts (jaga keduanya sinkron).
-// Sumber utama: Client Hints high-entropy (architecture, bitness,
-// platform, platformVersion, model). Fallback User-Agent hanya bila
-// Client Hints tidak tersedia, dilabeli "perkiraan". Arsitektur tidak
-// bisa dipastikan -> supported=false, UI tampilkan fallback maaf +
-// unduh manual, tidak boleh mengklaim cocok.
+// Deteksi ABI multi-sinyal — port JS dari server/web-ts/src/lib/abi.ts
+// (jaga keduanya sinkron). Client Hints -> UA -> GPU WebGL -> Android
+// modern layar sentuh. Fallback maaf hanya bila bukan Android /
+// sinyal bertentangan. Brave menyembunyikan architecture/bitness.
 (function (root) {
   function fromHints(arch, bitness) {
     arch = String(arch || "").toLowerCase();
@@ -21,7 +18,6 @@
     }
     return null;
   }
-
   function fromUserAgent(ua) {
     ua = String(ua || "").toLowerCase();
     if (/aarch64|arm64/.test(ua)) return "arm64-v8a";
@@ -30,72 +26,84 @@
     if (/i686|i386|\bx86\b/.test(ua)) return "x86";
     return null;
   }
-
-  function unsupported(confidence, summary, reason) {
-    return { abi: null, supported: false, detected: false,
-      confidence: confidence, summary: summary, reason: reason, note: reason };
+  function gpuFamily(renderer) {
+    var r = String(renderer || "").toLowerCase();
+    if (!r || /swiftshader|llvmpipe|software/.test(r)) return null;
+    if (/mali|adreno|powervr|immortalis|xclipse|tegra|videocore|vivante|apple gpu|apple m\d/.test(r)) return "arm";
+    if (/intel|amd|radeon|nvidia|geforce|quadro/.test(r)) return "x86";
+    return null;
   }
+  function unsupported(confidence, summary, reason) {
+    return { abi: null, supported: false, detected: false, confidence: confidence, summary: summary, reason: reason, note: reason };
+  }
+  function familyOf(abi) { return abi.indexOf("arm") === 0 ? "arm" : "x86"; }
 
-  function detectAbi(hints, ua) {
-    hints = hints || {};
+  function detectAbi(hints, ua, signals) {
+    hints = hints || {}; signals = signals || {};
     var platform = String(hints.platform || "").trim();
     var arch = String(hints.architecture || "").trim();
     var bitness = String(hints.bitness || "").trim();
     var model = String(hints.model || "").trim();
     var u = String(ua || "");
+    var gpu = String(signals.webglRenderer || "").trim();
+    var gpuFam = gpuFamily(gpu);
+    var touch = signals.maxTouchPoints || 0;
+    var pv = parseFloat(String(hints.platformVersion || ""));
+    var vm = /android[ /](\d+(?:\.\d+)?)/i.exec(u);
+    var version = isFinite(pv) && pv > 0 ? pv : vm ? parseFloat(vm[1]) : null;
 
-    if ((platform || arch || bitness) && platform) {
-      var summary = "Terdeteksi: " + platform + " · " +
-        (arch || "arsitektur tidak dilaporkan") + " · " +
-        (bitness ? bitness + "-bit" : "bitness tidak dilaporkan") +
-        (model ? " · " + model : "");
-      if (/^android$/i.test(platform)) {
-        var abi = fromHints(arch, bitness);
-        if (abi) {
-          return { abi: abi, supported: true, detected: true,
-            confidence: "pasti", summary: summary + " → " + abi, reason: "",
-            note: "Terdeteksi pasti dari Client Hints perangkat ini" };
-        }
-        return unsupported("tidak-diketahui", summary,
-          "Arsitektur prosesor Android ini tidak bisa dipastikan dari browser, jadi kami tidak berani menebak APK yang cocok.");
-      }
-      return unsupported("pasti", summary,
+    var isAndroid = /^android$/i.test(platform) || /android/i.test(u);
+    var isIos = /iphone|ipad|ipod/i.test(u) || /^ios$/i.test(platform);
+    var hintsSummary = platform
+      ? "Terdeteksi: " + platform + " · " + (arch || "arsitektur tidak dilaporkan") +
+        " · " + (bitness ? bitness + "-bit" : "bitness tidak dilaporkan") +
+        (model ? " · " + model : "")
+      : "";
+
+    if (platform && !isAndroid) {
+      return unsupported("pasti", hintsSummary || "Terdeteksi: " + platform,
         "Perangkat ini " + platform + ", bukan Android. Euristic adalah aplikasi Android (8.0+).");
     }
-
-    var isAndroid = /android/i.test(u);
-    var isIos = /iphone|ipad|ipod/i.test(u);
-    var isDesktop = /windows nt|macintosh|x11|cros/i.test(u) && !isAndroid;
-
-    if (isIos) {
-      return unsupported("perkiraan",
-        "Terdeteksi: iOS (dari User-Agent, Client Hints tidak tersedia)",
+    if (!isAndroid) {
+      if (isIos) return unsupported("perkiraan", "Terdeteksi: iOS (dari User-Agent)",
         "Perangkat ini iOS, bukan Android. Euristic adalah aplikasi Android (8.0+).");
+      if (/windows nt|macintosh|x11|cros/i.test(u))
+        return unsupported("perkiraan", "Terdeteksi: komputer desktop (dari User-Agent)",
+          "Perangkat ini bukan Android. Euristic adalah aplikasi Android (8.0+) untuk HP/tablet.");
+      return unsupported("tidak-diketahui", "Perangkat tidak bisa diidentifikasi dari browser ini",
+        "Kami tidak bisa memastikan perangkat ini Android atau arsitekturnya, jadi tidak berani menebak APK yang cocok.");
     }
-    if (isAndroid) {
-      var uaAbi = fromUserAgent(u);
-      if (uaAbi) {
-        return { abi: uaAbi, supported: true, detected: false,
-          confidence: "perkiraan",
-          summary: "Terdeteksi: Android · " + uaAbi +
-            " (perkiraan dari User-Agent, Client Hints tidak tersedia)",
-          reason: "",
-          note: "Perkiraan dari User-Agent — browser ini tidak menyediakan Client Hints" };
-      }
-      return unsupported("tidak-diketahui",
-        "Terdeteksi: Android, arsitektur tidak dilaporkan browser",
-        "Arsitektur prosesor Android ini tidak bisa dipastikan dari browser, jadi kami tidak berani menebak APK yang cocok.");
+
+    var base = hintsSummary ||
+      "Terdeteksi: Android" + (version ? " " + version : "") + (model ? " · " + model : "");
+    var hintAbi = fromHints(arch, bitness);
+    var uaAbi = fromUserAgent(u);
+
+    if (hintAbi && uaAbi && familyOf(hintAbi) !== familyOf(uaAbi)) {
+      return unsupported("tidak-diketahui", base + " · sinyal bertentangan",
+        "Sinyal arsitektur dari browser ini bertentangan, jadi kami tidak berani menebak APK yang cocok.");
     }
-    if (isDesktop) {
-      return unsupported("perkiraan",
-        "Terdeteksi: komputer desktop (dari User-Agent, Client Hints tidak tersedia)",
-        "Perangkat ini bukan Android. Euristic adalah aplikasi Android (8.0+) untuk HP/tablet.");
+    if (hintAbi) return { abi: hintAbi, supported: true, detected: true, confidence: "pasti",
+      summary: base + " → " + hintAbi, reason: "",
+      note: "Terdeteksi pasti dari Client Hints perangkat ini" };
+    if (uaAbi) return { abi: uaAbi, supported: true, detected: true, confidence: "perkiraan",
+      summary: base + " · " + uaAbi + " di User-Agent → " + uaAbi, reason: "",
+      note: "Perkiraan dari User-Agent — browser ini menyembunyikan Client Hints arsitektur" };
+    if (gpuFam) {
+      var abi = gpuFam === "arm" ? "arm64-v8a" : "x86_64";
+      return { abi: abi, supported: true, detected: true, confidence: "perkiraan-kuat",
+        summary: base + " · GPU " + gpu + " → " + abi, reason: "",
+        note: "Perkiraan kuat dari GPU " + gpu + " — browser ini menyembunyikan arsitektur prosesor" };
     }
-    return unsupported("tidak-diketahui",
-      "Perangkat tidak bisa diidentifikasi dari browser ini",
-      "Kami tidak bisa memastikan perangkat ini Android atau arsitekturnya, jadi tidak berani menebak APK yang cocok.");
+    if ((version === null || version >= 8) && (touch > 0 || hints.mobile)) {
+      return { abi: "arm64-v8a", supported: true, detected: true, confidence: "perkiraan-kuat",
+        summary: base + " · layar sentuh → arm64-v8a", reason: "",
+        note: "Perkiraan kuat: Android modern layar sentuh — browser ini menyembunyikan arsitektur prosesor" };
+    }
+    return unsupported("tidak-diketahui", base,
+      "Arsitektur prosesor Android ini tidak bisa dipastikan dari browser, jadi kami tidak berani menebak APK yang cocok.");
   }
 
-  root.EuristicAbi = { detectAbi: detectAbi, fromHints: fromHints, fromUserAgent: fromUserAgent };
+  root.EuristicAbi = { detectAbi: detectAbi, fromHints: fromHints, fromUserAgent: fromUserAgent, gpuFamily: gpuFamily };
   if (typeof module !== "undefined" && module.exports) module.exports = root.EuristicAbi;
 })(typeof window !== "undefined" ? window : globalThis);

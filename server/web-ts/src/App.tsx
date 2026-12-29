@@ -356,14 +356,39 @@ export default function App() {
             "platform",
             "platformVersion",
             "model",
+            "mobile",
           ]);
         }
       } catch {
-        // fallback ke userAgent
+        // fallback ke sinyal lain
+      }
+
+      // Sinyal nyata tambahan: Brave menyembunyikan architecture/bitness,
+      // jadi GPU WebGL + layar sentuh menentukan keluarga SoC.
+      let webglRenderer = "";
+      try {
+        const canvas = document.createElement("canvas");
+        const gl = (canvas.getContext("webgl") ||
+          canvas.getContext(
+            "experimental-webgl",
+          )) as WebGLRenderingContext | null;
+        const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+        if (gl && ext) {
+          webglRenderer = String(
+            gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? "",
+          );
+        }
+      } catch {
+        // abaikan, sinyal lain masih ada
       }
 
       if (!cancelled) {
-        setAbiInfo(detectAbi(hints, navigator.userAgent));
+        setAbiInfo(
+          detectAbi(hints, navigator.userAgent, {
+            webglRenderer,
+            maxTouchPoints: navigator.maxTouchPoints ?? 0,
+          }),
+        );
       }
 
       try {
@@ -1237,14 +1262,6 @@ export default function App() {
                     <div className="text-[17px] sm:text-[18px] font-semibold text-[#F4F4F5]">
                       Maaf, Euristic belum bisa di device anda
                     </div>
-                    <p className="mt-2 text-[14px] leading-[1.6] text-[#9B9BA3] max-w-[62ch]">
-                      {assetMissing
-                        ? `APK untuk arsitektur ${abiInfo.abi} belum tersedia di rilis ini.`
-                        : abiInfo.reason}{" "}
-                      Buka halaman ini dari HP Android, atau unduh manual lewat
-                      “Perangkat lain” di bawah untuk dipasang di perangkat
-                      Android lain.
-                    </p>
                   </div>
                 )}
 
