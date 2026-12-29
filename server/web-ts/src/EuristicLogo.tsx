@@ -35,7 +35,7 @@ export default function EuristicLogo({ className = "" }: { className?: string })
           .e-piece { opacity: 1 !important; animation: none !important; }
         }
       `}</style>
-      <g fill="#FFFFFF">
+      <g fill="currentColor">
         <polygon className="e-piece e-stem" points="31,22 46,22 28,98 13,98" />
         <polygon className="e-piece e-bar-1" points="54,22 103,22 98,40 49,40" />
         <polygon className="e-piece e-bar-2" points="47,51 92,51 87,69 42,69" />
