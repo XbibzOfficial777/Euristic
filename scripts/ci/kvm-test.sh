@@ -1436,7 +1436,10 @@ run_locale() {
   # upper-middle in 50 shot; manual swipe away, then 2s idle must
   # glide back smoothly (mid-return frame + settled frame).
   sleep 4; shot "${tag}_50a_lyrics_anchor"
-  swipe_rel 0.5 0.42 0.5 0.20 350
+  # Swipe DOWN (content follows finger down, active line pushed
+  # below anchor): the idle return must visibly glide back up,
+  # unambiguous even while the fixture clock advances lines.
+  swipe_rel 0.5 0.25 0.5 0.45 350
   shot "${tag}_50f_lyrics_manual_scroll"
   # Idle return starts 2s after settle and glides 950ms: catch it
   # mid-flight, then settled back on the active line.
