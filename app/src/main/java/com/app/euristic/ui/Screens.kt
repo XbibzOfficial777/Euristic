@@ -434,11 +434,29 @@ fun SongCard(
     }
 }
 
+/**
+ * One browse-entry result row (artist/album/playlist/podcast show).
+ * Artist artwork is circular (reference search), the rest rounded;
+ * the kind badge keeps mixed Lagu results (songs + artist cards)
+ * readable without a section header per row.
+ */
 @Composable
-private fun PodcastShowRow(
+private fun SearchEntryRow(
     entry: com.app.euristic.data.BrowseEntry,
     onClick: () -> Unit,
 ) {
+    val kindLabel = stringResource(
+        when (entry.kind) {
+            com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                R.string.search_filter_artists
+            com.app.euristic.data.BrowseEntry.Kind.ALBUM ->
+                R.string.search_filter_albums
+            com.app.euristic.data.BrowseEntry.Kind.PLAYLIST ->
+                R.string.search_filter_playlists
+            com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                R.string.search_filter_podcasts
+        },
+    )
     Row(
         modifier = Modifier
             .liquidStretch()
@@ -446,13 +464,24 @@ private fun PodcastShowRow(
             .clip(RoundedRectangle(16.dp))
             .glassTap { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag("search_podcast_" + entry.id),
+            .testTag(
+                "search_entry_" + entry.kind.name.lowercase() + "_" + entry.id,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(
-            Song(id = entry.id, title = entry.title, artist = entry.subtitle,
-                artworkUrl = entry.artworkUrl),
+            Song(
+                id = entry.id, title = entry.title, artist = entry.subtitle,
+                artworkUrl = entry.artworkUrl,
+            ),
             Modifier.size(52.dp),
+            corner = if (entry.kind ==
+                com.app.euristic.data.BrowseEntry.Kind.ARTIST
+            ) {
+                26
+            } else {
+                14
+            },
             requestPx = 192,
         )
         Spacer(Modifier.width(12.dp))
@@ -462,16 +491,40 @@ private fun PodcastShowRow(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (entry.subtitle.isNotBlank()) {
-                Text(
-                    entry.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                entry.subtitle.ifBlank { kindLabel },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
-        Badge(stringResource(R.string.search_filter_podcasts))
+        Badge(kindLabel)
+    }
+}
+
+/** Real-time suggestion query row (typing state). */
+@Composable
+private fun SearchSuggestionRow(text: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.liquidStretch().fillMaxWidth()
+            .clip(RoundedRectangle(16.dp))
+            .glassTap { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("search_suggestion"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            CupertinoSearchIcon, contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -482,28 +535,123 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenAsk: () -> Unit = {},
     onOpenPodcast: (com.app.euristic.data.BrowseEntry) -> Unit = {},
+    onOpenEntry: (com.app.euristic.data.BrowseEntry) -> Unit = {},
+    onOpenPlaylist: (Playlist) -> Unit = {},
     initialQuery: String = "",
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    // Typing state (suggestions + Di Pustaka kamu + chip preview)
+    // vs committed results (IME search / suggestion / history tap).
+    var committed by rememberSaveable(initialQuery) {
+        mutableStateOf(initialQuery.isNotBlank())
+    }
     val reduceMotion = LocalReduceMotion.current
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val podcastShows by vm.searchPodcasts.collectAsStateWithLifecycle()
+    val entries by vm.searchEntries.collectAsStateWithLifecycle()
+    val suggestions by vm.searchSuggestions.collectAsStateWithLifecycle()
     val searchMode by vm.searchMode.collectAsStateWithLifecycle()
     val localResults by vm.searchLocal.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
+    val localSongs by vm.localSongs.collectAsStateWithLifecycle()
     val currentSongId by remember(vm) {
         vm.playerState.map { it.current?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
     val focusRequester = remember { FocusRequester() }
 
+    fun commit(text: String) {
+        query = text
+        committed = true
+        vm.recordSearch(text)
+        vm.search(text)
+    }
+
     LaunchedEffect(initialQuery) {
         if (initialQuery.isNotBlank()) vm.search(initialQuery)
         val _ = runCatching { focusRequester.requestFocus() }
     }
+
+    // "Di Pustaka kamu": what the user already has, filtered by the
+    // active chip exactly like the online results (reference: typing
+    // an artist name surfaces the followed/library artist first).
+    val libraryPool = remember(
+        favorites, downloads, playlists, history, localSongs,
+    ) {
+        (favorites + downloads + history.map { it.song } +
+            playlists.flatMap { it.songs } + localSongs)
+            .distinctBy { it.id }
+    }
+    val q = query.trim().lowercase()
+    val libraryArtists = remember(
+        q, searchMode, followedArtists, libraryPool,
+    ) {
+        if (q.isBlank() || searchMode !in setOf(
+                AppViewModel.SearchMode.SONGS,
+                AppViewModel.SearchMode.ARTISTS,
+            )
+        ) {
+            emptyList()
+        } else {
+            val followed = followedArtists
+                .filter { it.name.lowercase().contains(q) }
+                .map {
+                    com.app.euristic.data.BrowseEntry(
+                        id = it.browseId, title = it.name,
+                        artworkUrl = it.artworkUrl,
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ARTIST,
+                    )
+                }
+            val fromSongs = libraryPool
+                .filter {
+                    !it.isPodcastEpisode &&
+                        it.artist.lowercase().contains(q)
+                }
+                .groupBy { it.artist.lowercase() }
+                .values.map { songs ->
+                    val first = songs.first()
+                    com.app.euristic.data.BrowseEntry(
+                        id = first.artistId, title = first.artist,
+                        artworkUrl = first.artworkUrl,
+                        kind = com.app.euristic.data.BrowseEntry.Kind.ARTIST,
+                    )
+                }
+            (followed + fromSongs)
+                .distinctBy { it.title.lowercase() }
+                .take(3)
+        }
+    }
+    val libraryAlbums = remember(q, searchMode, libraryPool) {
+        if (q.isBlank() || searchMode != AppViewModel.SearchMode.ALBUMS) {
+            emptyList()
+        } else {
+            libraryPool
+                .filter {
+                    it.album.isNotBlank() &&
+                        !it.album.equals(it.title, ignoreCase = true) &&
+                        it.album.lowercase().contains(q)
+                }
+                .groupBy { it.album.lowercase() }
+                .values.map { songs -> songs.first().album to songs }
+                .take(5)
+        }
+    }
+    val libraryPlaylists = remember(q, searchMode, playlists) {
+        if (q.isBlank() || searchMode != AppViewModel.SearchMode.PLAYLISTS) {
+            emptyList()
+        } else {
+            playlists.filter { it.name.lowercase().contains(q) }.take(5)
+        }
+    }
+    val hasLibrary = libraryArtists.isNotEmpty() ||
+        libraryAlbums.isNotEmpty() || libraryPlaylists.isNotEmpty() ||
+        localResults.isNotEmpty()
 
     Column(Modifier.fillMaxSize().padding(top = 16.dp).testTag("search_screen")) {
         Row(
@@ -527,7 +675,11 @@ fun SearchScreen(
         ) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it; vm.search(it) },
+                onValueChange = {
+                    query = it
+                    committed = false
+                    vm.onSearchTyping(it)
+                },
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp)
                     .focusRequester(focusRequester).testTag("search_field"),
                 placeholder = {
@@ -541,7 +693,11 @@ fun SearchScreen(
                     when {
                         searching -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         query.isNotEmpty() -> IconButton(
-                            onClick = { query = ""; vm.search("") },
+                            onClick = {
+                                query = ""
+                                committed = false
+                                vm.search("")
+                            },
                             modifier = Modifier.liquidStretch().testTag("search_clear"),
                         ) {
                             Icon(CupertinoCloseIcon, contentDescription = stringResource(R.string.clear_search))
@@ -551,7 +707,7 @@ fun SearchScreen(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
-                    onSearch = { vm.recordSearch(query); vm.search(query) },
+                    onSearch = { commit(query) },
                 ),
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -564,8 +720,10 @@ fun SearchScreen(
             )
         }
         Spacer(Modifier.height(12.dp))
-        // Category chips: Lagu also surfaces podcast shows, Podcast
-        // shows shows + episodes, Episode lists playable episodes.
+        // Category chips, strict by kind: Lagu = songs + related
+        // artist cards (no podcast/episode), Podcast = shows +
+        // episodes, Episode/Artis/Album/Playlist = that kind only.
+        // Suggestions + Di Pustaka kamu follow the chip.
         Row(
             Modifier.fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
@@ -576,6 +734,9 @@ fun SearchScreen(
                 AppViewModel.SearchMode.SONGS to R.string.search_filter_songs,
                 AppViewModel.SearchMode.PODCASTS to R.string.search_filter_podcasts,
                 AppViewModel.SearchMode.EPISODES to R.string.search_filter_episodes,
+                AppViewModel.SearchMode.ARTISTS to R.string.search_filter_artists,
+                AppViewModel.SearchMode.ALBUMS to R.string.search_filter_albums,
+                AppViewModel.SearchMode.PLAYLISTS to R.string.search_filter_playlists,
             ).forEach { (mode, labelRes) ->
                 FilterChip(
                     selected = searchMode == mode,
@@ -621,11 +782,7 @@ fun SearchScreen(
                                 Modifier.liquidStretch().fillMaxWidth()
                                     .clip(RoundedRectangle(16.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .glassTap {
-                                        query = entry
-                                        vm.recordSearch(entry)
-                                        vm.search(entry)
-                                    }
+                                    .glassTap { commit(entry) }
                                     .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                                     .testTag("search_history_item"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -680,11 +837,7 @@ fun SearchScreen(
                                 Modifier.liquidStretch().weight(1f).heightIn(min = 112.dp)
                                     .clip(RoundedRectangle(16.dp))
                                     .background(color)
-                                    .glassTap {
-                                        query = searchQuery
-                                        vm.recordSearch(searchQuery)
-                                        vm.search(searchQuery)
-                                    }
+                                    .glassTap { commit(searchQuery) }
                                     .padding(14.dp)
                                     .testTag("explore_" + searchQuery.replace(' ', '_')),
                             ) {
@@ -724,8 +877,8 @@ fun SearchScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            !searching && results.isEmpty() && localResults.isEmpty() &&
-                podcastShows.isEmpty() ->
+            !searching && committed && results.isEmpty() &&
+                entries.isEmpty() && podcastShows.isEmpty() && !hasLibrary ->
                 EmptyState(stringResource(R.string.search_no_results, query), stringResource(R.string.search_empty_body))
             else -> LazyColumn(
                 contentPadding = PaddingValues(
@@ -733,48 +886,159 @@ fun SearchScreen(
                     bottom = bottomPadding.calculateBottomPadding() + 24.dp,
                 ),
             ) {
-                if (localResults.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.search_local_section)) }
-                    itemsIndexed(localResults, key = { _, s -> s.id }) { index, song ->
-                        SongRow(
-                            modifier = detailAnimateItem(reduceMotion),
-                            song = song,
-                            isCurrent = currentSongId == song.id,
-                            isFavorite = favorites.any { it.id == song.id },
-                            onClick = { vm.recordSearch(query); vm.play(localResults, index) },
-                            onMore = { onSongMenu(song) },
+                // Di Pustaka kamu first, chip-filtered (reference).
+                if (hasLibrary) {
+                    item(key = "library-header") {
+                        SectionTitle(
+                            stringResource(R.string.search_library_section),
                         )
                     }
-                }
-                if (podcastShows.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.search_podcast_section)) }
-                    itemsIndexed(podcastShows, key = { _, e -> e.id }) { _, entry ->
-                        PodcastShowRow(entry = entry) {
+                    itemsIndexed(
+                        libraryArtists,
+                        key = { _, e -> "lib-artist-${e.title}" },
+                    ) { _, entry ->
+                        SearchEntryRow(entry = entry) {
                             vm.recordSearch(query)
-                            onOpenPodcast(entry)
+                            if (entry.id.isNotBlank()) {
+                                onOpenEntry(entry)
+                            } else {
+                                commit(entry.title)
+                            }
                         }
                     }
-                }
-                if (results.isNotEmpty()) {
-                    item {
-                        SectionTitle(
-                            stringResource(
-                                if (searchMode == AppViewModel.SearchMode.SONGS) {
-                                    R.string.search_online_section
-                                } else {
-                                    R.string.search_episode_section
-                                },
+                    itemsIndexed(
+                        libraryAlbums,
+                        key = { _, pair -> "lib-album-${pair.first}" },
+                    ) { _, pair ->
+                        val (album, songs) = pair
+                        SearchEntryRow(
+                            entry = com.app.euristic.data.BrowseEntry(
+                                id = "library-$album",
+                                title = album,
+                                subtitle = songs.firstOrNull()?.artist.orEmpty(),
+                                artworkUrl = songs.firstOrNull()
+                                    ?.artworkUrl.orEmpty(),
+                                kind = com.app.euristic.data.BrowseEntry
+                                    .Kind.ALBUM,
                             ),
-                        )
+                        ) {
+                            vm.recordSearch(query)
+                            vm.play(songs, 0)
+                        }
                     }
-                    itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
+                    itemsIndexed(
+                        libraryPlaylists,
+                        key = { _, pl -> "lib-playlist-${pl.id}" },
+                    ) { _, playlist ->
+                        SearchEntryRow(
+                            entry = com.app.euristic.data.BrowseEntry(
+                                id = playlist.id,
+                                title = playlist.name,
+                                artworkUrl = playlist.artworkUrl,
+                                kind = com.app.euristic.data.BrowseEntry
+                                    .Kind.PLAYLIST,
+                            ),
+                        ) {
+                            vm.recordSearch(query)
+                            onOpenPlaylist(playlist)
+                        }
+                    }
+                    itemsIndexed(
+                        localResults,
+                        key = { _, s -> "lib-${s.id}" },
+                    ) { index, song ->
                         SongRow(
                             modifier = detailAnimateItem(reduceMotion),
                             song = song,
                             isCurrent = currentSongId == song.id,
                             isFavorite = favorites.any { it.id == song.id },
                             isDownloaded = downloads.any { it.id == song.id },
-                            onClick = { vm.recordSearch(query); vm.play(results, index) },
+                            onClick = {
+                                vm.recordSearch(query)
+                                vm.play(localResults, index)
+                            },
+                            onMore = { onSongMenu(song) },
+                        )
+                    }
+                }
+                // Real-time suggestions while typing; committing one
+                // runs the strict chip search for that query.
+                if (!committed && suggestions.isNotEmpty()) {
+                    itemsIndexed(
+                        suggestions,
+                        key = { _, text -> "suggest-$text" },
+                    ) { _, text ->
+                        SearchSuggestionRow(text) { commit(text) }
+                    }
+                }
+                if (entries.isNotEmpty()) {
+                    item(key = "entries-header") {
+                        SectionTitle(
+                            stringResource(
+                                when (searchMode) {
+                                    AppViewModel.SearchMode.ALBUMS ->
+                                        R.string.search_album_section
+                                    AppViewModel.SearchMode.PLAYLISTS ->
+                                        R.string.search_playlist_section
+                                    else -> R.string.search_artist_section
+                                },
+                            ),
+                        )
+                    }
+                    itemsIndexed(
+                        if (committed) entries else entries.take(3),
+                        key = { _, e -> "entry-${e.id}" },
+                    ) { _, entry ->
+                        SearchEntryRow(entry = entry) {
+                            vm.recordSearch(query)
+                            onOpenEntry(entry)
+                        }
+                    }
+                }
+                if (podcastShows.isNotEmpty()) {
+                    item(key = "podcast-header") {
+                        SectionTitle(
+                            stringResource(R.string.search_podcast_section),
+                        )
+                    }
+                    itemsIndexed(
+                        if (committed) podcastShows else podcastShows.take(5),
+                        key = { _, e -> "podcast-${e.id}" },
+                    ) { _, entry ->
+                        SearchEntryRow(entry = entry) {
+                            vm.recordSearch(query)
+                            onOpenPodcast(entry)
+                        }
+                    }
+                }
+                if (results.isNotEmpty()) {
+                    item(key = "results-header") {
+                        SectionTitle(
+                            stringResource(
+                                when (searchMode) {
+                                    AppViewModel.SearchMode.SONGS ->
+                                        R.string.search_online_section
+                                    else -> R.string.search_episode_section
+                                },
+                            ),
+                        )
+                    }
+                    val shownResults =
+                        if (committed) results else results.take(8)
+                    itemsIndexed(
+                        shownResults,
+                        key = { _, s -> "result-${s.id}" },
+                    ) { index, song ->
+                        SongRow(
+                            modifier = detailAnimateItem(reduceMotion),
+                            song = song,
+                            isCurrent = currentSongId == song.id,
+                            isFavorite = favorites.any { it.id == song.id },
+                            isDownloaded = downloads.any { it.id == song.id },
+                            onClick = {
+                                vm.recordSearch(query)
+                                vm.play(results, index)
+                            },
                             onMore = { onSongMenu(song) },
                         )
                     }

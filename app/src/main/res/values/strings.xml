@@ -358,6 +358,16 @@
     <string name="search_filter_episodes">Episodes</string>
     <string name="search_podcast_section">Podcasts</string>
     <string name="search_episode_section">Episodes</string>
+    <string name="artist_fixture_subscribers">345K followers</string>
+    <string name="artist_fixture_monthly">1.2M monthly audience</string>
+    <string name="artist_followers_suffix">followers</string>
+    <string name="search_playlist_section">Playlists</string>
+    <string name="search_album_section">Albums</string>
+    <string name="search_artist_section">Artists</string>
+    <string name="search_library_section">In your library</string>
+    <string name="search_filter_playlists">Playlists</string>
+    <string name="search_filter_albums">Albums</string>
+    <string name="search_filter_artists">Artists</string>
     <string name="podcast_episodes_section">Episodes</string>
     <string name="podcast_play">Play</string>
     <string name="podcast_loading">Loading podcast…</string>

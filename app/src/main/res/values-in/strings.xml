@@ -357,6 +357,16 @@
     <string name="search_filter_episodes">Episode</string>
     <string name="search_podcast_section">Podcast</string>
     <string name="search_episode_section">Episode</string>
+    <string name="artist_fixture_subscribers">345 rb pengikut</string>
+    <string name="artist_fixture_monthly">1,2 jt audiens bulanan</string>
+    <string name="artist_followers_suffix">pengikut</string>
+    <string name="search_playlist_section">Playlist</string>
+    <string name="search_album_section">Album</string>
+    <string name="search_artist_section">Artis</string>
+    <string name="search_library_section">Di Pustaka kamu</string>
+    <string name="search_filter_playlists">Playlist</string>
+    <string name="search_filter_albums">Album</string>
+    <string name="search_filter_artists">Artis</string>
     <string name="podcast_episodes_section">Episode</string>
     <string name="podcast_play">Putar</string>
     <string name="podcast_loading">Memuat podcast…</string>

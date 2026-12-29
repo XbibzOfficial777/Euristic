@@ -230,6 +230,23 @@ class InnerTube(
         return RendererParser.collectSongs(json).distinctBy { it.id }
     }
 
+    /**
+     * Real-time search suggestions (typing state): the same
+     * music/get_search_suggestions endpoint the web client calls per
+     * keystroke batch. Text queries only; entity rows come from the
+     * strict chip search running beside it. Failure = empty list, the
+     * typing UI keeps library matches + chip results.
+     */
+    suspend fun searchSuggestions(query: String): List<String> {
+        if (query.isBlank()) return emptyList()
+        val body = webBody().put("input", query)
+        val json = post(
+            "music/get_search_suggestions", body,
+            clientVersion = webRemixVersion(),
+        )
+        return RendererParser.parseSearchSuggestions(json)
+    }
+
     /** Album/artist/playlist/podcast entries for browse-style search results. */
     suspend fun searchEntries(query: String, filter: SearchFilter): List<BrowseEntry> {
         if (query.isBlank() || filter == SearchFilter.SONGS ||
@@ -1889,6 +1906,30 @@ object RendererParser {
         return description
     }
 
+    /**
+     * Suggestion queries from a get_search_suggestions response:
+     * searchSuggestionRenderer rows (suggestion runs, or the search
+     * endpoint query they commit). Deduped, capped, order preserved.
+     */
+    fun parseSearchSuggestions(root: Any?): List<String> {
+        val out = mutableListOf<String>()
+        walk(root) { obj ->
+            val renderer = obj.optJSONObject("searchSuggestionRenderer")
+                ?: return@walk
+            val text = runsText(renderer.optJSONObject("suggestion"))
+                .ifBlank {
+                    renderer.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("searchEndpoint")
+                        ?.optString("query").orEmpty()
+                }
+                .trim()
+            if (text.isNotBlank() && out.none { it.equals(text, true) }) {
+                out += text
+            }
+        }
+        return out.take(8)
+    }
+
     fun collectEntries(root: Any?, kind: BrowseEntry.Kind): List<BrowseEntry> {
         val out = mutableListOf<BrowseEntry>()
         walk(root) { obj ->
@@ -2210,8 +2251,12 @@ object RendererParser {
             val kind = artistShelfKind(title)
             val ref = shelfMoreRef(shelf)
             when (kind) {
-                ArtistShelf.SONGS ->
+                ArtistShelf.SONGS -> {
                     if (topSongs.isEmpty()) topSongs = songsOf(items)
+                    // "Lagu teratas" full list lives behind this shelf's
+                    // more endpoint; keep it like the discography tabs.
+                    if (ref != null) more.putIfAbsent("SONGS", ref)
+                }
                 ArtistShelf.ALBUMS -> {
                     if (albums.isEmpty()) albums = entriesOf(items, BrowseEntry.Kind.ALBUM)
                     if (ref != null) more.putIfAbsent("ALBUMS", ref)
@@ -2270,8 +2315,15 @@ object RendererParser {
                 val artwork = thumbnail(card)
                 // Card title is the release name on some variants, the
                 // section label on others; subtitle carries the rest.
-                val releaseTitle = subtitle.substringBefore("•").trim()
-                    .ifBlank { cardTitle }
+                // Subtitle segments arrive as "Title • Single • 2027"
+                // or "Single • Title • 2027"; a type label is never
+                // the release title.
+                val segments = subtitle.split("•", "·")
+                    .map { it.trim() }.filter { it.isNotBlank() }
+                val releaseTitle = segments.firstOrNull {
+                    it.lowercase(Locale.ROOT) !in typeLabels &&
+                        !yearRegex.matches(it)
+                } ?: cardTitle
                 when {
                     cardVideoId.isNotBlank() && latestSong == null -> latestSong = Song(
                         id = cardVideoId,
@@ -2494,10 +2546,18 @@ object RendererParser {
         var year = ""
         var published = ""
         val plain = mutableListOf<String>()
+        // "Artist & Co-artist" / "Artist dan Co-artist": text after a
+        // separator run is a co-artist, never the album (the old plain
+        // fallback produced album="&" / album=<co-artist> subtitles).
+        var afterSeparator = false
         for (i in 0 until runs.length()) {
             val run = runs.optJSONObject(i) ?: continue
             val text = run.optString("text").trim()
             if (text.isBlank() || text == "•" || text == "·" || text == "-") continue
+            if (text in setOf("&", "dan", "feat.", "ft.", "featuring", "x", ",")) {
+                afterSeparator = true
+                continue
+            }
             // Localized episode durations ("45 mnt") only: a digit and
             // a letter, computed once instead of per when-branch.
             val episodeDuration = if (text.any { it.isDigit() } &&
@@ -2528,7 +2588,7 @@ object RendererParser {
                     "^[\\d.,]+\\s*[KMB]?\\s*(views|plays|listeners|ditonton|diputar|pendengar|次播放|次观看)$",
                     RegexOption.IGNORE_CASE,
                 ).containsMatchIn(text) -> Unit
-                else -> plain += text
+                else -> if (!afterSeparator) plain += text
             }
         }
         if (artist.isBlank() && plain.isNotEmpty()) artist = plain.removeAt(0)
@@ -2541,6 +2601,21 @@ object RendererParser {
         val runs = JSONArray()
         segments.forEach { runs.put(JSONObject().put("text", it)) }
         return classifyRuns(runs)
+    }
+
+    /** Duration from musicResponsiveListItemFixedColumnRenderer cells. */
+    private fun fixedColumnDuration(renderer: JSONObject): Long {
+        val fixed = renderer.optJSONArray("fixedColumns") ?: return 0L
+        for (i in 0 until fixed.length()) {
+            val text = runsText(
+                fixed.optJSONObject(i)
+                    ?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")
+                    ?.optJSONObject("text"),
+            )
+            val parsed = parseDuration(text)
+            if (parsed > 0) return parsed
+        }
+        return 0L
     }
 
     private fun parseListItem(renderer: JSONObject): Song? {
@@ -2576,12 +2651,22 @@ object RendererParser {
         val classified = classifyRuns(subtitleObj?.optJSONArray("runs"))
             .takeIf { it.artist.isNotBlank() || it.durationMs > 0 }
             ?: classifySubtitleText(runsText(subtitleObj))
+        // Artist-page Populer rows carry the duration ONLY in
+        // fixedColumns (subtitle is just the artist); search rows too.
+        // Ignoring it left Populer/Lagu teratas with no duration.
+        val fixedDuration = fixedColumnDuration(renderer)
         return Song(
             id = videoId,
             title = title,
             artist = classified.artist,
-            album = classified.album,
-            durationMs = classified.durationMs,
+            album = classified.album.takeUnless {
+                it.equals(title, ignoreCase = true)
+            }.orEmpty(),
+            durationMs = if (classified.durationMs > 0) {
+                classified.durationMs
+            } else {
+                fixedDuration
+            },
             artworkUrl = thumbnail(renderer),
             artistId = classified.artistBrowseId,
             isPodcastEpisode = isEpisodeRenderer(renderer),
@@ -2599,7 +2684,10 @@ object RendererParser {
             .takeIf { it.artist.isNotBlank() || it.durationMs > 0 }
             ?: classifySubtitleText(runsText(subtitleObj))
         return Song(
-            videoId, title, classified.artist, classified.album, classified.durationMs,
+            videoId, title, classified.artist,
+            classified.album.takeUnless { it.equals(title, ignoreCase = true) }
+                .orEmpty(),
+            classified.durationMs,
             thumbnail(renderer), artistId = classified.artistBrowseId,
             isPodcastEpisode = isEpisodeRenderer(renderer),
             publishedText = classified.publishedText,
@@ -2702,7 +2790,7 @@ object RendererParser {
         } else {
             ""
         }
-        return BrowseEntry(browseId, title, subtitle, thumbnail(renderer), kind, yearOf(subtitle))
+        return BrowseEntry(browseId, title, subtitle.trim(' ', '•', '·'), thumbnail(renderer), kind, yearOf(subtitle))
     }
 
     private fun parseEntryTwoRow(renderer: JSONObject, kind: BrowseEntry.Kind): BrowseEntry? {
@@ -2727,7 +2815,7 @@ object RendererParser {
         return BrowseEntry(
             browseId,
             title,
-            subtitle,
+            subtitle.trim(' ', '•', '·'),
             thumbnail(renderer),
             kind,
             yearOf(subtitle),

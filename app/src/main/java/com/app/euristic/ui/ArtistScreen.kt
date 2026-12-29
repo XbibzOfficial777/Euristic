@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -64,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,8 +122,18 @@ fun ArtistScreen(
         }
     }
 
+    var showTopSongs by rememberSaveable(browseId) { mutableStateOf(false) }
+    BackHandler(enabled = showTopSongs) { showTopSongs = false }
     Box(Modifier.fillMaxSize().testTag("artist_screen")) {
         when {
+            detail != null && showTopSongs -> ArtistTopSongsPage(
+                vm = vm,
+                detail = detail,
+                name = name,
+                onBack = { showTopSongs = false },
+                onSongMenu = onSongMenu,
+                bottomPadding = bottomPadding,
+            )
             detail != null -> ArtistContent(
                 vm = vm,
                 detail = detail,
@@ -129,6 +141,10 @@ fun ArtistScreen(
                 artworkUrl = artworkUrl,
                 listState = listState,
                 expandingTab = state.expandingTab,
+                onOpenTopSongs = {
+                    vm.expandArtistTab("SONGS")
+                    showTopSongs = true
+                },
                 onSongMenu = onSongMenu,
                 onOpenArtist = onOpenArtist,
                 bottomPadding = bottomPadding,
@@ -153,7 +169,7 @@ fun ArtistScreen(
             }
             else -> ArtistLoading(name, artworkUrl)
         }
-        ArtistTopBar(
+        if (!showTopSongs) ArtistTopBar(
             vm = vm,
             browseId = browseId,
             detail = detail,
@@ -302,9 +318,10 @@ private fun ArtistHero(
     subscribers: String,
     following: Boolean? = null,
     onToggleFollow: () -> Unit = {},
+    actions: (@Composable () -> Unit)? = null,
 ) {
     val background = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxWidth().height(420.dp).testTag("artist_hero")) {
+    Box(Modifier.fillMaxWidth().height(452.dp).testTag("artist_hero")) {
         if (artworkUrl.isNotBlank()) {
             AsyncImage(
                 // Downsampled hero: never decode the full-size original.
@@ -332,44 +349,70 @@ private fun ArtistHero(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.35f),
                     0.35f to Color.Transparent,
-                    0.72f to background.copy(alpha = 0.55f),
+                    0.68f to background.copy(alpha = 0.55f),
                     1f to background,
                 ),
             ),
         )
         Column(
             Modifier.align(Alignment.BottomStart)
-                .padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
         ) {
             Text(
                 name,
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 38.sp, lineHeight = 42.sp,
+                ),
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("artist_name"),
             )
-            // Server-localized audience strings, verbatim; absent = absent.
-            if (monthly.isNotBlank()) {
-                Text(
-                    monthly,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.testTag("artist_monthly"),
-                )
+            // One stats line, reference order: "68,2 jt audiens
+            // bulanan • 213 rb pengikut". Server strings verbatim;
+            // a bare count gains the localized followers word. The
+            // Ikuti pill sits beside the line (weight + pill), in
+            // flow, so it can never overlap/wrap the statistics.
+            val followersSuffix = stringResource(
+                R.string.artist_followers_suffix,
+            )
+            val stats = listOf(
+                monthly.trim(),
+                subscribers.trim().let { sub ->
+                    when {
+                        sub.isBlank() -> ""
+                        Regex("^[\\d.,]+\\s*(rb|jt|K|M|B|万|亿)?$")
+                            .matches(sub) -> "$sub $followersSuffix"
+                        else -> sub
+                    }
+                },
+            ).filter { it.isNotBlank() }.joinToString(" • ")
+            if (stats.isNotBlank() || following != null) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stats,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                            .testTag("artist_stats"),
+                    )
+                    if (following != null) {
+                        Spacer(Modifier.width(10.dp))
+                        ArtistFollowPill(
+                            following = following,
+                            onClick = onToggleFollow,
+                        )
+                    }
+                }
             }
-            if (subscribers.isNotBlank()) {
-                Text(
-                    subscribers,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.testTag("artist_subscribers"),
-                )
-            }
-            if (following != null) {
-                Spacer(Modifier.height(12.dp))
-                ArtistFollowPill(following = following, onClick = onToggleFollow)
+            if (actions != null) {
+                Spacer(Modifier.height(14.dp))
+                actions()
             }
         }
     }
@@ -425,6 +468,7 @@ private fun ArtistContent(
     artworkUrl: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
     expandingTab: String?,
+    onOpenTopSongs: () -> Unit,
     onSongMenu: (Song) -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
     bottomPadding: PaddingValues,
@@ -461,7 +505,6 @@ private fun ArtistContent(
             .sortedBy { it.first.lowercase() }
     }
 
-    var popularExpanded by rememberSaveable(detail.browseId) { mutableStateOf(false) }
     var yoursTab by rememberSaveable(detail.browseId) { mutableStateOf("songs") }
     var aboutExpanded by rememberSaveable(detail.browseId) { mutableStateOf(false) }
     val discographyTabs = remember(detail) {
@@ -514,32 +557,32 @@ private fun ArtistContent(
                         )
                     }
                 },
+                actions = {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ArtistActionPill(
+                            icon = Icons.Rounded.PlayArrow,
+                            label = stringResource(R.string.play),
+                            primary = true,
+                            testTag = "artist_play",
+                        ) { vm.playArtist(detail, shuffle = false) }
+                        ArtistActionPill(
+                            icon = Icons.Rounded.Shuffle,
+                            label = stringResource(R.string.shuffle),
+                            primary = false,
+                            testTag = "artist_shuffle",
+                        ) { vm.playArtist(detail, shuffle = true) }
+                        ArtistActionPill(
+                            icon = LucideIcons.Sparkles,
+                            label = stringResource(R.string.artist_similar),
+                            primary = false,
+                            testTag = "artist_radio",
+                        ) { vm.playArtistRadio(detail) }
+                    }
+                },
             )
-        }
-        item(key = "actions") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ArtistActionPill(
-                    icon = Icons.Rounded.PlayArrow,
-                    label = stringResource(R.string.play),
-                    primary = true,
-                    testTag = "artist_play",
-                ) { vm.playArtist(detail, shuffle = false) }
-                ArtistActionPill(
-                    icon = Icons.Rounded.Shuffle,
-                    label = stringResource(R.string.shuffle),
-                    primary = false,
-                    testTag = "artist_shuffle",
-                ) { vm.playArtist(detail, shuffle = true) }
-                ArtistActionPill(
-                    icon = LucideIcons.Sparkles,
-                    label = stringResource(R.string.artist_similar),
-                    primary = false,
-                    testTag = "artist_radio",
-                ) { vm.playArtistRadio(detail) }
-            }
         }
 
         if (yours.isNotEmpty()) {
@@ -687,10 +730,24 @@ private fun ArtistContent(
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
+                        // "SINGLE • 2027" (reference), from the served
+                        // subtitle segments; year alone when no type
+                        // label was served, never invented.
                         val year = latestEntry?.year.orEmpty()
-                        if (year.isNotBlank()) {
+                        val typeLabel = latestEntry?.subtitle
+                            ?.split("•", "·")
+                            ?.map { it.trim() }
+                            ?.firstOrNull {
+                                it.lowercase() in setOf(
+                                    "single", "ep", "album",
+                                )
+                            }?.uppercase().orEmpty()
+                        val eyebrow = listOf(typeLabel, year)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                        if (eyebrow.isNotBlank()) {
                             Text(
-                                year,
+                                eyebrow,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -731,9 +788,11 @@ private fun ArtistContent(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    if (detail.topSongs.size > 5) {
+                    if (detail.topSongs.size > 5 ||
+                        "SONGS" in detail.moreEndpoints
+                    ) {
                         IconButton(
-                            onClick = { popularExpanded = !popularExpanded },
+                            onClick = onOpenTopSongs,
                             modifier = Modifier.liquidStretch()
                                 .testTag("artist_popular_expand"),
                         ) {
@@ -747,7 +806,7 @@ private fun ArtistContent(
                     }
                 }
             }
-            val shown = if (popularExpanded) detail.topSongs else detail.topSongs.take(5)
+            val shown = detail.topSongs.take(5)
             itemsIndexed(shown, key = { _, song -> "popular-${song.id}" }) { index, song ->
                 Row(
                     Modifier.fillMaxWidth().liquidStretch()
@@ -936,6 +995,87 @@ private fun ArtistContent(
                             .testTag("artist_about_toggle"),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * "Lagu teratas" full list (reference): its own opaque page over
+ * the artist page -- artwork rows with artist • duration (album
+ * only when it is not the song title), no rank numbers. The list
+ * grows through the shelf more endpoint when served
+ * (expandArtistTab("SONGS") on open); back returns to the artist
+ * page at its scroll position, never out of the app.
+ */
+@Composable
+private fun ArtistTopSongsPage(
+    vm: AppViewModel,
+    detail: InnerTube.ArtistDetail,
+    name: String,
+    onBack: () -> Unit,
+    onSongMenu: (Song) -> Unit,
+    bottomPadding: PaddingValues,
+) {
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val currentSongId by remember(vm) {
+        vm.playerState.map { it.current?.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val reduceMotion = LocalReduceMotion.current
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .testTag("artist_top_songs"),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassIconButton(
+                description = stringResource(R.string.back),
+                testTag = "artist_top_back",
+                glyph = CupertinoBackIcon,
+                size = 44.dp,
+                onClick = onBack,
+            )
+            Text(
+                stringResource(R.string.home_shelf_top_songs),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            Text(
+                name,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 8.dp, end = 8.dp,
+                bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+            ),
+        ) {
+            itemsIndexed(
+                detail.topSongs,
+                key = { _, song -> "top-${song.id}" },
+            ) { index, song ->
+                SongRow(
+                    modifier = detailAnimateItem(reduceMotion),
+                    song = song,
+                    isCurrent = currentSongId == song.id,
+                    isFavorite = favorites.any { it.id == song.id },
+                    isDownloaded = downloads.any { it.id == song.id },
+                    onClick = { vm.play(detail.topSongs, index) },
+                    onMore = { onSongMenu(song) },
+                )
             }
         }
     }

@@ -357,6 +357,16 @@
     <string name="search_filter_episodes">单集</string>
     <string name="search_podcast_section">播客</string>
     <string name="search_episode_section">单集</string>
+    <string name="artist_fixture_subscribers">34.5 万关注者</string>
+    <string name="artist_fixture_monthly">每月 120 万听众</string>
+    <string name="artist_followers_suffix">关注者</string>
+    <string name="search_playlist_section">播放列表</string>
+    <string name="search_album_section">专辑</string>
+    <string name="search_artist_section">艺人</string>
+    <string name="search_library_section">在你的音乐库中</string>
+    <string name="search_filter_playlists">播放列表</string>
+    <string name="search_filter_albums">专辑</string>
+    <string name="search_filter_artists">艺人</string>
     <string name="podcast_episodes_section">单集</string>
     <string name="podcast_play">播放</string>
     <string name="podcast_loading">正在加载播客…</string>

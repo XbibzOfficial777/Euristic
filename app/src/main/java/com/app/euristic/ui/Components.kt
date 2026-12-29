@@ -1205,8 +1205,19 @@ fun SongRow(
                         },
                     )
                 }
+                // Subtitle = artist • album/duration. A single's
+                // album is the song title itself ("Keong Racun /
+                // Ajeng Febria • Keong Racun") and legacy saves can
+                // carry album="&"; both are suppressed so the
+                // duration shows instead of a duplicated title.
+                val albumLabel = song.album.trim().takeUnless {
+                    it.isBlank() ||
+                        it.equals(song.title, ignoreCase = true) ||
+                        it.equals(song.artist, ignoreCase = true) ||
+                        it.none { ch -> ch.isLetterOrDigit() }
+                }
                 val rest = buildString {
-                    if (song.album.isNotBlank()) append(" • ${song.album}")
+                    if (albumLabel != null) append(" • $albumLabel")
                     if (song.durationMs > 0) append(" • ${formatDuration(song.durationMs)}")
                 }
                 if (rest.isNotBlank()) {

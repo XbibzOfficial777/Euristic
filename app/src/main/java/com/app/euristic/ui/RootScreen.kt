@@ -936,8 +936,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // revealed content jumps when the morph settles.
             navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 112.dp else 28.dp
         } else {
-            navBarInset + navbarExtra +
-                if (current != null && (!showNowPlaying || npMorphActive)) 200.dp else 128.dp
+            navBarInset + navbarExtra + run {
+                // Compact multi-window/floating heights: chrome
+                // padding shrinks so content is not buried.
+                val compact = LocalConfiguration.current.screenHeightDp < 560
+                when {
+                    current != null && (!showNowPlaying || npMorphActive) ->
+                        if (compact) 150.dp else 200.dp
+                    compact -> 96.dp
+                    else -> 128.dp
+                }
+            }
         },
     )
     // One glass surface at a time: while a menu/sheet/dialog overlay is
@@ -1115,6 +1124,54 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onOpenAsk = { navigate(Route.Ask) },
                         onOpenPodcast = { entry ->
                             navigate(Route.Podcast(entry.id, entry.title, entry.artworkUrl))
+                        },
+                        onOpenEntry = { entry ->
+                            // Strict chip entries open their own page:
+                            // artist -> artist page, album/playlist ->
+                            // release page (browse songs), podcast ->
+                            // show page. Never artist-page-for-album.
+                            navigate(
+                                when (entry.kind) {
+                                    com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                                        Route.Artist(
+                                            entry.id, entry.title,
+                                            entry.artworkUrl,
+                                        )
+                                    com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                                        Route.Podcast(
+                                            entry.id, entry.title,
+                                            entry.artworkUrl,
+                                        )
+                                    else -> Route.Release(
+                                        com.app.euristic.releases
+                                            .ReleaseCandidate(
+                                                id = entry.id,
+                                                title = entry.title,
+                                                artistName = entry.subtitle
+                                                    .split("•", "·")
+                                                    .map { it.trim() }
+                                                    .firstOrNull {
+                                                        it.lowercase() !in
+                                                            setOf(
+                                                                "album",
+                                                                "single",
+                                                                "ep",
+                                                                "playlist",
+                                                            ) && !it.matches(
+                                                                Regex(
+                                                                    "(19|20)\\d{2}",
+                                                                ),
+                                                            )
+                                                    }.orEmpty(),
+                                                artworkUrl = entry.artworkUrl,
+                                                year = entry.year,
+                                            ),
+                                    )
+                                },
+                            )
+                        },
+                        onOpenPlaylist = { playlist ->
+                            navigate(Route.PlaylistDetail(playlist.id))
                         },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
@@ -1309,8 +1366,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // tracks ~1:1), then the bottom anchor
                             // rises to the capsule's bottom edge.
                             translationY = size.height * (0.55f * q - 0.65f * q * q)
-                            alpha = if (q <= 0.82f) 1f
-                                else (1f - (q - 0.82f) / 0.18f).coerceIn(0f, 1f)
+                            // Opaque sequential (double-exposure
+                            // verdict): the card never fades, so NP
+                            // text and the screen under it are never
+                            // readable superimposed; chrome swaps in
+                            // only at the merge point (alphas below).
+                            alpha = 1f
                             shape = RoundedCornerShape((30f * q).dp)
                             clip = q > 0.001f
                             shadowElevation = 24.dp.toPx() * q
@@ -1577,13 +1638,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // Chrome merge alphas, layer-phase reads of the morph: navbar/
         // rail appear early as the card leaves, the mini capsule only
         // materialises as the card merges into its position.
+        // Sequential, not crossfaded: navbar/mini stay invisible
+        // while the opaque NP card is travelling and appear only in
+        // the last stretch, once the card has shrunk to the capsule
+        // footprint -- two texts are never superimposed.
         val navbarMorphAlpha = Modifier.graphicsLayer {
             val q = 1f - npMorph.value.coerceIn(0f, 1f)
-            alpha = ((q - 0.08f) / 0.50f).coerceIn(0f, 1f)
+            alpha = ((q - 0.86f) / 0.14f).coerceIn(0f, 1f)
         }
         val miniMorphAlpha = Modifier.graphicsLayer {
             val q = 1f - npMorph.value.coerceIn(0f, 1f)
-            alpha = ((q - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            alpha = ((q - 0.90f) / 0.10f).coerceIn(0f, 1f)
         }
 
         // Wide landscape chrome: flat icon rail left + capsule

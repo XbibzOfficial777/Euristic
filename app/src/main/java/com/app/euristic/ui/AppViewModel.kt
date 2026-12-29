@@ -139,9 +139,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
 
-    /** Search category chips: Lagu (default, podcast shows included),
-     *  Podcast (shows + episodes), Episode (episodes only). */
-    enum class SearchMode { SONGS, PODCASTS, EPISODES }
+    /**
+     * Search category chips, strict by kind (verdict video Ajeng:
+     * chip Lagu showed a Podcast section on top). Lagu = songs +
+     * related artist cards only, never podcast shows/episodes;
+     * Podcast = shows + episodes; Episode = episodes; Artis/Album/
+     * Playlist = that entry kind only. Suggestions + "Di Pustaka
+     * kamu" follow the same chip.
+     */
+    enum class SearchMode { SONGS, PODCASTS, EPISODES, ARTISTS, ALBUMS, PLAYLISTS }
 
     private val _searchMode = MutableStateFlow(SearchMode.SONGS)
     val searchMode: StateFlow<SearchMode> = _searchMode.asStateFlow()
@@ -151,12 +157,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val searchPodcasts: StateFlow<List<com.app.euristic.data.BrowseEntry>> =
         _searchPodcasts.asStateFlow()
 
+    /** Entry results for the chip: artist cards under Lagu, the
+     *  artist/album/playlist lists under their own chips. */
+    private val _searchEntries =
+        MutableStateFlow<List<com.app.euristic.data.BrowseEntry>>(emptyList())
+    val searchEntries: StateFlow<List<com.app.euristic.data.BrowseEntry>> =
+        _searchEntries.asStateFlow()
+
+    /** Real-time suggestion queries for the typing state. */
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> =
+        _searchSuggestions.asStateFlow()
+
     private var lastSearchQuery: String = ""
+    private var suggestJob: Job? = null
 
     fun setSearchMode(mode: SearchMode) {
         if (_searchMode.value == mode) return
         _searchMode.value = mode
-        if (lastSearchQuery.isNotBlank()) search(lastSearchQuery)
+        // Suggestions + library section follow the chip too: re-ask
+        // both for the current query instead of leaving Lagu rows
+        // under a Podcast chip (or the reverse).
+        if (lastSearchQuery.isNotBlank()) {
+            suggest(lastSearchQuery)
+            search(lastSearchQuery)
+        }
+    }
+
+    /** Typing: real-time suggestions + strict chip preview together. */
+    fun onSearchTyping(query: String) {
+        suggest(query)
+        search(query)
+    }
+
+    fun suggest(query: String) {
+        suggestJob?.cancel()
+        if (query.isBlank()) {
+            _searchSuggestions.value = emptyList()
+            return
+        }
+        suggestJob = viewModelScope.launch {
+            delay(180)
+            if (!appContext.isOnline()) {
+                _searchSuggestions.value = emptyList()
+                return@launch
+            }
+            val suggestions = runCatching {
+                innerTube.searchSuggestions(query)
+            }.getOrDefault(emptyList())
+            // Stale guard: a slower earlier keystroke must not
+            // overwrite the current query's suggestions.
+            if (lastSearchQuery == query) {
+                _searchSuggestions.value = suggestions
+                    .filter { !it.equals(query.trim(), ignoreCase = true) }
+            }
+        }
     }
 
     /** Persisted search history (audit #17); recorded on explicit commits. */
@@ -444,68 +499,150 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _searchResults.value = emptyList()
             _searchLocal.value = emptyList()
             _searchPodcasts.value = emptyList()
+            _searchEntries.value = emptyList()
+            _searchSuggestions.value = emptyList()
             _searching.value = false
             return
         }
         _searching.value = true
         val mode = _searchMode.value
         searchJob = viewModelScope.launch {
-            delay(350)
+            delay(300)
             val q = query.trim().lowercase()
-            _searchLocal.value = if (mode == SearchMode.SONGS) {
-                _localSongs.value.filter {
-                    it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+            // "Di Pustaka kamu" pool: everything the user already has
+            // (favorites/downloads/history/playlists/local), matched
+            // per chip in the UI; here the song rows for Lagu/Episode.
+            val libraryPool = (
+                library.favorites.value + library.downloads.value +
+                    library.history.value.map { it.song } +
+                    library.playlists.value.flatMap { it.songs } +
+                    _localSongs.value
+                ).distinctBy { it.id }
+            _searchLocal.value = when (mode) {
+                SearchMode.SONGS -> libraryPool.filter { song ->
+                    !song.isPodcastEpisode && (
+                        song.title.lowercase().contains(q) ||
+                            song.artist.lowercase().contains(q) ||
+                            song.album.lowercase().contains(q)
+                        )
                 }.take(20)
-            } else {
-                emptyList()
+                SearchMode.EPISODES -> libraryPool.filter { song ->
+                    song.isPodcastEpisode && (
+                        song.title.lowercase().contains(q) ||
+                            song.artist.lowercase().contains(q) ||
+                            song.album.lowercase().contains(q)
+                        )
+                }.take(20)
+                else -> emptyList()
             }
             try {
                 if (!appContext.isOnline()) {
                     _searchResults.value = emptyList()
                     _searchPodcasts.value = emptyList()
+                    _searchEntries.value = emptyList()
                     return@launch
                 }
                 when (mode) {
                     SearchMode.SONGS -> coroutineScope {
-                        // Songs plus podcast shows in parallel: searching a
-                        // podcast name in the default tab must surface the
-                        // show, not only songs. A podcast-chip failure
-                        // never takes the song results down with it.
+                        // Songs + related artist cards in parallel.
+                        // Podcast shows/episodes NEVER enter Lagu:
+                        // episodes are filtered even when the song
+                        // chip params rotate and the unfiltered
+                        // fallback answers.
                         val songs = async {
                             runCatching { innerTube.search(query) }
                         }
-                        val podcasts = async {
-                            runCatching { innerTube.searchPodcasts(query) }.getOrNull()
+                        val artists = async {
+                            runCatching {
+                                innerTube.searchEntries(
+                                    query, InnerTube.SearchFilter.ARTISTS,
+                                )
+                            }.getOrDefault(emptyList())
                         }
                         val songResult = songs.await()
-                        _searchPodcasts.value = podcasts.await()?.shows.orEmpty()
-                        _searchResults.value = songResult.getOrElse { throw it }
+                            .map { list ->
+                                list.filter { !it.isPodcastEpisode }
+                            }
+                        val foundSongs = songResult.getOrElse { throw it }
+                        if (lastSearchQuery != query) return@coroutineScope
+                        _searchPodcasts.value = emptyList()
+                        _searchResults.value = foundSongs
+                        _searchEntries.value = relatedArtists(
+                            query, artists.await(), foundSongs,
+                        )
                     }
                     SearchMode.PODCASTS -> {
                         val result = innerTube.searchPodcasts(query)
+                        if (lastSearchQuery != query) return@launch
+                        _searchEntries.value = emptyList()
                         _searchPodcasts.value = result.shows
                         _searchResults.value = result.episodes
                     }
                     SearchMode.EPISODES -> {
                         val result = innerTube.searchPodcasts(query)
+                        if (lastSearchQuery != query) return@launch
+                        _searchEntries.value = emptyList()
                         _searchPodcasts.value = emptyList()
                         _searchResults.value = result.episodes
                     }
+                    SearchMode.ARTISTS, SearchMode.ALBUMS,
+                    SearchMode.PLAYLISTS -> {
+                        val filter = when (mode) {
+                            SearchMode.ARTISTS -> InnerTube.SearchFilter.ARTISTS
+                            SearchMode.ALBUMS -> InnerTube.SearchFilter.ALBUMS
+                            else -> InnerTube.SearchFilter.PLAYLISTS
+                        }
+                        val entries = innerTube.searchEntries(query, filter)
+                        if (lastSearchQuery != query) return@launch
+                        _searchResults.value = emptyList()
+                        _searchPodcasts.value = emptyList()
+                        _searchEntries.value = entries
+                    }
                 }
             } catch (e: Exception) {
-                _message.value = UiMessage(
-                    if (mode == SearchMode.SONGS) {
-                        R.string.error_generic
-                    } else {
-                        R.string.error_podcast_search
-                    },
-                )
-                _searchResults.value = emptyList()
-                if (mode != SearchMode.SONGS) _searchPodcasts.value = emptyList()
+                if (lastSearchQuery == query) {
+                    _message.value = UiMessage(
+                        if (mode == SearchMode.PODCASTS ||
+                            mode == SearchMode.EPISODES
+                        ) {
+                            R.string.error_podcast_search
+                        } else {
+                            R.string.error_generic
+                        },
+                    )
+                    _searchResults.value = emptyList()
+                    _searchPodcasts.value = emptyList()
+                    _searchEntries.value = emptyList()
+                }
             } finally {
-                _searching.value = false
+                if (lastSearchQuery == query) _searching.value = false
             }
         }
+    }
+
+    /**
+     * Artist cards that belong under Lagu for [query]: the artist the
+     * user named (name match either way, or a shared name token), or
+     * the artist behind the top songs. Unrelated artist rows the
+     * artist chip returns for a song-title query stay out.
+     */
+    private fun relatedArtists(
+        query: String,
+        artists: List<com.app.euristic.data.BrowseEntry>,
+        songs: List<Song>,
+    ): List<com.app.euristic.data.BrowseEntry> {
+        val q = query.trim().lowercase()
+        val qTokens = q.split(Regex("\\s+")).filter { it.length > 2 }
+        val songArtists = songs.take(10)
+            .map { it.artist.lowercase() }.toSet()
+        return artists.filter { entry ->
+            val name = entry.title.lowercase()
+            name.contains(q) || q.contains(name) ||
+                name in songArtists ||
+                qTokens.any { token ->
+                    name.split(Regex("\\s+")).any { it == token }
+                }
+        }.take(3)
     }
 
     // ---- podcast page ----
@@ -644,6 +781,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             fixtureSong("fixture-artist-3", "Lagu Populer Tiga", 169_000),
             fixtureSong("fixture-artist-4", "Lagu Populer Empat", 223_000),
             fixtureSong("fixture-artist-5", "Lagu Populer Lima", 266_000),
+            fixtureSong("fixture-artist-6", "Lagu Populer Enam", 201_000),
+            fixtureSong("fixture-artist-7", "Lagu Populer Tujuh", 287_000),
+            fixtureSong("fixture-artist-8", "Lagu Populer Delapan", 244_000),
         )
         _artistState.value = ArtistUiState(
             browseId = "fixture-artist",
@@ -663,6 +803,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 ),
                 description = appContext.getString(R.string.artist_fixture_about),
+                subscribersText = appContext.getString(
+                    R.string.artist_fixture_subscribers,
+                ),
+                monthlyAudienceText = appContext.getString(
+                    R.string.artist_fixture_monthly,
+                ),
                 singles = listOf(
                     com.app.euristic.data.BrowseEntry(
                         "fixture-single-1", "Single Contoh", "Single • 2025",
@@ -714,6 +860,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 "SINGLES" -> current.copy(
                     singles = (current.singles + page.entries)
                         .distinctBy { it.id },
+                )
+                "SONGS" -> current.copy(
+                    topSongs = (current.topSongs + page.songs.map { song ->
+                        song.copy(
+                            artist = song.artist.ifBlank { current.name },
+                            artistId = song.artistId.ifBlank { current.browseId },
+                        )
+                    }).distinctBy { it.id },
                 )
                 "VIDEOS" -> current.copy(
                     videos = (current.videos + page.songs).distinctBy { it.id },

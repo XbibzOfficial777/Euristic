@@ -221,7 +221,11 @@ fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
             val scale = 1f - 0.05f * p
             scaleX = scale
             scaleY = scale
-            alpha = 1f - 0.12f * p
+            // Opaque: no alpha dimming. Fading the sheet made the
+            // parent text read through the child text mid-gesture
+            // (double-exposure on Cari/artis back); the sheet now
+            // slides/shrinks as a solid card over the parent.
+            alpha = 1f
         }
     }
 }
