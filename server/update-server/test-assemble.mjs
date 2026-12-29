@@ -164,6 +164,17 @@ try {
     && mbServed.assets["arm64-v8a"].url
       === "https://update.xbibzsubdo.web.id/mb-account/1.6.1/MBAccount-1.6.1-arm64-v8a.apk");
   check("website assembled into tree", tree.includes("index.html") && tree.includes("web/abi.js"));
+  // Redesign React (server/web-ts, hasil build di-commit ke public-src)
+  // + file SEO wajib ikut setiap assemble, termasuk jalur release.
+  const siteHtml = await readFile(path.join(out1, "index.html"), "utf8");
+  check("website is the React redesign with SEO head",
+    siteHtml.includes('id="root"') && siteHtml.includes('rel="canonical"')
+    && siteHtml.includes("application/ld+json") && siteHtml.includes("/site.webmanifest"));
+  check("website bundle + SEO files assembled",
+    tree.some((p) => /^web\/assets\/index-[^/]+\.js$/.test(p))
+    && tree.some((p) => /^web\/assets\/index-[^/]+\.css$/.test(p))
+    && ["robots.txt", "sitemap.xml", "llms.txt", "site.webmanifest", "favicon.ico", "web/og.png"]
+      .every((f) => tree.includes(f)), tree.join(", "));
   const mbBody = await readFile(path.join(out1, "mb-account", "1.6.1", "MBAccount-1.6.1-arm64-v8a.apk"));
   check("preserved APK bytes identical", mbBody.equals(mbApks["arm64-v8a"]));
 

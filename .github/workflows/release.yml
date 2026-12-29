@@ -236,6 +236,19 @@ jobs:
       # apps from their live subdomain, verify APKs against
       # SHA256SUMS, then wrangler deploy with the vendored Worker.
       # Any failure here leaves the GitHub release as a draft.
+      # Website redesign dibangun dari source (server/web-ts) dan
+      # disinkron ke public-src (file SEO dipertahankan) supaya deploy
+      # rilis ini menyajikan website yang sama dengan server-deploy.
+      - name: Set up Node for website build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/web-ts/package-lock.json
+
+      - name: Build website (web-ts -> public-src)
+        run: node server/web-ts/build-web.mjs
+
       - name: Deploy update server (Cloudflare)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
