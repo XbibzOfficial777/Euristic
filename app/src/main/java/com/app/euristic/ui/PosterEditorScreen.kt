@@ -1507,18 +1507,17 @@ private fun drawPosterBackground(
         minOf(width.toFloat() / sourceW, height.toFloat() / sourceH)
     }
     val scale = baseScale * state.backgroundZoom
-    canvas.save()
-    canvas.translate(
+    canvas.withTranslation(
         width / 2f + state.backgroundOffsetX * width,
         height / 2f + state.backgroundOffsetY * height,
-    )
-    canvas.rotate(state.backgroundRotationDeg.toFloat())
-    canvas.scale(if (state.backgroundMirror) -scale else scale, scale)
-    canvas.drawBitmap(
-        bitmap, -bitmap.width / 2f, -bitmap.height / 2f,
-        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-    )
-    canvas.restore()
+    ) {
+        rotate(state.backgroundRotationDeg.toFloat())
+        scale(if (state.backgroundMirror) -scale else scale, scale)
+        drawBitmap(
+            bitmap, -bitmap.width / 2f, -bitmap.height / 2f,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
+    }
 }
 
 internal suspend fun renderPosterBitmap(
