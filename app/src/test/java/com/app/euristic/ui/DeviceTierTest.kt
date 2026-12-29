@@ -19,7 +19,7 @@ class DeviceTierTest {
             DeviceTier.MEDIUM,
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "Helio G99"),
         )
-        assertFalse(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM))
+        assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM)) // strong liquid glass verdict
         assertFalse(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
         // Capable SoC with the same RAM/cores stays FULL.
@@ -27,7 +27,7 @@ class DeviceTierTest {
             DeviceTier.FULL,
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "SM8550 kalama"),
         )
-        assertEquals(8f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL))
+        assertEquals(32f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL))
         assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.FULL))
         assertTrue(DeviceTierPolicy.glassInnerShadow(DeviceTier.FULL))
     }
@@ -37,7 +37,7 @@ class DeviceTierTest {
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(2048, false, 8))
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(8192, true, 8))
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(4096, false, 4))
-        assertEquals(4f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW))
+        assertEquals(12f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW))
         assertFalse(DeviceTierPolicy.glassVibrancy(DeviceTier.LOW))
         assertFalse(DeviceTierPolicy.lensRefraction(DeviceTier.LOW))
         assertTrue(
@@ -50,7 +50,7 @@ class DeviceTierTest {
     fun `mid devices get middle blur`() {
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(6144, false, 8))
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(8192, false, 6))
-        assertEquals(5f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
+        assertEquals(24f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
     }
 
