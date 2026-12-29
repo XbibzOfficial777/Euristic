@@ -658,7 +658,7 @@ export default function App() {
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
               className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] rounded-xl pr-2"
             >
-              <img
+              <img draggable={false}
                 src={IMG_LOGO}
                 alt="Euristic"
                 className="w-8 h-8 rounded-[10px] object-cover ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105"
@@ -944,7 +944,7 @@ export default function App() {
                   key={`img-${activeFeature.id}`}
                   className="feature-screen-swap w-[225px] sm:w-[255px] rounded-[34px] border border-white/15 overflow-hidden shadow-[0_30px_70px_rgba(0,0,0,0.65)] ring-1 ring-white/5"
                 >
-                  <img
+                  <img draggable={false}
                     src={activeFeature.image}
                     alt={activeFeature.alt}
                     className="w-full h-auto block"
@@ -1277,7 +1277,7 @@ export default function App() {
       <footer className="border-t border-white/[0.07] py-10">
         <div className="mx-auto max-w-[1120px] px-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[13.5px] text-[#8E8E98]">
           <div className="flex items-center gap-2.5">
-            <img src={IMG_LOGO} alt="Euristic" className="w-6 h-6 rounded-[7px]" />
+            <img draggable={false} src={IMG_LOGO} alt="Euristic" className="w-6 h-6 rounded-[7px]" />
             <span>
               <strong className="text-[#E4E4E7] font-medium">Euristic</strong> · Xbibz Official Technology ID
             </span>

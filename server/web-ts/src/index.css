@@ -6,3 +6,15 @@ html {
   background-color: #08080a;
   color: #f4f4f5;
 }
+
+/* Gambar/media tidak bisa diseleksi, di-drag, atau di-long-press untuk
+   disimpan. Teks biasa tetap bisa diseleksi/dicopy normal. */
+img,
+picture,
+video,
+canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
