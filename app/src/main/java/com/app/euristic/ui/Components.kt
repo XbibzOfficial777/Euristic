@@ -2105,7 +2105,7 @@ private fun NavSearchIcon(tint: Color) {
  * 0.72, stiffness 420) carrying fling velocity, overshooting a
  * little before settling. Tap toggles, drag follows the finger with
  * rubber-band overshoot past both ends, vertical scroll takeover
- * cancels without toggling. Haptic on change, 80x52dp touch target
+ * cancels without toggling. Haptic on change, 81x52dp touch target
  * (room for the pressed thumb to overhang without clipping),
  * TalkBack Role.Switch + toggleable state, keyboard focus + Enter.
  *
@@ -2126,7 +2126,7 @@ private fun NavSearchIcon(tint: Color) {
  * by all tiers, which is why it appeared unchanged on the phone.
  */
 // Switch geometry (dp), shared by the composable and its unit test.
-internal const val SWITCH_CONTAINER_W = 80f
+internal const val SWITCH_CONTAINER_W = 81f
 internal const val SWITCH_TRACK_W = 63f
 internal const val SWITCH_TRACK_H = 28f
 internal const val SWITCH_THUMB_W = 37f

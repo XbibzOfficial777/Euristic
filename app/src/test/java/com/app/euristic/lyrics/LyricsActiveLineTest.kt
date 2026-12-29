@@ -38,6 +38,16 @@ class LyricsActiveLineTest {
     }
 
     @Test
+    fun `active line centres by measured height`() {
+        // Viewport 1000px: item top lands at (1000-h)/2 so the
+        // line centre is the viewport centre, tall multi-line +
+        // translation items included (verdict 2026-12-29).
+        assertEquals(-450, LyricsMotion.centerScrollOffsetPx(1000, 100))
+        assertEquals(-350, LyricsMotion.centerScrollOffsetPx(1000, 300))
+        assertEquals(-200, LyricsMotion.centerScrollOffsetPx(1000, 600))
+    }
+
+    @Test
     fun `distance zero is full white and sharp`() {
         assertEquals(1f, LyricsMotion.alphaFor(0))
         assertEquals(1f, LyricsMotion.alphaFor(0, dimOthers = false))

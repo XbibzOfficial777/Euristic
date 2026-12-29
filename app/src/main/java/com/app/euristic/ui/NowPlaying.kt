@@ -2870,16 +2870,33 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     val target = activeIndex
                     if (target < 0) return
                     // First frame after opening, the viewport may not
-                    // be measured yet; wait a frame so the 36% anchor
+                    // be measured yet; wait a frame so the centre
                     // offset is real instead of pinning to the top.
                     if (listState.layoutInfo.viewportSize.height <= 0) {
                         withFrameMillis { }
                     }
                     val viewport = listState.layoutInfo.viewportSize.height
-                    val offset = if (viewport > 0) {
-                        -(viewport * 0.36f).toInt()
-                    } else {
-                        0
+                    if (viewport <= 0) return
+                    // Optical centre by the line's REAL measured
+                    // height (wrapped + translation included). The
+                    // old fixed 36% top anchor left tall active
+                    // lines far too low (verdict 2026-12-29).
+                    fun measuredOffset(): Int? =
+                        listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == target }
+                            ?.let {
+                                LyricsMotion.centerScrollOffsetPx(viewport, it.size)
+                            }
+                    var offset = measuredOffset()
+                    if (offset == null) {
+                        // Not composed yet (opening / far jump):
+                        // land near centre first, measure, then
+                        // correct exactly on the next frame.
+                        listState.scrollToItem(target, -(viewport / 2))
+                        withFrameMillis { }
+                        offset = measuredOffset() ?: -(viewport / 2)
+                        listState.scrollToItem(target, offset)
+                        return
                     }
                     if (animated && !reduceMotion) {
                         listState.animateScrollToItem(target, offset)

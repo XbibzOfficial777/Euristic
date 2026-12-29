@@ -210,6 +210,17 @@ object LyricsMotion {
     }
 
     fun scaleFor(distance: Int): Float = if (distance <= 0) 1f else 0.96f
+
+    /**
+     * LazyList scroll offset that puts the active line's CENTRE at
+     * the viewport centre (optical centre, verdict 2026-12-29: the
+     * old fixed 36%-of-viewport top anchor left multi-line active
+     * lines sitting far too low, neighbours unbalanced). Item
+     * height includes wrapped lines + translation, so tall lines
+     * centre by their real measured size.
+     */
+    fun centerScrollOffsetPx(viewportHeightPx: Int, itemHeightPx: Int): Int =
+        -((viewportHeightPx - itemHeightPx) / 2)
 }
 
 /** Parsers for LRC, TTML (word/line timed) and plain lyrics. Pure and unit-tested. */
