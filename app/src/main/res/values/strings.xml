@@ -1306,6 +1306,9 @@
     <!-- Followed artists / new-release notifications -->
     <string name="sec_notifications">Notifications</string>
     <string name="artist_follow">Follow</string>
+    <string name="downloading_label">Downloading</string>
+    <string name="delete_download_title">Delete download</string>
+    <string name="delete_download_body">Delete the download of "%1$s" from this phone? Frees %2$s. The song can still be played online.</string>
     <string name="entry_open_album">Open album</string>
     <string name="entry_open_playlist">Open playlist</string>
     <string name="entry_open_podcast">Open podcast</string>

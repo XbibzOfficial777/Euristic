@@ -1292,6 +1292,9 @@
     <!-- Artis diikuti / notifikasi rilis baru -->
     <string name="sec_notifications">Notifikasi</string>
     <string name="artist_follow">Ikuti</string>
+    <string name="downloading_label">Mengunduh</string>
+    <string name="delete_download_title">Hapus unduhan</string>
+    <string name="delete_download_body">Hapus unduhan "%1$s" dari ponsel ini? Mengosongkan %2$s. Lagu tetap bisa diputar online.</string>
     <string name="entry_open_album">Buka album</string>
     <string name="entry_open_playlist">Buka playlist</string>
     <string name="entry_open_podcast">Buka podcast</string>
