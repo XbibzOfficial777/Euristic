@@ -345,9 +345,15 @@
     <string name="listen_blend_body">Artists that meet in this room, from everyone who shared their taste.</string>
     <string name="listen_blend_empty">No blend yet. It appears once participants share their taste.</string>
     <string name="listen_blend_from_both">Shared</string>
-    <string name="listen_blend_participants">From %1$d participants</string>
+    <plurals name="listen_blend_participants">
+        <item quantity="one">From %1$d participant</item>
+        <item quantity="other">From %1$d participants</item>
+    </plurals>
     <string name="listen_blend_play">Play blend</string>
-    <string name="listen_blend_playing">Playing the blend: %1$d songs queued</string>
+    <plurals name="listen_blend_playing">
+        <item quantity="one">Playing the blend: %1$d song queued</item>
+        <item quantity="other">Playing the blend: %1$d songs queued</item>
+    </plurals>
     <string name="listen_blend_no_results">No songs found for the blend artists. Try again when you are online.</string>
     <string name="listen_blend_left_room">You left the room to play the blend on this device.</string>
     <string name="listen_blend_guest_note">As a guest, Play blend leaves the room and plays on this device. As host, everyone follows.</string>

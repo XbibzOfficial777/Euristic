@@ -344,9 +344,13 @@
     <string name="listen_blend_body">Artis yang bertemu di ruangan ini, dari semua peserta yang membagikan seleranya.</string>
     <string name="listen_blend_empty">Belum ada paduan. Paduan muncul setelah peserta membagikan seleranya.</string>
     <string name="listen_blend_from_both">Sama-sama suka</string>
-    <string name="listen_blend_participants">Dari %1$d peserta</string>
+    <plurals name="listen_blend_participants">
+        <item quantity="other">Dari %1$d peserta</item>
+    </plurals>
     <string name="listen_blend_play">Putar paduan</string>
-    <string name="listen_blend_playing">Memutar paduan: %1$d lagu masuk antrean</string>
+    <plurals name="listen_blend_playing">
+        <item quantity="other">Memutar paduan: %1$d lagu masuk antrean</item>
+    </plurals>
     <string name="listen_blend_no_results">Tidak ada lagu ditemukan untuk artis paduan. Coba lagi saat kamu daring.</string>
     <string name="listen_blend_left_room">Kamu keluar ruangan untuk memutar paduan di perangkat ini.</string>
     <string name="listen_blend_guest_note">Sebagai peserta, Putar paduan membuatmu keluar ruangan dan memutar di perangkat ini. Sebagai host, semua peserta mengikuti.</string>

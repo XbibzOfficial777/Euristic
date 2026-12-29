@@ -28,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +77,11 @@ fun ListenTogetherScreen(
     val playerKey by remember(vm) {
         vm.playerState.map { it.current to it.isPlaying }.distinctUntilChanged()
     }.collectAsState(initial = null to false)
+    // Manual payload position at second granularity: enough for a QR
+    // snapshot without recomposing on every position tick.
+    val positionSec by remember(vm) {
+        vm.playerState.map { it.positionMs / 1000 }.distinctUntilChanged()
+    }.collectAsState(initial = 0L)
 
     val fallbackName = stringResource(R.string.listen_name_fallback)
     var name by remember { mutableStateOf(client.suggestedName()) }
@@ -82,6 +89,8 @@ fun ListenTogetherScreen(
     var message by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var playingBlend by remember { mutableStateOf(false) }
+    var blendPlayedCount by remember { mutableStateOf<Int?>(null) }
+    var blendLeftRoom by remember { mutableStateOf(false) }
     var manualRoomCode by remember { mutableStateOf(ListenPayload.newRoomCode()) }
 
     LaunchedEffect(initialCode) {
@@ -91,7 +100,7 @@ fun ListenTogetherScreen(
     val qrUnrecognized = stringResource(R.string.msg_qr_unrecognized)
     val copiedText = stringResource(R.string.listen_copied)
     val blendNoResults = stringResource(R.string.listen_blend_no_results)
-    val blendLeftRoom = stringResource(R.string.listen_blend_left_room)
+    val blendLeftRoomText = stringResource(R.string.listen_blend_left_room)
 
     fun copyToClipboard(label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
@@ -271,7 +280,7 @@ fun ListenTogetherScreen(
                                     val drift = driftMs
                                     if (drift != null) {
                                         val seconds = String.format(
-                                            java.util.Locale.getDefault(),
+                                            LocalConfiguration.current.locales[0],
                                             "%.1f", abs(drift) / 1000f,
                                         )
                                         BodyText(
@@ -428,8 +437,9 @@ fun ListenTogetherScreen(
                     } else {
                         if (blend.participantCount > 0) {
                             BodyText(
-                                stringResource(
-                                    R.string.listen_blend_participants,
+                                pluralStringResource(
+                                    R.plurals.listen_blend_participants,
+                                    blend.participantCount,
                                     blend.participantCount,
                                 ),
                             )
@@ -470,18 +480,13 @@ fun ListenTogetherScreen(
                         ) {
                             playingBlend = true
                             scope.launch {
-                                message = when (val result = client.playBlend()) {
-                                    is BlendPlayResult.Played ->
-                                        context.getString(
-                                            R.string.listen_blend_playing,
-                                            result.songCount,
-                                        ) + if (result.leftRoom) {
-                                            "\n" + blendLeftRoom
-                                        } else {
-                                            ""
-                                        }
-                                    BlendPlayResult.NoResults -> blendNoResults
-                                    else -> blendNoResults
+                                when (val result = client.playBlend()) {
+                                    is BlendPlayResult.Played -> {
+                                        blendPlayedCount = result.songCount
+                                        blendLeftRoom = result.leftRoom
+                                        message = ""
+                                    }
+                                    else -> message = blendNoResults
                                 }
                                 playingBlend = false
                             }
@@ -510,7 +515,7 @@ fun ListenTogetherScreen(
                             songId = song.id,
                             title = song.title,
                             artist = song.artist,
-                            positionMs = vm.playerState.value.positionMs,
+                            positionMs = positionSec * 1000,
                             sentAtMs = System.currentTimeMillis(),
                             isPlaying = playerKey.second,
                         )
@@ -554,6 +559,17 @@ fun ListenTogetherScreen(
                     }
                 }
 
+                blendPlayedCount?.let { count ->
+                    BodyText(
+                        pluralStringResource(
+                            R.plurals.listen_blend_playing, count, count,
+                        ),
+                        MaterialTheme.colorScheme.primary,
+                    )
+                    if (blendLeftRoom) {
+                        BodyText(blendLeftRoomText, MaterialTheme.colorScheme.primary)
+                    }
+                }
                 if (message.isNotBlank()) {
                     BodyText(message, MaterialTheme.colorScheme.primary)
                 }

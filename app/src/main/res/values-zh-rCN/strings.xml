@@ -344,9 +344,13 @@
     <string name="listen_blend_body">来自所有分享品味的参与者、在这个房间相遇的艺人。</string>
     <string name="listen_blend_empty">暂无融合。参与者分享品味后会出现。</string>
     <string name="listen_blend_from_both">共同喜欢</string>
-    <string name="listen_blend_participants">来自 %1$d 位参与者</string>
+    <plurals name="listen_blend_participants">
+        <item quantity="other">来自 %1$d 位参与者</item>
+    </plurals>
     <string name="listen_blend_play">播放融合</string>
-    <string name="listen_blend_playing">正在播放融合：已加入队列 %1$d 首歌</string>
+    <plurals name="listen_blend_playing">
+        <item quantity="other">正在播放融合：已加入队列 %1$d 首歌</item>
+    </plurals>
     <string name="listen_blend_no_results">未找到融合艺人的歌曲。请在联网时重试。</string>
     <string name="listen_blend_left_room">你已离开房间，在此设备上播放融合。</string>
     <string name="listen_blend_guest_note">作为参与者，播放融合会离开房间并在此设备播放。作为主持人，所有参与者都会跟随。</string>
