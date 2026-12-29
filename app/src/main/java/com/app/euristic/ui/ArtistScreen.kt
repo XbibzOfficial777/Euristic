@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -396,7 +399,10 @@ private fun ArtistHero(
                         stats,
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.9f),
-                        maxLines = 1,
+                        // Wrap, never truncate: "1,41 jt pen..." hid
+                        // the followers count beside the Ikuti pill
+                        // (user screenshot 2026-12-29).
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                             .testTag("artist_stats"),
@@ -711,13 +717,23 @@ private fun ArtistContent(
                         .liquidStretch()
                         .clip(RoundedRectangle(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .glassTap {
+                        .then(
                             if (latestSong != null) {
-                                vm.playSong(latestSong)
-                            } else if (latestEntry != null) {
-                                vm.playBrowseEntry(latestEntry)
-                            }
-                        }
+                                Modifier.longPressDragMenu(
+                                    longClickLabel = stringResource(
+                                        R.string.more_options,
+                                    ),
+                                    onClick = { vm.playSong(latestSong) },
+                                    onOpenMenu = { onSongMenu(latestSong) },
+                                )
+                            } else {
+                                Modifier.glassTap {
+                                    if (latestEntry != null) {
+                                        vm.playBrowseEntry(latestEntry)
+                                    }
+                                }
+                            },
+                        )
                         .padding(14.dp)
                         .testTag("artist_latest"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -779,7 +795,12 @@ private fun ArtistContent(
         if (detail.topSongs.isNotEmpty()) {
             item(key = "popular-header") {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp),
+                    Modifier.fillMaxWidth()
+                        .liquidStretch()
+                        .clip(RoundedRectangle(16.dp))
+                        .glassTap { onOpenTopSongs() }
+                        .padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 4.dp)
+                        .testTag("artist_popular_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -788,21 +809,25 @@ private fun ArtistContent(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    if (detail.topSongs.size > 5 ||
-                        "SONGS" in detail.moreEndpoints
+                    // Chevron always: it opens the full top-songs page
+                    // (all music, artwork + duration). Gating it on
+                    // >5 songs hid it when the server sent exactly 5
+                    // (user verdict 2026-12-29, Raim Laode).
+                    IconButton(
+                        onClick = onOpenTopSongs,
+                        modifier = Modifier.liquidStretch()
+                            .testTag("artist_popular_expand"),
                     ) {
-                        IconButton(
-                            onClick = onOpenTopSongs,
-                            modifier = Modifier.liquidStretch()
-                                .testTag("artist_popular_expand"),
-                        ) {
-                            Icon(
-                                CupertinoChevronRightIcon,
-                                contentDescription = stringResource(
-                                    R.string.artist_see_all,
-                                ),
-                            )
-                        }
+                        // Plain -> arrow at the right edge, aligned
+                        // with "Populer" (reference 2026-12-29).
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = stringResource(
+                                R.string.artist_see_all,
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
                 }
             }
@@ -811,7 +836,11 @@ private fun ArtistContent(
                 Row(
                     Modifier.fillMaxWidth().liquidStretch()
                         .clip(RoundedRectangle(16.dp))
-                        .glassTap { vm.play(detail.topSongs, index) }
+                        .longPressDragMenu(
+                            longClickLabel = stringResource(R.string.more_options),
+                            onClick = { vm.play(detail.topSongs, index) },
+                            onOpenMenu = { onSongMenu(song) },
+                        )
                         .padding(horizontal = 12.dp, vertical = 9.dp)
                         .testTag("artist_popular_${song.id}"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -877,7 +906,9 @@ private fun ArtistContent(
                 )
             } else {
                 Row(
-                    Modifier.padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     discographyTabs.forEach { tab ->
@@ -897,6 +928,11 @@ private fun ArtistContent(
                                             else -> R.string.artist_tab_albums
                                         },
                                     ),
+                                    // One line always: "Pertunjukan
+                                    // langsung" stacked vertically when
+                                    // the chip row ran out of width.
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             },
                             modifier = Modifier.liquidStretch()
@@ -911,8 +947,8 @@ private fun ArtistContent(
                 }
                 Spacer(Modifier.height(12.dp))
                 when (discographyTab) {
-                    "VIDEOS" -> SongCardRow(detail.videos, vm, "artist_video")
-                    "LIVE" -> SongCardRow(detail.livePerformances, vm, "artist_live")
+                    "VIDEOS" -> SongCardRow(detail.videos, vm, "artist_video", onSongMenu)
+                    "LIVE" -> SongCardRow(detail.livePerformances, vm, "artist_live", onSongMenu)
                     "SINGLES" -> EntryCardRow(detail.singles, name) { vm.playBrowseEntry(it) }
                     else -> EntryCardRow(detail.albums, name) { vm.playBrowseEntry(it) }
                 }
@@ -1230,7 +1266,12 @@ private fun EntryCardRow(
 }
 
 @Composable
-private fun SongCardRow(songs: List<Song>, vm: AppViewModel, tagPrefix: String) {
+private fun SongCardRow(
+    songs: List<Song>,
+    vm: AppViewModel,
+    tagPrefix: String,
+    onSongMenu: (Song) -> Unit = {},
+) {
     if (songs.isEmpty()) {
         Text(
             stringResource(R.string.artist_empty_section),
@@ -1249,7 +1290,11 @@ private fun SongCardRow(songs: List<Song>, vm: AppViewModel, tagPrefix: String) 
             Column(
                 Modifier.width(168.dp).liquidStretch()
                     .clip(RoundedRectangle(18.dp))
-                    .glassTap { vm.play(songs, index) }
+                    .longPressDragMenu(
+                        longClickLabel = stringResource(R.string.more_options),
+                        onClick = { vm.play(songs, index) },
+                        onOpenMenu = { onSongMenu(song) },
+                    )
                     .testTag("${tagPrefix}_${song.id}"),
             ) {
                 Box {

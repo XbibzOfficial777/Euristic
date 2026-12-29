@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -1821,6 +1823,7 @@ internal fun HomeCardContextMenu(
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
     val reduceMotion = settings.reduceMotion
 
     fun fetchEntrySongs(entry: HomeEntry, onSongs: (List<Song>) -> Unit) {
@@ -1938,6 +1941,32 @@ internal fun HomeCardContextMenu(
                             stringResource(R.string.artist_view),
                             "home_entry_menu_artist",
                         ) { onDismiss(); openEntryFromMenu(entry) },
+                    )
+                    val following = followedArtists
+                        .any { it.browseId == entry.id }
+                    add(
+                        HomeMenuRow(
+                            if (following) {
+                                Icons.Rounded.PersonRemove
+                            } else {
+                                Icons.Rounded.PersonAdd
+                            },
+                            stringResource(
+                                if (following) R.string.artist_unfollow
+                                else R.string.artist_follow,
+                            ),
+                            "home_entry_menu_follow",
+                        ) {
+                            onDismiss()
+                            vm.toggleFollowArtistEntry(
+                                BrowseEntry(
+                                    id = entry.id, title = entry.title,
+                                    subtitle = entry.subtitle,
+                                    artworkUrl = entry.artworkUrl,
+                                    kind = entry.kind,
+                                ),
+                            )
+                        },
                     )
                 } else {
                     add(

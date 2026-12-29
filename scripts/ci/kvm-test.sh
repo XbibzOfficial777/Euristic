@@ -1545,6 +1545,24 @@ run_locale() {
   # sample data; real pages load InnerTube browse.
   fixture_screen "${tag}_63b_artist" "artist" \
     'artist_screen|artist_hero|Artis Contoh|Sample Artist|示例艺人|artist_play' 0 notap
+  # Chevron Populer selalu ada -> daftar penuh lagu teratas
+  # (verdict HP 2026-12-29: chevron hilang di halaman artis).
+  artist_dump="$(dump_ui "${tag}_63b_artist")"
+  if grep -q 'artist_popular_expand' "$artist_dump" 2>/dev/null \
+      && tap_match 'artist_popular_expand'; then
+    sleep 1
+    shot "${tag}_63b2_artist_top_songs"
+    top_dump="$(dump_ui "${tag}_63b2_artist_top_songs")"
+    if grep -q 'artist_top_songs' "$top_dump" 2>/dev/null; then
+      record "artist-popular-chevron:$locale" PASS "chevron opens full top-songs page"
+    else
+      record "artist-popular-chevron:$locale" FAIL "top-songs page did not open"
+    fi
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+  else
+    record "artist-popular-chevron:$locale" FAIL "artist_popular_expand chevron missing"
+  fi
   fixture_screen "${tag}_63c_artist_discography" "artist" \
     'artist_discography|Diskografi|Discography|唱片目录|artist_tab_albums' 4 notap
   fi

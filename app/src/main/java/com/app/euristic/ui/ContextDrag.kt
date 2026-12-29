@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -610,7 +611,9 @@ fun ContextMenuOverlay(
                             window = windowSize,
                             marginPx = 12.dp.roundToPx(),
                             topMarginPx = statusTop + 12.dp.roundToPx(),
-                            bottomMarginPx = navBottom + 12.dp.roundToPx(),
+                            // Reserve mini-player + navbar chrome so the panel
+                            // never slides under them (2026-12-29).
+                            bottomMarginPx = navBottom + 148.dp.roundToPx(),
                             gapPx = 14.dp.roundToPx(),
                         )
                     }
@@ -645,4 +648,39 @@ fun ContextMenuOverlay(
         }
         content(placement)
     }
+}
+
+/**
+ * Menu header/panel order by touch point (reference 2026-12-29):
+ * item low on screen -> panel above it, header card below the panel;
+ * item high -> header first, panel below.
+ */
+@Composable
+fun MenuHeaderPanel(
+    aboveAnchor: Boolean,
+    header: @Composable () -> Unit,
+    panel: @Composable () -> Unit,
+) {
+    if (aboveAnchor) {
+        panel()
+        androidx.compose.foundation.layout.Spacer(
+            Modifier.height(8.dp),
+        )
+        header()
+    } else {
+        header()
+        androidx.compose.foundation.layout.Spacer(
+            Modifier.height(8.dp),
+        )
+        panel()
+    }
+}
+
+/** True when the long-press anchor sits in the lower half. */
+@Composable
+fun menuAboveAnchor(): Boolean {
+    val anchor = LocalContextDrag.current?.anchor ?: return false
+    val height = androidx.compose.ui.platform.LocalWindowInfo.current
+        .containerSize.height.toFloat()
+    return height > 0f && anchor.y > height / 2f
 }

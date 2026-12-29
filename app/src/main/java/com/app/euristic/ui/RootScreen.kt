@@ -371,6 +371,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         if (menuSong == null) menuFromNowPlaying = false
     }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var menuArtist by remember { mutableStateOf<ArtistMenuTarget?>(null) }
+    var menuEntry by remember {
+        mutableStateOf<com.app.euristic.data.BrowseEntry?>(null)
+    }
     // Beranda entry/taste/streak long-press menu (HomeFeed.kt).
     var homeCardMenu by remember { mutableStateOf<HomeCardMenu?>(null) }
     val homeMenuBridge = remember { HomeMenuBridge() }
@@ -968,6 +972,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
     val overlayOpen = menuSong != null || menuPlaylist != null ||
+        menuArtist != null || menuEntry != null ||
         homeCardMenu != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     // Same rule during the NP morph: mini + navbar are fading in
@@ -1062,6 +1067,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
                             onOpenArtistSong = { song -> openArtist(song) },
+                            onArtistMenu = { menuArtist = it },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1184,6 +1190,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onOpenPlaylist = { playlist ->
                             navigate(Route.PlaylistDetail(playlist.id))
                         },
+                        onArtistMenu = { menuArtist = it },
+                        onEntryMenu = { menuEntry = it },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -1871,6 +1879,53 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             },
         )
     }
+    menuArtist?.let { target ->
+        ArtistContextMenu(
+            vm = vm, target = target, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuArtist = null },
+            onOpenArtist = { entry ->
+                menuArtist = null; showNowPlaying = false
+                navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
+            },
+        )
+    }
+    menuEntry?.let { entry ->
+        EntryContextMenu(
+            vm = vm, entry = entry, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuEntry = null },
+            onOpenEntry = { opened ->
+                menuEntry = null; showNowPlaying = false
+                navigate(
+                    when (opened.kind) {
+                        com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                            Route.Podcast(opened.id, opened.title, opened.artworkUrl)
+                        com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                            Route.Artist(opened.id, opened.title, opened.artworkUrl)
+                        else -> Route.Release(
+                            com.app.euristic.releases.ReleaseCandidate(
+                                id = opened.id, title = opened.title,
+                                artistName = opened.subtitle
+                                    .split("•", "·").map { it.trim() }
+                                    .firstOrNull {
+                                        it.lowercase() !in setOf(
+                                            "album", "single", "ep", "playlist",
+                                        ) && !it.matches(Regex("(19|20)\\d{2}"))
+                                    }.orEmpty(),
+                                artworkUrl = opened.artworkUrl,
+                                year = opened.year,
+                            ),
+                        )
+                    },
+                )
+            },
+            onOpenArtist = { artist ->
+                menuEntry = null; showNowPlaying = false
+                navigate(Route.Artist(artist.id, artist.title, artist.artworkUrl))
+            },
+        )
+    }
     homeCardMenu?.let { menu ->
         HomeCardContextMenu(
             vm = vm, menu = menu, bridge = homeMenuBridge,
@@ -2003,6 +2058,7 @@ private fun TabPage(
     onOpenSongs: (String) -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenArtistSong: (Song) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
     onNavigateEntry: (SettingsEntry) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecap: () -> Unit,
@@ -2034,6 +2090,7 @@ private fun TabPage(
             onOpenAccounts = onOpenAccounts,
             onOpenArtistSong = onOpenArtistSong,
             onOpenArtistEntry = onOpenBrowseEntry,
+            onArtistMenu = onArtistMenu,
         )
         else -> YouScreen(
             vm = vm,
@@ -2045,6 +2102,7 @@ private fun TabPage(
             onOpenAsk = onOpenAsk,
             bottomPadding = bottomPadding,
             fixtureBlend = fixtureBlend,
+            onSongMenu = onSongMenu,
         )
     }
 }
@@ -2287,6 +2345,9 @@ fun SongContextMenu(
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDownload by rememberSaveable { mutableStateOf(false) }
+    val downloadTasks by vm.downloads.tasks.collectAsStateWithLifecycle()
+    val downloadTask = downloadTasks[song.id]
     // Derived once per library change, not nested scans per recomposition.
     val liked = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     val downloaded = remember(downloads, song.id) { downloads.any { it.id == song.id } }
@@ -2349,6 +2410,7 @@ fun SongContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = dragAnchor != null,
         anchorTopRight = fromNowPlaying && dragAnchor == null,
     ) { placement ->
             Column(
@@ -2375,22 +2437,24 @@ fun SongContextMenu(
                                 androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                         }
                     }
-                    .cheapPanelGlass(backdrop)
-                    .clip(RoundedRectangle(28.dp))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
                     ) { }
-                    .padding(vertical = 10.dp)
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
+                MenuHeaderPanel(
+                    aboveAnchor = menuAboveAnchor(),
+                    header = {
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
                         .contextDragTarget("context_header") { onInfo() }
                         .glassTap { onInfo() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2410,7 +2474,14 @@ fun SongContextMenu(
                     Icon(CupertinoChevronRightIcon, contentDescription = null,
                         tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
-                ContextDivider()
+                    },
+                    panel = {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
+                        .padding(vertical = 10.dp),
+                ) {
                 ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                     "context_sound") { onOpenEqualizer() }
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
@@ -2478,16 +2549,126 @@ fun SongContextMenu(
                         }
                     }
                 }
-                if (downloaded) {
-                    ContextRow(LucideIcons.Trash2, stringResource(R.string.menu_remove_download),
-                        "context_remove_download", destructive = true) {
-                        vm.removeDownload(song); onDismiss()
+                // Download row morphs in place (reference video
+                // 2026-12-29): Unduh -> Mengunduh (animated progress
+                // ring filling with the real percent) -> Hapus
+                // unduhan. Releasing the drag on Unduh starts the
+                // download and the menu stays open to show it.
+                val downloadState = when {
+                    downloaded -> 2
+                    downloadTask?.isActive == true -> 1
+                    else -> 0
+                }
+                Row(
+                    Modifier.liquidStretch(enabled = true).fillMaxWidth()
+                        .clip(RoundedRectangle(14.dp))
+                        .contextDragTarget("context_download") {
+                            when (downloadState) {
+                                2 -> showDeleteDownload = true
+                                1 -> vm.downloads.pause(song.id)
+                                else -> vm.download(song)
+                            }
+                        }
+                        .glassTap {
+                            when (downloadState) {
+                                2 -> showDeleteDownload = true
+                                1 -> vm.downloads.pause(song.id)
+                                else -> vm.download(song)
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag(
+                            if (downloaded) "context_remove_download"
+                            else "context_download",
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = downloadState,
+                            transitionSpec = {
+                                (androidx.compose.animation.fadeIn(
+                                    androidx.compose.animation.core.tween(180),
+                                ) + androidx.compose.animation.slideInVertically(
+                                    androidx.compose.animation.core.tween(220),
+                                ) { it / 3 }) togetherWith
+                                    androidx.compose.animation.fadeOut(
+                                        androidx.compose.animation.core.tween(140),
+                                    )
+                            },
+                            label = "downloadLabelMorph",
+                        ) { state ->
+                            Text(
+                                stringResource(
+                                    when (state) {
+                                        2 -> R.string.menu_remove_download
+                                        1 -> R.string.downloading_label
+                                        else -> R.string.download
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (state == 2) {
+                                    Color(0xFFFF453A)
+                                } else {
+                                    Color.White
+                                },
+                            )
+                        }
+                        Text(
+                            if (downloadState == 1) {
+                                stringResource(
+                                    R.string.downloading,
+                                    downloadTask?.percent ?: 0,
+                                )
+                            } else {
+                                stringResource(R.string.menu_download_sub)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF8E9299),
+                        )
                     }
-                } else {
-                    ContextRow(
-                        LucideIcons.Download, stringResource(R.string.download),
-                        "context_download", subtitle = stringResource(R.string.menu_download_sub),
-                    ) { vm.download(song); onDismiss() }
+                    when (downloadState) {
+                        2 -> Icon(
+                            LucideIcons.Trash2, contentDescription = null,
+                            tint = Color(0xFFFF453A),
+                            modifier = Modifier.size(21.dp),
+                        )
+                        1 -> {
+                            val fraction by androidx.compose.animation.core
+                                .animateFloatAsState(
+                                    targetValue = downloadTask?.fraction
+                                        ?: 0f,
+                                    animationSpec = androidx.compose
+                                        .animation.core.tween(300),
+                                    label = "downloadProgress",
+                                )
+                            Box(
+                                Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.material3
+                                    .CircularProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier.size(24.dp),
+                                        color = Color.White,
+                                        trackColor = Color.White
+                                            .copy(alpha = 0.18f),
+                                        strokeWidth = 2.5.dp,
+                                    )
+                                Icon(
+                                    LucideIcons.Download,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                        else -> Icon(
+                            LucideIcons.Download, contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
                 ContextDivider()
                 Text(
@@ -2514,7 +2695,63 @@ fun SongContextMenu(
                     "context_share") { onShare() }
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
+                }
+                    },
+                )
             }
+    }
+    if (showDeleteDownload) {
+        val sizeBytes = vm.downloads.fileSizeBytes(song)
+        val sizeText = if (sizeBytes > 0) {
+            android.text.format.Formatter.formatShortFileSize(
+                androidx.compose.ui.platform.LocalContext.current,
+                sizeBytes,
+            )
+        } else {
+            "0 MB"
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteDownload = false },
+            containerColor = Color(0xFF1C2023),
+            title = {
+                Text(
+                    stringResource(R.string.delete_download_title),
+                    color = Color.White,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.delete_download_body, song.title, sizeText,
+                    ),
+                    color = Color(0xFFB9BDC2),
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteDownload = false },
+                    modifier = Modifier.testTag("delete_download_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel), color = Color.White)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showDeleteDownload = false
+                        vm.removeDownload(song)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("delete_download_confirm"),
+                ) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = Color(0xFFFF453A),
+                    )
+                }
+            },
+            modifier = Modifier.testTag("delete_download_dialog"),
+        )
     }
 }
 
