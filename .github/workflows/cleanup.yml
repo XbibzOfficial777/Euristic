@@ -67,6 +67,7 @@ jobs:
           artifacts = paginate("/actions/artifacts", "artifacts")
           artifacts.sort(key=lambda a: a["created_at"], reverse=True)
           seen, deleted, freed = set(), 0, 0
+          big_kept = False
           for a in artifacts:
               cat = re.sub(r"-\d{8,}.*$", "", a["name"])
               if a["name"].startswith("euristic-release-"):
@@ -74,6 +75,16 @@ jobs:
               newest = cat not in seen
               seen.add(cat)
               age = now - parse(a["created_at"])
+              # Kuota artifact akun free cuma 500 MB: artifact besar
+              # (APK ~107 MB) hanya boleh ada satu, yang terbaru.
+              big = a["size_in_bytes"] > 15_000_000
+              if big and big_kept:
+                  api("DELETE", f"/actions/artifacts/{a['id']}")
+                  deleted += 1
+                  freed += a["size_in_bytes"]
+                  continue
+              if big:
+                  big_kept = True
               if age > timedelta(days=2) and not (newest and age <= timedelta(days=7)):
                   api("DELETE", f"/actions/artifacts/{a['id']}")
                   deleted += 1
