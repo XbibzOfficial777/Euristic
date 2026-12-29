@@ -442,6 +442,10 @@ object PlaybackFlags {
  * just-in-time, so skipping, expiry and process-death restore never depend on
  * a URL resolved earlier. Local/downloaded songs play from their file URI.
  */
+// VideoSession is @UnstableApi for its internal Media3 use;
+// referencing it inside this class is safe (same pattern as the
+// service class reference in connect()).
+@android.annotation.SuppressLint("UnsafeOptInUsageError")
 class PlayerController(
     private val context: Context,
     private val innerTube: InnerTube,
