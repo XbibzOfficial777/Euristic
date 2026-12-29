@@ -227,6 +227,7 @@ fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
 fixture_screen 38_artist artist 'artist_screen|artist_hero|Artis Contoh|Sample Artist|artist_play'
+fixture_screen 38b_artist_top artist-top 'artist_top_songs|artist_top_count|24 lagu|24 songs|Lagu teratas|Top songs'
 fixture_screen 39_share share 'share_song_sheet|share_card|Kirim kartu lagu|Send song card'
 fixture_screen 40_playlist_detail playlist-detail 'song_list_title|song_list_count|134'
 fixture_screen 41_playlist_context playlist-context 'playlist_context_menu|playlist_context_header|Disematkan|Pinned'
@@ -267,10 +268,15 @@ for spec in "join-valid euristic://join/TEST1234" "join-invalid euristic://join/
 done
 shot 62_deeplink_join >/dev/null
 
-# Rotasi landscape + balik.
+# Rotasi landscape + balik. Beranda kaya + scroll: header collapsing
+# tidak boleh numpuk tile Akrab/Campur/Baru (verdict 2026-12-29).
+fixture_screen 62b_home_rich home-rich 'home_taste|Selera kamu|home_shuffle'
 adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
 adb shell settings put system user_rotation 1 >/dev/null 2>&1 || true
-sleep 2; shot 63_landscape >/dev/null
+sleep 2
+adb shell input swipe 1400 700 1400 250 500 >/dev/null 2>&1; sleep 1
+shot 63_landscape >/dev/null
+dump_ui 63_landscape >/dev/null
 app_alive && record rotation PASS "hidup di landscape" || record rotation WARN "proses mati di landscape"
 adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
 adb shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true

@@ -81,13 +81,23 @@ internal fun CollapsingTopBar(
 ) {
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth().height(88.dp)) {
+        // Opaque bar zone (56dp) + short fade below. The old single
+        // gradient (0.82 alpha at the title row) let white taste
+        // tiles show through the small title in landscape -- header
+        // read as stacked Akrab/Campur/Baru + Beranda pill
+        // (verdict 2026-12-29 23:22).
+        Box(
+            Modifier.fillMaxWidth().height(56.dp)
+                .graphicsLayer { alpha = fraction.value }
+                .background(background),
+        )
         Box(
             Modifier.fillMaxWidth().height(88.dp)
                 .graphicsLayer { alpha = fraction.value }
                 .background(
                     Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.96f),
-                        0.62f to background.copy(alpha = 0.82f),
+                        0f to background.copy(alpha = 0f),
+                        0.64f to background.copy(alpha = 0.92f),
                         1f to background.copy(alpha = 0f),
                     ),
                 ),

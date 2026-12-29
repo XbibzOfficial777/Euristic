@@ -588,6 +588,70 @@ class InnerTube(
         )
     }
 
+    /**
+     * Full "Lagu teratas": the SONGS shelf is a fixed 5-song preview
+     * (verdict 2026-12-29 23:22, Raim Laode), so merge it with paged
+     * artist song search and every album/single track. Sources run
+     * in parallel; any one failing still returns the others. Bounded:
+     * 8 search pages, 40 releases.
+     */
+    suspend fun artistTopSongs(detail: ArtistDetail): List<Song> = coroutineScope {
+        val searchJob = async {
+            runCatching {
+                val songs = mutableListOf<Song>()
+                var page = searchPage(detail.name)
+                songs += page.items
+                var hops = 0
+                val seen = mutableSetOf<String>()
+                while (!page.continuation.isNullOrBlank() && hops < 8 &&
+                    seen.add(page.continuation.orEmpty())
+                ) {
+                    hops++
+                    page = runCatching {
+                        searchPage(detail.name, page.continuation)
+                    }.getOrNull() ?: break
+                    if (page.items.isEmpty()) break
+                    songs += page.items
+                }
+                songs
+            }.getOrDefault(emptyList())
+        }
+        val discographyJob = async {
+            runCatching {
+                // Full release list first (shelf previews are partial).
+                var releases = (detail.albums + detail.singles)
+                    .distinctBy { it.id }
+                for (tab in listOf("ALBUMS", "SINGLES")) {
+                    val ref = detail.moreEndpoints[tab] ?: continue
+                    val page = runCatching { artistSection(ref) }
+                        .getOrNull() ?: continue
+                    releases = (releases + page.entries.filter {
+                        it.kind == BrowseEntry.Kind.ALBUM
+                    }).distinctBy { it.id }
+                }
+                releases.take(40).chunked(6).flatMap { chunk ->
+                    chunk.map { entry ->
+                        async {
+                            runCatching { album(entry.id).songs }
+                                .getOrDefault(emptyList())
+                        }
+                    }.flatMap { it.await() }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val shelfJob = async {
+            val ref = detail.moreEndpoints["SONGS"] ?: return@async emptyList()
+            runCatching { artistSection(ref).songs }.getOrDefault(emptyList())
+        }
+        ArtistTopSongsLogic.merge(
+            shelf = detail.topSongs + shelfJob.await(),
+            search = searchJob.await(),
+            discography = discographyJob.await(),
+            artistName = detail.name,
+            artistId = detail.browseId,
+        )
+    }
+
     /** Watch-next queue for a playlist id (artist radio / shuffle lists). */
     suspend fun radioPlaylist(playlistId: String, videoId: String = ""): Page<Song> {
         val body = webBody().put("playlistId", playlistId).put("isAudioOnly", true)

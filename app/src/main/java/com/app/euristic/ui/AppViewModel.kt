@@ -779,6 +779,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         // Full counts, not shelf previews: page every
                         // section continuation in the background.
                         detail.moreEndpoints.keys.forEach { expandArtistTab(it) }
+                        expandArtistTopSongs()
                     }
                 }
             } catch (e: Exception) {
@@ -800,16 +801,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             durationMs = durationMs, source = com.app.euristic.data.SongSource.LOCAL,
             artistId = "fixture-artist",
         )
-        val top = listOf(
-            fixtureSong("fixture-artist-1", "Lagu Populer Satu", 238_000),
-            fixtureSong("fixture-artist-2", "Lagu Populer Dua", 302_000),
-            fixtureSong("fixture-artist-3", "Lagu Populer Tiga", 169_000),
-            fixtureSong("fixture-artist-4", "Lagu Populer Empat", 223_000),
-            fixtureSong("fixture-artist-5", "Lagu Populer Lima", 266_000),
-            fixtureSong("fixture-artist-6", "Lagu Populer Enam", 201_000),
-            fixtureSong("fixture-artist-7", "Lagu Populer Tujuh", 287_000),
-            fixtureSong("fixture-artist-8", "Lagu Populer Delapan", 244_000),
-        )
+        // 24 songs: Lagu teratas fixture proves the long numbered
+        // list (real merge count is unit-tested in ArtistTopSongsTest).
+        val top = (1..24).map { n ->
+            fixtureSong(
+                "fixture-artist-$n", "Lagu Populer $n",
+                150_000L + n * 7_000L,
+            )
+        }
         _artistState.value = ArtistUiState(
             browseId = "fixture-artist",
             detail = InnerTube.ArtistDetail(
@@ -862,8 +861,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * Full Lagu teratas (shelf is only 5): merge search + discography
+     * in the background once per artist. Runs on load so Populer's
+     * arrow opens an already-growing list, never a 5-song page.
+     */
+    fun expandArtistTopSongs() {
+        val detail = _artistState.value.detail ?: return
+        if (detail.browseId.startsWith("fixture")) return
+        if (!expandedArtistTabs.add("${detail.browseId}:TOP_FULL")) return
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (appContext.isOnline()) innerTube.artistTopSongs(detail)
+                else emptyList()
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) return@launch
+            val latest = _artistState.value
+            val current = latest.detail ?: return@launch
+            if (current.browseId != detail.browseId) return@launch
+            // Keep whichever list is longer; merge logic already
+            // deduped and ordered by popularity.
+            if (songs.size >= current.topSongs.size) {
+                _artistState.value = latest.copy(
+                    detail = current.copy(topSongs = songs),
+                )
+            }
+        }
+    }
+
     /** Expand a discography tab through its shelf "more" endpoint, once. */
     fun expandArtistTab(tab: String) {
+        if (tab == "SONGS") expandArtistTopSongs()
         val state = _artistState.value
         val detail = state.detail ?: return
         val ref = detail.moreEndpoints[tab] ?: return

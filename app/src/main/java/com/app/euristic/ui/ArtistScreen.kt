@@ -104,6 +104,7 @@ fun ArtistScreen(
     initialName: String = "",
     initialArtworkUrl: String = "",
     fixture: Boolean = false,
+    initialTopSongs: Boolean = false,
     onBack: () -> Unit,
     onSongMenu: (Song) -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
@@ -125,7 +126,9 @@ fun ArtistScreen(
         }
     }
 
-    var showTopSongs by rememberSaveable(browseId) { mutableStateOf(false) }
+    var showTopSongs by rememberSaveable(browseId) {
+        mutableStateOf(initialTopSongs)
+    }
     BackHandler(enabled = showTopSongs) { showTopSongs = false }
     Box(Modifier.fillMaxSize().testTag("artist_screen")) {
       // Opaque slide between artist <-> Lagu teratas: instant swap +
@@ -1047,7 +1050,7 @@ private fun ArtistContent(
 /**
  * "Lagu teratas" full list (reference): its own opaque page over
  * the artist page -- artwork rows with artist • duration (album
- * only when it is not the song title), no rank numbers. The list
+ * only when it is not the song title), numbered ranks. The list
  * grows through the shelf more endpoint when served
  * (expandArtistTab("SONGS") on open); back returns to the artist
  * page at its scroll position, never out of the app.
@@ -1094,11 +1097,15 @@ private fun ArtistTopSongsPage(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
             Text(
-                name,
+                name + " • " + androidx.compose.ui.res.pluralStringResource(
+                    R.plurals.songs_count_plurals,
+                    detail.topSongs.size, detail.topSongs.size,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("artist_top_count"),
             )
         }
         LazyColumn(
@@ -1111,15 +1118,27 @@ private fun ArtistTopSongsPage(
                 detail.topSongs,
                 key = { _, song -> "top-${song.id}" },
             ) { index, song ->
-                SongRow(
-                    modifier = detailAnimateItem(reduceMotion),
-                    song = song,
-                    isCurrent = currentSongId == song.id,
-                    isFavorite = favorites.any { it.id == song.id },
-                    isDownloaded = downloads.any { it.id == song.id },
-                    onClick = { vm.play(detail.topSongs, index) },
-                    onMore = { onSongMenu(song) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Rank number (verdict: tanpa nomor/durasi, kosong
+                    // gede). Duration rides in SongRow's subtitle.
+                    Text(
+                        "${index + 1}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(34.dp)
+                            .testTag("artist_top_rank_${index + 1}"),
+                    )
+                    SongRow(
+                        modifier = detailAnimateItem(reduceMotion).weight(1f),
+                        song = song,
+                        isCurrent = currentSongId == song.id,
+                        isFavorite = favorites.any { it.id == song.id },
+                        isDownloaded = downloads.any { it.id == song.id },
+                        onClick = { vm.play(detail.topSongs, index) },
+                        onMore = { onSongMenu(song) },
+                    )
+                }
             }
         }
     }

@@ -147,6 +147,7 @@ private sealed interface Route {
         val artworkUrl: String = "",
         // KVM fixture only: ArtistScreen seeds labelled sample data.
         val fixture: Boolean = false,
+        val initialTopSongs: Boolean = false,
     ) : Route
     data class Release(
         val candidate: com.app.euristic.releases.ReleaseCandidate,
@@ -632,6 +633,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         name = fixtureArtistName,
                         fixture = true,
                     )
+                    "artist-top", "lagu-teratas" -> route = Route.Artist(
+                        browseId = "fixture-artist",
+                        name = fixtureArtistName,
+                        fixture = true,
+                        initialTopSongs = true,
+                    )
                     "release-notification", "notifikasi-rilis" -> {
                         // Posts the fixture new-release notification
                         // through the production checker path; the KVM
@@ -1005,7 +1012,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // While the NP morph runs the tab behind it must already
             // clear the mini capsule it is merging into, otherwise the
             // revealed content jumps when the morph settles.
-            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 124.dp else 28.dp
+            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 152.dp else 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -1321,6 +1328,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     initialName = currentRoute.name,
                     initialArtworkUrl = currentRoute.artworkUrl,
                     fixture = currentRoute.fixture,
+                    initialTopSongs = currentRoute.initialTopSongs,
                     onBack = { goBack() },
                     onSongMenu = { menuSong = it },
                     onOpenArtist = { entry ->

@@ -352,11 +352,18 @@ internal fun RichHomeScreen(
     ) {
         // ---- Judul besar (logo+Euristic + Acak anchored di atas) ----
         item(key = "header") {
+            // Landscape height is scarce: compact title, no 44dp gap
+            // pushing taste tiles under the collapsing bar.
+            val wideLandscape = LocalWideLandscape.current
             Column {
-                Spacer(Modifier.height(44.dp))
+                Spacer(Modifier.height(if (wideLandscape) 52.dp else 44.dp))
                 Text(
                     stringResource(R.string.tab_home),
-                    style = MaterialTheme.typography.displayMedium,
+                    style = if (wideLandscape) {
+                        MaterialTheme.typography.headlineLarge
+                    } else {
+                        MaterialTheme.typography.displayMedium
+                    },
                     modifier = Modifier.collapsingBigTitle(collapse),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
