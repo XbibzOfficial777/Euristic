@@ -1,0 +1,54 @@
+name: Preview APK (nightly, draft delivery)
+
+# Build preview debug dari nightly dan kirim APK-nya sebagai asset
+# DRAFT release "preview-nightly" (bukan rilis publik; draft dihapus
+# setelah APK diunduh). Jalur ini ada karena kuota artifact GitHub
+# bisa penuh dan upload-artifact gagal padahal build hijau.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Assemble preview debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Install Android SDK packages
+        run: bash scripts/ci/setup-android-sdk.sh
+      - name: Decode signing keystore (if secrets present)
+        env:
+          EURISTIC_KEYSTORE_BASE64: ${{ secrets.EURISTIC_KEYSTORE_BASE64 }}
+          EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
+          EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
+          EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+        run: bash scripts/ci/decode-keystore.sh
+      - name: Assemble debug APK (fast, no R8)
+        run: |
+          ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" "/tmp/Euristic-preview-${GITHUB_SHA::7}-debug.apk"
+          ls -la /tmp/Euristic-preview-*.apk
+          sha256sum /tmp/Euristic-preview-*.apk
+      - name: Deliver via draft release asset (not a public release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete preview-nightly --yes --cleanup-tag || true
+          gh release create preview-nightly /tmp/Euristic-preview-*.apk \
+            --draft --prerelease \
+            --title "Preview nightly ${GITHUB_SHA::7} (draft, bukan rilis)" \
+            --notes "Preview debug untuk review user. Bukan rilis publik."
