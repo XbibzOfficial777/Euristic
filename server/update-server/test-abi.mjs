@@ -1,33 +1,80 @@
 // Tes deteksi ABI website: node server/update-server/test-abi.mjs
+// Deteksi beneran: Client Hints sumber utama (pasti), fallback UA
+// berlabel perkiraan, arsitektur tak pasti -> supported=false (fallback
+// maaf + unduh manual), tidak ada tebakan arm64.
 import assert from "node:assert";
 import { createRequire } from "node:module";
 const { detectAbi } = createRequire(import.meta.url)("./public-src/web/abi.js");
 
-// Client Hints: arm64 / armv7 / x86_64 / x86
-assert.deepEqual(detectAbi({ architecture: "arm", bitness: "64", platform: "Android" }, "").abi, "arm64-v8a");
-assert.equal(detectAbi({ architecture: "arm", bitness: "32", platform: "Android" }, "").abi, "armeabi-v7a");
-assert.equal(detectAbi({ architecture: "x86", bitness: "64", platform: "Android" }, "").abi, "x86_64");
-assert.equal(detectAbi({ architecture: "x86", bitness: "32", platform: "Android" }, "").abi, "x86");
-assert.equal(detectAbi({ architecture: "arm", bitness: "64", platform: "Android" }, "").detected, true);
+// Client Hints Android: arm64 / armv7 / x86_64 / x86 -> pasti + supported
+for (const [arch, bitness, abi] of [
+  ["arm", "64", "arm64-v8a"],
+  ["arm", "32", "armeabi-v7a"],
+  ["x86", "64", "x86_64"],
+  ["x86", "32", "x86"],
+]) {
+  const r = detectAbi(
+    { architecture: arch, bitness, platform: "Android", model: "Redmi Note 13" },
+    "",
+  );
+  assert.equal(r.abi, abi);
+  assert.equal(r.supported, true);
+  assert.equal(r.confidence, "pasti");
+  assert.match(r.summary, new RegExp(`Android.*${arch}.*${bitness}-bit.*${abi}`));
+}
 
-// Fallback User-Agent
-assert.equal(detectAbi({}, "Mozilla/5.0 (Linux; Android 14; aarch64)").abi, "arm64-v8a");
-assert.equal(detectAbi({}, "Mozilla/5.0 (Linux; Android 10; armeabi-v7a)").abi, "armeabi-v7a");
-assert.equal(detectAbi({}, "Mozilla/5.0 (Linux; Android 13; x86_64)").abi, "x86_64");
-assert.equal(detectAbi({}, "Mozilla/5.0 (Linux; Android 9; i686)").abi, "x86");
+// Client Hints non-Android -> tidak didukung, alasan jelas
+const win = detectAbi(
+  { architecture: "x86", bitness: "64", platform: "Windows" },
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+);
+assert.equal(win.supported, false);
+assert.equal(win.abi, null);
+assert.match(win.reason, /Windows, bukan Android/);
 
-// Android tanpa arsitektur: tebakan arm64, jujur tidak terdeteksi
-const guess = detectAbi({ platform: "Android" }, "Mozilla/5.0 (Linux; Android 14; Redmi Note 13)");
-assert.equal(guess.abi, "arm64-v8a");
-assert.equal(guess.detected, false);
-assert.match(guess.note, /tebakan/);
+// Client Hints Android tapi arsitektur kosong/tak dikenal -> fallback maaf
+for (const hints of [
+  { platform: "Android" },
+  { platform: "Android", architecture: "riscv64", bitness: "64" },
+  { platform: "Android", architecture: "arm", bitness: "" },
+]) {
+  const r = detectAbi(hints, "Mozilla/5.0 (Linux; Android 14; Redmi Note 13)");
+  assert.equal(r.supported, false);
+  assert.equal(r.abi, null);
+  assert.equal(r.confidence, "tidak-diketahui");
+  assert.match(r.reason, /tidak bisa dipastikan/);
+}
 
-// Desktop: bukan Android, tetap arahkan arm64 untuk HP, tidak diklaim terdeteksi
-const desktop = detectAbi({ architecture: "", bitness: "" }, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-assert.equal(desktop.detected, false); // desktop bukan Android, jangan diklaim cocok
-assert.equal(desktop.abi, "x86_64");
+// Fallback UA (tanpa Client Hints): Android+arsitektur -> perkiraan
+for (const [ua, abi] of [
+  ["Mozilla/5.0 (Linux; Android 14; aarch64)", "arm64-v8a"],
+  ["Mozilla/5.0 (Linux; Android 10; armeabi-v7a)", "armeabi-v7a"],
+  ["Mozilla/5.0 (Linux; Android 13; x86_64)", "x86_64"],
+  ["Mozilla/5.0 (Linux; Android 9; i686)", "x86"],
+]) {
+  const r = detectAbi({}, ua);
+  assert.equal(r.abi, abi);
+  assert.equal(r.supported, true);
+  assert.equal(r.confidence, "perkiraan");
+  assert.match(r.summary, /perkiraan dari User-Agent/);
+}
+
+// Android UA tanpa arsitektur -> tidak menebak, fallback maaf
+const unknown = detectAbi({}, "Mozilla/5.0 (Linux; Android 14; Redmi Note 13)");
+assert.equal(unknown.supported, false);
+assert.equal(unknown.abi, null);
+
+// iOS / desktop / tak dikenal -> tidak didukung
+const ios = detectAbi({}, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)");
+assert.equal(ios.supported, false);
+assert.match(ios.reason, /iOS, bukan Android/);
+const desktop = detectAbi({}, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+assert.equal(desktop.supported, false);
+assert.equal(desktop.abi, null);
 const mac = detectAbi({}, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)");
-assert.equal(mac.detected, false);
-assert.match(mac.note, /bukan Android/);
+assert.equal(mac.supported, false);
+const alien = detectAbi({}, "SomeRandomBot/1.0");
+assert.equal(alien.supported, false);
+assert.equal(alien.confidence, "tidak-diketahui");
 
 console.log("test-abi: all pass");

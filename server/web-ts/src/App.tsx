@@ -321,11 +321,7 @@ export default function App() {
   const [manifest, setManifest] = useState<ReleaseManifest | null>(null);
   const [isLiveManifest, setIsLiveManifest] = useState<boolean>(false);
   const [loadingManifest, setLoadingManifest] = useState<boolean>(true);
-  const [abiInfo, setAbiInfo] = useState<AbiDetection>({
-    abi: "arm64-v8a",
-    detected: false,
-    note: "Mendeteksi arsitektur…",
-  });
+  const [abiInfo, setAbiInfo] = useState<AbiDetection | null>(null);
 
   const toastTimer = useRef<number | null>(null);
   const tiltRef = useRef<HTMLDivElement | null>(null);
@@ -358,6 +354,8 @@ export default function App() {
             "architecture",
             "bitness",
             "platform",
+            "platformVersion",
+            "model",
           ]);
         }
       } catch {
@@ -395,8 +393,18 @@ export default function App() {
   }, []);
 
   const currentManifest = manifest ?? PREVIEW_MANIFEST;
-  const recommendedAsset =
-    currentManifest.assets[abiInfo.abi] ?? currentManifest.assets["arm64-v8a"];
+  // Hanya APK yang beneran cocok yang ditampilkan. Device tidak
+  // didukung / arsitektur tak pasti / APK ABI itu tidak ada di manifest
+  // -> fallback maaf + unduh manual, tanpa tebakan.
+  const matchedAsset =
+    abiInfo?.supported && abiInfo.abi
+      ? currentManifest.assets[abiInfo.abi]
+      : undefined;
+  const assetMissing = Boolean(
+    abiInfo?.supported && abiInfo.abi && isLiveManifest && !matchedAsset,
+  );
+  const deviceSupported = Boolean(matchedAsset) && !assetMissing;
+  const recommendedAsset = deviceSupported ? matchedAsset : undefined;
 
   const publishedDate = useMemo(() => {
     try {
@@ -868,7 +876,13 @@ export default function App() {
               </span>
               <span>
                 Arsitektur{" "}
-                <strong className="text-[#E4E4E7] font-medium">{abiInfo.abi}</strong>
+                <strong className="text-[#E4E4E7] font-medium">
+                  {!abiInfo
+                    ? "mendeteksi…"
+                    : deviceSupported
+                      ? abiInfo.abi
+                      : "tidak didukung"}
+                </strong>
               </span>
               <span>
                 Paket <code className="text-[#C4C4CC] text-[12.5px]">com.app.euristic</code>
@@ -1164,13 +1178,15 @@ export default function App() {
 
               {/* Recommended Asset Card */}
               <div className="p-6 sm:p-8">
-                {recommendedAsset && (
+                {recommendedAsset && abiInfo?.abi && (
                   <div className="rounded-2xl border border-[#F5B82E]/25 bg-gradient-to-br from-[#F5B82E]/[0.06] via-[#121215] to-[#E53935]/[0.04] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
                         <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F5B82E]/15 text-[#F5B82E]">
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          {abiInfo.detected ? "Cocok untuk perangkat ini" : "Rekomendasi"}
+                          {abiInfo.confidence === "pasti"
+                            ? "Cocok untuk perangkat ini"
+                            : "Perkiraan cocok untuk perangkat ini"}
                         </span>
                         <span className="text-[12.5px] font-mono text-[#D4D4D8]">
                           {abiInfo.abi}
@@ -1188,7 +1204,7 @@ export default function App() {
                         </code>
                         <button
                           type="button"
-                          onClick={() => handleCopySha(abiInfo.abi, recommendedAsset.sha256)}
+                          onClick={() => handleCopySha(abiInfo.abi!, recommendedAsset.sha256)}
                           className="shrink-0 inline-flex items-center gap-1 text-[12px] text-[#D4D4D8] hover:text-[#F5B82E] transition-colors"
                           aria-label="Salin SHA-256"
                         >
@@ -1213,7 +1229,29 @@ export default function App() {
                   </div>
                 )}
 
-                <p className="mt-4 text-[13px] text-[#8E8E98]">{abiInfo.note}</p>
+                {abiInfo && !deviceSupported && (
+                  <div
+                    role="status"
+                    className="rounded-2xl border border-white/[0.1] bg-[#121215] p-5 sm:p-6"
+                  >
+                    <div className="text-[17px] sm:text-[18px] font-semibold text-[#F4F4F5]">
+                      Maaf, Euristic belum bisa di device anda
+                    </div>
+                    <p className="mt-2 text-[14px] leading-[1.6] text-[#9B9BA3] max-w-[62ch]">
+                      {assetMissing
+                        ? `APK untuk arsitektur ${abiInfo.abi} belum tersedia di rilis ini.`
+                        : abiInfo.reason}{" "}
+                      Buka halaman ini dari HP Android, atau unduh manual lewat
+                      “Perangkat lain” di bawah untuk dipasang di perangkat
+                      Android lain.
+                    </p>
+                  </div>
+                )}
+
+                <p className="mt-4 text-[13px] text-[#8E8E98]">
+                  {abiInfo ? abiInfo.summary : "Mendeteksi perangkat…"}
+                  {abiInfo?.supported ? ` · ${abiInfo.note}` : ""}
+                </p>
 
                 {/* Other ABIs Toggle */}
                 <div className="mt-6 pt-5 border-t border-white/[0.06]">
@@ -1222,7 +1260,7 @@ export default function App() {
                     onClick={() => setShowAllAbis((v) => !v)}
                     className="inline-flex items-center gap-2 text-[14px] font-medium text-[#D4D4D8] hover:text-[#F4F4F5] transition-colors"
                   >
-                    Arsitektur lain
+                    Perangkat lain
                     <ChevronDown
                       className={`w-4 h-4 text-[#8E8E98] transition-transform duration-300 ${
                         showAllAbis ? "rotate-180" : ""
@@ -1233,7 +1271,9 @@ export default function App() {
                   <div className={`accordion-panel ${showAllAbis ? "is-open" : ""}`}>
                     <div className="accordion-inner">
                       <div className="mt-4 divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#0A0A0D]">
-                        {ABI_ORDER.filter((abi) => abi !== abiInfo.abi).map((abi) => {
+                        {ABI_ORDER.filter(
+                          (abi) => !deviceSupported || abi !== abiInfo?.abi,
+                        ).map((abi) => {
                           const asset = currentManifest.assets[abi];
                           if (!asset) return null;
                           return (

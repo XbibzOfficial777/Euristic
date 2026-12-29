@@ -9,7 +9,7 @@ Website resmi Euristic (https://euristic.xbibzsubdo.web.id/) dengan
 ## Fitur utama
 - Tema gelap matte (`#08080A`) dengan aksen emas (`#F5B82E`) & merah (`#E53935`) sesuai logo Euristic.
 - Animasi halus: scroll progress bar, 3-phone hero deck dengan tilt 3D, tab fitur dengan sliding indicator, bento spotlight cards, accordion FAQ & ABI dengan transisi `grid-template-rows`, serta toast salin SHA-256.
-- Deteksi arsitektur Android otomatis (`src/lib/abi.ts`, port TypeScript dari `web/abi.js`): hanya APK yang cocok yang ditampilkan, arsitektur lain di balik toggle "Arsitektur lain".
+- Deteksi arsitektur Android otomatis (`src/lib/abi.ts`, port TypeScript dari `web/abi.js`): deteksi beneran via Client Hints (architecture/bitness/platform/platformVersion/model), fallback UA berlabel perkiraan; hanya APK cocok yang ditampilkan, device tak didukung/arsitektur tak pasti tampil fallback maaf + unduh manual di balik toggle "Perangkat lain".
 - Manifest rilis dibaca live dari same-origin `/euristic/latest.json`.
 - Head SEO lengkap di `index.html` (canonical, hreflang, Open Graph, Twitter card, JSON-LD, favicon, manifest) + fallback `<noscript>`.
 - Font sistem (tanpa Google Fonts: ringan dan tetap tampil offline).
