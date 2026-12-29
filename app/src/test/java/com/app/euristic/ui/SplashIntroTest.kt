@@ -7,44 +7,37 @@ import org.junit.Test
 
 class SplashIntroTest {
 
-    @Test fun firstFrameStartsRotatedAndDim() {
-        // SVG: arcs rotated -/+32deg at opacity 0, triangle scale 0.90.
+    @Test fun firstFramePiecesOffstage() {
         val frame = splashFrameAt(0f)
-        assertEquals(-32f, frame.arcTopRotationDeg, 0.001f)
-        assertEquals(32f, frame.arcBotRotationDeg, 0.001f)
-        assertEquals(0f, frame.arcAlpha, 0.001f)
-        assertEquals(0.90f, frame.triScale, 0.001f)
-        assertEquals(0f, frame.titleAlpha, 0.001f)
-        assertEquals(0f, frame.barFill, 0.001f)
+        assertEquals(20f, frame.stem.dx, 0.001f)
+        assertEquals(-110f, frame.stem.dy, 0.001f)
+        assertEquals(0f, frame.stem.alpha, 0.001f)
+        frame.bars.forEach {
+            assertEquals(-110f, it.dx, 0.001f)
+            assertEquals(0f, it.alpha, 0.001f)
+        }
         assertEquals(1f, frame.overlayAlpha, 0.001f)
     }
 
+    @Test fun barsEnterInOrder() {
+        val frame = splashFrameAt(0.35f)
+        assertTrue(frame.bars[0].dx > frame.bars[2].dx)
+        assertTrue(frame.bars[0].alpha >= frame.bars[2].alpha)
+    }
+
     @Test fun settledFrameMatchesSvgEndState() {
-        val frame = splashFrameAt(0.85f)
-        assertEquals(0f, frame.arcTopRotationDeg, 0.5f)
-        assertEquals(0f, frame.arcBotRotationDeg, 0.5f)
-        assertEquals(1f, frame.arcAlpha, 0.01f)
-        assertEquals(1f, frame.triScale, 0.001f)
-        assertEquals(0.92f, frame.titleAlpha, 0.01f)
-        assertTrue(frame.barFill > 0.9f)
+        val frame = splashFrameAt(0.8f)
+        assertEquals(0f, frame.stem.dx, 0.01f)
+        assertEquals(0f, frame.stem.dy, 0.01f)
+        frame.bars.forEach {
+            assertEquals(0f, it.dx, 0.01f)
+            assertEquals(1f, it.alpha, 0.01f)
+        }
+        assertEquals(0f, frame.ringAlpha, 0.01f)
     }
 
     @Test fun lastFrameIsFullyTransparent() {
-        val frame = splashFrameAt(1f)
-        assertEquals(0f, frame.overlayAlpha, 0.001f)
-        assertEquals(1f, frame.barFill, 0.001f)
-    }
-
-    @Test fun rotationsConvergeMonotonically() {
-        var previousTop = splashFrameAt(0f).arcTopRotationDeg
-        var previousBot = splashFrameAt(0f).arcBotRotationDeg
-        for (i in 1..100) {
-            val frame = splashFrameAt(i / 100f)
-            assertTrue(frame.arcTopRotationDeg >= previousTop - 0.001f)
-            assertTrue(frame.arcBotRotationDeg <= previousBot + 0.001f)
-            previousTop = frame.arcTopRotationDeg
-            previousBot = frame.arcBotRotationDeg
-        }
+        assertEquals(0f, splashFrameAt(1f).overlayAlpha, 0.001f)
     }
 
     @Test fun holdProgressParsing() {

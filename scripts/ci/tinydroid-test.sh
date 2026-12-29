@@ -174,7 +174,7 @@ fi
 shot 01a_fresh_home >/dev/null
 record cold-start-fresh PASS "am start -W: $(grep -E 'TotalTime|WaitTime' "$OUT/fresh-launch.log" | tr '\n' ' ')"
 
-# Splash Rive cold start: beberapa frame + frame stats + durasi log.
+# Splash native Canvas cold start: beberapa frame + frame stats + durasi log.
 adb shell am force-stop "$PKG" >/dev/null 2>&1; sleep 1
 adb logcat -c >/dev/null 2>&1 || true
 T=$(now)
@@ -186,7 +186,7 @@ sleep 2
 echo "splash_coldstart_seconds=$(( $(now) - T ))" >> "$OUT/timing.txt"
 adb shell dumpsys gfxinfo "$PKG" framestats > "$OUT/splash-framestats.txt" 2>&1 || true
 adb logcat -d -s EuristicStartup:I > "$OUT/splash-log.txt" 2>&1 || true
-if app_alive; then record splash-rive PASS "cold start hidup, log: $(tail -1 "$OUT/splash-log.txt")"; else record splash-rive FAIL "proses mati setelah splash"; fi
+if app_alive; then record splash-native PASS "cold start hidup, log: $(tail -1 "$OUT/splash-log.txt")"; else record splash-native FAIL "proses mati setelah splash"; fi
 
 # Tap tab navbar: Pustaka -> Kamu -> Beranda (label id/en).
 for tab in 'Pustaka|Library' 'Kamu|You' 'Beranda|Home'; do

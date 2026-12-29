@@ -238,7 +238,6 @@ dependencies {
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.splashscreen)
-    implementation(libs.rive.android)
     // Installs the manual baseline profile (src/main/baseline-prof.txt)
     // on sideloaded/GitHub installs, where Play does not deliver it;
     // without it the profile only applies via Play/install-dm.
