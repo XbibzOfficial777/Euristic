@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import androidx.core.net.toUri
+
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -153,7 +155,7 @@ fun PosterShareSheet(
                         android.media.MediaMetadataRetriever().apply {
                             setDataSource(
                                 context,
-                                android.net.Uri.parse(state.backgroundPhotoUri),
+                                android.net.state.backgroundPhotoUri.toUri(),
                             )
                         }
                     }.getOrNull()

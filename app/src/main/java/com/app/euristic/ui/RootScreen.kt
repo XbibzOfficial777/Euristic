@@ -430,7 +430,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         npMorphActive = true
         npMorph.animateTo(
             target,
-            spring(dampingRatio = 0.92f, stiffness = 300f),
+            spring(dampingRatio = 0.92f, stiffness = 340f),
             initialVelocity = npMorphReleaseVelocity,
         )
         npMorphReleaseVelocity = 0f
@@ -447,7 +447,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         try {
             npMorph.animateTo(
                 target,
-                spring(dampingRatio = 0.92f, stiffness = 300f),
+                spring(dampingRatio = 0.92f, stiffness = 340f),
                 initialVelocity = velocity,
             )
         } catch (e: CancellationException) {

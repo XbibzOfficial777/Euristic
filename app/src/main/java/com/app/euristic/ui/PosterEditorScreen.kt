@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import androidx.core.net.toUri
+
 import androidx.core.graphics.withTranslation
 
 import android.Manifest
@@ -354,7 +356,7 @@ fun PosterEditorScreen(
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
-                                setVideoURI(Uri.parse(state.backgroundPhotoUri))
+                                setVideoURI(state.backgroundPhotoUri.toUri())
                                 setOnPreparedListener { player ->
                                     player.isLooping = true
                                     player.setVolume(0f, 0f)
@@ -1458,7 +1460,7 @@ internal suspend fun loadPosterBackground(
 ): Bitmap? = withContext(Dispatchers.IO) {
     if (state.backgroundPhotoUri.isBlank()) return@withContext null
     runCatching {
-        val uri = Uri.parse(state.backgroundPhotoUri)
+        val uri = state.backgroundPhotoUri.toUri()
         if (state.backgroundIsVideo) {
             val retriever = MediaMetadataRetriever()
             try {

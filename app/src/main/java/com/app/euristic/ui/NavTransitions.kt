@@ -48,10 +48,10 @@ import kotlinx.coroutines.launch
 internal object EuristicMotion {
     /** Emphasized decelerate: fast start, long soft landing. */
     val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    const val DETAIL_STIFFNESS = 260f
-    const val OVERLAY_STIFFNESS = 240f
+    const val DETAIL_STIFFNESS = 300f
+    const val OVERLAY_STIFFNESS = 280f
     const val MENU_STIFFNESS = 300f
-    const val DAMPING = 0.95f
+    const val DAMPING = 0.92f
 }
 
 /**
