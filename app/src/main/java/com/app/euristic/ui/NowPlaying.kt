@@ -12,6 +12,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -189,6 +192,7 @@ import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoAvailability
 import com.app.euristic.data.VideoOverlay
 import com.app.euristic.data.VideoPhase
 import com.app.euristic.data.VideoPlaybackPolicy
@@ -256,6 +260,7 @@ private data class NpChromeState(
     val isVideoEnabled: Boolean = false,
     val videoFrameRendered: Boolean = false,
     val videoPhase: VideoPhase = VideoPhase.OFF,
+    val videoAvailability: VideoAvailability = VideoAvailability.UNKNOWN,
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
     val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
     val videoQualityHeight: Int = 0,
@@ -332,6 +337,7 @@ fun NowPlayingScreen(
                 isVideoEnabled = player.isVideoEnabled,
                 videoFrameRendered = player.videoFrameRendered,
                 videoPhase = player.videoPhase,
+                videoAvailability = player.videoAvailability,
                 videoQuality = player.videoQuality,
                 availableVideoQualities = player.availableVideoQualities,
                 videoQualityHeight = player.videoQualityHeight,
@@ -365,9 +371,25 @@ fun NowPlayingScreen(
     // previous track's rendition.
     var videoUiLatched by rememberSaveable { mutableStateOf(false) }
     var latchedVideoHeight by rememberSaveable(song.id) { mutableIntStateOf(0) }
-    val videoMode = VideoQualityPolicy.videoUiModeVisible(
+    val rawVideoMode = VideoQualityPolicy.videoUiModeVisible(
         state.isVideoEnabled, fixtureVideo, videoUiLatched,
     )
+    // Checked-unavailable song/episode: no Video button, no video
+    // surface, no error -- artwork + audio only. The latch itself
+    // survives so a later track WITH video resumes Video mode.
+    val videoMode = rawVideoMode &&
+        state.videoAvailability != VideoAvailability.UNAVAILABLE
+    val showVideoPill = VideoPlaybackPolicy.videoButtonVisible(
+        availability = state.videoAvailability,
+        isLocal = song.isLocal,
+        videoModeLatched = rawVideoMode,
+        fixture = fixtureVideo,
+    )
+    // Cek ketersediaan dulu: resolve (cached) decides whether the
+    // Video button exists for this song/episode at all.
+    LaunchedEffect(song.id) {
+        if (!fixtureVideo) vm.player.checkVideoAvailability()
+    }
     LaunchedEffect(state.isVideoEnabled) {
         if (state.isVideoEnabled) videoUiLatched = true
     }
@@ -935,7 +957,29 @@ fun NowPlayingScreen(
                     // buffering blips underneath never toggle it --
                     // deriving it from those booleans was the flicker
                     // tumpang tindih artwork the user reported.
-                    when (VideoPlaybackPolicy.overlay(state.videoPhase)) {
+                    // Crossfade between overlay states only (220ms
+                    // fade, no scale/layout animation): smooth on
+                    // the frame clock, zero work while PLAYING/idle.
+                    AnimatedContent(
+                        targetState = VideoPlaybackPolicy.overlay(state.videoPhase),
+                        transitionSpec = {
+                            val enter = fadeIn(
+                                androidx.compose.animation.core.tween(
+                                    if (reduceMotion) 0 else 220,
+                                    easing = EuristicMotion.easing,
+                                ),
+                            )
+                            val exit = fadeOut(
+                                androidx.compose.animation.core.tween(
+                                    if (reduceMotion) 0 else 160,
+                                    easing = EuristicMotion.easing,
+                                ),
+                            )
+                            enter togetherWith exit
+                        },
+                        label = "videoOverlay",
+                    ) { overlayState ->
+                    when (overlayState) {
                         VideoOverlay.LOADING -> Column(
                             Modifier.fillMaxSize()
                                 .background(Color.Black.copy(alpha = 0.88f))
@@ -992,6 +1036,7 @@ fun NowPlayingScreen(
                             }
                         }
                         VideoOverlay.NONE -> Unit
+                    }
                     }
                 }
                 else -> Box(
@@ -1299,7 +1344,38 @@ fun NowPlayingScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        if (!song.isLocal || fixtureVideo || videoMode) {
+        // Video button exists only for songs/episodes checked to
+        // have playable video; it fades/expands in once the check
+        // lands instead of popping or erroring.
+        AnimatedVisibility(
+            visible = showVideoPill,
+            enter = fadeIn(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 220,
+                    easing = EuristicMotion.easing,
+                ),
+            ) + expandVertically(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 220,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+            exit = fadeOut(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 160,
+                    easing = EuristicMotion.easing,
+                ),
+            ) + shrinkVertically(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 160,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+        ) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (videoNotice) {
             Row(
                 Modifier.clip(Capsule())
@@ -1486,6 +1562,7 @@ fun NowPlayingScreen(
             }
             }
             Spacer(Modifier.height(12.dp))
+        }
         }
         if (state.videoNotice == "video_metered_lowres" && videoMode) {
             Text(

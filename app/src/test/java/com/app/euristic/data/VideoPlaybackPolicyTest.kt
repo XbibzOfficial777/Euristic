@@ -157,6 +157,74 @@ class VideoPlaybackPolicyTest {
     }
 
     @Test
+    fun `video button hidden until availability checked`() {
+        // Song/episode not checked yet, not in Video mode: no button
+        // (never show it and then error).
+        assertFalse(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.UNKNOWN, isLocal = false,
+                videoModeLatched = false, fixture = false,
+            ),
+        )
+        // Checked and playable: button shows (song and podcast
+        // episode take the same path).
+        assertTrue(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.AVAILABLE, isLocal = false,
+                videoModeLatched = false, fixture = false,
+            ),
+        )
+        // Checked, no video: button never shows, even if Video mode
+        // was latched from the previous track.
+        assertFalse(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.UNAVAILABLE, isLocal = false,
+                videoModeLatched = true, fixture = false,
+            ),
+        )
+        // Local file: no stream video, no button.
+        assertFalse(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.AVAILABLE, isLocal = true,
+                videoModeLatched = true, fixture = false,
+            ),
+        )
+        // Already in Video mode while the next track checks: pill
+        // stays put instead of blinking out per track change.
+        assertTrue(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.UNKNOWN, isLocal = false,
+                videoModeLatched = true, fixture = false,
+            ),
+        )
+        // Fixture layout preview always shows it.
+        assertTrue(
+            VideoPlaybackPolicy.videoButtonVisible(
+                VideoAvailability.UNKNOWN, isLocal = true,
+                videoModeLatched = false, fixture = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `availability only counts directly playable video`() {
+        assertEquals(
+            VideoAvailability.AVAILABLE,
+            VideoPlaybackPolicy.availabilityFor(true),
+        )
+        assertEquals(
+            VideoAvailability.UNAVAILABLE,
+            VideoPlaybackPolicy.availabilityFor(false),
+        )
+        // Check itself failed (offline): unknown, re-check later
+        // instead of hiding the button forever.
+        assertEquals(
+            VideoAvailability.UNKNOWN,
+            VideoPlaybackPolicy.availabilityFor(null),
+        )
+    }
+
+    @Test
     fun `nudge factor is bounded and directional`() {
         // Picture ahead (positive drift): slow down a touch.
         assertTrue(VideoPlaybackPolicy.nudgeFactor(400) < 1f)

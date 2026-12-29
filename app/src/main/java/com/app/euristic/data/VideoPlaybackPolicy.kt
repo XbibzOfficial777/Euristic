@@ -28,6 +28,16 @@ package com.app.euristic.data
  */
 enum class VideoPhase { OFF, LOADING, PLAYING, ERROR }
 
+/**
+ * Whether this song/episode has a directly playable video stream,
+ * checked BEFORE the Video button is shown (user 2026-12-30: a song
+ * or podcast episode without video must not show the button and
+ * then error). UNKNOWN until the check lands; the button stays
+ * hidden while unknown unless the user is already in Video mode
+ * for this queue (stable UI across track changes).
+ */
+enum class VideoAvailability { UNKNOWN, AVAILABLE, UNAVAILABLE }
+
 /** What, if anything, covers the video area. Exactly one at a time. */
 enum class VideoOverlay { NONE, LOADING, ERROR }
 
@@ -42,6 +52,38 @@ object VideoPlaybackPolicy {
         VideoPhase.LOADING -> VideoOverlay.LOADING
         VideoPhase.ERROR -> VideoOverlay.ERROR
         VideoPhase.OFF, VideoPhase.PLAYING -> VideoOverlay.NONE
+    }
+
+    /** Map a resolve outcome onto availability: only a directly
+     *  playable video stream counts (cipher-only formats listed in
+     *  a response are not playable and must not show the button).
+     *  Null = the check itself failed (offline etc.): stay UNKNOWN
+     *  so a later visit can re-check instead of hiding forever. */
+    fun availabilityFor(streamIsVideo: Boolean?): VideoAvailability = when (streamIsVideo) {
+        true -> VideoAvailability.AVAILABLE
+        false -> VideoAvailability.UNAVAILABLE
+        null -> VideoAvailability.UNKNOWN
+    }
+
+    /**
+     * Is the Video button (Audio/Video pill) shown at all?
+     * Songs and podcast episodes share this: local files and
+     * checked-unavailable streams never show it; unchecked streams
+     * show it only when Video mode is already latched for the queue
+     * (so the pill does not blink out on every track change while
+     * the next song checks). Fixture previews always show it.
+     */
+    fun videoButtonVisible(
+        availability: VideoAvailability,
+        isLocal: Boolean,
+        videoModeLatched: Boolean,
+        fixture: Boolean,
+    ): Boolean = when {
+        fixture -> true
+        isLocal -> false
+        availability == VideoAvailability.AVAILABLE -> true
+        availability == VideoAvailability.UNAVAILABLE -> false
+        else -> videoModeLatched
     }
 
     /**

@@ -27,6 +27,7 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.StreamBitrateRequest
 import com.app.euristic.data.StreamQuality
 import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoAvailability
 import com.app.euristic.data.VideoPlaybackPolicy
 import com.app.euristic.data.VideoPhase
 import com.app.euristic.data.VideoQualityPolicy
@@ -100,6 +101,10 @@ data class PlayerState(
     /** Attempt counter for the current song; increments per real
      *  apply so the UI can key one-shot effects per attempt. */
     val videoAttempt: Int = 0,
+    /** Checked video availability for the current song/episode;
+     *  the Video button is hidden until this is AVAILABLE (or
+     *  Video mode is already latched for the queue). */
+    val videoAvailability: VideoAvailability = VideoAvailability.UNKNOWN,
     /** Persisted video-quality choice (OTOMATIS = ABR default). */
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
     /** Real source ladder of the current song/episode (manual menu). */
@@ -511,6 +516,11 @@ class PlayerController(
     private var lastVideoQuality: VideoQuality? = null
     private var lastEffectiveVideoCap: Int = 0
     private var lastSettingsVideoEnabled: Boolean? = null
+    /** Per-song availability cache + in-flight check guard, so
+     *  reopening Now Playing or revisiting a song never re-resolves
+     *  just to decide whether the Video button exists. */
+    private val videoAvailabilityBySong = LinkedHashMap<String, VideoAvailability>()
+    private var videoAvailabilityCheckSongId: String? = null
 
     /**
      * The muted picture player, created on first video use so
@@ -676,6 +686,12 @@ class PlayerController(
                     videoPhase = VideoPhase.OFF,
                     videoError = null,
                     videoNotice = null,
+                    videoAvailability = if (song.isLocal) {
+                        VideoAvailability.UNAVAILABLE
+                    } else {
+                        videoAvailabilityBySong[song.id]
+                            ?: VideoAvailability.UNKNOWN
+                    },
                     availableVideoQualities = emptyList(),
                 )
                 if (videoWanted && !song.isLocal) {
@@ -2053,10 +2069,82 @@ class PlayerController(
                 isVideoEnabled = false, isVideoAvailable = false,
                 videoPhase = VideoPhase.ERROR,
                 videoError = "video_unavailable",
+                videoAvailability = VideoAvailability.UNAVAILABLE,
             )
             return
         }
         applyVideoForCurrent(song, userInitiated)
+    }
+
+    private fun rememberVideoAvailability(
+        songId: String,
+        availability: VideoAvailability,
+    ) {
+        if (availability == VideoAvailability.UNKNOWN) return
+        videoAvailabilityBySong[songId] = availability
+        while (videoAvailabilityBySong.size > 64) {
+            videoAvailabilityBySong.remove(videoAvailabilityBySong.keys.first())
+        }
+    }
+
+    /**
+     * Check whether the current song/episode has a directly
+     * playable video stream, BEFORE the Video button is shown.
+     * Called when Now Playing opens / the song changes there; the
+     * resolve warms the same cache the tap will use, so showing
+     * the button and tapping it stay consistent. Songs and podcast
+     * episodes share this path. A failed check (offline) stays
+     * UNKNOWN and may re-check on the next visit.
+     */
+    fun checkVideoAvailability() {
+        val song = _state.value.current ?: return
+        if (song.isLocal) {
+            rememberVideoAvailability(song.id, VideoAvailability.UNAVAILABLE)
+            if (_state.value.videoAvailability != VideoAvailability.UNAVAILABLE) {
+                _state.value = _state.value.copy(
+                    videoAvailability = VideoAvailability.UNAVAILABLE,
+                )
+            }
+            return
+        }
+        videoAvailabilityBySong[song.id]?.let { cached ->
+            if (_state.value.videoAvailability != cached) {
+                _state.value = _state.value.copy(videoAvailability = cached)
+            }
+            return
+        }
+        if (videoAvailabilityCheckSongId == song.id) return
+        if (videoInFlightSongId == song.id) return
+        videoAvailabilityCheckSongId = song.id
+        scope.launch {
+            val stream = runCatching {
+                withContext(Dispatchers.IO) {
+                    val request = streamRequestProvider()
+                    innerTube.resolveStream(
+                        song.id, request.targetBps, request.capBps,
+                        wantVideo = true,
+                        maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
+                    )
+                }
+            }.getOrNull()
+            if (videoAvailabilityCheckSongId == song.id) {
+                videoAvailabilityCheckSongId = null
+            }
+            val availability =
+                VideoPlaybackPolicy.availabilityFor(stream?.isVideo)
+            rememberVideoAvailability(song.id, availability)
+            if (_state.value.current?.id == song.id &&
+                availability != VideoAvailability.UNKNOWN
+            ) {
+                _state.value = _state.value.copy(
+                    videoAvailability = availability,
+                    isVideoAvailable =
+                        availability == VideoAvailability.AVAILABLE,
+                )
+            }
+            Log.i("EuristicPlayback", "video availability song=${song.id} " +
+                "podcast=${song.isPodcastEpisode} -> $availability")
+        }
     }
 
     /**
@@ -2142,12 +2230,23 @@ class PlayerController(
                 // user's Coba lagi / Video tap or a new track will.
                 videoInFlightSongId = null
                 videoFailedSongId = song.id
+                rememberVideoAvailability(song.id, VideoAvailability.UNAVAILABLE)
                 _state.value = _state.value.copy(
                     isVideoEnabled = false,
-                    videoPhase = VideoPhase.ERROR,
-                    videoError = "video_unavailable",
+                    // Auto-apply discovering "no video" is not an
+                    // error to flash: the button simply does not
+                    // exist for this song/episode and audio plays.
+                    // Only an explicit tap (button was shown, then
+                    // the stream vanished) latches the error overlay.
+                    videoPhase = if (userInitiated) {
+                        VideoPhase.ERROR
+                    } else {
+                        VideoPhase.OFF
+                    },
+                    videoError = if (userInitiated) "video_unavailable" else null,
+                    videoAvailability = VideoAvailability.UNAVAILABLE,
                     availableVideoQualities = emptyList(),
-                    isVideoAvailable = stream?.isVideoAvailable ?: false,
+                    isVideoAvailable = false,
                 )
                 Log.w("EuristicPlayback", "video unavailable song=${song.id} " +
                     "userInitiated=$userInitiated; latched error")
@@ -2164,7 +2263,9 @@ class PlayerController(
                 "ladder=${stream.videoRenditions.map { it.height }} " +
                 "codecs=${stream.videoRenditions.map { it.codecs }.distinct()} " +
                 "at=$position")
+            rememberVideoAvailability(song.id, VideoAvailability.AVAILABLE)
             _state.value = _state.value.copy(
+                videoAvailability = VideoAvailability.AVAILABLE,
                 availableVideoQualities = VideoQualityPolicy.sourceQualities(
                     stream.videoRenditions.map {
                         Triple(it.height, it.qualityLabel, it.bitrate)
