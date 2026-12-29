@@ -186,7 +186,7 @@ fun PosterEditorScreen(
                 context.contentResolver.takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
-            }
+            }.getOrNull()
             val type = context.contentResolver.getType(uri).orEmpty()
             state = state.copy(
                     backgroundPhotoUri = uri.toString(),
