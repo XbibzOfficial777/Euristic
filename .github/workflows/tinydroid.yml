@@ -51,6 +51,19 @@ jobs:
           start=$(date +%s)
           ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false
           echo "build_seconds=$(( $(date +%s) - start ))" | tee ci-out/tinydroid/timing.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" /tmp/euristic-normal.apk
+      - name: Assemble spoof-SDK35 debug APK (tinydroid Android 15+ trial)
+        # User 2026-12-29: "cobain/paksa tinydroid menggunakan android
+        # 15+". Tinydroid tidak punya config SDK (framework AOSP 11
+        # tetap); trial ini memalsukan SDK_INT=35 di app debug saja
+        # untuk mengukur jalur AGSL/API35: jalan atau crash. Bukan
+        # Android 15 asli. Incremental build, diukur terpisah.
+        run: |
+          start=$(date +%s)
+          ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false -PspoofSdk=35
+          echo "spoof_build_seconds=$(( $(date +%s) - start ))" >> ci-out/tinydroid/timing.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" /tmp/euristic-spoof35.apk
+          ls -la /tmp/euristic-normal.apk /tmp/euristic-spoof35.apk
       - name: Download tinydroid (official release, checksum-verified)
         run: |
           start=$(date +%s)
@@ -65,6 +78,9 @@ jobs:
           echo "download_seconds=$(( $(date +%s) - start ))" >> ci-out/tinydroid/timing.txt
           ls -la /tmp/tinydroid
       - name: Tinydroid suite (interaksi + fixture layar)
+        env:
+          NORMAL_APK: /tmp/euristic-normal.apk
+          SPOOF_APK: /tmp/euristic-spoof35.apk
         run: bash scripts/ci/tinydroid-test.sh
       - name: Upload tinydroid artifacts
         if: always()

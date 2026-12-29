@@ -31,6 +31,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onCreate() {
+        spoofSdkIntForCiTrial()
         super.onCreate()
         // Auto-updater: periodic background checks, stale APK cleanup,
         // and one initial check so a new release is found without the
@@ -72,6 +73,40 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         }
+    }
+
+    /**
+     * CI experiment ONLY (tinydroid "Android 15+" trial, user order
+     * 2026-12-29): debug builds made with -PspoofSdk=35 lie about
+     * Build.VERSION.SDK_INT so API 31+/33+ paths (AGSL liquid glass)
+     * are taken on tinydroid's AOSP 11 framework. This is a number
+     * spoof, NOT Android 15: missing framework classes/methods will
+     * crash or fall back, which is exactly what the trial measures.
+     * Release and normal debug builds have SPOOF_SDK_INT=0.
+     */
+    private fun spoofSdkIntForCiTrial() {
+        val target = BuildConfig.SPOOF_SDK_INT
+        if (!BuildConfig.DEBUG || target <= android.os.Build.VERSION.SDK_INT) return
+        val real = android.os.Build.VERSION.SDK_INT
+        val ok = runCatching {
+            val unsafeClass = Class.forName("sun.misc.Unsafe")
+            val theUnsafe = unsafeClass.getDeclaredField("theUnsafe")
+                .apply { isAccessible = true }.get(null)
+            val field = android.os.Build.VERSION::class.java.getField("SDK_INT")
+            val base = unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field::class.java)
+                .invoke(theUnsafe, field)
+            val offset = unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java)
+                .invoke(theUnsafe, field) as Long
+            unsafeClass.getMethod(
+                "putInt", Any::class.java, Long::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).invoke(theUnsafe, base, offset, target)
+            android.os.Build.VERSION.SDK_INT == target
+        }.getOrDefault(false)
+        android.util.Log.i(
+            "EURISTIC_SPOOF",
+            "sdk_spoof target=$target real=$real applied=$ok now=${android.os.Build.VERSION.SDK_INT}",
+        )
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

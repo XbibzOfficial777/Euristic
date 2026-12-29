@@ -21,7 +21,7 @@ printf 'check\tstatus\tdetail\n' >"$CHECKS"
 FAILURES=0; WARNINGS=0
 BIN="$(find /tmp/tinydroid -maxdepth 3 -type f -name tinydroid | head -n1)"
 [ -n "$BIN" ] || { echo "tinydroid binary not found"; exit 1; }
-APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)"
+APK="${NORMAL_APK:-$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)}"
 [ -n "$APK" ] || { echo "debug APK not found"; exit 1; }
 REAL_ADB="${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb"
 [ -x "$REAL_ADB" ] || REAL_ADB="$(command -v adb)"
@@ -238,11 +238,129 @@ adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
 fixture_screen 46_ambient ambient 'ambient_screen|ambient_play_pause|ambient_close'
 fixture_screen 47_diagnostics diagnostics 'diagnostik|diagnostics|Diagnostik'
 
+# --- trial pindah cek tersisa KVM -> tinydroid (user: semuanya tinydroid) ---
+# Layar fixture yang belum tercakup suite utama.
+fixture_screen 50_qr qr 'qr|QR|Pindai|Scan'
+fixture_screen 51_recap recap 'recap|Kilas Balik|kilas'
+fixture_screen 52_guess guess 'guess|Tebak|tebak'
+fixture_screen 53_podcast podcast 'podcast|Podcast|podkas'
+fixture_screen 54_blend blend 'blend|Titik Temu|titik'
+fixture_screen 55_sources sources-connected 'sources|Asal musik|Terhubung|Connected'
+fixture_screen 56_artwork artwork 'artwork|Sampul|Artwork'
+fixture_screen 57_japanese japanese 'japanese|Jepang|Japanese|furigana'
+fixture_screen 58_lyrics_selection lyrics-selection 'lyrics|baris|Baris'
+# WebView login host proof (tinydroid butuh Chromium di host CI).
+fixture_screen 59_login_ytm login-ytm 'login|Login|Masuk|Google|YouTube'
+fixture_screen 60_login_spotify login-spotify 'login|Login|Masuk|Spotify'
+fixture_screen 61_login_apple login-apple 'login|Login|Masuk|Apple'
+adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
+
+# Deep link join: valid (warm), invalid junk, https.
+for spec in "join-valid euristic://join/TEST1234" "join-invalid euristic://join/!!!" \
+            "join-https https://euristic.xbibzsubdo.web.id/join/TEST1234"; do
+  set -- $spec
+  adb shell am start -a android.intent.action.VIEW -d "$2" -n "$PKG/$ACT" >/dev/null 2>&1 || true
+  sleep 2
+  if app_alive; then record "deeplink:$1" PASS "proses hidup sesudah $2"
+  else record "deeplink:$1" FAIL "proses mati sesudah $2"
+    adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1; sleep 2; fi
+done
+shot 62_deeplink_join >/dev/null
+
+# Rotasi landscape + balik.
+adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+adb shell settings put system user_rotation 1 >/dev/null 2>&1 || true
+sleep 2; shot 63_landscape >/dev/null
+app_alive && record rotation PASS "hidup di landscape" || record rotation WARN "proses mati di landscape"
+adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
+adb shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
+sleep 1
+
+# Font scale besar.
+adb shell settings put system font_scale 1.3 >/dev/null 2>&1 || true
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+sleep 4; shot 64_font_scale >/dev/null
+app_alive && record font-scale PASS "hidup di font_scale 1.3" || record font-scale WARN "proses mati di font_scale 1.3"
+adb shell settings put system font_scale 1.0 >/dev/null 2>&1 || true
+
+# Multi-window split (windowingMode 3) + freeform (5): compatibility
+# layer satu window, kemungkinan ditolak -- buktikan, jangan klaim.
+for mode in 3 5; do
+  adb shell am start --windowingMode "$mode" -n "$PKG/$ACT" >/dev/null 2>&1 || true
+  sleep 2
+  wm="$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -iE 'windowingMode|mWindowingMode' || true)"
+  if echo "$wm" | grep -qE "windowingMode=$mode|mWindowingMode=$mode"; then
+    record "multiwindow:$mode" PASS "$wm"
+  elif app_alive; then
+    record "multiwindow:$mode" WARN "mode $mode tidak aktif (dumpsys: ${wm:-kosong}); app tetap hidup"
+  else
+    record "multiwindow:$mode" WARN "proses mati di mode $mode"
+    adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1; sleep 2
+  fi
+done
+
+# Offline launch (airplane mode bila didukung tinydroid).
+if adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; then
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+  sleep 4; shot 65_offline >/dev/null
+  app_alive && record offline-launch PASS "hidup offline" || record offline-launch WARN "proses mati offline"
+  adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+else
+  record offline-launch WARN "cmd connectivity airplane-mode tidak didukung tinydroid"
+fi
+
+# Meminfo/gfxinfo tersedia?
+if adb shell dumpsys meminfo "$PKG" 2>/dev/null | grep -qiE 'TOTAL|PSS'; then
+  record meminfo PASS "dumpsys meminfo terbaca"
+else record meminfo WARN "dumpsys meminfo kosong"; fi
+
 # --- gate logcat -------------------------------------------------------------
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true
 grep -E "FATAL EXCEPTION" "$OUT/logcat.txt" | head -20 > "$OUT/fatals.txt" || true
 if [ -s "$OUT/fatals.txt" ]; then record logcat FAIL "FATAL di logcat"; else record logcat PASS "tanpa FATAL"; fi
 app_alive && record process-final PASS "proses hidup di akhir" || record process-final FAIL "proses mati di akhir"
+
+# --- trial spoof SDK 35 ("paksa Android 15+", user 2026-12-29) --------------
+# APK kedua dibangun -PspoofSdk=35: app berbohong SDK_INT=35 di atas
+# framework AOSP 11 tinydroid. Ini BUKAN Android 15 asli; yang diukur:
+# apakah jalur API 31+/33+ (AGSL liquid glass) jalan atau crash.
+# Hasil crash dicatat WARN (eksperimen, tidak memblokir nightly).
+if [ -n "${SPOOF_APK:-}" ] && [ -f "${SPOOF_APK:-}" ]; then
+  adb logcat -c >/dev/null 2>&1 || true
+  adb install -r -g "$SPOOF_APK" >"$OUT/install-spoof.log" 2>&1 || true
+  if grep -q Success "$OUT/install-spoof.log"; then
+    record spoof35-install PASS "$SPOOF_APK"
+    adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    adb shell am start -W -n "$PKG/$ACT" >"$OUT/launch-spoof.log" 2>&1 || true
+    sleep 6
+    shot 70_spoof35_home >/dev/null
+    dump_ui 70_spoof35_home >/dev/null
+    adb logcat -d > "$OUT/logcat-spoof.txt" 2>&1 || true
+    spoof_line="$(grep -m1 EURISTIC_SPOOF "$OUT/logcat-spoof.txt" || true)"
+    if [ -n "$spoof_line" ]; then record spoof35-applied PASS "$spoof_line"
+    else record spoof35-applied WARN "baris EURISTIC_SPOOF tidak ada di logcat"; fi
+    # Sentuh navbar (permukaan glass AGSL) lalu cek proses + FATAL.
+    adb shell input swipe 270 2280 620 2280 600 >/dev/null 2>&1 || true
+    sleep 2
+    shot 71_spoof35_navbar >/dev/null
+    adb logcat -d > "$OUT/logcat-spoof.txt" 2>&1 || true
+    if grep -q "FATAL EXCEPTION" "$OUT/logcat-spoof.txt"; then
+      record spoof35-agsl WARN "CRASH jalur API35 di framework AOSP11: $(grep -A3 'FATAL EXCEPTION' "$OUT/logcat-spoof.txt" | head -4 | tr '\n' ' ')"
+    elif app_alive; then
+      record spoof35-agsl PASS "app hidup + navbar glass digeser tanpa FATAL (spoof angka, bukan Android 15 asli)"
+    else
+      record spoof35-agsl WARN "proses mati tanpa FATAL tercatat (lihat logcat-spoof.txt)"
+    fi
+    adb shell getprop ro.build.version.sdk > "$OUT/sdk-after-spoof.txt" || true
+    record spoof35-real-sdk PASS "getprop tetap $(cat "$OUT/sdk-after-spoof.txt") (framework tidak berubah)"
+  else
+    record spoof35-install WARN "install APK spoof gagal: $(tail -3 "$OUT/install-spoof.log" | tr '\n' ' ')"
+  fi
+else
+  record spoof35 WARN "SPOOF_APK tidak disediakan workflow"
+fi
 
 echo "total_test_seconds=$(( $(now) - T0 ))" >> "$OUT/timing.txt"
 echo "checks_pass=$(grep -c $'\tPASS\t' "$CHECKS" || true)" >> "$OUT/timing.txt"
