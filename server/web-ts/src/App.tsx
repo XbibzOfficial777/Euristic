@@ -1105,7 +1105,7 @@ export default function App() {
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             className="flex items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FEE951] rounded-lg"
           >
-<EuristicLogo className="w-7 h-7 shrink-0" />
+<EuristicLogo className={`w-7 h-7 shrink-0 transition-colors duration-300 ${isDarkNav ? "text-[#F2F2ED]" : "text-[#1D1D1B]"}`} />
             <span
               className="font-display text-[21px] font-bold tracking-[-0.04em] transition-colors duration-300"
               style={{ color: isDarkNav ? "#F2F2ED" : "#1D1D1B" }}
@@ -1719,7 +1719,7 @@ export default function App() {
 
             <div className="pt-6 border-t border-[#F2F2ED]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[13.5px] text-[#F2F2ED]/60">
               <div className="flex items-center gap-2.5">
-                <EuristicLogo className="w-6 h-6 shrink-0" />
+                <EuristicLogo className="w-6 h-6 shrink-0 text-[#F2F2ED]" />
                 <span>
                   <strong className="text-[#F2F2ED] font-medium">euristic</strong> · Xbibz Official Technology ID
                 </span>
