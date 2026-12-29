@@ -137,6 +137,7 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatDuration
 import com.kyant.backdrop.Backdrop
+import com.app.euristic.BuildConfig
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -157,8 +158,15 @@ import kotlin.math.sin
 
 /** Backdrop AGSL effects need API 31+ (lens refraction API 33+); below that
  *  every glass surface falls back to a translucent tint + chromatic edge. */
-val glassEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-val lensEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+// SPOOF_SDK_INT is 0 in every normal build. The tinydroid CI trial
+// (-PspoofSdk=35) forces these gates open on an AOSP 11 framework to
+// measure whether the AGSL path crashes there; it is not Android 15.
+val glassEffectsSupported: Boolean
+    get() = BuildConfig.SPOOF_SDK_INT >= Build.VERSION_CODES.S ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+val lensEffectsSupported: Boolean
+    get() = BuildConfig.SPOOF_SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 /**
  * Faint chromatic fringe brush: two opposing, heavily desaturated arcs

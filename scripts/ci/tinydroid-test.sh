@@ -354,8 +354,11 @@ if [ -n "${SPOOF_APK:-}" ] && [ -f "${SPOOF_APK:-}" ]; then
     adb logcat -d > "$OUT/logcat-spoof.txt" 2>&1 || true
     if grep -q "FATAL EXCEPTION" "$OUT/logcat-spoof.txt"; then
       record spoof35-agsl WARN "CRASH jalur API35 di framework AOSP11: $(grep -A3 'FATAL EXCEPTION' "$OUT/logcat-spoof.txt" | head -4 | tr '\n' ' ')"
-    elif app_alive && echo "$spoof_line" | grep -qE 'applied=true|now=35'; then
-      record spoof35-agsl PASS "SDK_INT=35 terbaca app, hidup + navbar glass digeser tanpa FATAL (spoof angka, bukan Android 15 asli)"
+    elif app_alive && echo "$spoof_line" | grep -q 'target=35'; then
+      # Unsafe/setprop gagal di tinydroid (applied=false, ro.* read-only),
+      # jadi gate glass dipaksa terbuka via BuildConfig di build spoof:
+      # jalur AGSL beneran dieksekusi di framework AOSP 11.
+      record spoof35-agsl PASS "gate AGSL/lens dipaksa terbuka (BuildConfig spoof), app hidup + navbar glass digeser tanpa FATAL di framework AOSP 11 (bukan Android 15 asli)"
     elif app_alive; then
       record spoof35-agsl WARN "app hidup tapi spoof tidak terpasang ($spoof_line); jalur AGSL API35 BELUM teruji"
     else
