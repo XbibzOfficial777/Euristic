@@ -976,11 +976,23 @@ internal fun RichHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.euristic_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp).testTag("home_brand_logo"),
-                )
+                // Logo pojok = icon aplikasi terpilih (default E user,
+                // alternatif ikut pilihan), sinkron realtime via settings.
+                val iconVariant = com.app.euristic.util.AppIcon.byId(settings.appIconId)
+                Box(
+                    Modifier.size(28.dp)
+                        .clip(RoundedRectangle(8.dp))
+                        .background(
+                            if (iconVariant.number == 0) Color.White else Color.Black,
+                        )
+                        .testTag("home_brand_logo"),
+                ) {
+                    Image(
+                        painter = painterResource(iconVariant.previewRes),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Text(
                     stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,

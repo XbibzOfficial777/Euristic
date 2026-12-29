@@ -34,7 +34,7 @@ object AppIcon {
     val DEFAULT = Variant(
         id = "default",
         aliasClass = "com.app.euristic.MainActivityDefault",
-        previewRes = R.drawable.euristic_launcher_foreground,
+        previewRes = R.drawable.ic_launcher_foreground,
         number = 0,
     )
 

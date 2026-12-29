@@ -1395,7 +1395,9 @@ fun SettingsScreen(
                                     Modifier.fillMaxWidth().aspectRatio(1f)
                                         .testTag("settings_app_icon_${variant.id}")
                                         .clip(RoundedRectangle(22.dp))
-                                        .background(Color.Black)
+                                        .background(
+                                            if (variant.number == 0) Color.White else Color.Black,
+                                        )
                                         .then(
                                             if (selected) {
                                                 Modifier.border(
