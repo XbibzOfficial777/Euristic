@@ -385,7 +385,7 @@ internal fun rememberArtworkBitmap(
         mutableStateOf<Bitmap?>(null)
     }
     LaunchedEffect(song?.id, song?.artworkUrl, maxDimensionPx) {
-        val url = com.app.euristic.data.InnerTube.resizeArtwork(song?.artworkUrl.orEmpty(), maxDimensionPx)
+        val url = com.app.euristic.data.RendererParser.resizeArtwork(song?.artworkUrl.orEmpty(), maxDimensionPx)
         bitmap = if (url.isBlank()) {
             null
         } else {

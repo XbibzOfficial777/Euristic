@@ -1462,7 +1462,7 @@ internal suspend fun loadPosterArtwork(
     state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
         .mapNotNull { url ->
             runCatching {
-                val request = okhttp3.Request.Builder().url(com.app.euristic.data.InnerTube.resizeArtwork(url, 1600)).build()
+                val request = okhttp3.Request.Builder().url(com.app.euristic.data.RendererParser.resizeArtwork(url, 1600)).build()
                 Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null

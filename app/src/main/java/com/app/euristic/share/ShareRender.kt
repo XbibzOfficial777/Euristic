@@ -430,7 +430,7 @@ object ShareRender {
         val maxWidth = width - margin * 2
         var y = height * 0.16f
         lyricWindow(lines, active, 8).forEach { index -> val line = lines[index]
-            if (y > height * 0.78f) return@forEach return@forEachIndexed
+            if (y > height * 0.78f) return@forEach
             val distance = abs(index - active)
             val alpha = when {
                 index == active -> 255
