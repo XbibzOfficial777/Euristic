@@ -629,7 +629,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "settings-playback", "settings-playback-bottom",
                     "settings-dropdown", "settings-between",
                     "settings-quality", "settings-toggle-on",
-                    "settings-toggle-off", "settings-notifications" -> {
+                    "settings-toggle-off", "settings-notifications",
+                    "settings-appearance" -> {
                         fixtureSettings = fixtureName
                         // Toggle fixtures seed the real switch state so
                         // on/off glass renders truthfully in screenshots.
@@ -1128,6 +1129,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         initialSection = when {
                             fixtureDiagnostics -> "diagnostics"
                             fixtureSettings == "settings-notifications" -> "notifications"
+                            fixtureSettings == "settings-appearance" -> "appearance"
                             fixtureSettings != null -> "playback"
                             else -> null
                         },

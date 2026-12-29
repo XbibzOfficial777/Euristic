@@ -2074,9 +2074,13 @@ private fun NavSearchIcon(tint: Color) {
 /**
  * The one global toggle for the whole app (Figma iOS 26 Toggle /
  * Kyant0 LiquidToggle concept, original implementation): bright-green
- * track when ON / gray when OFF, CAPSULE thumb (44x38) protruding
- * past the track end it rests on and above/below the 58x32 track,
- * so a solid band of track colour stays exposed beside the thumb.
+ * track when ON / gray when OFF. Proportions measured from the
+ * iOS 26 reference switch: 63x28 track, 37x24 capsule thumb at
+ * rest inset 2dp inside the track (travel 22dp), swelling to
+ * ~58x38 clear glass while pressed. The previous 44x38 resting
+ * thumb was the reference's PRESSED size worn at rest, which is
+ * why it read as a giant white oval filling the track on device
+ * (verdict 2026-12-29, layar Tampilan).
  * iOS 26 contract (verdict 2026-12-29): at REST the thumb is solid
  * opaque white; while PRESSED/DRAGGED it grows and turns BENING
  * (clear glass, interior alpha <= 0.10, see switchThumbFillAlpha),
@@ -2093,14 +2097,16 @@ private fun NavSearchIcon(tint: Color) {
  * through as a dark crescent. Both are gone; never re-add an
  * interior fill or a behind-thumb shadow capsule.)
  *
- * Press/drag (reference video): the thumb GROWS (scaleX +14%,
- * scaleY +20% at full press), the perimeter refraction band and
+ * Press/drag (reference): the thumb GROWS to ~58x38 (scaleX
+ * x1.57, scaleY x1.60 at full press, overhanging the track), the
+ * perimeter refraction band and
  * chromatic fringe brighten, and pulling stretches it toward the finger
  * (squash-stretch); release snaps with a ~300ms spring (damping
  * 0.72, stiffness 420) carrying fling velocity, overshooting a
  * little before settling. Tap toggles, drag follows the finger with
  * rubber-band overshoot past both ends, vertical scroll takeover
- * cancels without toggling. Haptic on change, 70x52dp touch target,
+ * cancels without toggling. Haptic on change, 80x52dp touch target
+ * (room for the pressed thumb to overhang without clipping),
  * TalkBack Role.Switch + toggleable state, keyboard focus + Enter.
  *
  * Aesthetic (patokan user, audit visual global): clear liquid
@@ -2120,13 +2126,17 @@ private fun NavSearchIcon(tint: Color) {
  * by all tiers, which is why it appeared unchanged on the phone.
  */
 // Switch geometry (dp), shared by the composable and its unit test.
-internal const val SWITCH_CONTAINER_W = 70f
-internal const val SWITCH_TRACK_W = 58f
-internal const val SWITCH_TRACK_H = 32f
-internal const val SWITCH_THUMB_W = 44f
-internal const val SWITCH_THUMB_H = 38f
-internal const val SWITCH_THUMB_X_OFF = 2f
-internal const val SWITCH_THUMB_TRAVEL = 24f
+internal const val SWITCH_CONTAINER_W = 80f
+internal const val SWITCH_TRACK_W = 63f
+internal const val SWITCH_TRACK_H = 28f
+internal const val SWITCH_THUMB_W = 37f
+internal const val SWITCH_THUMB_H = 24f
+// Track is centred in the container; thumb rests inset 2dp inside
+// the track end, exactly like the reference.
+internal const val SWITCH_THUMB_X_OFF =
+    (SWITCH_CONTAINER_W - SWITCH_TRACK_W) / 2f + 2f
+internal const val SWITCH_THUMB_TRAVEL =
+    SWITCH_TRACK_W - SWITCH_THUMB_W - 4f
 
 /** Snap decision on drag release: a fling wins over position. */
 internal fun switchSnapTarget(fraction: Float, velocityPerSec: Float): Boolean = when {
@@ -2148,10 +2158,10 @@ internal fun switchRubberFraction(raw: Float): Float = when {
  *  than wide, like the reference), drag squash stretches X and
  *  pinches Y. */
 internal fun switchThumbScaleX(press: Float, squash: Float): Float =
-    1f + 0.14f * press + squash
+    1f + 0.57f * press + squash
 
 internal fun switchThumbScaleY(press: Float, squash: Float): Float =
-    1f + 0.20f * press - squash * 0.5f
+    1f + 0.60f * press - squash * 0.5f
 
 /**
  * iOS 26 liquid-glass toggle contract (Figma/Framer reference,

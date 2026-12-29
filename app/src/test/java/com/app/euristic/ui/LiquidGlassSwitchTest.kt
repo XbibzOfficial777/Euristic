@@ -19,27 +19,29 @@ import org.junit.Test
  */
 class LiquidGlassSwitchTest {
 
-    @Test fun thumbProtrudesPastTrackAndLeavesGreenExposed() {
+    @Test fun referenceProportionsAtRest() {
+        // iOS 26 reference switch, measured: 63x28 track, 37x24
+        // thumb inset 2dp, travel 22dp. Verdict 2026-12-29: the old
+        // 44x38 resting thumb (the reference's pressed size) filled
+        // the track as a giant white oval on the Tampilan screen.
+        assertEquals(63f, SWITCH_TRACK_W, 0.001f)
+        assertEquals(28f, SWITCH_TRACK_H, 0.001f)
+        assertEquals(37f, SWITCH_THUMB_W, 0.001f)
+        assertEquals(24f, SWITCH_THUMB_H, 0.001f)
+        assertEquals(22f, SWITCH_THUMB_TRAVEL, 0.001f)
         val trackLeft = (SWITCH_CONTAINER_W - SWITCH_TRACK_W) / 2f
         val trackRight = trackLeft + SWITCH_TRACK_W
-        val thumbLeftOff = SWITCH_THUMB_X_OFF
-        val thumbLeftOn = SWITCH_THUMB_X_OFF + SWITCH_THUMB_TRAVEL
-        val thumbRightOn = thumbLeftOn + SWITCH_THUMB_W
-
-        // Protrudes past the resting track end, both sides.
-        assertTrue("off thumb must protrude left", thumbLeftOff < trackLeft)
-        assertTrue("on thumb must protrude right", thumbRightOn > trackRight)
-        // Protrudes above/below the track.
-        assertTrue(SWITCH_THUMB_H > SWITCH_TRACK_H)
-        // Green band exposed beside the thumb when ON is wide enough to
-        // read as the state colour (not just a sliver behind glass).
-        assertTrue(
-            "exposed green band too narrow",
-            thumbLeftOn - trackLeft >= 20f,
+        // Resting thumb sits INSIDE the track, 2dp inset both ends,
+        // 2dp above/below -- never protruding at rest.
+        assertEquals(2f, SWITCH_THUMB_X_OFF - trackLeft, 0.001f)
+        assertEquals(
+            2f,
+            trackRight - (SWITCH_THUMB_X_OFF + SWITCH_THUMB_TRAVEL + SWITCH_THUMB_W),
+            0.001f,
         )
-        // Thumb is a capsule narrower than the track, not a cover for it.
-        assertTrue(SWITCH_THUMB_W < SWITCH_TRACK_W)
-        assertTrue(SWITCH_THUMB_W > SWITCH_THUMB_H)
+        assertEquals(2f, (SWITCH_TRACK_H - SWITCH_THUMB_H) / 2f, 0.001f)
+        // Green band exposed beside the thumb when ON.
+        assertTrue(SWITCH_THUMB_X_OFF + SWITCH_THUMB_TRAVEL - trackLeft >= 20f)
     }
 
     @Test fun snapFollowsPositionWithoutFling() {
@@ -67,9 +69,11 @@ class LiquidGlassSwitchTest {
     @Test fun pressInflatesThumbAndDragStretchesIt() {
         assertEquals(1f, switchThumbScaleX(0f, 0f), 0.001f)
         assertEquals(1f, switchThumbScaleY(0f, 0f), 0.001f)
-        // Full press grows both axes, taller than wide (iOS 26 thumb).
-        assertTrue(switchThumbScaleX(1f, 0f) > 1.10f)
-        assertTrue(switchThumbScaleY(1f, 0f) > switchThumbScaleX(1f, 0f))
+        // Full press swells to the reference ~58x38 clear lens,
+        // overhanging the 63x28 track on every side.
+        assertEquals(58f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
+        assertEquals(38f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
+        assertTrue(SWITCH_THUMB_H * switchThumbScaleY(1f, 0f) > SWITCH_TRACK_H)
         // Drag squash stretches X and pinches Y.
         assertTrue(switchThumbScaleX(1f, 0.14f) > switchThumbScaleX(1f, 0f))
         assertTrue(switchThumbScaleY(1f, 0.14f) < switchThumbScaleY(1f, 0f))
@@ -100,15 +104,20 @@ class LiquidGlassSwitchTest {
         assertTrue(switchSpecularAlpha(1f) > switchSpecularAlpha(0f))
     }
 
-    @Test fun protrudingThumbPartsHaveNoTrackBehindThem() {
-        // The clear-glass proof on screen: thumb caps extend past the
-        // track on the resting side and above/below, where only the
-        // card background may show through the near-zero fill.
+    @Test fun pressedThumbOverhangsTrackInsideContainer() {
+        // Clear-glass proof on screen: only while PRESSED does the
+        // thumb overhang the track ends and above/below, where the
+        // card background shows through the near-zero fill; the
+        // container is wide enough that it never clips.
+        val pressedW = SWITCH_THUMB_W * switchThumbScaleX(1f, 0f)
+        val pressedH = SWITCH_THUMB_H * switchThumbScaleY(1f, 0f)
         val trackLeft = (SWITCH_CONTAINER_W - SWITCH_TRACK_W) / 2f
-        val trackRight = trackLeft + SWITCH_TRACK_W
-        val thumbRightOn = SWITCH_THUMB_X_OFF + SWITCH_THUMB_TRAVEL + SWITCH_THUMB_W
-        assertTrue(thumbRightOn - trackRight >= 4f)
-        assertTrue(trackLeft - SWITCH_THUMB_X_OFF >= 4f)
-        assertTrue((SWITCH_THUMB_H - SWITCH_TRACK_H) / 2f >= 3f)
+        val offCenter = SWITCH_THUMB_X_OFF + SWITCH_THUMB_W / 2f
+        val onCenter = offCenter + SWITCH_THUMB_TRAVEL
+        assertTrue(offCenter - pressedW / 2f >= 0f)
+        assertTrue(onCenter + pressedW / 2f <= SWITCH_CONTAINER_W)
+        assertTrue(offCenter - pressedW / 2f < trackLeft)
+        assertTrue(pressedH > SWITCH_TRACK_H)
+        assertTrue(pressedH < 52f)
     }
 }

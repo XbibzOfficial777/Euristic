@@ -2524,6 +2524,45 @@ else
   record "toggle-pressed-pose" FAIL "switch_usb_dac bounds not found (see 83a0 dump)"
 fi
 
+# --- toggle proportions: Tampilan + Pengaturan lirik (verdict 2026-12-29) --
+# Rest thumb must match the iOS 26 reference (37x24 in a 63x28 track),
+# not fill it; held thumb swells clear. Same hold pattern as 83a0/83a1.
+hold_switch_shot() {
+  local name="$1" tag="$2"
+  local dump xy x y
+  dismiss_dialogs
+  shot "${name}_rest"
+  dump="$(dump_ui "${name}_rest")"
+  xy="$(python3 - "$dump" "$tag" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+tag = re.escape(sys.argv[2])
+m = re.search(r'resource-id="[^"]*' + tag + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*resource-id="[^"]*' + tag + r'"', xml)
+print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}" if m else "")
+PYEOF
+)"
+  if [[ -n "$xy" ]]; then
+    read -r x y <<<"$xy"
+    adb shell input swipe "$x" "$y" "$x" "$y" 2500 >/dev/null 2>&1 &
+    sleep 1
+    shot "${name}_pressed"
+    wait
+    sleep 1
+    shot "${name}_released"
+    record "${name}-pose" PASS "rest/pressed/released captured"
+  else
+    record "${name}-pose" FAIL "$tag bounds not found"
+  fi
+}
+fixture_screen "83b_toggle_appearance" "settings-appearance" \
+  'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
+hold_switch_shot "83b_toggle_appearance" "switch_show_streak_settings"
+fixture_screen "83c_toggle_lyrics" "lyrics-settings" \
+  'lyrics_follow|Ikuti baris aktif|Follow active line' 0 notap
+hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"
+
 # --- playlist detail 135 lagu (verdict HP 2026-12-29) -----------------------
 # Header must not squeeze into a vertical letter column; the title node
 # width in the dump proves it, screenshot shows Putar/Acak/Ganti nama/Hapus
