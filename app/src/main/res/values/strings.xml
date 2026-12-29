@@ -1306,6 +1306,8 @@
     <!-- Followed artists / new-release notifications -->
     <string name="sec_notifications">Notifications</string>
     <string name="artist_follow">Follow</string>
+    <string name="artist_unfollow">Unfollow</string>
+    <string name="artist_menu_play_top">Play top songs</string>
     <string name="artist_following">Following</string>
     <string name="msg_artist_followed">Following %1$s. You will be notified about new releases.</string>
     <string name="msg_artist_unfollowed">Unfollowed %1$s</string>

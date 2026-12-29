@@ -451,6 +451,7 @@ fun SongCard(
 @Composable
 private fun SearchEntryRow(
     entry: com.app.euristic.data.BrowseEntry,
+    onLongPress: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val kindLabel = stringResource(
@@ -470,7 +471,17 @@ private fun SearchEntryRow(
             .liquidStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
-            .glassTap { onClick() }
+            .then(
+                if (onLongPress != null) {
+                    Modifier.longPressDragMenu(
+                        longClickLabel = stringResource(R.string.more_options),
+                        onClick = onClick,
+                        onOpenMenu = onLongPress,
+                    )
+                } else {
+                    Modifier.glassTap { onClick() }
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(
                 "search_entry_" + entry.kind.name.lowercase() + "_" + entry.id,
@@ -545,6 +556,7 @@ fun SearchScreen(
     onOpenPodcast: (com.app.euristic.data.BrowseEntry) -> Unit = {},
     onOpenEntry: (com.app.euristic.data.BrowseEntry) -> Unit = {},
     onOpenPlaylist: (Playlist) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
     initialQuery: String = "",
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
@@ -618,7 +630,7 @@ fun SearchScreen(
                         id = it.browseId, title = it.name,
                         artworkUrl = it.artworkUrl,
                         kind = com.app.euristic.data.BrowseEntry.Kind.ARTIST,
-                    )
+                    ) to emptyList<Song>()
                 }
             val fromSongs = libraryPool
                 .filter {
@@ -632,10 +644,10 @@ fun SearchScreen(
                         id = first.artistId, title = first.artist,
                         artworkUrl = first.artworkUrl,
                         kind = com.app.euristic.data.BrowseEntry.Kind.ARTIST,
-                    )
+                    ) to songs
                 }
             (followed + fromSongs)
-                .distinctBy { it.title.lowercase() }
+                .distinctBy { it.first.title.lowercase() }
                 .take(3)
         }
     }
@@ -939,14 +951,24 @@ fun SearchScreen(
                     }
                     itemsIndexed(
                         libraryArtists,
-                        key = { _, e -> "lib-artist-${e.title}" },
-                    ) { _, entry ->
-                        SearchEntryRow(entry = entry) {
+                        key = { _, pair -> "lib-artist-${pair.first.title}" },
+                    ) { _, pair ->
+                        val (entry, artistSongs) = pair
+                        SearchEntryRow(
+                            entry = entry,
+                            onLongPress = {
+                                onArtistMenu(
+                                    ArtistMenuTarget(entry, artistSongs),
+                                )
+                            },
+                        ) {
                             vm.recordSearch(query)
-                            if (entry.id.isNotBlank()) {
-                                onOpenEntry(entry)
-                            } else {
-                                commit(entry.title)
+                            // Artist row always opens the artist page
+                            // (resolve first when the saved songs carry
+                            // no artistId) — never plays a song and
+                            // never just re-commits the search.
+                            vm.resolveArtistEntry(entry) { resolved ->
+                                onOpenEntry(resolved)
                             }
                         }
                     }
@@ -967,7 +989,10 @@ fun SearchScreen(
                             ),
                         ) {
                             vm.recordSearch(query)
-                            vm.play(songs, 0)
+                            vm.resolveAlbumEntry(
+                                album,
+                                songs.firstOrNull()?.artist.orEmpty(),
+                            ) { resolved -> onOpenEntry(resolved) }
                         }
                     }
                     itemsIndexed(
@@ -1033,7 +1058,16 @@ fun SearchScreen(
                         if (committed) entries else entries.take(3),
                         key = { _, e -> "entry-${e.id}" },
                     ) { _, entry ->
-                        SearchEntryRow(entry = entry) {
+                        SearchEntryRow(
+                            entry = entry,
+                            onLongPress = if (entry.kind ==
+                                com.app.euristic.data.BrowseEntry.Kind.ARTIST
+                            ) {
+                                { onArtistMenu(ArtistMenuTarget(entry)) }
+                            } else {
+                                null
+                            },
+                        ) {
                             vm.recordSearch(query)
                             onOpenEntry(entry)
                         }
@@ -1104,6 +1138,7 @@ fun LibraryScreen(
     onOpenAccounts: () -> Unit = {},
     onOpenArtistSong: (Song) -> Unit = {},
     onOpenArtistEntry: (BrowseEntry) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
 ) {
     val context = LocalContext.current
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
@@ -1639,6 +1674,7 @@ fun LibraryScreen(
                         onPlaylistMenu = onPlaylistMenu,
                         onOpenArtistSong = onOpenArtistSong,
                         onOpenArtistEntry = onOpenArtistEntry,
+                        onArtistMenu = onArtistMenu,
                         onSongMenu = onSongMenu,
                     )
                 }
@@ -1659,6 +1695,7 @@ fun LibraryScreen(
                             onPlaylistMenu = onPlaylistMenu,
                             onOpenArtistSong = onOpenArtistSong,
                             onOpenArtistEntry = onOpenArtistEntry,
+                            onArtistMenu = onArtistMenu,
                             onSongMenu = onSongMenu,
                             modifier = Modifier.weight(1f),
                         )
@@ -1758,6 +1795,7 @@ private fun SavedEntryRow(
     onSongMenu: (Song) -> Unit,
     modifier: Modifier = Modifier,
     onOpenArtistEntry: (BrowseEntry) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
 ) {
     when (entry) {
         is SavedEntry.PlaylistEntry -> LibraryPlaylistRow(
@@ -1789,15 +1827,27 @@ private fun SavedEntryRow(
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
                     .then(
-                        if (representative != null) {
-                            Modifier.longPressDragMenu(
-                                longClickLabel = stringResource(R.string.more_options),
-                                onClick = openArtist,
-                                onOpenMenu = { onSongMenu(representative) },
-                            )
-                        } else {
-                            Modifier.glassTap { openArtist() }
-                        },
+                        Modifier.longPressDragMenu(
+                            longClickLabel = stringResource(R.string.more_options),
+                            onClick = openArtist,
+                            onOpenMenu = {
+                                onArtistMenu(
+                                    ArtistMenuTarget(
+                                        BrowseEntry(
+                                            id = entry.browseId,
+                                            title = entry.name,
+                                            artworkUrl = entry.artworkUrl
+                                                .ifBlank {
+                                                    representative
+                                                        ?.artworkUrl.orEmpty()
+                                                },
+                                            kind = BrowseEntry.Kind.ARTIST,
+                                        ),
+                                        entry.songs,
+                                    ),
+                                )
+                            },
+                        ),
                     )
                     .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag(entry.key),

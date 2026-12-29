@@ -371,6 +371,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         if (menuSong == null) menuFromNowPlaying = false
     }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var menuArtist by remember { mutableStateOf<ArtistMenuTarget?>(null) }
     // Beranda entry/taste/streak long-press menu (HomeFeed.kt).
     var homeCardMenu by remember { mutableStateOf<HomeCardMenu?>(null) }
     val homeMenuBridge = remember { HomeMenuBridge() }
@@ -968,6 +969,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
     val overlayOpen = menuSong != null || menuPlaylist != null ||
+        menuArtist != null ||
         homeCardMenu != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     // Same rule during the NP morph: mini + navbar are fading in
@@ -1062,6 +1064,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
                             onOpenArtistSong = { song -> openArtist(song) },
+                            onArtistMenu = { menuArtist = it },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1184,6 +1187,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onOpenPlaylist = { playlist ->
                             navigate(Route.PlaylistDetail(playlist.id))
                         },
+                        onArtistMenu = { menuArtist = it },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -1871,6 +1875,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             },
         )
     }
+    menuArtist?.let { target ->
+        ArtistContextMenu(
+            vm = vm, target = target, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuArtist = null },
+            onOpenArtist = { entry ->
+                menuArtist = null; showNowPlaying = false
+                navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
+            },
+        )
+    }
     homeCardMenu?.let { menu ->
         HomeCardContextMenu(
             vm = vm, menu = menu, bridge = homeMenuBridge,
@@ -2003,6 +2018,7 @@ private fun TabPage(
     onOpenSongs: (String) -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenArtistSong: (Song) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
     onNavigateEntry: (SettingsEntry) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecap: () -> Unit,
@@ -2034,6 +2050,7 @@ private fun TabPage(
             onOpenAccounts = onOpenAccounts,
             onOpenArtistSong = onOpenArtistSong,
             onOpenArtistEntry = onOpenBrowseEntry,
+            onArtistMenu = onArtistMenu,
         )
         else -> YouScreen(
             vm = vm,
@@ -2045,6 +2062,7 @@ private fun TabPage(
             onOpenAsk = onOpenAsk,
             bottomPadding = bottomPadding,
             fixtureBlend = fixtureBlend,
+            onSongMenu = onSongMenu,
         )
     }
 }

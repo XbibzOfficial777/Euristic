@@ -1174,6 +1174,152 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Resolve an artist entry (search/library/home) to a real browseId.
+     * Library-derived artists often carry no artistId; tapping them must
+     * open the artist page (user verdict 2026-12-29: tap played a song
+     * instead), so resolve by exact-name artist search, never by
+     * committing a search or playing a representative song.
+     */
+    fun resolveArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+        onResolved: (com.app.euristic.data.BrowseEntry) -> Unit,
+    ) {
+        if (entry.id.isNotBlank()) {
+            onResolved(entry)
+            return
+        }
+        val name = entry.title.trim()
+        if (name.isBlank()) {
+            showMessageRes(R.string.artist_not_found)
+            return
+        }
+        viewModelScope.launch {
+            val entries = runCatching {
+                if (appContext.isOnline()) {
+                    innerTube.searchEntries(
+                        name, InnerTube.SearchFilter.ARTISTS,
+                    )
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+            val match = entries.firstOrNull {
+                it.title.equals(name, ignoreCase = true)
+            } ?: entries.firstOrNull()
+            if (match == null) {
+                showMessageRes(R.string.artist_not_found)
+            } else {
+                onResolved(
+                    match.copy(
+                        artworkUrl = match.artworkUrl
+                            .ifBlank { entry.artworkUrl },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Putar lagu teratas / Acak from an artist entry (long-press menu). */
+    fun playArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+        shuffle: Boolean,
+        localSongs: List<Song> = emptyList(),
+    ) {
+        if (localSongs.isNotEmpty() && entry.id.isBlank()) {
+            if (shuffle) {
+                player.play(localSongs.shuffled(), 0)
+                if (!playerState.value.shuffle) player.toggleShuffle()
+            } else {
+                player.play(localSongs, 0)
+            }
+            return
+        }
+        resolveArtistEntry(entry) { resolved ->
+            viewModelScope.launch {
+                val detail = runCatching {
+                    if (appContext.isOnline()) {
+                        innerTube.artist(resolved.id)
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+                if (detail == null) {
+                    if (localSongs.isNotEmpty()) {
+                        player.play(
+                            if (shuffle) localSongs.shuffled()
+                            else localSongs,
+                            0,
+                        )
+                    } else {
+                        showMessageRes(R.string.artist_no_songs)
+                    }
+                } else {
+                    playArtist(detail, shuffle)
+                }
+            }
+        }
+    }
+
+    /** Ikuti/berhenti ikuti from an artist entry (long-press menu). */
+    fun toggleFollowArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+    ) {
+        resolveArtistEntry(entry) { resolved ->
+            if (library.isFollowingArtist(resolved.id)) {
+                library.unfollowArtist(resolved.id)
+                ReleaseScheduler.refreshAsync(appContext)
+                showMessageRes(R.string.msg_artist_unfollowed, resolved.title)
+                return@resolveArtistEntry
+            }
+            viewModelScope.launch {
+                // Fetch the detail so the new-release baseline is the
+                // real latest release, same as following from the page.
+                val detail = runCatching {
+                    if (appContext.isOnline()) {
+                        innerTube.artist(resolved.id)
+                    } else {
+                        null
+                    }
+                }.getOrNull() ?: InnerTube.ArtistDetail(
+                    browseId = resolved.id,
+                    name = resolved.title,
+                    artworkUrl = resolved.artworkUrl,
+                )
+                toggleFollowArtist(detail)
+            }
+        }
+    }
+
+    /** Library album row tap: resolve + open the album page, not play. */
+    fun resolveAlbumEntry(
+        album: String,
+        artist: String,
+        onResolved: (com.app.euristic.data.BrowseEntry) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val query = listOf(album, artist)
+                .filter { it.isNotBlank() }.joinToString(" ")
+            val entries = runCatching {
+                if (appContext.isOnline()) {
+                    innerTube.searchEntries(
+                        query, InnerTube.SearchFilter.ALBUMS,
+                    )
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+            val match = entries.firstOrNull {
+                it.title.equals(album, ignoreCase = true)
+            } ?: entries.firstOrNull()
+            if (match == null) {
+                showMessageRes(R.string.artist_not_found)
+            } else {
+                onResolved(match)
+            }
+        }
+    }
+
     fun playSong(song: Song) = player.play(listOf(song), 0)
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {

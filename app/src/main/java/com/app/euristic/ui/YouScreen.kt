@@ -214,6 +214,7 @@ fun YouScreen(
     onOpenAsk: () -> Unit = {},
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     fixtureBlend: Boolean = false,
+    onSongMenu: (Song) -> Unit = {},
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -1117,7 +1118,13 @@ private fun BlendCard(
                             items(blend.commonSongs, key = { it.id }) { song ->
                                 Column(
                                     Modifier.liquidStretch().width(96.dp)
-                                        .glassTap { vm.playSong(song) }
+                                        .longPressDragMenu(
+                                            longClickLabel = stringResource(
+                                                R.string.more_options,
+                                            ),
+                                            onClick = { vm.playSong(song) },
+                                            onOpenMenu = { onSongMenu(song) },
+                                        )
                                         .testTag("you_blend_song_${song.id}"),
                                 ) {
                                     Artwork(song, Modifier.size(96.dp), corner = 18)

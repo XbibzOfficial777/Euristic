@@ -1292,6 +1292,8 @@
     <!-- 关注艺人 / 新发行通知 -->
     <string name="sec_notifications">通知</string>
     <string name="artist_follow">关注</string>
+    <string name="artist_unfollow">取消关注</string>
+    <string name="artist_menu_play_top">播放热门歌曲</string>
     <string name="artist_following">已关注</string>
     <string name="msg_artist_followed">已关注 %1$s。有新发行时会通知你。</string>
     <string name="msg_artist_unfollowed">已取消关注 %1$s</string>
