@@ -729,7 +729,9 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
       fi
       break
     fi
-    swipe_rel 0.5 0.8 0.5 0.35 500
+    # Upper-half swipe: a 0.8 start lands on the mini-player and its
+    # drag-up opens Now Playing over the fixture (83c root cause).
+    swipe_rel 0.5 0.55 0.5 0.25 500
     attempt=$((attempt + 1))
   done
   if ! app_alive; then
