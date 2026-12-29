@@ -869,8 +869,7 @@ fun NowPlayingScreen(
                                         vm.player.attachVideoSurface(surface)
                                         surface
                                     },
-                                    modifier = surfaceModifier
-                                .graphicsLayer { alpha = videoAlpha },
+                                    modifier = surfaceModifier.graphicsLayer { alpha = videoAlpha },
                                     // Re-attach on recompose: leaving
                                     // fullscreen moves this same surface
                                     // back inline, and the controller
@@ -1831,8 +1830,7 @@ fun NowPlayingScreen(
                                 vm.player.attachVideoSurface(surface)
                                 surface
                             },
-                            modifier = surfaceModifier
-                                .graphicsLayer { alpha = videoAlpha },
+                            modifier = surfaceModifier,
                             update = { surface ->
                                 vm.player.attachVideoSurface(surface)
                             },
