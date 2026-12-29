@@ -78,4 +78,20 @@ class ArtistTopSongsTest {
             ),
         )
     }
+
+    @Test
+    fun artworkNeverPlaceholderWhenArtistArtworkExists() {
+        val merged = ArtistTopSongsLogic.merge(
+            shelf = listOf(song("s1", "Tanpa Sampul")),
+            search = emptyList(),
+            discography = listOf(
+                song("d1", "Dari Album").copy(artworkUrl = "https://img/album.jpg"),
+            ),
+            artistName = "Raim Laode", artistId = "UCraim",
+            artistArtworkUrl = "https://img/artist.jpg",
+        )
+        assertEquals("https://img/artist.jpg", merged[0].artworkUrl)
+        assertEquals("https://img/album.jpg", merged[1].artworkUrl)
+        assertTrue(merged.all { it.artworkUrl.isNotBlank() })
+    }
 }

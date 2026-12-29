@@ -424,7 +424,12 @@ class InnerTube(
             artist = header.subtitle.ifBlank { songs.firstOrNull()?.artist.orEmpty() },
             year = header.year,
             artworkUrl = header.artworkUrl.ifBlank { songs.firstOrNull()?.artworkUrl.orEmpty() },
-            songs = songs.map { if (it.album.isBlank()) it.copy(album = header.title) else it },
+            songs = songs.map {
+                it.copy(
+                    album = it.album.ifBlank { header.title },
+                    artworkUrl = it.artworkUrl.ifBlank { header.artworkUrl },
+                )
+            },
             continuation = RendererParser.findContinuation(json),
         )
     }
@@ -632,8 +637,18 @@ class InnerTube(
                 releases.take(40).chunked(6).flatMap { chunk ->
                     chunk.map { entry ->
                         async {
-                            runCatching { album(entry.id).songs }
-                                .getOrDefault(emptyList())
+                            runCatching {
+                                val detail = album(entry.id)
+                                detail.songs.map { song ->
+                                    song.copy(
+                                        artworkUrl = song.artworkUrl
+                                            .ifBlank { entry.artworkUrl }
+                                            .ifBlank { detail.artworkUrl },
+                                        album = song.album
+                                            .ifBlank { entry.title },
+                                    )
+                                }
+                            }.getOrDefault(emptyList())
                         }
                     }.flatMap { it.await() }
                 }
@@ -649,6 +664,7 @@ class InnerTube(
             discography = discographyJob.await(),
             artistName = detail.name,
             artistId = detail.browseId,
+            artistArtworkUrl = detail.artworkUrl,
         )
     }
 

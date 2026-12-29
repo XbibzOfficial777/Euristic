@@ -70,6 +70,7 @@ object ArtistTopSongsLogic {
         discography: List<Song>,
         artistName: String,
         artistId: String,
+        artistArtworkUrl: String = "",
         limit: Int = 300,
     ): List<Song> {
         val byKey = LinkedHashMap<String, Song>()
@@ -79,6 +80,9 @@ object ArtistTopSongsLogic {
             val filled = song.copy(
                 artist = song.artist.ifBlank { artistName },
                 artistId = song.artistId.ifBlank { artistId },
+                // No placeholder note: album artwork is filled by the
+                // discography caller; artist photo is last fallback.
+                artworkUrl = song.artworkUrl.ifBlank { artistArtworkUrl },
             )
             val k = key(filled)
             val existing = byKey[k]
