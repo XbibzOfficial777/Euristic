@@ -1416,19 +1416,41 @@ run_locale() {
   # Dengar Bersama with the process alive (crash gate reads logcat).
   local join_case join_uri join_dump
   for join_case in \
-    "valid|euristic://join/6RM4B65G|6RM4B65G" \
-    "invalid|euristic://join/!!!|listen_together_screen" \
-    "https|https://euristic.xbibzsubdo.web.id/join/6RM4B65G|6RM4B65G"; do
+    "valid|euristic://join/6RM4B65G|6RM4B65G|cold" \
+    "warm|euristic://join/6RM4B65G|6RM4B65G|warm" \
+    "invalid|euristic://join/!!!|listen_together_screen|cold" \
+    "https|https://euristic.xbibzsubdo.web.id/join/6RM4B65G|6RM4B65G|pkg"; do
     local join_name="${join_case%%|*}"
     join_uri="$(echo "$join_case" | cut -d'|' -f2)"
-    local join_expect="${join_case##*|}"
-    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
-    sleep 1
-    adb shell am start -a android.intent.action.VIEW \
-      -c android.intent.category.BROWSABLE -d "$join_uri" >/dev/null 2>&1 || true
-    sleep 4
+    local join_expect="$(echo "$join_case" | cut -d'|' -f3)"
+    local join_mode="${join_case##*|}"
+    if [[ "$join_mode" == "warm" ]]; then
+      # App already running (the phone case): singleTop onNewIntent.
+      launch_app
+    else
+      adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    if [[ "$join_mode" == "pkg" ]]; then
+      # https invite is not auto-verified (browser/chooser owns it);
+      # -p forces resolution to this app to prove the parse path.
+      adb shell am start -a android.intent.action.VIEW \
+        -c android.intent.category.BROWSABLE -d "$join_uri" \
+        -p "$PACKAGE" >/dev/null 2>&1 || true
+    else
+      adb shell am start -a android.intent.action.VIEW \
+        -c android.intent.category.BROWSABLE -d "$join_uri" >/dev/null 2>&1 || true
+    fi
+    # Poll: cold start + splash on a loaded emulator can exceed 4s.
+    local join_try=0
+    join_dump=""
+    while [[ "$join_try" -lt 6 ]]; do
+      sleep 2
+      join_dump="$(dump_ui "${tag}_35o_join_${join_name}")"
+      grep -qE "$join_expect|listen_together_screen" "$join_dump" 2>/dev/null && break
+      join_try=$((join_try + 1))
+    done
     shot "${tag}_35o_join_${join_name}"
-    join_dump="$(dump_ui "${tag}_35o_join_${join_name}")"
     if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
        grep -qE "$join_expect|listen_together_screen" "$join_dump" 2>/dev/null; then
       record "join-deeplink-${join_name}" PASS \
