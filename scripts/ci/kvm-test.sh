@@ -2626,11 +2626,26 @@ fixture_screen "83e_app_icon" "settings-appearance" \
   'settings_app_icon_card|Icon aplikasi|App icon' 0 notap
 dismiss_dialogs
 icon_xy=""
-for icon_attempt in 1 2 3 4 5 6; do
+for icon_attempt in 1 2 3 4 5 6 7 8; do
   icon_dump="$(dump_ui "83e_app_icon")"
-  icon_xy="$(node_center "$icon_dump" 'settings_app_icon_e03' || true)"
+  # Only tap when the tile node is (nearly) fully on screen: a
+  # clipped node at the top edge taps the label, not the tile
+  # (first run 52516218050 tapped a 43px-tall sliver).
+  icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*settings_app_icon_e03"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
+    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
+PYEOF
+)"
   [[ -n "$icon_xy" ]] && break
-  adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+  if grep -q 'settings_app_icon_e03' "$icon_dump" 2>/dev/null; then
+    # Tile exists but is clipped at the top: scroll back down.
+    adb shell input swipe 540 900 540 1500 300 >/dev/null 2>&1 || true
+  else
+    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+  fi
   sleep 1
 done
 shot "83e_app_icon_picker"
@@ -2654,8 +2669,21 @@ PYEOF
     record "app-icon-switch" FAIL "alias E3 not the enabled launcher (see logs/dumpsys-app-icon-e03.txt)"
   fi
   # Restore the default icon so later checks see the stock launcher.
-  icon_dump="$(dump_ui "83e_app_icon_restore")"
-  icon_xy="$(node_center "$icon_dump" 'settings_app_icon_default' || true)"
+  icon_xy=""
+  for icon_attempt in 1 2 3 4 5 6; do
+    icon_dump="$(dump_ui "83e_app_icon_restore")"
+    icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*settings_app_icon_default"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
+    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
+PYEOF
+)"
+    [[ -n "$icon_xy" ]] && break
+    adb shell input swipe 540 900 540 1500 300 >/dev/null 2>&1 || true
+    sleep 1
+  done
   if [[ -n "$icon_xy" ]]; then
     # shellcheck disable=SC2086
     adb shell input tap $icon_xy >/dev/null 2>&1

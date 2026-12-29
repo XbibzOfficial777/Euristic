@@ -1368,13 +1368,13 @@ fun SettingsScreen(
                         rowVariants.forEach { variant ->
                             val selected = variant.id == selectedIconId
                             Column(
-                                Modifier.weight(1f)
-                                    .testTag("settings_app_icon_${variant.id}"),
+                                Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Box(
                                     Modifier.fillMaxWidth().aspectRatio(1f)
+                                        .testTag("settings_app_icon_${variant.id}")
                                         .clip(RoundedRectangle(22.dp))
                                         .background(Color.Black)
                                         .then(
@@ -1405,8 +1405,11 @@ fun SettingsScreen(
                                     Image(
                                         painter = painterResource(variant.previewRes),
                                         contentDescription = null,
-                                        modifier = Modifier.fillMaxSize()
-                                            .padding(14.dp),
+                                        // No extra padding: the vector
+                                        // already sits in the adaptive
+                                        // safe zone, so the preview
+                                        // matches the launcher size.
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                     if (selected) {
                                         Box(
