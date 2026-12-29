@@ -117,6 +117,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
@@ -308,7 +310,13 @@ fun PosterEditorScreen(
             exportProgress = 0f
             scope.launch {
                 try {
+                    val exportStartMs = System.currentTimeMillis()
                     val bitmap = renderPosterBitmap(context, vm, snapshot)
+                    android.util.Log.i(
+                        "EuristicExport",
+                        "poster photo ${bitmap.width}x${bitmap.height} " +
+                            "renderMs=${System.currentTimeMillis() - exportStartMs}",
+                    )
                     val file = ShareRender.saveBitmap(
                         context, bitmap,
                         "euristic_poster_${System.currentTimeMillis()}.png",
@@ -499,12 +507,14 @@ fun PosterEditorScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Text(
                             card.artist,
                             color = Color.White.copy(alpha = 0.75f),
                             fontSize = 11.sp,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1037,6 +1047,29 @@ fun PosterEditorScreen(
                             }
                         }
                         PosterTool.SONGS -> {
+                            // Cards already on the poster: each can be
+                            // removed (user: bisa hapus lagu/kartu).
+                            state.cards.forEachIndexed { cardIndex, card ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(card.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        Text(
+                                            card.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        text = stringResource(R.string.delete),
+                                        testTag = "poster_remove_" + cardIndex,
+                                    ) { edit(state.withoutCard(cardIndex)) }
+                                }
+                            }
                             val candidates = (
                                 playerQueueSongs +
                                     history.map { it.song } +
@@ -1459,9 +1492,10 @@ internal suspend fun loadPosterArtwork(
     vm: AppViewModel,
     state: PosterState,
 ): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+    kotlinx.coroutines.coroutineScope {
     state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
-        .mapNotNull { url ->
-            runCatching {
+        .map { url -> async {
+            url to runCatching {
                 val request = okhttp3.Request.Builder().url(com.app.euristic.data.RendererParser.resizeArtwork(url, 1600)).build()
                 Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
@@ -1478,8 +1512,9 @@ internal suspend fun loadPosterArtwork(
                         }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     }
-            }.getOrNull()?.let { url to it }
-        }.toMap()
+            }.getOrNull()
+        } }.awaitAll().mapNotNull { (url, bitmap) -> bitmap?.let { url to it } }.toMap()
+    }
 }
 
 /** Custom photo/video background bitmap (video: frame at [atMs]). */
@@ -1694,13 +1729,15 @@ internal fun drawPosterFrame(
         val titlePaint = ShareRender.textPaint(size * 0.062f, bold = true).apply {
             color = android.graphics.Color.WHITE
         }
-        ShareRender.drawWrapped(
-            canvas, card.title, left + pad, textY, size - pad * 2, titlePaint, 1,
+        canvas.drawText(
+            ShareRender.ellipsize(card.title, titlePaint, size - pad * 2),
+            left + pad, textY, titlePaint,
         )
         textY += size * 0.085f
         val artistPaint = ShareRender.textPaint(size * 0.052f, alpha = 200)
-        ShareRender.drawWrapped(
-            canvas, card.artist, left + pad, textY, size - pad * 2, artistPaint, 1,
+        canvas.drawText(
+            ShareRender.ellipsize(card.artist, artistPaint, size - pad * 2),
+            left + pad, textY, artistPaint,
         )
         // Progress bar sweeping with the float cycle + transport glyphs,
         // like the reference mini-player cards.

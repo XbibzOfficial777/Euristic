@@ -82,6 +82,16 @@ data class PosterState(
     fun applyLayout(newLayout: PosterLayout): PosterState =
         copy(layout = newLayout, cards = PosterLayouts.arrange(newLayout, cards))
 
+    /** Remove one card/song from the poster; layout reflows, selection clears. */
+    fun withoutCard(index: Int): PosterState {
+        if (index !in cards.indices) return this
+        val remaining = cards.filterIndexed { i, _ -> i != index }
+        return copy(
+            cards = PosterLayouts.arrange(layout, remaining),
+            selectedIndex = -1,
+        )
+    }
+
     fun updateCard(index: Int, transform: (PosterCard) -> PosterCard): PosterState {
         if (index !in cards.indices) return this
         return copy(cards = cards.mapIndexed { i, card -> if (i == index) transform(card) else card })

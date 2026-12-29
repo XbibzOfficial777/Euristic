@@ -1980,6 +1980,14 @@ object ShareRender {
             }
         }
 
+    /** Single-line text ellipsized to [maxWidth] (poster card titles). */
+    internal fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
+        return text.substring(0, end).trimEnd() + "…"
+    }
+
     /** Word-wrap up to [maxLines]; returns the y below the last line. */
     internal fun drawWrapped(
         canvas: Canvas,
