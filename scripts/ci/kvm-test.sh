@@ -1406,7 +1406,7 @@ run_locale() {
   fixture_screen "${tag}_35n2_listen_waiting" "listen-waiting" \
     'listen_room_expires_in|Menunggu peserta|Waiting for a participant|等待参与者' 0 notap
   fixture_screen "${tag}_35n3_listen_joined" "listen-joined" \
-    'listen_participant_fixture-guest|Tamu' 0 notap
+    'DENGAR12|Connected as host|Terhubung sebagai host' 0 notap
   fixture_screen "${tag}_35n4_listen_expired" "listen-expired" \
     'listen_create_new_code|Buat kode baru|Create a new code|创建新代码' 0 notap
   # Real browser path (user verdict 2026-12-29: tapping "Buka di
