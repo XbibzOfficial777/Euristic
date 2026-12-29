@@ -257,6 +257,11 @@
     <string name="sec_playback">Pemutaran</string>
     <string name="sec_lyrics">Lirik</string>
     <string name="sec_appearance">Tampilan</string>
+    <string name="settings_app_icon">Icon aplikasi</string>
+    <string name="settings_app_icon_body">Icon yang tampil di layar utama</string>
+    <string name="settings_app_icon_note">Sebagian launcher butuh sesaat untuk memperbarui icon.</string>
+    <string name="app_icon_default">Bawaan</string>
+    <string name="app_icon_variant">E %1$d</string>
     <string name="sec_island_widget">Dynamic Island dan widget</string>
     <string name="sec_performance">Performa</string>
     <string name="sec_general">Umum</string>

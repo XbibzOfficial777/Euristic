@@ -257,6 +257,11 @@
     <string name="sec_playback">播放</string>
     <string name="sec_lyrics">歌词</string>
     <string name="sec_appearance">外观</string>
+    <string name="settings_app_icon">应用图标</string>
+    <string name="settings_app_icon_body">主屏幕上显示的图标</string>
+    <string name="settings_app_icon_note">部分启动器需要一点时间刷新图标。</string>
+    <string name="app_icon_default">默认</string>
+    <string name="app_icon_variant">E %1$d</string>
     <string name="sec_island_widget">灵动岛与小组件</string>
     <string name="sec_performance">性能</string>
     <string name="sec_general">通用</string>

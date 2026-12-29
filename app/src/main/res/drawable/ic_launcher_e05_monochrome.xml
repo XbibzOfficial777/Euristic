@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Varian icon E5 dari SVG user logo-e-05.svg (2026-12-29).
+     Bentuk persis; warna dibalik putih di latar hitam agar terbaca
+     sebagai launcher icon. Skala 0.55 = glyph di dalam safe zone
+     adaptive icon 66/108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="60" android:pivotY="60"
+        android:scaleX="0.55" android:scaleY="0.55"
+        android:translateX="-4" android:translateY="-6">
+        <path android:pathData="M97,24 L42,24 C34,24 29,28 27,36 L25,44 L19,44 C14,44 12,48 11,53 L6,74 C4,85 8,94 20,94 L79,94 L83,80 L31,80 L33,71 L86,71 L90,57 L36,57 L38,49 L91,49 L97,24 Z M37,35 L82,35 L80,41 L36,41 Z M24,52 L28,52 L22,74 L19,74 Z" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>
