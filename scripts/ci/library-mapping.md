@@ -15,7 +15,6 @@ locally by the project owner and is not part of the repository.
 | `checker-qual` | Checker Framework qualifier annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
 | `jspecify` | Nullability annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
 | `androidx-profileinstaller` | Installs baseline-prof.txt via manifest provider at install; no code import by design | `implementation` + `app/src/main/baseline-prof.txt` |
-| `rive-android` | Rive runtime for user splash .riv; imported in ui/SplashIntro.kt (audit package map predates it) | `implementation(libs.rive.android)` + res/raw/euristic_splash.riv |
 | `jsr305` | FindBugs/JSR-305 annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
 
 Adding a row here is a claim that the dependency is really used in the
