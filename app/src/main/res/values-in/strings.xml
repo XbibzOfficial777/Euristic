@@ -178,9 +178,6 @@
     <string name="about_developer_role">Pengembang Euristic</string>
     <string name="about_followers">Pengikut %1$d · Mengikuti %2$d · Repositori %3$d</string>
     <string name="about_profile_offline">Profil belum bisa dimuat. Ketuk untuk membuka GitHub.</string>
-    <string name="about_repo_title">Kode sumber di GitHub</string>
-    <string name="about_license_title">Lisensi sumber terbuka</string>
-    <string name="about_license_body">Euristic adalah perangkat lunak bebas dan sumber terbuka di bawah Lisensi MIT.</string>
     <string name="about_donate_title">Donasi</string>
     <string name="about_donate_body">Dukung pengembangan lewat Sociabuzz</string>
     <string name="now_playing">Sedang diputar</string>

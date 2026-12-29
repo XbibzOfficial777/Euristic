@@ -1297,6 +1297,17 @@ run_locale() {
   fi
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
+  # About: developer profile + donate stay; the source-code and
+  # open-source-license rows were removed by user verdict 2026-12-29.
+  fixture_screen "${tag}_34b_about" "about" 'about_donate|about_developer' 4 notap
+  about_dump="$(dump_ui "${tag}_34b_about")"
+  if grep -qE 'about_repo|about_license|about_licenses' "$about_dump" 2>/dev/null; then
+    record "about-removed-rows:$locale" FAIL "removed About rows still in UI dump"
+  elif grep -q 'about_developer' "$about_dump" 2>/dev/null; then
+    record "about-removed-rows:$locale" PASS "developer profile present, repo/license rows absent"
+  else
+    record "about-removed-rows:$locale" WARN "about developer row not confirmed in dump"
+  fi
   fixture_screen "${tag}_35_accounts_import" "import" \
     'accounts_import_screen|Akun & impor|Accounts & import|账号与导入'
   if [[ "$depth" == "full" ]]; then
