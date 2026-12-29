@@ -191,10 +191,19 @@ class ListenTogetherProtocolTest {
         assertEquals(50_000L, payload.timestampMs)
 
         val ancient = RoomPlaybackState(
-            songId = "s1", positionMs = 0, playing = true, sentAtMs = 0,
+            songId = "s1", positionMs = 0, playing = true, sentAtMs = 1,
         )
         val clamped = ancient.toPayload(serverTimeMs = 999_999_999, nowMs = 50_000)
         assertEquals(50_000L - 5 * 60_000L, clamped.timestampMs)
+
+        // sentAtMs = 0 means unknown: age is 0, never invented.
+        val unknown = RoomPlaybackState(
+            songId = "s1", positionMs = 0, playing = true, sentAtMs = 0,
+        )
+        assertEquals(
+            50_000L,
+            unknown.toPayload(serverTimeMs = 999_999_999, nowMs = 50_000).timestampMs,
+        )
     }
 
     // ------------------------------------------------------ host sending
