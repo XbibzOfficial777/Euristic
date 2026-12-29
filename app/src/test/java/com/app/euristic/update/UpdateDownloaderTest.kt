@@ -45,15 +45,15 @@ class UpdateDownloaderTest {
     private fun testInfo(bytes: ByteArray = payload, sha256: String = UpdateLogic.sha256Hex(bytes)) =
         UpdateInfo(
             versionName = "1.1.2",
-            tag = "v1.1.2",
             changelog = "",
             assetName = "Euristic-1.1.2-arm64-v8a.apk",
             abi = "arm64-v8a",
             sizeBytes = bytes.size.toLong(),
             sha256 = sha256,
             downloadUrl =
-            "https://github.com/XbibzOfficial777/Euristic/releases/download/" +
-                "v1.1.2/Euristic-1.1.2-arm64-v8a.apk",
+            "https://update.xbibzsubdo.web.id/euristic/1.1.2/" +
+                "Euristic-1.1.2-arm64-v8a.apk",
+            versionCode = 1122L,
         )
 
     private fun partFile(): File {
@@ -330,9 +330,52 @@ class UpdateDownloaderTest {
             state.info.copy(assetName = "Euristic-9.9.9-arm64-v8a.apk"),
             state.info.copy(assetName = "Euristic-1.1.2-x86_64.apk"),
             state.info.copy(abi = "x86_64"),
+            // versionCode ABI offset disagrees with the stored abi, and a
+            // download URL on the trusted host but at the wrong path.
+            state.info.copy(versionCode = 1124L),
+            state.info.copy(
+                downloadUrl = "https://update.xbibzsubdo.web.id/euristic/9.9.9/" +
+                    "Euristic-1.1.2-arm64-v8a.apk",
+            ),
         )) {
             store.save(state.copy(info = bad))
             assertEquals(null, store.load().info)
         }
+    }
+
+    @Test
+    fun `state json from before the manifest updater loads without its offer`() {
+        val dir = Files.createTempDirectory("euristic-update-store-legacy").toFile()
+        val file = File(dir, "state.json")
+        // Shape written by the GitHub-Releases updater: tag field, GitHub
+        // download URL, no versionCode. The offer must be dropped (host no
+        // longer trusted, versionCode unknown) while the check bookkeeping
+        // survives, so the next check simply re-offers from the manifest.
+        val legacyUrl = "https://github.com/XbibzOfficial777/Euristic/" +
+            "releases/download/v1.1.2/Euristic-1.1.2-arm64-v8a.apk"
+        file.writeText(
+            """
+            {
+              "info": {
+                "versionName": "1.1.2",
+                "tag": "v1.1.2",
+                "changelog": "notes",
+                "assetName": "Euristic-1.1.2-arm64-v8a.apk",
+                "abi": "arm64-v8a",
+                "sizeBytes": 10000,
+                "sha256": "${"a".repeat(64)}",
+                "downloadUrl": "$legacyUrl"
+              },
+              "etag": "\"v1\"",
+              "status": "paused",
+              "lastCheckMs": 123456,
+              "lastOfferedVersion": "1.1.2"
+            }
+            """.trimIndent(),
+        )
+        val loaded = UpdateStateStore(file).load()
+        assertEquals(null, loaded.info)
+        assertEquals(123_456L, loaded.lastCheckMs)
+        assertEquals("1.1.2", loaded.lastOfferedVersion)
     }
 }

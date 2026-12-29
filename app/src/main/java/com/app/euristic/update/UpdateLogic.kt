@@ -12,15 +12,23 @@ import java.util.Locale
  * is unit-tested on the JVM. Android code only gathers inputs (installed
  * version, SUPPORTED_ABIS, PackageInfo fields) and acts on the verdicts.
  *
- * Version decision, recorded deliberately: GitHub release metadata carries
- * no versionCode, and deriving one from semver would be guessing (the base
- * versionCode is a build input, not a function of X.Y.Z). So an update is
- * *offered* when the release semver is strictly newer than the installed
- * versionName, and the candidate's real versionCode is validated from the
- * downloaded APK (getPackageArchiveInfo) before install: it must be greater
- * than the installed longVersionCode. Split APKs carry
- * base*10+abiOffset (universal base*10), so any base increment keeps a
- * split candidate above a split install of the previous release.
+ * Updates come from a single manifest on the trusted update host
+ * ([MANIFEST_URL]); there is no other source. The manifest carries the
+ * release versionName plus either baseVersionCode or, in the current
+ * format, versionCode holding the arm64-v8a split code
+ * (baseVersionCode * 10 + 2). Both are supported and must agree when both
+ * are present.
+ *
+ * Version decision, recorded deliberately: split APKs carry
+ * baseVersionCode * 10 + abiOffset (universal offset 0), so the candidate
+ * versionCode for the selected ABI is known before downloading. A release
+ * install is offered an update exactly when that candidate code is greater
+ * than the installed longVersionCode — the same rule the platform enforces
+ * at install time, checked early. That also offers a same-versionName
+ * split upgrade (universal 1130 -> arm64-v8a 1132) or a hotfix rebuild.
+ * The debug build (com.app.euristic.debug) can never be replaced by the
+ * release APK, so it compares versionName semver instead and installs the
+ * release app side by side.
  */
 data class SemVer(val major: Int, val minor: Int, val patch: Int) : Comparable<SemVer> {
     override fun compareTo(other: SemVer): Int =
@@ -32,10 +40,11 @@ data class SemVer(val major: Int, val minor: Int, val patch: Int) : Comparable<S
         // Strict semver core: no leading zeros, no suffixes, bounded parts.
         private val CORE = Regex("""(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})""")
 
-        /** Release tags must be exactly "vX.Y.Z". */
-        fun parseTag(tag: String): SemVer? {
-            if (!tag.startsWith("v")) return null
-            return parseCore(tag.substring(1))
+        /** Strict "X.Y.Z" only; the manifest versionName must be exactly this. */
+        fun parseCore(text: String): SemVer? {
+            val match = CORE.matchEntire(text) ?: return null
+            val (major, minor, patch) = match.destructured
+            return SemVer(major.toInt(), minor.toInt(), patch.toInt())
         }
 
         /** Installed/APK versionName; the debug build appends "-debug". */
@@ -43,35 +52,23 @@ data class SemVer(val major: Int, val minor: Int, val patch: Int) : Comparable<S
             if (versionName.isNullOrBlank()) return null
             return parseCore(versionName.trim().removeSuffix("-debug"))
         }
-
-        private fun parseCore(text: String): SemVer? {
-            val match = CORE.matchEntire(text) ?: return null
-            val (major, minor, patch) = match.destructured
-            return SemVer(major.toInt(), minor.toInt(), patch.toInt())
-        }
     }
 }
 
 object UpdateLogic {
-    // vX.Y.Z with a prerelease suffix, e.g. v1.2.0-beta.1.
-    private val PRERELEASE_TAG =
-        Regex("""v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})-.+""")
-
     const val RELEASE_PACKAGE: String = "com.app.euristic"
+    const val DEBUG_PACKAGE: String = "com.app.euristic.debug"
     const val UNIVERSAL_ABI: String = "universal"
-    const val SUMS_ASSET_NAME: String = "SHA256SUMS"
-    const val LATEST_RELEASE_URL: String =
-        "https://api.github.com/repos/XbibzOfficial777/Euristic/releases/latest"
+    const val MANIFEST_APP: String = "euristic"
+    const val TRUSTED_HOST: String = "update.xbibzsubdo.web.id"
+    const val MANIFEST_URL: String = "https://update.xbibzsubdo.web.id/euristic/latest.json"
 
     /** ABIs the release publishes splits for, in build.gradle.kts order. */
     val SPLIT_ABIS: List<String> = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
-    private val DOWNLOAD_HOSTS = setOf(
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    )
-    private val API_HOSTS = setOf("api.github.com")
+    // The one trusted host for the manifest, the APK download, and every
+    // redirect hop of either. Nothing else is ever fetched by the updater.
+    private val TRUSTED_HOSTS = setOf(TRUSTED_HOST)
 
     /** Split versionCode offset; must match androidComponents in build.gradle.kts. */
     fun abiOffset(abi: String): Int = when (abi) {
@@ -106,7 +103,9 @@ object UpdateLogic {
      * Cleanup rule for filesDir/updates (a directory only the updater
      * writes): delete APK/partial files at or below the installed version,
      * keep a newer not-yet-installed download, and delete unparseable
-     * .apk/.part leftovers. Anything else is not ours; keep it.
+     * .apk/.part leftovers. Anything else is not ours; keep it. The caller
+     * exempts the persisted offer's own files, whose versionName may equal
+     * the installed one (universal -> split upgrade).
      */
     fun shouldDeleteCachedFile(fileName: String, installed: SemVer): Boolean {
         val parsed = parseAssetFileName(fileName)
@@ -114,113 +113,166 @@ object UpdateLogic {
         return fileName.endsWith(".apk") || fileName.endsWith(".part")
     }
 
-    data class ReleaseAsset(val name: String, val sizeBytes: Long, val downloadUrl: String)
-
-    data class ReleaseMetadata(
-        val tag: String,
-        val version: SemVer,
-        val changelog: String,
-        val assets: List<ReleaseAsset>,
+    /**
+     * One manifest asset entry, extracted with strict JSON types: a field
+     * that is missing or of the wrong type is null here and rejected when
+     * the asset is selected. Assets for other ABIs are not validated, so a
+     * broken entry for an ABI this device cannot use never blocks an
+     * update it can use; a present-but-broken entry for the selected ABI
+     * is an error, never a silent fallback.
+     */
+    data class ManifestAsset(
+        val fileName: String?,
+        val downloadUrl: String?,
+        val sizeBytes: Long?,
+        val sha256: String?,
     )
 
-    sealed interface MetadataResult {
-        data class Ok(val metadata: ReleaseMetadata) : MetadataResult
-        data class Err(val error: UpdateError) : MetadataResult
+    data class UpdateManifest(
+        val version: SemVer,
+        val baseVersionCode: Int,
+        val changelog: String,
+        /** Keyed by ABI ("arm64-v8a", ..., "universal"); unknown keys ignored. */
+        val assets: Map<String, ManifestAsset>,
+    )
+
+    sealed interface ManifestResult {
+        data class Ok(val manifest: UpdateManifest) : ManifestResult
+        data class Err(val error: UpdateError) : ManifestResult
     }
 
+    // baseVersionCode * 10 + max offset must stay a valid Int versionCode.
+    private const val MAX_BASE_VERSION_CODE = 200_000_000L
+
     /**
-     * Parses a GitHub "latest release" payload. Drafts are invisible to the
-     * unauthenticated latest endpoint, but reject anyway; prereleases are
-     * rejected even though /latest normally excludes them, because the
-     * endpoint semantics are GitHub's to change, not ours to trust.
+     * Parses and strictly validates the update manifest's identity fields:
+     * app, packageName, strict-semver versionName, and the version code
+     * (baseVersionCode and/or the arm64-v8a split versionCode, which must
+     * agree). Per-asset fields are validated in [buildUpdateInfo] for the
+     * selected ABI. Unknown extra fields are ignored so the manifest can
+     * grow without breaking older installs.
      */
-    fun parseReleaseMetadata(json: String): MetadataResult {
+    fun parseManifest(json: String): ManifestResult {
         val root = try {
             JSONObject(json)
         } catch (e: Exception) {
-            return MetadataResult.Err(UpdateError.INVALID_METADATA)
+            return ManifestResult.Err(UpdateError.INVALID_METADATA)
         }
-        if (root.optBoolean("draft", false)) {
-            return MetadataResult.Err(UpdateError.NO_RELEASE)
+        if (root.opt("app") as? String != MANIFEST_APP) {
+            return ManifestResult.Err(UpdateError.INVALID_METADATA)
         }
-        if (root.optBoolean("prerelease", false)) {
-            return MetadataResult.Err(UpdateError.PRERELEASE)
+        val packageName = root.opt("packageName") as? String
+            ?: return ManifestResult.Err(UpdateError.INVALID_METADATA)
+        if (packageName != RELEASE_PACKAGE) {
+            return ManifestResult.Err(UpdateError.PACKAGE_MISMATCH)
         }
-        val tag = root.optString("tag_name").trim()
-        if (tag.isEmpty()) return MetadataResult.Err(UpdateError.INVALID_METADATA)
-        val version = SemVer.parseTag(tag)
-            ?: return MetadataResult.Err(
-                // A suffix like v1.2.0-beta is a prerelease in all but
-                // flag; a non-semver tag that merely contains a dash
-                // ("release-1") is malformed metadata, not a prerelease.
-                if (PRERELEASE_TAG.matches(tag)) UpdateError.PRERELEASE
-                else UpdateError.INVALID_METADATA,
-            )
-        val assetsJson = root.optJSONArray("assets")
-            ?: return MetadataResult.Err(UpdateError.INVALID_METADATA)
-        val assets = mutableListOf<ReleaseAsset>()
-        for (i in 0 until assetsJson.length()) {
-            val item = assetsJson.optJSONObject(i) ?: continue
-            val name = item.optString("name").trim()
-            val url = item.optString("browser_download_url").trim()
-            val size = item.optLong("size", -1L)
-            if (name.isEmpty() || url.isEmpty()) continue
-            assets += ReleaseAsset(name, size, url)
+        val versionName = root.opt("versionName") as? String
+            ?: return ManifestResult.Err(UpdateError.INVALID_METADATA)
+        val version = SemVer.parseCore(versionName)
+            ?: return ManifestResult.Err(UpdateError.INVALID_METADATA)
+        val baseVersionCode = resolveBaseVersionCode(root)
+            ?: return ManifestResult.Err(UpdateError.INVALID_METADATA)
+        val changelog = when (val raw = root.opt("changelog")) {
+            null, JSONObject.NULL -> ""
+            is String -> raw
+            else -> return ManifestResult.Err(UpdateError.INVALID_METADATA)
         }
-        if (assets.isEmpty()) return MetadataResult.Err(UpdateError.INVALID_METADATA)
-        // Changelog is the release body verbatim, shown in-app as-is.
-        val changelog = if (root.isNull("body")) "" else root.optString("body")
-        return MetadataResult.Ok(ReleaseMetadata(tag, version, changelog, assets))
+        val assetsJson = root.optJSONObject("assets")
+            ?: return ManifestResult.Err(UpdateError.INVALID_METADATA)
+        val assets = mutableMapOf<String, ManifestAsset>()
+        for (abi in SPLIT_ABIS + UNIVERSAL_ABI) {
+            if (!assetsJson.has(abi) || assetsJson.isNull(abi)) continue
+            val item = assetsJson.optJSONObject(abi)
+            assets[abi] = if (item == null) {
+                // Present but not an object: keep the key so selection
+                // finds it and validation rejects it, instead of falling
+                // back as if the asset were simply absent.
+                ManifestAsset(null, null, null, null)
+            } else {
+                ManifestAsset(
+                    fileName = item.opt("fileName") as? String,
+                    downloadUrl = item.opt("url") as? String,
+                    sizeBytes = integralValue(item.opt("size")),
+                    sha256 = item.opt("sha256") as? String,
+                )
+            }
+        }
+        return ManifestResult.Ok(UpdateManifest(version, baseVersionCode, changelog, assets))
     }
 
     /**
-     * Picks the asset for this device: first device ABI (in the device's own
-     * preference order) that the release actually published, else universal.
+     * baseVersionCode from the manifest: taken from baseVersionCode when
+     * present, else derived from versionCode, which in the current format
+     * is the arm64-v8a split code (base * 10 + 2). When both are present
+     * they must agree; a versionCode that is not an arm64-v8a split code
+     * is rejected rather than guessed at. Null means invalid metadata.
      */
-    fun selectAsset(
-        metadata: ReleaseMetadata,
-        deviceAbis: List<String>,
-    ): Pair<ReleaseAsset, String>? {
-        val versionName = metadata.version.toString()
-        for (abi in deviceAbis) {
-            if (abi !in SPLIT_ABIS) continue
-            val wanted = assetName(versionName, abi)
-            metadata.assets.firstOrNull { it.name == wanted }?.let { return it to abi }
+    private fun resolveBaseVersionCode(root: JSONObject): Int? {
+        val hasBase = root.has("baseVersionCode") && !root.isNull("baseVersionCode")
+        val hasCode = root.has("versionCode") && !root.isNull("versionCode")
+        if (!hasBase && !hasCode) return null
+        val base = if (hasBase) {
+            integralValue(root.opt("baseVersionCode"))
+                ?.takeIf { it in 1..MAX_BASE_VERSION_CODE } ?: return null
+        } else {
+            null
         }
-        val universal = assetName(versionName, UNIVERSAL_ABI)
-        return metadata.assets.firstOrNull { it.name == universal }
-            ?.let { it to UNIVERSAL_ABI }
+        val derivedBase = if (hasCode) {
+            val code = integralValue(root.opt("versionCode")) ?: return null
+            if (code % 10L != abiOffset("arm64-v8a").toLong()) return null
+            (code / 10L).takeIf { it in 1..MAX_BASE_VERSION_CODE } ?: return null
+        } else {
+            null
+        }
+        if (base != null && derivedBase != null && base != derivedBase) return null
+        return (base ?: derivedBase)?.toInt()
     }
 
-    fun sumsAsset(metadata: ReleaseMetadata): ReleaseAsset? =
-        metadata.assets.firstOrNull { it.name == SUMS_ASSET_NAME }
+    /** JSON number with an integral value; strings/booleans never coerce. */
+    private fun integralValue(value: Any?): Long? = when (value) {
+        is Int -> value.toLong()
+        is Long -> value
+        is Double -> if (
+            value.isFinite() && value % 1.0 == 0.0 &&
+            value >= -9_007_199_254_740_992.0 && value <= 9_007_199_254_740_992.0
+        ) {
+            value.toLong()
+        } else {
+            null
+        }
+        else -> null
+    }
+
+    /** Candidate split versionCode of [abi]'s asset in this manifest. */
+    fun candidateVersionCode(manifest: UpdateManifest, abi: String): Long =
+        splitVersionCode(manifest.baseVersionCode, abi).toLong()
+
+    /**
+     * Picks the asset for this device: first device ABI (in the device's own
+     * preference order) that the manifest actually published, else universal.
+     * Presence only; the picked asset is validated by [buildUpdateInfo].
+     */
+    fun selectAsset(
+        manifest: UpdateManifest,
+        deviceAbis: List<String>,
+    ): Pair<String, ManifestAsset>? {
+        for (abi in deviceAbis) {
+            if (abi !in SPLIT_ABIS) continue
+            manifest.assets[abi]?.let { return abi to it }
+        }
+        return manifest.assets[UNIVERSAL_ABI]?.let { UNIVERSAL_ABI to it }
+    }
 
     private val SHA256_HEX = Regex("""[0-9a-fA-F]{64}""")
 
     fun isSha256Hex(text: String): Boolean = SHA256_HEX.matches(text)
 
-    /**
-     * Parses SHA256SUMS ("<sha256>  <name>" per line, coreutils format;
-     * tolerates tabs, CRLF, a leading "*" binary marker, and "./" prefixes).
-     * Lines that do not parse are ignored; a missing entry is the caller's
-     * rejection, never a silent pass.
-     */
-    fun parseSha256Sums(text: String): Map<String, String> {
-        val result = mutableMapOf<String, String>()
-        for (rawLine in text.lineSequence()) {
-            val line = rawLine.trim()
-            if (line.isEmpty()) continue
-            val splitAt = line.indexOfFirst { it == ' ' || it == '\t' }
-            if (splitAt <= 0) continue
-            val hash = line.substring(0, splitAt)
-            if (!isSha256Hex(hash)) continue
-            val name = line.substring(splitAt).trim()
-                .removePrefix("*").removePrefix("./").trim()
-            if (name.isEmpty() || name.contains('/') || name.contains('\\')) continue
-            result[name] = hash.lowercase(Locale.ROOT)
-        }
-        return result
-    }
+    /** What is installed now, gathered by Android code. */
+    data class InstalledVersion(
+        val version: SemVer,
+        val versionCode: Long,
+        val isDebug: Boolean,
+    )
 
     sealed interface InfoResult {
         data class Ok(val info: UpdateInfo) : InfoResult
@@ -229,43 +281,108 @@ object UpdateLogic {
     }
 
     /**
-     * Full offer decision from parsed metadata + SHA256SUMS text. Order is
-     * deliberate: not-newer short-circuits before asset/hash checks so an
-     * up-to-date install never errors on a malformed old release.
+     * Full offer decision from a parsed manifest. Order is deliberate:
+     * when the verdict cannot depend on the asset (debug semver not newer,
+     * or even the highest candidate code this device could select not
+     * above the installed code) the answer is UpToDate without touching
+     * asset fields; otherwise the selected asset is validated strictly
+     * before the newer decision, so a broken or hostile manifest surfaces
+     * an honest error instead of a quiet "up to date".
      */
     fun buildUpdateInfo(
-        metadata: ReleaseMetadata,
-        sumsText: String?,
+        manifest: UpdateManifest,
         deviceAbis: List<String>,
-        installed: SemVer,
+        installed: InstalledVersion,
     ): InfoResult {
-        if (metadata.version <= installed) return InfoResult.UpToDate
-        val (asset, abi) = selectAsset(metadata, deviceAbis)
+        if (installed.isDebug && manifest.version <= installed.version) {
+            return InfoResult.UpToDate
+        }
+        if (!installed.isDebug) {
+            val highestSelectableOffset = deviceAbis
+                .filter { it in SPLIT_ABIS }
+                .maxOfOrNull { abiOffset(it) } ?: abiOffset(UNIVERSAL_ABI)
+            val highestCandidate =
+                manifest.baseVersionCode * 10L + highestSelectableOffset
+            if (highestCandidate <= installed.versionCode) return InfoResult.UpToDate
+        }
+        val (abi, asset) = selectAsset(manifest, deviceAbis)
             ?: return InfoResult.Err(UpdateError.NO_ASSET_FOR_ABI)
-        if (asset.sizeBytes <= 0L) return InfoResult.Err(UpdateError.INVALID_METADATA)
-        if (!isTrustedDownloadUrl(asset.downloadUrl)) {
+        val versionName = manifest.version.toString()
+        val expectedName = assetName(versionName, abi)
+        if (asset.fileName != expectedName) {
+            return InfoResult.Err(UpdateError.INVALID_METADATA)
+        }
+        val downloadUrl = asset.downloadUrl
+            ?: return InfoResult.Err(UpdateError.INVALID_METADATA)
+        if (!isTrustedHostUrl(downloadUrl)) {
             return InfoResult.Err(UpdateError.UNTRUSTED_HOST)
         }
-        if (sumsText == null) return InfoResult.Err(UpdateError.INVALID_METADATA)
-        val sha256 = parseSha256Sums(sumsText)[asset.name]
+        if (!isTrustedDownloadUrl(downloadUrl, versionName, expectedName)) {
+            return InfoResult.Err(UpdateError.INVALID_METADATA)
+        }
+        val sizeBytes = asset.sizeBytes
             ?: return InfoResult.Err(UpdateError.INVALID_METADATA)
+        if (sizeBytes <= 0L) return InfoResult.Err(UpdateError.INVALID_METADATA)
+        val sha256 = asset.sha256
+            ?: return InfoResult.Err(UpdateError.INVALID_METADATA)
+        if (!isSha256Hex(sha256)) return InfoResult.Err(UpdateError.INVALID_METADATA)
+        val candidate = candidateVersionCode(manifest, abi)
+        val newer = if (installed.isDebug) {
+            manifest.version > installed.version
+        } else {
+            candidate > installed.versionCode
+        }
+        if (!newer) return InfoResult.UpToDate
         return InfoResult.Ok(
             UpdateInfo(
-                versionName = metadata.version.toString(),
-                tag = metadata.tag,
-                changelog = metadata.changelog,
-                assetName = asset.name,
+                versionName = versionName,
+                changelog = manifest.changelog,
+                assetName = expectedName,
                 abi = abi,
-                sizeBytes = asset.sizeBytes,
-                sha256 = sha256,
-                downloadUrl = asset.downloadUrl,
+                sizeBytes = sizeBytes,
+                sha256 = sha256.lowercase(Locale.ROOT),
+                downloadUrl = downloadUrl,
+                versionCode = candidate,
             ),
         )
     }
 
-    fun isTrustedDownloadUrl(url: String): Boolean = isTrustedUrl(url, DOWNLOAD_HOSTS)
+    /**
+     * Whether a persisted offer is still an update over what is installed
+     * now, by the same rule that offered it. An offer persisted before
+     * versionCode existed has versionCode 0 and is never newer, so it is
+     * dropped and re-offered by the next check if it still applies.
+     */
+    fun isOfferNewer(info: UpdateInfo, installed: InstalledVersion): Boolean {
+        return if (installed.isDebug) {
+            val offered = SemVer.parseVersionName(info.versionName) ?: return false
+            offered > installed.version
+        } else {
+            info.versionCode > installed.versionCode
+        }
+    }
 
-    fun isTrustedApiUrl(url: String): Boolean = isTrustedUrl(url, API_HOSTS)
+    fun trustedHosts(): Set<String> = TRUSTED_HOSTS
+
+    /** https on the trusted update host, any path (manifest/redirect hops). */
+    fun isTrustedHostUrl(url: String): Boolean = isTrustedUrl(url, TRUSTED_HOSTS)
+
+    /**
+     * A download URL is trusted only on the update host with exactly the
+     * expected path for this version/asset and no query or fragment, so a
+     * manifest (or a tampered state.json) cannot point the downloader at
+     * some other file on the same host.
+     */
+    fun isTrustedDownloadUrl(url: String, versionName: String, assetName: String): Boolean {
+        if (!isTrustedHostUrl(url)) return false
+        val uri = try {
+            URI(url)
+        } catch (e: Exception) {
+            return false
+        }
+        return uri.rawPath == "/euristic/$versionName/$assetName" &&
+            uri.rawQuery == null && uri.rawFragment == null
+    }
 
     /**
      * https only, exact host allowlist, no userinfo, default port only.
@@ -283,10 +400,6 @@ object UpdateLogic {
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false
         return host in allowedHosts
     }
-
-    fun downloadHosts(): Set<String> = DOWNLOAD_HOSTS
-
-    fun apiHosts(): Set<String> = API_HOSTS
 
     data class ContentRange(val start: Long, val endInclusive: Long, val total: Long?)
 
@@ -364,7 +477,9 @@ object UpdateLogic {
 
     /**
      * Final pre-install verdict from extracted PackageInfo fields; null means
-     * install may proceed.
+     * install may proceed. The APK's own versionCode must equal the
+     * candidate code the manifest promised (when known), so the file on
+     * disk is the exact split that was offered.
      *
      * Release build (installed package == candidate package): versionCode
      * must increase and signers must match, exactly what the platform would
@@ -392,6 +507,9 @@ object UpdateLogic {
         val apkVersion = SemVer.parseVersionName(apkVersionName)
             ?: return UpdateError.VERSION_MISMATCH
         if (apkVersion.toString() != info.versionName) return UpdateError.VERSION_MISMATCH
+        if (info.versionCode > 0L && apkVersionCode != info.versionCode) {
+            return UpdateError.VERSION_MISMATCH
+        }
         if (installedPackage == RELEASE_PACKAGE) {
             if (apkVersionCode <= installedVersionCode) return UpdateError.VERSION_MISMATCH
             if (!signerMatches(apkSigners, installedSignerHistory)) {

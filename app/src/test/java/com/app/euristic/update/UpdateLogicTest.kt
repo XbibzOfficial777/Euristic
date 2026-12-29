@@ -10,16 +10,17 @@ import java.util.Locale
 class UpdateLogicTest {
 
     @Test
-    fun `tag parsing is strict semver with v prefix`() {
-        assertEquals(SemVer(1, 1, 2), SemVer.parseTag("v1.1.2"))
-        assertEquals(SemVer(0, 0, 1), SemVer.parseTag("v0.0.1"))
-        assertNull(SemVer.parseTag("1.1.2"))
-        assertNull(SemVer.parseTag("v1.1"))
-        assertNull(SemVer.parseTag("v1.1.2.3"))
-        assertNull(SemVer.parseTag("v01.1.2"))
-        assertNull(SemVer.parseTag("v1.1.2-beta"))
-        assertNull(SemVer.parseTag("v1.1.x"))
-        assertNull(SemVer.parseTag(""))
+    fun `strict semver core parsing for the manifest versionName`() {
+        assertEquals(SemVer(1, 1, 3), SemVer.parseCore("1.1.3"))
+        assertEquals(SemVer(0, 0, 1), SemVer.parseCore("0.0.1"))
+        assertNull(SemVer.parseCore("v1.1.3"))
+        assertNull(SemVer.parseCore("1.1"))
+        assertNull(SemVer.parseCore("1.1.3.4"))
+        assertNull(SemVer.parseCore("01.1.3"))
+        assertNull(SemVer.parseCore("1.1.3-beta"))
+        assertNull(SemVer.parseCore("1.1.3-debug"))
+        assertNull(SemVer.parseCore("1.1.x"))
+        assertNull(SemVer.parseCore(""))
     }
 
     @Test
@@ -56,113 +57,79 @@ class UpdateLogicTest {
         }
     }
 
-    private fun metadataWithAssets(vararg names: String): UpdateLogic.ReleaseMetadata =
-        UpdateLogic.ReleaseMetadata(
-            tag = "v1.1.2",
-            version = SemVer(1, 1, 2),
-            changelog = "notes",
-            assets = names.map {
-                UpdateLogic.ReleaseAsset(it, 1000L, "https://github.com/x/$it")
-            },
-        )
-
     @Test
-    fun `abi selection follows device order then universal`() {
-        val all = metadataWithAssets(
-            "Euristic-1.1.2-armeabi-v7a.apk",
-            "Euristic-1.1.2-arm64-v8a.apk",
-            "Euristic-1.1.2-x86.apk",
-            "Euristic-1.1.2-x86_64.apk",
-            "Euristic-1.1.2-universal.apk",
-            "SHA256SUMS",
-        )
-        assertEquals(
-            "arm64-v8a",
-            UpdateLogic.selectAsset(all, listOf("arm64-v8a", "armeabi-v7a"))?.second,
-        )
-        assertEquals(
-            "armeabi-v7a",
-            UpdateLogic.selectAsset(all, listOf("armeabi-v7a"))?.second,
-        )
-        assertEquals(
-            "x86_64",
-            UpdateLogic.selectAsset(all, listOf("x86_64", "x86"))?.second,
-        )
-        assertEquals("x86", UpdateLogic.selectAsset(all, listOf("x86"))?.second)
-        // Unknown device ABI entries are skipped, not matched.
-        assertEquals(
-            "arm64-v8a",
-            UpdateLogic.selectAsset(all, listOf("riscv64", "arm64-v8a"))?.second,
-        )
-    }
-
-    @Test
-    fun `abi selection falls back to next device abi then universal then null`() {
-        val noArm64 = metadataWithAssets(
-            "Euristic-1.1.2-armeabi-v7a.apk",
-            "Euristic-1.1.2-universal.apk",
-        )
-        assertEquals(
-            "armeabi-v7a",
-            UpdateLogic.selectAsset(noArm64, listOf("arm64-v8a", "armeabi-v7a"))?.second,
-        )
-        val universalOnly = metadataWithAssets("Euristic-1.1.2-universal.apk")
-        assertEquals(
-            "universal",
-            UpdateLogic.selectAsset(universalOnly, listOf("arm64-v8a"))?.second,
-        )
-        val wrongVersion = metadataWithAssets("Euristic-1.1.1-arm64-v8a.apk")
-        assertNull(UpdateLogic.selectAsset(wrongVersion, listOf("arm64-v8a")))
-        assertNull(UpdateLogic.selectAsset(metadataWithAssets(), listOf("arm64-v8a")))
-    }
-
-    @Test
-    fun `sha256sums parsing handles coreutils variants`() {
-        val hashA = "a".repeat(64)
-        val hashB = "0123456789abcdef".repeat(4)
-        val text = buildString {
-            appendLine("$hashA  Euristic-1.1.2-arm64-v8a.apk")
-            appendLine("$hashB *Euristic-1.1.2-universal.apk")
-            appendLine("${"c".repeat(64)}\t./Euristic-1.1.2-x86.apk")
-            appendLine("not-a-hash  Euristic-1.1.2-x86_64.apk")
-            appendLine("garbage line")
-            appendLine("")
-            append("${"D".repeat(64)}  Euristic-1.1.2-armeabi-v7a.apk\r\n")
-        }
-        val parsed = UpdateLogic.parseSha256Sums(text)
-        assertEquals(hashA, parsed["Euristic-1.1.2-arm64-v8a.apk"])
-        assertEquals(hashB, parsed["Euristic-1.1.2-universal.apk"])
-        assertEquals("c".repeat(64), parsed["Euristic-1.1.2-x86.apk"])
-        assertEquals("d".repeat(64), parsed["Euristic-1.1.2-armeabi-v7a.apk"])
-        assertNull(parsed["Euristic-1.1.2-x86_64.apk"])
-        assertEquals(4, parsed.size)
-    }
-
-    @Test
-    fun `download host allowlist is exact https only`() {
+    fun `only the update host is trusted, exact https only`() {
+        assertEquals(setOf("update.xbibzsubdo.web.id"), UpdateLogic.trustedHosts())
+        assertTrue(UpdateLogic.isTrustedHostUrl(UpdateLogic.MANIFEST_URL))
         assertTrue(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://github.com/XbibzOfficial777/Euristic/releases/download/v1.1.2/x.apk",
+                "https://update.xbibzsubdo.web.id/euristic/1.1.3/" +
+                    "Euristic-1.1.3-arm64-v8a.apk",
+                "1.1.3",
+                "Euristic-1.1.3-arm64-v8a.apk",
             ),
         )
-        assertTrue(
+        // The old GitHub hosts are no longer trusted for anything.
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl(
+                "https://github.com/XbibzOfficial777/Euristic/releases/download/" +
+                    "v1.1.3/Euristic-1.1.3-arm64-v8a.apk",
+            ),
+        )
+        assertFalse(UpdateLogic.isTrustedHostUrl("https://api.github.com/repos/x"))
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl("https://objects.githubusercontent.com/x"),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl(
+                "https://release-assets.githubusercontent.com/x",
+            ),
+        )
+        // Lookalike hosts, plain http, userinfo, and non-default ports fail.
+        assertFalse(UpdateLogic.isTrustedHostUrl("http://update.xbibzsubdo.web.id/x"))
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl("https://update.xbibzsubdo.web.id.evil.com/x"),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl("https://evil-update.xbibzsubdo.web.id/x"),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl("https://user@update.xbibzsubdo.web.id/x"),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl("https://update.xbibzsubdo.web.id:8443/x"),
+        )
+        assertFalse(UpdateLogic.isTrustedHostUrl("not a url"))
+        // Right host, wrong path/query/fragment for this version+asset.
+        val name = "Euristic-1.1.3-arm64-v8a.apk"
+        assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://objects.githubusercontent.com/github-production-release-asset/x",
+                "https://update.xbibzsubdo.web.id/euristic/1.1.2/$name",
+                "1.1.3",
+                name,
             ),
         )
-        assertTrue(
+        assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://release-assets.githubusercontent.com/github-production-release-asset/x",
+                "https://update.xbibzsubdo.web.id/euristic/1.1.3/other.apk",
+                "1.1.3",
+                name,
             ),
         )
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("http://github.com/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("https://evil-github.com/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("https://github.com.evil.com/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("https://user@github.com/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("https://github.com:8443/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("https://api.github.com/x.apk"))
-        assertFalse(UpdateLogic.isTrustedDownloadUrl("not a url"))
-        assertTrue(UpdateLogic.isTrustedApiUrl(UpdateLogic.LATEST_RELEASE_URL))
+        assertFalse(
+            UpdateLogic.isTrustedDownloadUrl(
+                "https://update.xbibzsubdo.web.id/euristic/1.1.3/$name?x=1",
+                "1.1.3",
+                name,
+            ),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedDownloadUrl(
+                "https://update.xbibzsubdo.web.id/euristic/1.1.3/$name#frag",
+                "1.1.3",
+                name,
+            ),
+        )
     }
 
     @Test
@@ -253,13 +220,14 @@ class UpdateLogicTest {
 
     private fun info() = UpdateInfo(
         versionName = "1.1.2",
-        tag = "v1.1.2",
         changelog = "",
         assetName = "Euristic-1.1.2-arm64-v8a.apk",
         abi = "arm64-v8a",
         sizeBytes = 1000L,
         sha256 = "a".repeat(64),
-        downloadUrl = "https://github.com/x/Euristic-1.1.2-arm64-v8a.apk",
+        downloadUrl = "https://update.xbibzsubdo.web.id/euristic/1.1.2/" +
+            "Euristic-1.1.2-arm64-v8a.apk",
+        versionCode = 1122L,
     )
 
     @Test
@@ -295,6 +263,16 @@ class UpdateLogicTest {
             UpdateError.SIGNER_MISMATCH,
             UpdateLogic.validateApkMetadata(
                 info(), "com.app.euristic", "1.1.2", 1122L, setOf("other"),
+                "com.app.euristic", "1.1.1", 1112L, setOf("sig"),
+            ),
+        )
+        // The APK on disk is not the split the manifest promised
+        // (universal 1120 instead of arm64-v8a 1122): reject even though
+        // its code is above the installed one.
+        assertEquals(
+            UpdateError.VERSION_MISMATCH,
+            UpdateLogic.validateApkMetadata(
+                info(), "com.app.euristic", "1.1.2", 1120L, setOf("sig"),
                 "com.app.euristic", "1.1.1", 1112L, setOf("sig"),
             ),
         )

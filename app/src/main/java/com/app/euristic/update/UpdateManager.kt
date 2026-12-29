@@ -272,9 +272,8 @@ class UpdateManager private constructor(context: Context) {
         persisted = store.load()
         cleanupInternal()
         val info = persisted.info ?: return
-        val installed = installedVersion() ?: return
-        val offered = SemVer.parseVersionName(info.versionName) ?: return
-        if (offered <= installed) {
+        val installed = installedVersionState() ?: return
+        if (!UpdateLogic.isOfferNewer(info, installed)) {
             persist { it.copy(info = null, etag = null, status = null) }
             return
         }
@@ -395,15 +394,15 @@ class UpdateManager private constructor(context: Context) {
 
     /** Blocking; call on IO. Throws IOException on transport failure. */
     private fun fetchLatest(): CheckFetch {
-        val installed = installedVersion()
+        val installed = installedVersionState()
             ?: return CheckFetch.Err(UpdateError.UNKNOWN)
-        val metadataJson = transport.get(
-            UpdateLogic.LATEST_RELEASE_URL,
+        val manifestJson = transport.get(
+            UpdateLogic.MANIFEST_URL,
             mapOf(
-                "Accept" to "application/vnd.github+json",
+                "Accept" to "application/json",
                 "User-Agent" to "Euristic",
             ),
-            UpdateLogic.apiHosts(),
+            UpdateLogic.trustedHosts(),
         ).use { response ->
             when (response.status) {
                 200 -> readCapped(response.body).toString(Charsets.UTF_8)
@@ -411,31 +410,13 @@ class UpdateManager private constructor(context: Context) {
                 else -> return CheckFetch.Err(UpdateError.NETWORK)
             }
         }
-        val metadata = when (val parsed = UpdateLogic.parseReleaseMetadata(metadataJson)) {
-            is UpdateLogic.MetadataResult.Ok -> parsed.metadata
-            is UpdateLogic.MetadataResult.Err -> return CheckFetch.Err(parsed.error)
-        }
-        if (metadata.version <= installed) return CheckFetch.UpToDate
-        // Fail before the second request when no asset fits this device.
-        if (UpdateLogic.selectAsset(metadata, Build.SUPPORTED_ABIS.toList()) == null) {
-            return CheckFetch.Err(UpdateError.NO_ASSET_FOR_ABI)
-        }
-        val sums = UpdateLogic.sumsAsset(metadata)
-            ?: return CheckFetch.Err(UpdateError.INVALID_METADATA)
-        if (!UpdateLogic.isTrustedDownloadUrl(sums.downloadUrl)) {
-            return CheckFetch.Err(UpdateError.UNTRUSTED_HOST)
-        }
-        val sumsText = transport.get(
-            sums.downloadUrl,
-            mapOf("User-Agent" to "Euristic"),
-            UpdateLogic.downloadHosts(),
-        ).use { response ->
-            if (response.status != 200) return CheckFetch.Err(UpdateError.NETWORK)
-            readCapped(response.body).toString(Charsets.UTF_8)
+        val manifest = when (val parsed = UpdateLogic.parseManifest(manifestJson)) {
+            is UpdateLogic.ManifestResult.Ok -> parsed.manifest
+            is UpdateLogic.ManifestResult.Err -> return CheckFetch.Err(parsed.error)
         }
         return when (
             val built = UpdateLogic.buildUpdateInfo(
-                metadata, sumsText, Build.SUPPORTED_ABIS.toList(), installed,
+                manifest, Build.SUPPORTED_ABIS.toList(), installed,
             )
         ) {
             is UpdateLogic.InfoResult.Ok -> CheckFetch.Available(built.info)
@@ -444,7 +425,7 @@ class UpdateManager private constructor(context: Context) {
         }
     }
 
-    /** Metadata/SHA256SUMS are small; cap reads so a hostile body cannot OOM. */
+    /** The manifest is small; cap reads so a hostile body cannot OOM. */
     private fun readCapped(input: java.io.InputStream): ByteArray {
         val buffer = java.io.ByteArrayOutputStream()
         val chunk = ByteArray(16 * 1024)
@@ -635,23 +616,30 @@ class UpdateManager private constructor(context: Context) {
     }
 
     private fun cleanupInternal() {
-        val installed = installedVersion() ?: return
+        val installed = installedVersionState() ?: return
+        // A still-newer persisted offer keeps its own files even when its
+        // versionName equals the installed one (universal -> split
+        // upgrade, hotfix rebuild): the semver cleanup rule alone would
+        // delete the downloaded update before it can install.
+        val offer = persisted.info?.takeIf { UpdateLogic.isOfferNewer(it, installed) }
         updatesDir.listFiles()?.forEach { file ->
-            if (file.isFile && UpdateLogic.shouldDeleteCachedFile(file.name, installed)) {
+            if (!file.isFile) return@forEach
+            if (offer != null &&
+                (file.name == offer.assetName || file.name == offer.assetName + ".part")
+            ) {
+                return@forEach
+            }
+            if (UpdateLogic.shouldDeleteCachedFile(file.name, installed.version)) {
                 file.delete()
             }
         }
-        val info = persisted.info
-        if (info != null) {
-            val offered = SemVer.parseVersionName(info.versionName)
-            if (offered == null || offered <= installed) {
-                persist { it.copy(info = null, etag = null, status = null) }
-                if (_state.value is UpdateState.Downloaded ||
-                    _state.value is UpdateState.Available ||
-                    _state.value is UpdateState.Paused
-                ) {
-                    _state.value = UpdateState.UpToDate
-                }
+        if (persisted.info != null && offer == null) {
+            persist { it.copy(info = null, etag = null, status = null) }
+            if (_state.value is UpdateState.Downloaded ||
+                _state.value is UpdateState.Available ||
+                _state.value is UpdateState.Paused
+            ) {
+                _state.value = UpdateState.UpToDate
             }
         }
     }
@@ -668,8 +656,15 @@ class UpdateManager private constructor(context: Context) {
         store.save(persisted)
     }
 
-    private fun installedVersion(): SemVer? =
-        SemVer.parseVersionName(installedPackageInfo()?.versionName)
+    private fun installedVersionState(): UpdateLogic.InstalledVersion? {
+        val info = installedPackageInfo() ?: return null
+        val version = SemVer.parseVersionName(info.versionName) ?: return null
+        return UpdateLogic.InstalledVersion(
+            version = version,
+            versionCode = longVersionCode(info),
+            isDebug = appContext.packageName == UpdateLogic.DEBUG_PACKAGE,
+        )
+    }
 
     private fun installedPackageInfo(): PackageInfo? = try {
         packageInfo(appContext.packageName)

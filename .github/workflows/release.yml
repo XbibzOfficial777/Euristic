@@ -5,7 +5,12 @@ name: Release
 # full/tail run non-blocking per user decision 2026-12-28 (emulator
 # infra deaths, see kvm.yml gate note); their failure stays visible.
 # Flow: CI (signed, strict toolchain) + KVM -> build signed splits ->
-# verify 5 APKs -> draft release -> validate assets -> publish.
+# verify 5 APKs -> draft release -> validate assets -> publish -> seed
+# the Cloudflare update server (update.xbibzsubdo.web.id) so in-app
+# auto-update survives the source repo going private. Seeding needs the
+# UPDATE_UPLOAD_SECRET repo secret, matching the UPLOAD_SECRET binding
+# deployed on the Worker; without it the seed step warns and the GitHub
+# release still stands, but auto-update keeps serving the old version.
 on:
   push:
     tags: ["v*"]
@@ -136,6 +141,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
+      # Checkout first: the update-server seed step needs
+      # scripts/ci/seed-update-server.mjs, app/build.gradle.kts
+      # (appVersionCode) and CHANGELOG.md from the released tag.
+      # It must run before the artifact download, whose untracked
+      # release-assets/ a later checkout would clean away.
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Download release assets
         uses: actions/download-artifact@v8
         with:
@@ -196,3 +209,61 @@ jobs:
           gh release edit "v${VERSION}" --repo "${{ github.repository }}" \
             --draft=false --latest
           echo "Published Euristic ${VERSION}: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${VERSION}"
+
+      # Seed https://update.xbibzsubdo.web.id (Worker + KV): uploads the
+      # 5 APKs as 4 MiB chunks + meta, then latest.json last, and the
+      # script itself verifies the served manifest. Only runs for real
+      # when the UPDATE_UPLOAD_SECRET repo secret exists (it must match
+      # the UPLOAD_SECRET binding deployed on the Worker, otherwise
+      # /__upload answers 404/401 and this step fails loudly). Without
+      # the secret: honest warning + dry-run validation only, release
+      # is NOT failed, but auto-update keeps serving the previous
+      # version until someone seeds manually.
+      - name: Seed update server (Cloudflare)
+        id: seed
+        env:
+          UPDATE_UPLOAD_SECRET: ${{ secrets.UPDATE_UPLOAD_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${UPDATE_UPLOAD_SECRET:-}" ]]; then
+            echo "::warning title=Update server NOT seeded::UPDATE_UPLOAD_SECRET secret is not set, so Euristic ${VERSION} was published to GitHub but NOT seeded to https://update.xbibzsubdo.web.id. In-app auto-update will keep serving the previous version until the release is seeded (set the secret, matching the Worker's UPLOAD_SECRET binding, and re-run, or seed manually). Running dry-run validation only."
+            UPLOAD_SECRET= node scripts/ci/seed-update-server.mjs \
+              --assets-dir release-assets \
+              --version "${VERSION}" \
+              --manifest-out release-assets/latest.json \
+              --dry-run
+            echo "seeded=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          UPLOAD_SECRET="${UPDATE_UPLOAD_SECRET}" node scripts/ci/seed-update-server.mjs \
+            --assets-dir release-assets \
+            --version "${VERSION}" \
+            --manifest-out release-assets/latest.json
+          echo "seeded=true" >>"$GITHUB_OUTPUT"
+
+      # Independent check of what users' apps will actually fetch.
+      # Retries cover KV propagation + the manifest's 60s cache; the
+      # cache-busting query avoids accepting a stale edge copy.
+      - name: Verify update server manifest
+        if: steps.seed.outputs.seeded == 'true'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if curl -fsS "https://update.xbibzsubdo.web.id/euristic/latest.json?verify=$(date +%s)" \
+                -o /tmp/latest.json \
+              && python3 -c '
+          import json, os, sys
+          m = json.load(open("/tmp/latest.json"))
+          ok = m.get("versionName") == os.environ["VERSION"]
+          print("served versionName:", m.get("versionName"), "expected:", os.environ["VERSION"])
+          sys.exit(0 if ok else 1)
+          '; then
+              echo "Update server serves Euristic ${VERSION}: https://update.xbibzsubdo.web.id/euristic/latest.json"
+              exit 0
+            fi
+            echo "attempt ${attempt}/12: manifest not updated yet, retrying in 10s"
+            sleep 10
+          done
+          echo "::error::Update server manifest does not serve version ${VERSION} after seeding"
+          cat /tmp/latest.json || true
+          exit 1

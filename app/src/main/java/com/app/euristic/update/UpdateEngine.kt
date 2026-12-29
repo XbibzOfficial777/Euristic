@@ -223,7 +223,7 @@ class UpdateDownloader(
             headers["Range"] = "bytes=$offset-"
             if (!etag.isNullOrBlank()) headers["If-Range"] = etag
         }
-        transport.get(info.downloadUrl, headers, UpdateLogic.downloadHosts()).use { response ->
+        transport.get(info.downloadUrl, headers, UpdateLogic.trustedHosts()).use { response ->
             val responseEtag = response.header("etag")?.takeIf { it.isNotBlank() }
             when (response.status) {
                 200 -> {
@@ -358,26 +358,38 @@ class UpdateStateStore(private val file: File) {
             val info = infoJson?.let {
                 UpdateInfo(
                     versionName = it.optString("versionName"),
-                    tag = it.optString("tag"),
                     changelog = it.optString("changelog"),
                     assetName = it.optString("assetName"),
                     abi = it.optString("abi"),
                     sizeBytes = it.optLong("sizeBytes", 0L),
                     sha256 = it.optString("sha256"),
                     downloadUrl = it.optString("downloadUrl"),
+                    // Absent in state.json from before the manifest
+                    // updater: 0, which the validation below rejects, so
+                    // the old offer is dropped (its download host is no
+                    // longer trusted either) and re-offered by the next
+                    // check if it still applies. The rest of the file
+                    // (check bookkeeping) still loads.
+                    versionCode = it.optLong("versionCode", 0L),
                 )
             }?.takeIf { info ->
                 // assetName becomes a path under updates/ (part/apk file,
                 // installer write name): a tampered state.json must not
-                // smuggle "../evil.apk" or an asset that disagrees with
-                // the stored version/abi past load.
+                // smuggle "../evil.apk", an asset that disagrees with the
+                // stored version/abi, a versionCode whose ABI offset
+                // disagrees with the stored abi, or a download URL off
+                // the trusted host / expected path past load.
                 val parsed = UpdateLogic.parseAssetFileName(info.assetName)
                 info.versionName.isNotEmpty() &&
                     parsed != null && !parsed.isPart &&
                     parsed.version.toString() == info.versionName &&
                     parsed.abi == info.abi &&
                     info.sizeBytes > 0L && UpdateLogic.isSha256Hex(info.sha256) &&
-                    UpdateLogic.isTrustedDownloadUrl(info.downloadUrl)
+                    info.versionCode > 0L &&
+                    info.versionCode % 10L == UpdateLogic.abiOffset(info.abi).toLong() &&
+                    UpdateLogic.isTrustedDownloadUrl(
+                        info.downloadUrl, info.versionName, info.assetName,
+                    )
             }
             PersistedUpdate(
                 info = info,
@@ -400,13 +412,13 @@ class UpdateStateStore(private val file: File) {
                 "info",
                 JSONObject()
                     .put("versionName", info.versionName)
-                    .put("tag", info.tag)
                     .put("changelog", info.changelog)
                     .put("assetName", info.assetName)
                     .put("abi", info.abi)
                     .put("sizeBytes", info.sizeBytes)
                     .put("sha256", info.sha256)
-                    .put("downloadUrl", info.downloadUrl),
+                    .put("downloadUrl", info.downloadUrl)
+                    .put("versionCode", info.versionCode),
             )
         }
         root.put("etag", state.etag ?: JSONObject.NULL)

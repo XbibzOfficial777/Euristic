@@ -30,22 +30,29 @@ enum class UpdateError {
 }
 
 /**
- * One downloadable release asset, fully validated against the release
- * metadata (exact asset name for the chosen ABI, size, SHA-256 from the
- * release's SHA256SUMS asset, trusted download host).
+ * One downloadable release asset, fully validated against the update
+ * manifest (exact asset name for the chosen ABI, size, SHA-256, and a
+ * download URL on the trusted update host with the exact expected path).
  *
- * [changelog] is the GitHub release body verbatim; the UI renders it as-is
- * in the update sheet (never sends the user to GitHub for it).
+ * [versionCode] is the candidate APK's split versionCode
+ * (baseVersionCode * 10 + ABI offset; universal offset 0), derived from
+ * the manifest and re-checked against the downloaded APK before install.
+ * It defaults to 0 only so state.json files written before the manifest
+ * updater existed still load; such an offer is never treated as newer
+ * and is dropped in favour of a fresh check.
+ *
+ * [changelog] is the manifest changelog verbatim; the UI renders it as-is
+ * in the update sheet.
  */
 data class UpdateInfo(
     val versionName: String,
-    val tag: String,
     val changelog: String,
     val assetName: String,
     val abi: String,
     val sizeBytes: Long,
     val sha256: String,
     val downloadUrl: String,
+    val versionCode: Long = 0L,
 )
 
 sealed interface UpdateState {
