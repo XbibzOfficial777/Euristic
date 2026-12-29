@@ -20,7 +20,7 @@ Euristic 是一款由 Xbibz Official **从零编写的原创音乐应用**
 （包名 `com.app.euristic`），拥有液态玻璃界面、同步歌词、歌单导入、
 本地/FLAC 播放、后台播放与 Android Auto。
 
-> **最新版本：1.1.2。** 构建、测试、lint 与调试**仅在 GitHub Actions
+> **最新版本：1.1.4。** 构建、测试、lint 与调试**仅在 GitHub Actions
 > 中运行**；只有同一提交的 CI 与 KVM 模拟器门禁全部通过后才会发布。
 
 ## 功能
@@ -74,11 +74,11 @@ Euristic 是一款由 Xbibz Official **从零编写的原创音乐应用**
 
 | APK | 适合谁 |
 |---|---|
-| `Euristic-1.1.2-arm64-v8a.apk` | 大多数现代手机，**包括 Redmi Note 13** |
-| `Euristic-1.1.2-armeabi-v7a.apk` | 较旧的 32 位 ARM 手机 |
-| `Euristic-1.1.2-x86_64.apk` | 模拟器与 x86_64 平板 |
-| `Euristic-1.1.2-x86.apk` | 旧 x86 模拟器/设备 |
-| `Euristic-1.1.2-universal.apk` | 任意设备（下载体积更大） |
+| `Euristic-1.1.4-arm64-v8a.apk` | 大多数现代手机，**包括 Redmi Note 13** |
+| `Euristic-1.1.4-armeabi-v7a.apk` | 较旧的 32 位 ARM 手机 |
+| `Euristic-1.1.4-x86_64.apk` | 模拟器与 x86_64 平板 |
+| `Euristic-1.1.4-x86.apk` | 旧 x86 模拟器/设备 |
+| `Euristic-1.1.4-universal.apk` | 任意设备（下载体积更大） |
 
 需要 Android 8.0（API 26）或更高。分 ABI APK 的 versionCode 为
 1121–1124（基数 112 × 10 + ABI 偏移）；通用版为 1120，因此通用版

@@ -5,7 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
-## [Unreleased]
+## [1.1.4] - 2026-12-29
+
+### Added
+- Titik Temu + Dengar Bersama online via euristic.xbibzsubdo.web.id:
+  create/join a listening room by code, invite link or QR, host
+  play/pause/seek/track sync, taste blend from real listening history
+  (opt-in, off by default) with Play blend.
+- Auto-update now checks the Euristic server manifest
+  (euristic.xbibzsubdo.web.id) with SHA-256 verification; releases
+  upload to the server (latest version only) and GitHub Releases.
+- Official website at euristic.xbibzsubdo.web.id with ABI detection.
+
+### Fixed
+- Search history X button deletes its entry instead of re-searching.
+- Video mode Coming Soon banner no longer flickers or clips; poster
+  export fetches song audio automatically; photo/video background
+  picker; search suggestions and strict category filtering; artist
+  page hero/stats/top songs; split-screen/floating window support.
 
 ### Added
 - Follow artists from the artist page and get a notification when they

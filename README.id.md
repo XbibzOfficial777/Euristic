@@ -21,7 +21,7 @@ Euristic adalah **aplikasi musik original yang ditulis dari nol** (paket
 lirik sinkron, impor playlist, pemutaran lokal/FLAC, pemutaran latar,
 dan Android Auto.
 
-> **Rilis terbaru: 1.1.2.** Build, tes, lint, dan debugging hanya
+> **Rilis terbaru: 1.1.4.** Build, tes, lint, dan debugging hanya
 > berjalan **di GitHub Actions**; rilis diterbitkan hanya setelah gate
 > CI dan emulator KVM lulus pada commit yang sama.
 
@@ -85,11 +85,11 @@ dan verifikasi dengan `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 
 | APK | Untuk siapa |
 |---|---|
-| `Euristic-1.1.2-arm64-v8a.apk` | Mayoritas ponsel modern, **termasuk Redmi Note 13** |
-| `Euristic-1.1.2-armeabi-v7a.apk` | Ponsel ARM 32-bit lama |
-| `Euristic-1.1.2-x86_64.apk` | Emulator dan tablet x86_64 |
-| `Euristic-1.1.2-x86.apk` | Emulator/perangkat x86 lama |
-| `Euristic-1.1.2-universal.apk` | Semua perangkat (unduhan lebih besar) |
+| `Euristic-1.1.4-arm64-v8a.apk` | Mayoritas ponsel modern, **termasuk Redmi Note 13** |
+| `Euristic-1.1.4-armeabi-v7a.apk` | Ponsel ARM 32-bit lama |
+| `Euristic-1.1.4-x86_64.apk` | Emulator dan tablet x86_64 |
+| `Euristic-1.1.4-x86.apk` | Emulator/perangkat x86 lama |
+| `Euristic-1.1.4-universal.apk` | Semua perangkat (unduhan lebih besar) |
 
 Butuh Android 8.0 (API 26) atau lebih baru. APK split memakai versionCode
 1121–1124 (basis 112 × 10 + offset ABI); universal 1120, jadi instalasi

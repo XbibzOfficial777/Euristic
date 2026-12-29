@@ -21,7 +21,7 @@ Euristic is an **original music app written from scratch** (package
 synced lyrics, playlist import, local/FLAC playback, background playback
 and Android Auto.
 
-> **Latest release: 1.1.2.** Builds, tests, lint and debugging run
+> **Latest release: 1.1.4.** Builds, tests, lint and debugging run
 > **only in GitHub Actions**; a release is published only after the CI
 > and KVM emulator gates pass on the same commit.
 
@@ -83,11 +83,11 @@ and verify with `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
 
 | APK | Who should install it |
 |---|---|
-| `Euristic-1.1.2-arm64-v8a.apk` | Most modern phones, **including Redmi Note 13** |
-| `Euristic-1.1.2-armeabi-v7a.apk` | Older 32-bit ARM phones |
-| `Euristic-1.1.2-x86_64.apk` | Emulators and x86_64 tablets |
-| `Euristic-1.1.2-x86.apk` | Old x86 emulators/devices |
-| `Euristic-1.1.2-universal.apk` | Any device (larger download) |
+| `Euristic-1.1.4-arm64-v8a.apk` | Most modern phones, **including Redmi Note 13** |
+| `Euristic-1.1.4-armeabi-v7a.apk` | Older 32-bit ARM phones |
+| `Euristic-1.1.4-x86_64.apk` | Emulators and x86_64 tablets |
+| `Euristic-1.1.4-x86.apk` | Old x86 emulators/devices |
+| `Euristic-1.1.4-universal.apk` | Any device (larger download) |
 
 Requires Android 8.0 (API 26) or newer. Split APKs carry versionCode
 1121–1124 (base 112 × 10 + ABI offset); universal is 1120, so a universal
