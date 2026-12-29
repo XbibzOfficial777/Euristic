@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -265,7 +267,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
                     android.view.View(ctx)
                 }
             },
-            modifier = Modifier.fillMaxSize().testTag("splash_rive"),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 160.dp).testTag("splash_rive"),
         )
     }
 }
