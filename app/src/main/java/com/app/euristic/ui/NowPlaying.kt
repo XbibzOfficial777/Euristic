@@ -2969,10 +2969,35 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // scrollBy mutations cancel each other and the list
                 // never moves -- KVM frames manual==settled).
                 var returning by remember(song?.id) { mutableStateOf(false) }
+                // True while OUR scroll (follow/return/initial) runs,
+                // so manual arming below can tell finger scrolls
+                // apart from programmatic ones.
+                var programmaticScroll by remember(song?.id) {
+                    mutableStateOf(false)
+                }
                 val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
                     snapshotFlow { draggedState.value }.collect { dragged ->
                         if (dragged) manualScroll = true
+                    }
+                }
+                // Drag interactions alone did not arm the idle
+                // return in KVM (manual frame == settled frame,
+                // list never came back): also arm from real scroll
+                // movement that is not ours.
+                LaunchedEffect(listState) {
+                    var lastPosition = -1
+                    snapshotFlow {
+                        listState.firstVisibleItemIndex * 100_000 +
+                            listState.firstVisibleItemScrollOffset
+                    }.collect { position ->
+                        if (lastPosition >= 0 && position != lastPosition &&
+                            listState.isScrollInProgress &&
+                            !programmaticScroll && !returning
+                        ) {
+                            manualScroll = true
+                        }
+                        lastPosition = position
                     }
                 }
                 val lyricsDensity = LocalDensity.current
@@ -3017,6 +3042,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     }
                     val offset = measuredOffset() ?: LyricsMotion
                         .anchorScrollOffsetPx(viewport, estimatedHeight, topPaddingPx)
+                    programmaticScroll = true
                     if (animated && !reduceMotion) {
                         // Manual per-frame glide (animateScrollToItem
                         // takes no spec here): idle return gets a
@@ -3079,6 +3105,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         withFrameMillis { }
                         measuredOffset()?.let { listState.scrollToItem(target, it) }
                     }
+                    programmaticScroll = false
                 }
                 // Idle return (verdict 2026-12-28): after a manual
                 // scroll, 2s with NO movement (no drag, no fling)
