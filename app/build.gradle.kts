@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.poko)
 }
 
-val appVersionName = "1.1.2"
-val appVersionCode = 112
+val appVersionName = "1.1.3"
+val appVersionCode = 113
 
 android {
     namespace = "com.app.euristic"
@@ -57,6 +57,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             isCrunchPngs = true
+            // Compress native .so inside the APK too (user: every
+            // compressor on for release); debug keeps fast packaging.
+            packaging {
+                jniLibs {
+                    useLegacyPackaging = true
+                }
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

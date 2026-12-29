@@ -44,6 +44,14 @@ def main() -> int:
     lines.append("")
     lines.append("## Highlights")
     lines.append("")
+    lines.append("- New-release notifications for followed artists (artwork, "
+                 "Single/Album/EP label, tap to open and play, no spam).")
+    lines.append("- Fixes: playlist detail header and Indonesian default language, "
+                 "navbar slider lens, iOS 26 liquid-glass toggle proportions "
+                 "(solid at rest, enlarges clear when pressed), lyrics centred "
+                 "on the active line, MP4/AVC video ladder.")
+    lines.append("- Release build fully compressed: R8 full mode, minify, "
+                 "resource shrinking, PNG crunch, and native-library compression.")
     lines.append("- Built-in auto-update: realtime checks without restarting the app, "
                  "the APK matching your device architecture, resumable downloads that "
                  "survive leaving the app or a dropped connection, SHA-256 and signing-"
@@ -66,6 +74,14 @@ def main() -> int:
     lines.append("")
     lines.append("## Sorotan (Bahasa Indonesia)")
     lines.append("")
+    lines.append("- Notifikasi rilis baru artis yang diikuti (artwork, label "
+                 "Single/Album/EP, tap untuk membuka dan memutar, tanpa spam).")
+    lines.append("- Perbaikan: header detail playlist dan bahasa Indonesia "
+                 "default, slider navbar, proporsi toggle liquid glass iOS 26 "
+                 "(padat saat diam, membesar bening saat ditekan), lirik di "
+                 "tengah baris aktif, ladder video MP4/AVC.")
+    lines.append("- Build rilis terkompresi penuh: R8 full mode, minify, "
+                 "shrink resource, crunch PNG, dan kompresi native library.")
     lines.append("- Auto-update bawaan: cek realtime tanpa restart app, APK sesuai arsitektur "
                  "perangkat, download bisa lanjut setelah keluar app atau koneksi putus, "
                  "verifikasi SHA-256 dan sertifikat penandatangan sebelum pasang, notifikasi "
@@ -87,6 +103,10 @@ def main() -> int:
     lines.append("")
     lines.append("## 亮点（简体中文）")
     lines.append("")
+    lines.append("- 关注艺人的新发行通知（封面、Single/Album/EP 标签、点按打开播放、无垃圾通知）。")
+    lines.append("- 修复：歌单详情页眉与印尼语默认语言、导航栏滑块、iOS 26 液态玻璃开关比例"
+                 "（静止时实心、按下时放大变透明）、歌词居中于当前行、MP4/AVC 视频阶梯。")
+    lines.append("- 发布构建全面压缩：R8 完整模式、混淆压缩、资源收缩、PNG 压缩与原生库压缩。")
     lines.append("- 内置自动更新：无需重启应用即可实时检查、自动选择与设备架构匹配的 APK、"
                  "离开应用或断网后可断点续传、安装前校验 SHA-256 与签名证书、进度通知，"
                  "新版本安装后自动删除旧 APK。完整更新日志直接在应用内显示。")
