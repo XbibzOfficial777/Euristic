@@ -2560,7 +2560,7 @@ fixture_screen "83b_toggle_appearance" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 hold_switch_shot "83b_toggle_appearance" "switch_show_streak_settings"
 fixture_screen "83c_toggle_lyrics" "lyrics-settings" \
-  'lyrics_follow|Ikuti baris aktif|Follow active line' 0 notap
+  'lyrics_follow|Ikuti baris aktif|Follow active line' 4 notap
 hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"
 
 # --- playlist detail 135 lagu (verdict HP 2026-12-29) -----------------------
