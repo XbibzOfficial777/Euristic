@@ -54,6 +54,9 @@ sealed interface ListenStatus {
         val participants: List<RoomParticipant> = emptyList(),
         val blend: RoomBlend? = null,
         val hostState: RoomPlaybackState? = null,
+        /** Local-clock join deadline while waiting for the first
+         *  participant; 0 once a guest joined / unknown. */
+        val expiresAtMs: Long = 0L,
     ) : ListenStatus
 
     data class Error(
@@ -343,7 +346,20 @@ class ListenTogetherClient(
                         _notice.value = null
                     }
                     updateConnected {
-                        it.copy(participants = message.participants)
+                        it.copy(
+                            participants = message.participants,
+                            // Guest joined -> server sends expiresAt null
+                            // -> countdown disappears.
+                            expiresAtMs = if (message.expiresAtMs >= 0L) {
+                                RoomExpiry.localExpiresAtMs(
+                                    message.expiresAtMs,
+                                    message.serverTimeMs,
+                                    System.currentTimeMillis(),
+                                )
+                            } else {
+                                it.expiresAtMs
+                            },
+                        )
                     }
                 }
                 is ServerMessage.State -> onRemoteState(message.state, message.serverTimeMs)
@@ -353,6 +369,8 @@ class ListenTogetherClient(
                 is ServerMessage.Pong -> Unit
                 is ServerMessage.Error -> onServerError(message)
                 ServerMessage.HostLeft -> onHostLeft()
+                is ServerMessage.RoomExpired ->
+                    failTerminal(ListenErrorKind.ROOM_EXPIRED)
                 is ServerMessage.Unknown -> Unit
             }
         }
@@ -402,6 +420,10 @@ class ListenTogetherClient(
             blend = message.blend
                 ?: (_status.value as? ListenStatus.Connected)?.blend,
             hostState = message.state,
+            expiresAtMs = RoomExpiry.localExpiresAtMs(
+                message.expiresAtMs, message.serverTimeMs,
+                System.currentTimeMillis(),
+            ),
         )
         if (message.isHost) {
             lastSentState = null
@@ -474,7 +496,12 @@ class ListenTogetherClient(
         ) {
             clearSession()
         }
-        _status.value = ListenStatus.Error(kind, code = roomCode)
+        // An expired code can never work again: no retry, the UI offers
+        // creating a fresh code instead.
+        _status.value = ListenStatus.Error(
+            kind, code = roomCode,
+            canRetry = kind != ListenErrorKind.ROOM_EXPIRED,
+        )
     }
 
     /** Socket dropped without intent: bounded automatic reconnect. */

@@ -12,6 +12,9 @@ import {
   rateLimited,
   EMPTY_TTL_MS,
   IDLE_TTL_MS,
+  JOIN_DEADLINE_MS,
+  joinDeadlineAt,
+  isJoinDeadlineExpired,
 } from "../src/logic.js";
 
 test("code normalization: case, aliases, rejects junk", () => {
@@ -129,4 +132,44 @@ test("rateLimited sliding window", () => {
   assert.equal(rateLimited(win, 300, 4), false);
   assert.equal(rateLimited(win, 400, 4), true); // 5th within 1s
   assert.equal(rateLimited(win, 1001, 4), false); // window slid
+});
+
+test("join deadline: 10m waiting for first guest, join cancels it", () => {
+  const t0 = 1_000_000;
+  assert.equal(JOIN_DEADLINE_MS, 10 * 60 * 1000);
+  assert.equal(joinDeadlineAt(t0), t0 + JOIN_DEADLINE_MS);
+  assert.equal(isJoinDeadlineExpired({ createdAt: t0 }, t0 + JOIN_DEADLINE_MS - 1), false);
+  assert.equal(isJoinDeadlineExpired({ createdAt: t0 }, t0 + JOIN_DEADLINE_MS), true);
+  // A guest joined in time: deadline cancelled forever.
+  const joined = { createdAt: t0, guestJoinedAt: t0 + 60_000 };
+  assert.equal(isJoinDeadlineExpired(joined, t0 + JOIN_DEADLINE_MS + 999_999), false);
+  assert.equal(
+    expiryDecision({
+      now: t0 + JOIN_DEADLINE_MS, createdAt: t0,
+      lastActivityAt: t0, emptySince: null, connectionCount: 1,
+    }),
+    "delete", // host alone, nobody joined
+  );
+  assert.equal(
+    expiryDecision({
+      now: t0 + JOIN_DEADLINE_MS + 60_000, createdAt: t0,
+      guestJoinedAt: t0 + 60_000,
+      lastActivityAt: t0 + JOIN_DEADLINE_MS, emptySince: null, connectionCount: 2,
+    }),
+    "reschedule", // session lives past the deadline
+  );
+  assert.equal(
+    alarmTarget({
+      createdAt: t0, lastActivityAt: t0, emptySince: null, connectionCount: 1,
+    }),
+    t0 + JOIN_DEADLINE_MS,
+  );
+  // After a guest joined, alarm falls back to idle cleanup, not deadline.
+  assert.equal(
+    alarmTarget({
+      createdAt: t0, guestJoinedAt: t0 + 1000, lastActivityAt: t0,
+      emptySince: null, connectionCount: 2,
+    }),
+    t0 + IDLE_TTL_MS,
+  );
 });

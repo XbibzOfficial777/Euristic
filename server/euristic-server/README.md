@@ -57,9 +57,15 @@ Base: `https://euristic.xbibzsubdo.web.id`
 
 ### Umur ruangan
 
-Alarm DO menghapus ruangan setelah **10 menit tanpa koneksi sama sekali**
-atau **6 jam tanpa aktivitas**. Host yang putus tidak menghapus ruangan
-selama peserta lain masih ada.
+Kode menunggu peserta pertama selama **10 menit sejak dibuat**. Kalau
+tidak ada yang join dalam batas itu, ruangan dihapus beneran (storage DO
+`deleteAll`), host yang menunggu menerima pesan `room_expired` berbahasa
+Indonesia lalu diputus rapi, dan link/kode lama ditolak kedaluwarsa
+(410 / halaman "Kode kedaluwarsa"). Begitu peserta join, batas itu batal
+dan ruangan hidup selama sesi; alarm DO sesudahnya hanya menghapus
+ruangan setelah **10 menit tanpa koneksi sama sekali** atau **6 jam
+tanpa aktivitas**. Host yang putus tidak menghapus ruangan selama
+peserta lain masih ada.
 
 ## Deploy
 
@@ -68,7 +74,7 @@ atau script:
 
 ```bash
 node scripts/deploy.mjs   # bundle esbuild -> multipart PUT script -> custom domain
-node --test test/unit.test.mjs
+npm test   # unit logic + tes join-deadline dua klien (expiry dipercepat)
 node test/live.mjs        # tes live lengkap, log ke test-live.log
 ```
 

@@ -13,6 +13,9 @@ import {
   MAX_MESSAGE_BYTES,
   STATE_RATE_PER_SECOND,
   EMPTY_TTL_MS,
+  JOIN_DEADLINE_MS,
+  joinDeadlineAt,
+  isJoinDeadlineExpired,
   generateCode,
   normalizeCode,
   sanitizeName,
@@ -160,12 +163,24 @@ function joinPage(code) {
   );
 }
 
+function joinExpiredPage() {
+  return pageShell(
+    "Kode kedaluwarsa — Euristic",
+    `<h1>Kode kedaluwarsa</h1>
+     <p>Tidak ada peserta yang bergabung dalam 10 menit, jadi kode ini
+        kedaluwarsa dan ruangannya sudah dihapus dari server. Minta host
+        membuat kode baru, lalu gabung dengan kode yang baru itu.</p>
+     <p class="small"><a href="/">Kembali ke awal</a></p>`,
+  );
+}
+
 function joinNotFoundPage() {
   return pageShell(
-    "Kode tidak valid — Euristic",
-    `<h1>Kode tidak valid</h1>
-     <p>Tautan undangan ini tidak lengkap atau kodenya salah.
-        Minta tautan baru dari teman yang mengundangmu.</p>
+    "Kode tidak ditemukan — Euristic",
+    `<h1>Kode tidak ditemukan atau sudah kedaluwarsa</h1>
+     <p>Kode ruangan menunggu peserta selama 10 menit; kalau tidak ada
+        yang bergabung, kode kedaluwarsa dan dihapus dari server. Minta
+        host membuat kode baru dan bagikan tautannya lagi.</p>
      <p class="small"><a href="/">Kembali ke awal</a></p>`,
   );
 }
@@ -296,21 +311,31 @@ export default {
         const hostToken = base64Url(crypto.getRandomValues(new Uint8Array(32)));
         const hostTokenHash = await sha256Hex(hostToken);
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+        // JOIN_DEADLINE_MS env is a deploy/test knob only (never client
+        // input); production leaves it unset = hard 10 minutes.
+        const ttlOverride = Number(env.ROOM_TTL_MS);
+        const ttlMs = Number.isFinite(ttlOverride) && ttlOverride > 0
+          ? Math.min(ttlOverride, JOIN_DEADLINE_MS)
+          : JOIN_DEADLINE_MS;
         const init = await stub.fetch("https://room.internal/init", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code, hostTokenHash, hostName }),
+          body: JSON.stringify({ code, hostTokenHash, hostName, ttlMs }),
         });
         if (init.status === 409) continue; // code collision, draw again
         if (!init.ok) {
           return json({ ok: false, error: "room_create_failed" }, 500, CORS_HEADERS);
         }
+        const created = await init.clone().json().catch(() => ({}));
         return json(
           {
             code,
             hostToken,
             inviteUrl: `${BASE}/join/${code}`,
             wsUrl: `wss://euristic.xbibzsubdo.web.id/api/rooms/${code}/ws`,
+            createdAt: created.createdAt ?? null,
+            expiresAt: created.expiresAt ?? null,
+            ttlMs,
           },
           201,
           CORS_HEADERS,
@@ -323,6 +348,12 @@ export default {
     if (request.method === "GET" && joinMatch) {
       const code = normalizeCode(decodeURIComponent(joinMatch[1]));
       if (!code) return html(joinNotFoundPage(), 404);
+      // The link dies with the room: past 10 minutes it is rejected
+      // clearly as expired instead of opening a dead invite.
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      const status = await stub.fetch("https://room.internal/status");
+      if (status.status === 410) return html(joinExpiredPage(), 410);
+      if (!status.ok) return html(joinNotFoundPage(), 404);
       return html(joinPage(code));
     }
 
@@ -353,6 +384,7 @@ export class ListenRoom {
     this.tastesCache = undefined; // { participantId: taste }
     this.lastStatePersistAt = 0;
     this.cleanedUp = new Set();
+    this.expiring = false;
   }
 
   async loadMeta() {
@@ -422,6 +454,9 @@ export class ListenRoom {
   async scheduleAlarm() {
     if (!this.meta) return;
     const target = alarmTarget({
+      createdAt: this.meta.createdAt,
+      expiresAt: this.meta.expiresAt,
+      guestJoinedAt: this.meta.guestJoinedAt,
       lastActivityAt: this.meta.lastActivityAt,
       emptySince: this.meta.emptySince,
       connectionCount: this.ctx.getWebSockets().length,
@@ -429,7 +464,7 @@ export class ListenRoom {
     if (target === null) return;
     const current = await this.ctx.storage.getAlarm();
     // Avoid an alarm write on every message; only move it when it matters.
-    if (current === null || Math.abs(current - target) > 60000) {
+    if (current === null || Math.abs(current - target) > 60000 || target < current) {
       await this.ctx.storage.setAlarm(Math.max(target, Date.now() + 1000));
     }
   }
@@ -443,30 +478,88 @@ export class ListenRoom {
     await this.scheduleAlarm();
   }
 
+  /**
+   * Join-deadline expiry (nobody joined within 10 minutes): tell the
+   * waiting host in Indonesian, disconnect cleanly, then wipe ALL
+   * Durable Object storage so the code leaves no trash. Idempotent.
+   */
+  async expireRoom() {
+    if (this.expiring) return;
+    this.expiring = true;
+    const code = this.meta?.code ?? null;
+    this.broadcast({
+      type: "room_expired",
+      code,
+      message: "Tidak ada peserta yang bergabung dalam 10 menit, jadi kode ini kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.",
+      serverTime: Date.now(),
+    });
+    for (const ws of this.ctx.getWebSockets()) {
+      try { ws.close(4008, "room_expired"); } catch { /* gone */ }
+    }
+    this.meta = null;
+    this.stateCache = null;
+    this.tastesCache = {};
+    await this.ctx.storage.deleteAll();
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
 
     if (url.pathname === "/init" && request.method === "POST") {
       const existing = await this.loadMeta();
-      if (existing) return json({ ok: false, error: "room_exists" }, 409);
+      if (existing && isJoinDeadlineExpired(existing, Date.now())) await this.expireRoom();
+      else if (existing) return json({ ok: false, error: "room_exists" }, 409);
+      // A recycled code reuses this DO: clear the previous life's flags.
+      this.expiring = false;
+      this.cleanedUp.clear();
       const body = await request.json();
       const now = Date.now();
+      const ttlMs = Number.isFinite(body.ttlMs) && body.ttlMs > 0
+        ? Math.min(body.ttlMs, JOIN_DEADLINE_MS)
+        : JOIN_DEADLINE_MS;
       this.meta = {
         code: body.code,
         hostTokenHash: body.hostTokenHash,
         hostName: sanitizeName(body.hostName) || "Tamu",
         createdAt: now,
+        expiresAt: joinDeadlineAt(now, ttlMs),
+        guestJoinedAt: null, // first guest join cancels the deadline
+        ttlMs,
         lastActivityAt: now,
-        emptySince: now, // expires in 10 min if the host never connects
+        emptySince: now,
       };
       await this.saveMeta();
-      await this.ctx.storage.setAlarm(now + EMPTY_TTL_MS);
-      return json({ ok: true }, 201);
+      // Alarm fires at the join deadline if nobody has joined by then.
+      await this.ctx.storage.setAlarm(this.meta.expiresAt);
+      return json(
+        { ok: true, createdAt: now, expiresAt: this.meta.expiresAt, ttlMs },
+        201,
+      );
+    }
+
+    if (url.pathname === "/status" && request.method === "GET") {
+      const meta = await this.loadMeta();
+      if (!meta) return json({ ok: false, error: "room_not_found" }, 404);
+      if (isJoinDeadlineExpired(meta, Date.now())) {
+        await this.expireRoom();
+        return json(
+          { ok: false, error: "room_expired", message: "Kode ini sudah kedaluwarsa. Minta host membuat kode baru." },
+          410,
+        );
+      }
+      return json({ ok: true, code: meta.code, expiresAt: meta.guestJoinedAt ? null : (meta.expiresAt ?? joinDeadlineAt(meta.createdAt)) });
     }
 
     // WebSocket join (forwarded by the Worker).
     const meta = await this.loadMeta();
     if (!meta) return json({ ok: false, error: "room_not_found" }, 404);
+    if (isJoinDeadlineExpired(meta, Date.now())) {
+      await this.expireRoom();
+      return json(
+        { ok: false, error: "room_expired", message: "Kode ini sudah kedaluwarsa. Minta host membuat kode baru." },
+        410,
+      );
+    }
 
     const sockets = this.ctx.getWebSockets();
     if (sockets.length >= MAX_PARTICIPANTS) {
@@ -506,6 +599,11 @@ export class ListenRoom {
       }
     }
 
+    if (!isHost && !this.meta.guestJoinedAt) {
+      // First participant arrived: the 10-minute deadline is cancelled
+      // and the room now lives for the whole session.
+      this.meta.guestJoinedAt = Date.now();
+    }
     this.meta.emptySince = null;
     await this.touchActivity(true);
     await this.loadTastes();
@@ -519,11 +617,22 @@ export class ListenRoom {
         participants: this.participants(),
         state: await this.loadState(),
         blend: this.blend(),
+        createdAt: meta.createdAt,
+        // Countdown only while waiting for the first participant.
+        expiresAt: meta.guestJoinedAt
+          ? null
+          : (meta.expiresAt ?? joinDeadlineAt(meta.createdAt)),
+        ttlMs: meta.ttlMs ?? JOIN_DEADLINE_MS,
         serverTime: Date.now(),
       }),
     );
     this.broadcast(
-      { type: "participants", participants: this.participants() },
+      {
+        type: "participants",
+        participants: this.participants(),
+        expiresAt: this.meta.guestJoinedAt ? null : this.meta.expiresAt,
+        serverTime: Date.now(),
+      },
       participantId,
     );
     return new Response(null, { status: 101, webSocket: client });
@@ -532,6 +641,11 @@ export class ListenRoom {
   async webSocketMessage(ws, message) {
     const att = ws.deserializeAttachment();
     if (!att) return;
+    const meta = await this.loadMeta();
+    if (meta && isJoinDeadlineExpired(meta, Date.now())) {
+      await this.expireRoom();
+      return;
+    }
     if (typeof message !== "string") {
       this.sendError(ws, "bad_message", "Pesan harus berupa teks JSON.");
       return;
@@ -627,6 +741,7 @@ export class ListenRoom {
   }
 
   async cleanup(ws) {
+    if (this.expiring) return; // storage is being wiped; recreate nothing
     const att = ws.deserializeAttachment();
     if (!att || this.cleanedUp.has(att.id)) return;
     this.cleanedUp.add(att.id);
@@ -643,7 +758,12 @@ export class ListenRoom {
     }
 
     const remaining = this.participants().filter((p) => p.id !== att.id);
-    this.broadcast({ type: "participants", participants: remaining });
+    this.broadcast({
+      type: "participants",
+      participants: remaining,
+      expiresAt: meta.guestJoinedAt ? null : meta.expiresAt,
+      serverTime: Date.now(),
+    });
 
     if (att.isHost && !remaining.some((p) => p.isHost)) {
       // Room stays alive for the host to reconnect with the same token.
@@ -654,7 +774,7 @@ export class ListenRoom {
     if (remaining.length === 0) {
       this.meta.emptySince = Date.now();
       await this.touchActivity(true);
-      await this.ctx.storage.setAlarm(Date.now() + EMPTY_TTL_MS);
+      await this.scheduleAlarm(); // min(empty TTL, join deadline)
     } else {
       await this.touchActivity(true);
     }
@@ -675,18 +795,15 @@ export class ListenRoom {
     const connectionCount = this.ctx.getWebSockets().length;
     const decision = expiryDecision({
       now,
+      createdAt: meta.createdAt,
+      expiresAt: meta.expiresAt,
+      guestJoinedAt: meta.guestJoinedAt,
       lastActivityAt: meta.lastActivityAt,
       emptySince: meta.emptySince,
       connectionCount,
     });
     if (decision === "delete") {
-      for (const ws of this.ctx.getWebSockets()) {
-        try { ws.close(1001, "room_expired"); } catch { /* gone */ }
-      }
-      await this.ctx.storage.deleteAll();
-      this.meta = null;
-      this.stateCache = null;
-      this.tastesCache = {};
+      await this.expireRoom();
       return;
     }
     await this.scheduleAlarm();

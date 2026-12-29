@@ -465,4 +465,36 @@ class ListenTogetherProtocolTest {
             JSONObject(ClientMessages.createRoomBody(" Budi ")).getString("name"),
         )
     }
+
+    @Test
+    fun `join deadline countdown math and expiry messages parse`() {
+        // Welcome while waiting carries the deadline; guest-joined
+        // participants update carries expiresAt null (countdown off).
+        val welcome = ServerMessageParser.parse(
+            """{"type":"welcome","participantId":"p1","isHost":true,
+                "code":"ABCD2345","participants":[],"state":null,
+                "serverTime":1000,"expiresAt":601000}""",
+        ) as ServerMessage.Welcome
+        assertEquals(601_000L, welcome.expiresAtMs)
+        val joined = ServerMessageParser.parse(
+            """{"type":"participants","participants":[],"expiresAt":null,
+                "serverTime":2000}""",
+        ) as ServerMessage.Participants
+        assertEquals(0L, joined.expiresAtMs)
+        val expired = ServerMessageParser.parse(
+            """{"type":"room_expired","message":"kedaluwarsa"}""",
+        )
+        assertTrue(expired is ServerMessage.RoomExpired)
+
+        // Server-clock deadline re-anchored to a skewed local clock.
+        assertEquals(
+            5_000L + 600_000L,
+            RoomExpiry.localExpiresAtMs(601_000L, 1_000L, 5_000L),
+        )
+        assertEquals(0L, RoomExpiry.localExpiresAtMs(0L, 1_000L, 5_000L))
+        assertEquals("10:00", RoomExpiry.formatRemaining(600_000L))
+        assertEquals("9:59", RoomExpiry.formatRemaining(599_000L))
+        assertEquals("0:01", RoomExpiry.formatRemaining(1L))
+        assertEquals("0:00", RoomExpiry.formatRemaining(0L))
+    }
 }

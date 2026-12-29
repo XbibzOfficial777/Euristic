@@ -26,6 +26,9 @@ object ListenTogetherProtocol {
     const val CODE_LENGTH = 8
     const val MAX_TASTE_ARTISTS = 20
 
+    /** Join deadline: codes wait 10 minutes for the first participant. */
+    const val JOIN_DEADLINE_MS = 10 * 60 * 1000L
+
     fun inviteUrl(code: String): String = "$BASE_URL/join/${code.trim().uppercase()}"
 
     fun deepLink(code: String): String = "euristic://join/${code.trim().uppercase()}"
@@ -347,9 +350,18 @@ sealed interface ServerMessage {
         val state: RoomPlaybackState?,
         val serverTimeMs: Long,
         val blend: RoomBlend? = null,
+        /** Join deadline (server clock) while waiting for the first
+         *  participant; 0 once a guest joined / unknown. */
+        val expiresAtMs: Long = 0L,
     ) : ServerMessage
 
-    data class Participants(val participants: List<RoomParticipant>) : ServerMessage
+    data class Participants(
+        val participants: List<RoomParticipant>,
+        /** Join deadline; null in JSON = guest joined, countdown off.
+         *  -1 = field absent (old server), keep current value. */
+        val expiresAtMs: Long = -1L,
+        val serverTimeMs: Long = 0L,
+    ) : ServerMessage
 
     data class State(val state: RoomPlaybackState, val serverTimeMs: Long) : ServerMessage
 
@@ -360,6 +372,9 @@ sealed interface ServerMessage {
     data class Error(val code: String, val message: String) : ServerMessage
 
     data object HostLeft : ServerMessage
+
+    /** Nobody joined within 10 minutes; server deleted the room. */
+    data class RoomExpired(val message: String = "") : ServerMessage
 
     data class Unknown(val type: String) : ServerMessage
 }
@@ -376,9 +391,16 @@ object ServerMessageParser {
                 state = RoomPlaybackState.fromJson(o.optJSONObject("state")),
                 serverTimeMs = o.optLong("serverTime"),
                 blend = RoomBlend.fromJson(o.optJSONObject("blend")),
+                expiresAtMs = o.optLong("expiresAt"),
             )
             "participants" -> ServerMessage.Participants(
                 parseParticipants(o.optJSONArray("participants")),
+                expiresAtMs = when {
+                    !o.has("expiresAt") -> -1L
+                    o.isNull("expiresAt") -> 0L
+                    else -> o.optLong("expiresAt")
+                },
+                serverTimeMs = o.optLong("serverTime"),
             )
             "state" -> {
                 val state = RoomPlaybackState.fromJson(o.optJSONObject("state"))
@@ -396,6 +418,7 @@ object ServerMessageParser {
                 message = o.optString("message"),
             )
             "host_left" -> ServerMessage.HostLeft
+            "room_expired" -> ServerMessage.RoomExpired(o.optString("message"))
             else -> ServerMessage.Unknown(type)
         }
     }
@@ -444,6 +467,8 @@ data class CreatedRoom(
     val hostToken: String,
     val inviteUrl: String,
     val wsUrl: String,
+    /** Join deadline (server clock), 0 when unknown. */
+    val expiresAtMs: Long = 0L,
 ) {
     companion object {
         fun fromJson(text: String): CreatedRoom? {
@@ -456,6 +481,7 @@ data class CreatedRoom(
                 inviteUrl = o.optString("inviteUrl")
                     .ifBlank { ListenTogetherProtocol.inviteUrl(code) },
                 wsUrl = o.optString("wsUrl"),
+                expiresAtMs = o.optLong("expiresAt"),
             )
         }
     }
@@ -498,4 +524,26 @@ object ReconnectPolicy {
     /** Delay before reconnect attempt [attempt] (1-based), null = give up. */
     fun delayMs(attempt: Int): Long? =
         delaysMs.getOrNull(attempt - 1)?.takeIf { attempt <= MAX_ATTEMPTS }
+}
+
+/** Countdown math for the 10-minute join deadline (pure, unit-tested). */
+object RoomExpiry {
+    /**
+     * Convert a server-clock expiry to the local clock using the
+     * serverTime stamped on the same message, so a skewed phone clock
+     * cannot show a wrong countdown. 0 = unknown expiry.
+     */
+    fun localExpiresAtMs(expiresAtMs: Long, serverTimeMs: Long, nowMs: Long): Long =
+        if (expiresAtMs <= 0L) 0L
+        else if (serverTimeMs > 0L) nowMs + (expiresAtMs - serverTimeMs)
+        else expiresAtMs
+
+    fun remainingMs(localExpiresAtMs: Long, nowMs: Long): Long =
+        if (localExpiresAtMs <= 0L) 0L else (localExpiresAtMs - nowMs).coerceAtLeast(0L)
+
+    /** "9:59" style countdown text; rounds up so 0:01 shows before death. */
+    fun formatRemaining(remainingMs: Long): String {
+        val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
+        return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+    }
 }

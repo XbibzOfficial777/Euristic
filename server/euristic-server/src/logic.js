@@ -10,6 +10,30 @@ export const MAX_MESSAGE_BYTES = 8192;
 export const STATE_RATE_PER_SECOND = 4;
 export const EMPTY_TTL_MS = 10 * 60 * 1000; // room with zero connections
 export const IDLE_TTL_MS = 6 * 60 * 60 * 1000; // room with no activity
+// Join deadline: a code waits 10 minutes for its first participant
+// (guest). If nobody joins in that window the room is deleted for real
+// (Durable Object storage wiped) so codes never become server trash.
+// The moment a guest joins, the deadline is cancelled and the room
+// lives for the whole session (empty/idle cleanup below still applies
+// once everyone has left).
+export const JOIN_DEADLINE_MS = 10 * 60 * 1000;
+
+/** Join-deadline timestamp for a room created at [createdAt]. */
+export function joinDeadlineAt(createdAt, ttlMs = JOIN_DEADLINE_MS) {
+  return typeof createdAt === "number" ? createdAt + ttlMs : null;
+}
+
+/**
+ * True when the join deadline passed with no guest ever joining.
+ * Once [meta.guestJoinedAt] is set this is always false.
+ */
+export function isJoinDeadlineExpired(meta, now) {
+  if (!meta || meta.guestJoinedAt) return false;
+  const deadline = typeof meta.expiresAt === "number"
+    ? meta.expiresAt
+    : joinDeadlineAt(meta.createdAt);
+  return deadline !== null && now >= deadline;
+}
 
 // Crockford base32 (no I, L, O, U).
 export const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -198,12 +222,17 @@ export function computeBlend(tastes) {
 
 /**
  * When should the room alarm fire next?
+ * - until first guest joins: createdAt + JOIN_DEADLINE_MS
  * - zero connections: emptySince + 10 minutes
  * - otherwise: lastActivityAt + 6 hours
  * Returns a timestamp (ms) or null when no alarm is needed.
  */
-export function alarmTarget({ lastActivityAt, emptySince, connectionCount }) {
+export function alarmTarget({ createdAt, expiresAt, guestJoinedAt, lastActivityAt, emptySince, connectionCount }) {
   const candidates = [];
+  if (!guestJoinedAt) {
+    const deadline = typeof expiresAt === "number" ? expiresAt : joinDeadlineAt(createdAt);
+    if (deadline !== null) candidates.push(deadline);
+  }
   if (typeof lastActivityAt === "number") candidates.push(lastActivityAt + IDLE_TTL_MS);
   if (connectionCount === 0 && typeof emptySince === "number") {
     candidates.push(emptySince + EMPTY_TTL_MS);
@@ -212,7 +241,10 @@ export function alarmTarget({ lastActivityAt, emptySince, connectionCount }) {
 }
 
 /** Decide what the alarm handler should do right now. */
-export function expiryDecision({ now, lastActivityAt, emptySince, connectionCount }) {
+export function expiryDecision({ now, createdAt, expiresAt, guestJoinedAt, lastActivityAt, emptySince, connectionCount }) {
+  // Nobody joined within 10 minutes: delete. A joined guest cancels
+  // this forever; the session then lives until empty/idle cleanup.
+  if (isJoinDeadlineExpired({ createdAt, expiresAt, guestJoinedAt }, now)) return "delete";
   if (typeof lastActivityAt === "number" && now - lastActivityAt >= IDLE_TTL_MS) {
     return "delete";
   }
