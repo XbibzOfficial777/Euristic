@@ -22,7 +22,7 @@ name: KVM emulator test
 # as does the zero-warning CI gate.
 on:
   push:
-    branches: [main]
+    branches: [main, nightly]
   workflow_dispatch:
     inputs:
       strict_ui:
