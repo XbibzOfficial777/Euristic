@@ -58,12 +58,12 @@ class UpdateLogicTest {
     }
 
     @Test
-    fun `only the update host is trusted, exact https only`() {
-        assertEquals(setOf("update.xbibzsubdo.web.id"), UpdateLogic.trustedHosts())
+    fun `only the euristic host is trusted, exact https only`() {
+        assertEquals(setOf("euristic.xbibzsubdo.web.id"), UpdateLogic.trustedHosts())
         assertTrue(UpdateLogic.isTrustedHostUrl(UpdateLogic.MANIFEST_URL))
         assertTrue(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://update.xbibzsubdo.web.id/euristic/1.1.3/" +
+                "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/" +
                     "Euristic-1.1.3-arm64-v8a.apk",
                 "1.1.3",
                 "Euristic-1.1.3-arm64-v8a.apk",
@@ -85,47 +85,61 @@ class UpdateLogicTest {
                 "https://release-assets.githubusercontent.com/x",
             ),
         )
+        // The previous shared update host is no longer trusted either.
+        assertFalse(
+            UpdateLogic.isTrustedHostUrl(
+                "https://update.xbibzsubdo.web.id/euristic/latest.json",
+            ),
+        )
+        assertFalse(
+            UpdateLogic.isTrustedDownloadUrl(
+                "https://update.xbibzsubdo.web.id/euristic/1.1.3/" +
+                    "Euristic-1.1.3-arm64-v8a.apk",
+                "1.1.3",
+                "Euristic-1.1.3-arm64-v8a.apk",
+            ),
+        )
         // Lookalike hosts, plain http, userinfo, and non-default ports fail.
-        assertFalse(UpdateLogic.isTrustedHostUrl("http://update.xbibzsubdo.web.id/x"))
+        assertFalse(UpdateLogic.isTrustedHostUrl("http://euristic.xbibzsubdo.web.id/x"))
         assertFalse(
-            UpdateLogic.isTrustedHostUrl("https://update.xbibzsubdo.web.id.evil.com/x"),
+            UpdateLogic.isTrustedHostUrl("https://euristic.xbibzsubdo.web.id.evil.com/x"),
         )
         assertFalse(
-            UpdateLogic.isTrustedHostUrl("https://evil-update.xbibzsubdo.web.id/x"),
+            UpdateLogic.isTrustedHostUrl("https://evil-euristic.xbibzsubdo.web.id/x"),
         )
         assertFalse(
-            UpdateLogic.isTrustedHostUrl("https://user@update.xbibzsubdo.web.id/x"),
+            UpdateLogic.isTrustedHostUrl("https://user@euristic.xbibzsubdo.web.id/x"),
         )
         assertFalse(
-            UpdateLogic.isTrustedHostUrl("https://update.xbibzsubdo.web.id:8443/x"),
+            UpdateLogic.isTrustedHostUrl("https://euristic.xbibzsubdo.web.id:8443/x"),
         )
         assertFalse(UpdateLogic.isTrustedHostUrl("not a url"))
         // Right host, wrong path/query/fragment for this version+asset.
         val name = "Euristic-1.1.3-arm64-v8a.apk"
         assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://update.xbibzsubdo.web.id/euristic/1.1.2/$name",
+                "https://euristic.xbibzsubdo.web.id/euristic/1.1.2/$name",
                 "1.1.3",
                 name,
             ),
         )
         assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://update.xbibzsubdo.web.id/euristic/1.1.3/other.apk",
+                "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/other.apk",
                 "1.1.3",
                 name,
             ),
         )
         assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://update.xbibzsubdo.web.id/euristic/1.1.3/$name?x=1",
+                "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/$name?x=1",
                 "1.1.3",
                 name,
             ),
         )
         assertFalse(
             UpdateLogic.isTrustedDownloadUrl(
-                "https://update.xbibzsubdo.web.id/euristic/1.1.3/$name#frag",
+                "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/$name#frag",
                 "1.1.3",
                 name,
             ),
@@ -225,7 +239,7 @@ class UpdateLogicTest {
         abi = "arm64-v8a",
         sizeBytes = 1000L,
         sha256 = "a".repeat(64),
-        downloadUrl = "https://update.xbibzsubdo.web.id/euristic/1.1.2/" +
+        downloadUrl = "https://euristic.xbibzsubdo.web.id/euristic/1.1.2/" +
             "Euristic-1.1.2-arm64-v8a.apk",
         versionCode = 1122L,
     )

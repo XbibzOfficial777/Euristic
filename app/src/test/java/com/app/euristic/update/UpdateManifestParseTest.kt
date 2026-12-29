@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Manifest fixtures: [LIVE_MANIFEST] is the exact payload served at
- * https://update.xbibzsubdo.web.id/euristic/latest.json for 1.1.3
- * (versionCode 1132 = base 113, arm64-v8a split). The builder produces
- * the same shape for newer/invalid variants.
+ * Manifest fixtures: [LIVE_MANIFEST] is the payload served for 1.1.3
+ * (versionCode 1132 = base 113, arm64-v8a split), with asset URLs on the
+ * current euristic.xbibzsubdo.web.id host. The builder produces the same
+ * shape for newer/invalid variants.
  */
 class UpdateManifestParseTest {
 
@@ -17,7 +17,7 @@ class UpdateManifestParseTest {
         version: String,
         abi: String,
         fileName: String = "Euristic-$version-$abi.apk",
-        url: String = "https://update.xbibzsubdo.web.id/euristic/$version/" +
+        url: String = "https://euristic.xbibzsubdo.web.id/euristic/$version/" +
             "Euristic-$version-$abi.apk",
         size: String = "20000000",
         sha256: String = "ab".repeat(32),
@@ -83,7 +83,7 @@ class UpdateManifestParseTest {
             info.sha256,
         )
         assertEquals(
-            "https://update.xbibzsubdo.web.id/euristic/1.1.3/" +
+            "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/" +
                 "Euristic-1.1.3-arm64-v8a.apk",
             info.downloadUrl,
         )
@@ -217,11 +217,14 @@ class UpdateManifestParseTest {
         val installed = releaseInstalled("1.1.3", 1132L)
         for (url in listOf(
             "https://evil.example/euristic/1.1.4/Euristic-1.1.4-arm64-v8a.apk",
-            "https://update.xbibzsubdo.web.id.evil.com/euristic/1.1.4/" +
+            "https://euristic.xbibzsubdo.web.id.evil.com/euristic/1.1.4/" +
                 "Euristic-1.1.4-arm64-v8a.apk",
             "https://github.com/XbibzOfficial777/Euristic/releases/download/" +
                 "v1.1.4/Euristic-1.1.4-arm64-v8a.apk",
-            "http://update.xbibzsubdo.web.id/euristic/1.1.4/" +
+            // The previous shared update host is rejected too.
+            "https://update.xbibzsubdo.web.id/euristic/1.1.4/" +
+                "Euristic-1.1.4-arm64-v8a.apk",
+            "http://euristic.xbibzsubdo.web.id/euristic/1.1.4/" +
                 "Euristic-1.1.4-arm64-v8a.apk",
         )) {
             assertEquals(
@@ -237,10 +240,10 @@ class UpdateManifestParseTest {
         }
         // Trusted host but not the exact path for this version/asset.
         for (url in listOf(
-            "https://update.xbibzsubdo.web.id/euristic/1.1.3/" +
+            "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/" +
                 "Euristic-1.1.4-arm64-v8a.apk",
-            "https://update.xbibzsubdo.web.id/euristic/1.1.4/other.apk",
-            "https://update.xbibzsubdo.web.id/euristic/1.1.4/" +
+            "https://euristic.xbibzsubdo.web.id/euristic/1.1.4/other.apk",
+            "https://euristic.xbibzsubdo.web.id/euristic/1.1.4/" +
                 "Euristic-1.1.4-arm64-v8a.apk?download=1",
         )) {
             assertEquals(
@@ -376,31 +379,31 @@ class UpdateManifestParseTest {
               "assets": {
                 "arm64-v8a": {
                   "fileName": "Euristic-1.1.3-arm64-v8a.apk",
-                  "url": "https://update.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-arm64-v8a.apk",
+                  "url": "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-arm64-v8a.apk",
                   "size": 19246932,
                   "sha256": "11bdbe7ecbae149e0c9d380a1bda1e66176f2d0e12668daa7d3b2fe02563975a"
                 },
                 "armeabi-v7a": {
                   "fileName": "Euristic-1.1.3-armeabi-v7a.apk",
-                  "url": "https://update.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-armeabi-v7a.apk",
+                  "url": "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-armeabi-v7a.apk",
                   "size": 17949834,
                   "sha256": "721e3d5ac19289b05308215c3d6510a185e9071b3b6f03b61808a75907ae4b01"
                 },
                 "universal": {
                   "fileName": "Euristic-1.1.3-universal.apk",
-                  "url": "https://update.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-universal.apk",
+                  "url": "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-universal.apk",
                   "size": 65031864,
                   "sha256": "91771b114f513007a0b2592cd06194af6a159ec95ab11b96a7ab155df2c40cbb"
                 },
                 "x86": {
                   "fileName": "Euristic-1.1.3-x86.apk",
-                  "url": "https://update.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-x86.apk",
+                  "url": "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-x86.apk",
                   "size": 21400495,
                   "sha256": "afad92cd89e0f5e58939f48d87203a3d9d3b35903676910686a9f5e5b0d05365"
                 },
                 "x86_64": {
                   "fileName": "Euristic-1.1.3-x86_64.apk",
-                  "url": "https://update.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-x86_64.apk",
+                  "url": "https://euristic.xbibzsubdo.web.id/euristic/1.1.3/Euristic-1.1.3-x86_64.apk",
                   "size": 22050739,
                   "sha256": "2f85f5676df07253cb33bfde66ebdc69fdb9c7d0ad723e53d9f2b72e6e17e589"
                 }

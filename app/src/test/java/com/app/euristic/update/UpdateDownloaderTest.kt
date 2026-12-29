@@ -51,7 +51,7 @@ class UpdateDownloaderTest {
             sizeBytes = bytes.size.toLong(),
             sha256 = sha256,
             downloadUrl =
-            "https://update.xbibzsubdo.web.id/euristic/1.1.2/" +
+            "https://euristic.xbibzsubdo.web.id/euristic/1.1.2/" +
                 "Euristic-1.1.2-arm64-v8a.apk",
             versionCode = 1122L,
         )
@@ -334,7 +334,7 @@ class UpdateDownloaderTest {
             // download URL on the trusted host but at the wrong path.
             state.info.copy(versionCode = 1124L),
             state.info.copy(
-                downloadUrl = "https://update.xbibzsubdo.web.id/euristic/9.9.9/" +
+                downloadUrl = "https://euristic.xbibzsubdo.web.id/euristic/9.9.9/" +
                     "Euristic-1.1.2-arm64-v8a.apk",
             ),
         )) {

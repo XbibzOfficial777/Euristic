@@ -44,3 +44,9 @@ __pycache__/
 # Task checklist + docs: local only, do not push
 TASK.md
 docs/
+
+# Assembled update-server asset tree (scripts/ci/update-server deploy)
+update-server-public/
+update-server-public.deploy-state.json
+scripts/ci/update-server/public/
+.wrangler/

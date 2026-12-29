@@ -1,0 +1,24 @@
+{
+  // xbibz update server — auto-update host for Euristic and other apps.
+  // Storage: Workers Static Assets (no KV). Per-ABI APKs (<=25 MiB each)
+  // and manifest JSON live under public/ as static assets; the universal
+  // APK is not hosted (exceeds the 25 MiB per-asset limit).
+  "name": "update-server",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  // update.* = indeks + MB Account; euristic.* khusus Euristic
+  // (manifest final https://euristic.xbibzsubdo.web.id/euristic/latest.json).
+  "routes": [
+    { "pattern": "update.xbibzsubdo.web.id", "custom_domain": true },
+    { "pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  },
+  "vars": { "SERVICE_VERSION": "2.1.0" }
+}

@@ -60,8 +60,8 @@ object UpdateLogic {
     const val DEBUG_PACKAGE: String = "com.app.euristic.debug"
     const val UNIVERSAL_ABI: String = "universal"
     const val MANIFEST_APP: String = "euristic"
-    const val TRUSTED_HOST: String = "update.xbibzsubdo.web.id"
-    const val MANIFEST_URL: String = "https://update.xbibzsubdo.web.id/euristic/latest.json"
+    const val TRUSTED_HOST: String = "euristic.xbibzsubdo.web.id"
+    const val MANIFEST_URL: String = "https://euristic.xbibzsubdo.web.id/euristic/latest.json"
 
     /** ABIs the release publishes splits for, in build.gradle.kts order. */
     val SPLIT_ABIS: List<String> = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
