@@ -248,6 +248,8 @@ private data class NpChromeState(
     val isVideoEnabled: Boolean = false,
     val videoFrameRendered: Boolean = false,
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
+    val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
+    val videoQualityHeight: Int = 0,
 )
 
 /**
@@ -321,6 +323,8 @@ fun NowPlayingScreen(
                 isVideoEnabled = player.isVideoEnabled,
                 videoFrameRendered = player.videoFrameRendered,
                 videoQuality = player.videoQuality,
+                availableVideoQualities = player.availableVideoQualities,
+                videoQualityHeight = player.videoQualityHeight,
             )
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = NpChromeState())
