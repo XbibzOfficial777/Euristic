@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
@@ -883,19 +884,12 @@ fun NowPlayingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_coming_soon),
-                            contentDescription = null,
-                            modifier = Modifier.size(120.dp),
+                        ComingSoonBanner(
+                            Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                                .aspectRatio(900f / 260f)
+                                .testTag("np_video_coming_soon_banner"),
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            stringResource(R.string.video_coming_soon),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(14.dp))
                         Text(
                             stringResource(R.string.video_coming_soon_body),
                             style = MaterialTheme.typography.bodyMedium,
@@ -3950,3 +3944,176 @@ private fun QueueRow(
         },
     ) { rowContent() }
 }
+
+/**
+ * User's Coming Soon SVG (900x260) recreated natively in Canvas:
+ * matte frame, corner brackets, status ping, hazard stripes marquee,
+ * hero text with sheen, hopping square dots, dual-color rail sweep.
+ * Animations stop with reduce-motion; composition only exists while
+ * the video area is visible.
+ */
+@Composable
+internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val timeMs = if (reduceMotion) {
+        remember { androidx.compose.runtime.mutableLongStateOf(1200L) }
+    } else {
+        val state = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            val start = androidx.compose.runtime.withFrameMillis { it }
+            while (true) {
+                androidx.compose.runtime.withFrameMillis { frame ->
+                    state.longValue = frame - start
+                }
+            }
+        }
+        state
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val t = timeMs.longValue / 1000f
+        val sx = size.width / 900f
+        val sy = size.height / 260f
+        fun x(v: Float) = v * sx
+        fun y(v: Float) = v * sy
+        val red = Color(0xFFFF4D2D)
+        val yellow = Color(0xFFFFB800)
+        val cream = Color(0xFFFFFBEB)
+        drawRect(Color(0xFF0C0908))
+        drawRect(
+            Color(0xFF120F0E), Offset(x(16f), y(16f)),
+            Size(x(868f), y(228f)),
+        )
+        drawRect(
+            Color(0xFF292726), Offset(x(16f), y(16f)),
+            Size(x(868f), y(228f)),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1f * sx),
+        )
+        // corner brackets (draw-in first 0.65s)
+        val bracketProgress = if (reduceMotion) 1f else (t / 0.65f).coerceIn(0f, 1f)
+        val bracketLen = 26f * bracketProgress
+        listOf(
+            Triple(16f, 16f, red), Triple(884f, 16f, yellow),
+            Triple(16f, 244f, yellow), Triple(884f, 244f, red),
+        ).forEach { (cx, cy, color) ->
+            val dx = if (cx < 450f) bracketLen else -bracketLen
+            val dy = if (cy < 130f) bracketLen else -bracketLen
+            drawLine(color, Offset(x(cx), y(cy)), Offset(x(cx + dx), y(cy)), 2.5f * sx)
+            drawLine(color, Offset(x(cx), y(cy)), Offset(x(cx), y(cy + dy)), 2.5f * sx)
+        }
+        // status ping + label
+        val pingPhase = if (reduceMotion) 0f else (t % 1.8f) / 1.8f
+        val pingScale = 1f + pingPhase * 1.4f
+        drawRect(
+            red.copy(alpha = (0.9f * (1f - pingPhase)).coerceIn(0f, 1f)),
+            Offset(x(50f - 4f * pingScale), y(46f - 4f * pingScale)),
+            Size(x(8f * pingScale), y(8f * pingScale)),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * sx),
+        )
+        drawRect(red, Offset(x(46f), y(42f)), Size(x(8f), y(8f)))
+        drawContext.canvas.nativeCanvas.apply {
+            val labelPaint = android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG,
+            ).apply {
+                color = android.graphics.Color.rgb(191, 188, 183)
+                textSize = 11f * sy * 2.2f
+                typeface = android.graphics.Typeface.MONOSPACE
+                letterSpacing = 0.2f
+            }
+            drawText("STATUS // IN DEVELOPMENT", x(68f), y(50f), labelPaint)
+            val footPaint = android.graphics.Paint(labelPaint).apply {
+                color = android.graphics.Color.rgb(163, 161, 159)
+                textSize = 10f * sy * 2.2f
+            }
+            drawText("REV // 01", x(46f), y(222f), footPaint)
+            val dev = "Developer By Xbibz Official"
+            drawText(dev, x(854f) - footPaint.measureText(dev), y(222f), footPaint)
+        }
+        // hazard stripes marquee (clip 778..854)
+        val stripeOffset = if (reduceMotion) 0f else -((t * 32f / 1.4f) % 32f)
+        clipRect(left = x(778f), top = y(39f), right = x(854f), bottom = y(53f)) {
+            var i = -3
+            while (i < 8) {
+                val baseX = 778f + i * 16f + stripeOffset
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x(baseX), y(39f)); lineTo(x(baseX + 8f), y(39f))
+                    lineTo(x(baseX + 2f), y(53f)); lineTo(x(baseX - 6f), y(53f))
+                    close()
+                }
+                drawPath(path, if (i % 2 == 0) red else yellow)
+                i++
+            }
+        }
+        // hero text reveal + sheen on "Soon"
+        val reveal = if (reduceMotion) 1f else (t / 0.75f).coerceIn(0f, 1f)
+        val sheenPhase = if (reduceMotion) 0.5f else (t % 3.6f) / 3.6f
+        drawContext.canvas.nativeCanvas.apply {
+            val heroPaint = android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG,
+            ).apply {
+                textSize = 70f * sy * 1.55f
+                typeface = android.graphics.Typeface.create(
+                    android.graphics.Typeface.DEFAULT,
+                    android.graphics.Typeface.BOLD,
+                )
+                alpha = (255 * reveal).toInt()
+            }
+            val coming = "Coming"
+            val soon = "Soon"
+            val soonWidth = heroPaint.measureText(soon)
+            val comingWidth = heroPaint.measureText(coming)
+            val startX = x(628f) - comingWidth - soonWidth - x(16f)
+            val baseY = y(146f) + (1f - reveal) * y(68f)
+            heroPaint.color = android.graphics.Color.rgb(255, 251, 235)
+            drawText(coming, startX, baseY, heroPaint)
+            val sheenX = startX + comingWidth + x(16f) +
+                (sheenPhase * 2.4f - 1.2f) * soonWidth
+            heroPaint.shader = android.graphics.LinearGradient(
+                sheenX - soonWidth * 0.2f, 0f, sheenX + soonWidth * 0.2f, 0f,
+                intArrayOf(
+                    android.graphics.Color.rgb(255, 184, 0),
+                    android.graphics.Color.rgb(255, 239, 199),
+                    android.graphics.Color.rgb(255, 184, 0),
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            drawText(soon, startX + comingWidth + x(16f), baseY, heroPaint)
+        }
+        // hopping square dots
+        listOf(649.5f to red, 669.5f to yellow, 689.5f to cream)
+            .forEachIndexed { index, (cx, color) ->
+                val phase = if (reduceMotion) 0f else {
+                    ((t - index * 0.18f) % 1.6f + 1.6f) % 1.6f / 1.6f
+                }
+                val hop = if (phase in 0.12f..0.48f) {
+                    kotlin.math.sin((phase - 0.12f) / 0.36f * Math.PI).toFloat() * 16f
+                } else {
+                    0f
+                }
+                drawRect(
+                    color.copy(alpha = if (reduceMotion) 1f else 0.55f + hop / 36f),
+                    Offset(x(cx - 5.5f), y(135f - hop)),
+                    Size(x(11f), y(11f)),
+                )
+            }
+        // dual-color rail sweep
+        clipRect(left = x(46f), top = y(180f), right = x(854f), bottom = y(184f)) {
+            drawRect(Color(0xFF242221), Offset(x(46f), y(180f)), Size(x(808f), y(4f)))
+            val redPhase = if (reduceMotion) 0.23f else (t % 2.8f) / 2.8f
+            val yellowPhase = if (reduceMotion) 0.2f else {
+                ((t - 0.2f) % 2.8f + 2.8f) % 2.8f / 2.8f
+            }
+            drawRect(
+                red,
+                Offset(x(46f - 240f + redPhase * 1048f), y(180f)),
+                Size(x(240f), y(4f)),
+            )
+            drawRect(
+                yellow,
+                Offset(x(46f - 110f + yellowPhase * 918f), y(180f)),
+                Size(x(110f), y(4f)),
+            )
+        }
+    }
+}
+
