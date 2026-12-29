@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF000000</color>
-    <color name="ic_launcher_default_background">#FFFFFFFF</color>
+    <color name="ic_launcher_default_background">#FF000000</color>
     <color name="splash_background">#FF000000</color>
     <color name="euristic_ember">#FFFF6D00</color>
 </resources>

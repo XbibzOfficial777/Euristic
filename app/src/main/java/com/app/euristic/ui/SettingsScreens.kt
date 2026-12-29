@@ -1396,7 +1396,7 @@ fun SettingsScreen(
                                         .testTag("settings_app_icon_${variant.id}")
                                         .clip(RoundedRectangle(22.dp))
                                         .background(
-                                            if (variant.number == 0) Color.White else Color.Black,
+                                            Color.Black,
                                         )
                                         .then(
                                             if (selected) {

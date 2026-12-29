@@ -983,7 +983,7 @@ internal fun RichHomeScreen(
                     Modifier.size(28.dp)
                         .clip(RoundedRectangle(8.dp))
                         .background(
-                            if (iconVariant.number == 0) Color.White else Color.Black,
+                            Color.Black,
                         )
                         .testTag("home_brand_logo"),
                 ) {
