@@ -1266,4 +1266,15 @@
     <string name="release_error">Could not load this release. Check your connection and try again.</string>
     <string name="release_empty">No songs available for this release yet.</string>
     <string name="release_fixture_single">Sample Single</string>
+    <string name="poster_bg_photo">Custom photo background</string>
+    <string name="poster_bg_pick">Pick photo from gallery</string>
+    <string name="poster_bg_remove">Remove photo</string>
+    <string name="poster_bg_position">Photo position</string>
+    <string name="poster_bg_zoom">Zoom</string>
+    <string name="poster_bg_offset_x">Move left-right</string>
+    <string name="poster_bg_offset_y">Move up-down</string>
+    <string name="poster_bg_fill">Fill screen</string>
+    <string name="poster_bg_whole">Show whole</string>
+    <string name="poster_bg_rotate">Rotate</string>
+    <string name="poster_bg_mirror">Mirror</string>
 </resources>

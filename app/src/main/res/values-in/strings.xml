@@ -1252,4 +1252,15 @@
     <string name="release_error">Rilis ini gagal dimuat. Periksa koneksimu lalu coba lagi.</string>
     <string name="release_empty">Belum ada lagu untuk rilis ini.</string>
     <string name="release_fixture_single">Single Contoh</string>
+    <string name="poster_bg_photo">Latar foto custom</string>
+    <string name="poster_bg_pick">Pilih foto dari galeri</string>
+    <string name="poster_bg_remove">Hapus foto</string>
+    <string name="poster_bg_position">Posisi foto</string>
+    <string name="poster_bg_zoom">Perbesar</string>
+    <string name="poster_bg_offset_x">Geser kiri-kanan</string>
+    <string name="poster_bg_offset_y">Geser atas-bawah</string>
+    <string name="poster_bg_fill">Isi layar</string>
+    <string name="poster_bg_whole">Tampilkan utuh</string>
+    <string name="poster_bg_rotate">Putar</string>
+    <string name="poster_bg_mirror">Cermin</string>
 </resources>

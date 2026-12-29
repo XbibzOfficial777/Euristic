@@ -80,6 +80,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import android.net.Uri
+import android.media.MediaMetadataRetriever
+import android.widget.VideoView
 import androidx.core.graphics.createBitmap
 import coil3.compose.AsyncImage
 import com.app.euristic.R
@@ -163,6 +170,27 @@ fun PosterEditorScreen(
             action?.invoke()
         } else {
             vm.showMessageRes(R.string.share_error_gallery)
+        }
+    }
+    val backgroundPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val type = context.contentResolver.getType(uri).orEmpty()
+            edit(
+                state.copy(
+                    backgroundPhotoUri = uri.toString(),
+                    backgroundIsVideo = type.startsWith("video/"),
+                    backgroundZoom = 1f, backgroundOffsetX = 0f,
+                    backgroundOffsetY = 0f, backgroundFill = true,
+                    backgroundRotationDeg = 0, backgroundMirror = false,
+                ),
+            )
         }
     }
     fun withGalleryPermission(action: () -> Unit) {
@@ -307,6 +335,52 @@ fun PosterEditorScreen(
         ) {
             val canvasW = maxWidth
             val canvasH = maxHeight
+            if (state.backgroundPhotoUri.isNotBlank()) {
+                val bgModifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = state.backgroundZoom *
+                        if (state.backgroundMirror) -1f else 1f
+                    scaleY = state.backgroundZoom
+                    translationX = state.backgroundOffsetX * size.width
+                    translationY = state.backgroundOffsetY * size.height
+                    rotationZ = state.backgroundRotationDeg.toFloat()
+                }.testTag("poster_background_media")
+                if (state.backgroundIsVideo) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                setVideoURI(Uri.parse(state.backgroundPhotoUri))
+                                setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    player.setVolume(0f, 0f)
+                                    start()
+                                }
+                            }
+                        },
+                        update = { view ->
+                            if (!view.isPlaying) view.start()
+                        },
+                        modifier = bgModifier,
+                    )
+                } else {
+                    val bgBitmap by produceState<Bitmap?>(
+                        null, state.backgroundPhotoUri,
+                    ) {
+                        value = loadPosterBackground(context, state)
+                    }
+                    bgBitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = bgModifier,
+                            contentScale = if (state.backgroundFill) {
+                                ContentScale.Crop
+                            } else {
+                                ContentScale.Fit
+                            },
+                        )
+                    }
+                }
+            }
             state.cards.sortedBy { it.depth }.forEach { card ->
                 val index = state.cards.indexOf(card)
                 val cardSize = (canvasW.value * 0.42f * card.scale).dp
@@ -509,6 +583,89 @@ fun PosterEditorScreen(
                                             }
                                             .testTag("poster_seed_$seed"),
                                     )
+                                }
+                            }
+                            SecondaryAction(
+                                stringResource(R.string.poster_bg_pick),
+                                "poster_bg_pick",
+                            ) { backgroundPicker.launch("*/*") }
+                            if (state.backgroundPhotoUri.isNotBlank()) {
+                                Text(
+                                    stringResource(R.string.poster_bg_position),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_bg_zoom),
+                                    "%.2f×".format(state.backgroundZoom),
+                                    state.backgroundZoom, 0.5f..3f, "poster_bg_zoom",
+                                    onValueChange = { value ->
+                                        liveEdit(state.copy(backgroundZoom = value))
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_bg_offset_x),
+                                    "${(state.backgroundOffsetX * 1080).toInt()} px",
+                                    state.backgroundOffsetX, -0.5f..0.5f,
+                                    "poster_bg_offset_x",
+                                    onValueChange = { value ->
+                                        liveEdit(state.copy(backgroundOffsetX = value))
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                LabeledSlider(
+                                    stringResource(R.string.poster_bg_offset_y),
+                                    "${(state.backgroundOffsetY * 1920).toInt()} px",
+                                    state.backgroundOffsetY, -0.5f..0.5f,
+                                    "poster_bg_offset_y",
+                                    onValueChange = { value ->
+                                        liveEdit(state.copy(backgroundOffsetY = value))
+                                    },
+                                    onValueChangeFinished = { finishLiveEdit() },
+                                )
+                                ChoiceChips(
+                                    options = listOf(
+                                        "fill" to stringResource(R.string.poster_bg_fill),
+                                        "whole" to stringResource(R.string.poster_bg_whole),
+                                    ),
+                                    selected = if (state.backgroundFill) "fill" else "whole",
+                                    testTagPrefix = "poster_bg_fit",
+                                ) { value ->
+                                    edit(state.copy(backgroundFill = value == "fill"))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_bg_rotate),
+                                        "poster_bg_rotate",
+                                    ) {
+                                        edit(
+                                            state.copy(
+                                                backgroundRotationDeg =
+                                                    (state.backgroundRotationDeg + 90) % 360,
+                                            ),
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_bg_mirror),
+                                        "poster_bg_mirror",
+                                    ) {
+                                        edit(
+                                            state.copy(
+                                                backgroundMirror = !state.backgroundMirror,
+                                            ),
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        stringResource(R.string.poster_bg_remove),
+                                        "poster_bg_remove",
+                                    ) {
+                                        edit(
+                                            state.copy(
+                                                backgroundPhotoUri = "",
+                                                backgroundIsVideo = false,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1144,6 +1301,75 @@ internal suspend fun loadPosterArtwork(
         }.toMap()
 }
 
+/** Custom photo/video background bitmap (video: frame at [atMs]). */
+internal suspend fun loadPosterBackground(
+    context: android.content.Context,
+    state: PosterState,
+    atMs: Long = 1000L,
+): Bitmap? = withContext(Dispatchers.IO) {
+    if (state.backgroundPhotoUri.isBlank()) return@withContext null
+    runCatching {
+        val uri = Uri.parse(state.backgroundPhotoUri)
+        if (state.backgroundIsVideo) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val durationMs = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION,
+                )?.toLongOrNull() ?: atMs
+                val positionUs = (atMs % durationMs.coerceAtLeast(1L)) * 1000L
+                retriever.getFrameAtTime(
+                    positionUs, MediaMetadataRetriever.OPTION_CLOSEST,
+                )
+            } finally {
+                retriever.release()
+            }
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = input.readBytes()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = ExportPolicy.sampleSize(
+                        bounds.outWidth, bounds.outHeight, 2048,
+                    )
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            }
+        }
+    }.getOrNull()
+}
+
+private fun drawPosterBackground(
+    canvas: Canvas,
+    width: Int,
+    height: Int,
+    state: PosterState,
+    bitmap: Bitmap,
+) {
+    val rotated = state.backgroundRotationDeg % 180 != 0
+    val sourceW = if (rotated) bitmap.height else bitmap.width
+    val sourceH = if (rotated) bitmap.width else bitmap.height
+    val baseScale = if (state.backgroundFill) {
+        maxOf(width.toFloat() / sourceW, height.toFloat() / sourceH)
+    } else {
+        minOf(width.toFloat() / sourceW, height.toFloat() / sourceH)
+    }
+    val scale = baseScale * state.backgroundZoom
+    canvas.save()
+    canvas.translate(
+        width / 2f + state.backgroundOffsetX * width,
+        height / 2f + state.backgroundOffsetY * height,
+    )
+    canvas.rotate(state.backgroundRotationDeg.toFloat())
+    canvas.scale(if (state.backgroundMirror) -scale else scale, scale)
+    canvas.drawBitmap(
+        bitmap, -bitmap.width / 2f, -bitmap.height / 2f,
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+    )
+    canvas.restore()
+}
+
 internal suspend fun renderPosterBitmap(
     context: android.content.Context,
     vm: AppViewModel,
@@ -1151,11 +1377,15 @@ internal suspend fun renderPosterBitmap(
     scale: Float = 1f,
 ): Bitmap {
     val artworkByUrl = loadPosterArtwork(context, vm, state)
+    val background = loadPosterBackground(context, state)
     return withContext(Dispatchers.Default) {
         val width = ExportPolicy.evenDimension((state.ratio.width * scale).toInt())
         val height = ExportPolicy.evenDimension((state.ratio.height * scale).toInt())
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        drawPosterFrame(Canvas(bitmap), width, height, state, artworkByUrl, phase = 0f)
+        drawPosterFrame(
+            Canvas(bitmap), width, height, state, artworkByUrl,
+            phase = 0f, backgroundBitmap = background,
+        )
         bitmap
     }
 }
@@ -1172,8 +1402,12 @@ internal fun drawPosterFrame(
     state: PosterState,
     artworkByUrl: Map<String, Bitmap>,
     phase: Float,
+    backgroundBitmap: Bitmap? = null,
 ) {
     ShareRender.drawBackdrop(canvas, width, height, state.backgroundSeed)
+    if (backgroundBitmap != null) {
+        drawPosterBackground(canvas, width, height, state, backgroundBitmap)
+    }
     // Dark vignette so the glass cards float over a deep backdrop
     // (reference export: dark brown, edges falling to black).
     val vignette = Paint().apply {

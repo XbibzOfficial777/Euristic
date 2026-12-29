@@ -60,6 +60,17 @@ data class PosterState(
     val fontId: String = "plus-jakarta-sans",
     val stickers: List<String> = emptyList(),
     val selectedIndex: Int = -1,
+    /** Custom gallery photo background (reference 2026-12-29); empty = seed backdrop. */
+    val backgroundPhotoUri: String = "",
+    val backgroundZoom: Float = 1f,
+    /** Offset as fraction of canvas size, -0.5..0.5. */
+    val backgroundOffsetX: Float = 0f,
+    val backgroundOffsetY: Float = 0f,
+    /** true = Isi layar (crop fill), false = Tampilkan utuh (fit whole). */
+    val backgroundFill: Boolean = true,
+    val backgroundRotationDeg: Int = 0,
+    val backgroundMirror: Boolean = false,
+    val backgroundIsVideo: Boolean = false,
 ) {
     fun withCards(newCards: List<PosterCard>): PosterState =
         copy(cards = PosterLayouts.arrange(layout, newCards))

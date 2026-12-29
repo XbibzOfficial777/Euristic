@@ -138,6 +138,32 @@ fun PosterShareSheet(
         scope.launch {
             try {
                 val artworkByUrl = loadPosterArtwork(context, vm, state)
+                // Moving custom background: photo is static; video is
+                // sampled per export frame (looped, muted — song audio
+                // stays the only audio track).
+                val staticBackground = if (state.backgroundIsVideo) {
+                    null
+                } else {
+                    loadPosterBackground(context, state)
+                }
+                val bgRetriever = if (state.backgroundIsVideo &&
+                    state.backgroundPhotoUri.isNotBlank()
+                ) {
+                    runCatching {
+                        android.media.MediaMetadataRetriever().apply {
+                            setDataSource(
+                                context,
+                                android.net.Uri.parse(state.backgroundPhotoUri),
+                            )
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                val bgDurationMs = bgRetriever?.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
+                )?.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+                var bgFrameCache: Pair<Long, android.graphics.Bitmap?>? = null
                 val spec = if (motion) motionSpec else videoSpec
                 val audioUri = if (!motion && withSound) {
                     val song = selectedSong
@@ -151,11 +177,31 @@ fun PosterShareSheet(
                     context, spec,
                     filePrefix = if (motion) "euristic_motion" else "euristic_poster",
                     drawFrame = { canvas, width, height, positionMs ->
+                        val background = if (bgRetriever != null) {
+                            val bucket = (positionMs % bgDurationMs) / 125L
+                            val cached = bgFrameCache
+                            if (cached != null && cached.first == bucket) {
+                                cached.second
+                            } else {
+                                val frame = runCatching {
+                                    bgRetriever.getFrameAtTime(
+                                        (positionMs % bgDurationMs) * 1000L,
+                                        android.media.MediaMetadataRetriever
+                                            .OPTION_CLOSEST,
+                                    )
+                                }.getOrNull()
+                                bgFrameCache = bucket to frame
+                                frame
+                            }
+                        } else {
+                            staticBackground
+                        }
                         drawPosterFrame(
                             canvas, width, height, state, artworkByUrl,
                             phase = ExportPolicy.posterPhase(
                                 positionMs, spec.durationMs, seamlessLoop = motion,
                             ),
+                            backgroundBitmap = background,
                         )
                     },
                     audioUri = audioUri,
@@ -167,6 +213,7 @@ fun PosterShareSheet(
                         tab = if (motion) PosterShareTab.MOTION else PosterShareTab.VIDEO,
                     )
                 }.onFailure { failure -> fail(failure) }
+                runCatching { bgRetriever?.release() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -564,6 +611,7 @@ fun PosterShareSheet(
                                     ).onSuccess {
                                         vm.showMessageRes(R.string.share_saved_gallery)
                                     }.onFailure { failure -> fail(failure) }
+                runCatching { bgRetriever?.release() }
                                 }
                             }
                         }
