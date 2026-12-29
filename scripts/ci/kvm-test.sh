@@ -1473,7 +1473,7 @@ run_locale() {
     sleep 1
     adb shell am start -n "$ACTIVITY" --windowingMode "$mw_mode" \
       >/dev/null 2>&1 || true
-    sleep 4
+    sleep 8
     shot "${tag}_35p_multiwindow_${mw_name}"
     mw_dump="$(adb_t 10 shell dumpsys activity activities 2>/dev/null | \
       grep -iE "windowingMode|mWindowingMode" | head -5)"
@@ -1481,6 +1481,16 @@ run_locale() {
        echo "$mw_dump" | grep -qE "windowingMode[= ]$mw_mode|mWindowingMode[= ]$mw_mode"; then
       record "multiwindow-${mw_name}" PASS \
         "windowingMode=$mw_mode active, process alive: $(echo "$mw_dump" | head -1)"
+    elif [[ "$mw_name" == "freeform" ]] && \
+         ! adb_t 8 shell pm has-feature \
+           android.software.freeform_window_management 2>/dev/null | \
+           grep -qi true; then
+      # AOSP phone image has no freeform window management; the
+      # system forces fullscreen regardless of the app. HyperOS
+      # floating windows key off the same resizeable+min-size
+      # eligibility the split check above proves.
+      record "multiwindow-${mw_name}" WARN \
+        "emulator lacks freeform_window_management feature (device limit, not app); split eligibility is the proof"
     else
       record "multiwindow-${mw_name}" FAIL \
         "windowingMode=$mw_mode not active or process died: $(echo "$mw_dump" | head -1)"
