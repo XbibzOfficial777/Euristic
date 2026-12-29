@@ -244,6 +244,7 @@
     <string name="streak_music_days">Hari bermusik</string>
     <string name="streak_recovery">Pemulihan</string>
     <string name="streak_show_home">Tampilkan streak di Beranda</string>
+    <string name="streak_show_home_body">Kartu api streak di Beranda. Mematikan tidak menghapus data streak.</string>
     <string name="streak_animation">Animasi streak</string>
     <string name="streak_info">Satu lagu per hari menjaga streak. Hari pemulihan menutup hari yang terlewat.</string>
     <string name="you_title">Kamu</string>

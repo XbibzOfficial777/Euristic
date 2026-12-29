@@ -2659,6 +2659,66 @@ fixture_screen "83b_toggle_appearance" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 hold_switch_shot "83b_toggle_appearance" "switch_show_streak_settings"
 
+# --- streak mati->nyala dari Pengaturan (verdict user 2026-12-29) ---
+# Matikan toggle streak di Tampilan -> kartu streak hilang di
+# Beranda; nyalakan lagi dari Pengaturan -> kartu tampil lagi.
+# Data streak tidak disentuh (showStreak hanya visibilitas kartu).
+streak_switch_state() { # dump -> "checked x y" or empty
+  python3 - "$1" <<'PYEOF2'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+for node in re.findall(r"<node[^>]*>", xml):
+    if "switch_show_streak_settings" in node:
+        checked = re.search(r'checked="(true|false)"', node)
+        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if checked and bounds:
+            x = (int(bounds.group(1)) + int(bounds.group(3))) // 2
+            y = (int(bounds.group(2)) + int(bounds.group(4))) // 2
+            print(f"{checked.group(1)} {x} {y}")
+        break
+PYEOF2
+}
+streak_toggle_ok=1
+fixture_screen "83f_streak_settings" "settings-appearance" \
+  'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
+dismiss_dialogs
+streak_dump="$(dump_ui "83f_streak_settings")"
+read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
+if [[ "$streak_checked" == "true" && -n "$streak_x" ]]; then
+  adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
+  sleep 1
+fi
+shot "83f_streak_off_settings"
+streak_dump="$(dump_ui "83f_streak_off_settings")"
+read -r streak_checked _ _ <<<"$(streak_switch_state "$streak_dump")"
+[[ "$streak_checked" == "false" ]] || streak_toggle_ok=0
+fixture_screen "83f_home_streak_off" "home" 'Beranda|Home' 0 notap
+streak_dump="$(dump_ui "83f_home_streak_off")"
+grep -q "streak_card" "$streak_dump" 2>/dev/null && streak_toggle_ok=0
+shot "83f_home_streak_off"
+fixture_screen "83f_streak_settings_on" "settings-appearance" \
+  'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
+dismiss_dialogs
+streak_dump="$(dump_ui "83f_streak_settings_on")"
+read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
+if [[ "$streak_checked" == "false" && -n "$streak_x" ]]; then
+  adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
+  sleep 1
+fi
+shot "83f_streak_on_settings"
+streak_dump="$(dump_ui "83f_streak_on_settings")"
+read -r streak_checked _ _ <<<"$(streak_switch_state "$streak_dump")"
+[[ "$streak_checked" == "true" ]] || streak_toggle_ok=0
+fixture_screen "83f_home_streak_on" "home" 'Beranda|Home' 0 notap
+streak_dump="$(dump_ui "83f_home_streak_on")"
+grep -q "streak_card" "$streak_dump" 2>/dev/null || streak_toggle_ok=0
+shot "83f_home_streak_on"
+if [[ "$streak_toggle_ok" == "1" ]]; then
+  record "streak-settings-toggle" PASS "off in Settings hides Beranda card, on again shows it (83f shots)"
+else
+  record "streak-settings-toggle" FAIL "streak toggle round-trip failed (see 83f shots/dumps)"
+fi
+
 # --- ganti-ganti icon aplikasi (SVG user logo-e-01..08, 2026-12-29) --
 # Tampilan shows default + E1..E8 previews; tapping E3 must enable
 # alias MainActivityIconE03 (and only it) in PackageManager, then

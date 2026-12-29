@@ -244,6 +244,7 @@
     <string name="streak_music_days">听歌天数</string>
     <string name="streak_recovery">恢复</string>
     <string name="streak_show_home">在首页显示连续记录</string>
+    <string name="streak_show_home_body">首页的连续记录火焰卡片。关闭不会删除连续记录数据。</string>
     <string name="streak_animation">火焰动画</string>
     <string name="streak_info">每天一首歌即可保持连续。恢复天数可补上错过的一天。</string>
     <string name="you_title">你</string>

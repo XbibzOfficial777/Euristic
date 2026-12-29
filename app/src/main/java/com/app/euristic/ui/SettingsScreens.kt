@@ -541,6 +541,8 @@ fun SettingsScreen(
                     "lyrics" to stringResource(R.string.sec_lyrics),
                     "appearance" to stringResource(R.string.sec_appearance),
                     "appearance" to stringResource(R.string.settings_app_icon),
+                    "appearance" to stringResource(R.string.streak_show_home),
+                    "appearance" to stringResource(R.string.streak_animation),
                     "island" to stringResource(R.string.sec_island_widget),
                     "performance" to stringResource(R.string.sec_performance),
                     "notifications" to stringResource(R.string.sec_notifications),
@@ -1334,6 +1336,23 @@ fun SettingsScreen(
             ) { v -> vm.updateSettings { it.copy(dynamicColor = v) } }
         }
         item {
+            // Streak di Beranda: toggle yang sama dengan menu tekan-lama
+            // kartu streak (showStreak), ditaruh di atas pemilih ikon
+            // supaya gampang ditemukan lagi setelah dimatikan dari
+            // Beranda. Data streak tidak disentuh saat dimatikan.
+            SettingsSwitchRow(
+                LucideIcons.Sparkles, stringResource(R.string.streak_show_home),
+                stringResource(R.string.streak_show_home_body),
+                checked = settings.showStreak, testTag = "switch_show_streak_settings",
+            ) { v -> vm.updateSettings { it.copy(showStreak = v) } }
+        }
+        item {
+            SettingsSwitchRow(
+                LucideIcons.Zap, stringResource(R.string.streak_animation), "",
+                checked = settings.streakAnimation, testTag = "switch_streak_animation_settings",
+            ) { v -> vm.updateSettings { it.copy(streakAnimation = v) } }
+        }
+        item {
             // Ganti-ganti icon aplikasi (SVG user logo-e-01..08):
             // preview semua varian + bawaan, tap langsung mengganti
             // launcher icon via activity-alias (util/AppIcon).
@@ -1475,18 +1494,6 @@ fun SettingsScreen(
                 LucideIcons.Moon, stringResource(R.string.settings_reduce_motion), "",
                 checked = settings.reduceMotion, testTag = "switch_reduce_motion",
             ) { v -> vm.updateSettings { it.copy(reduceMotion = v) } }
-        }
-        item {
-            SettingsSwitchRow(
-                LucideIcons.Sparkles, stringResource(R.string.streak_show_home), "",
-                checked = settings.showStreak, testTag = "switch_show_streak_settings",
-            ) { v -> vm.updateSettings { it.copy(showStreak = v) } }
-        }
-        item {
-            SettingsSwitchRow(
-                LucideIcons.Zap, stringResource(R.string.streak_animation), "",
-                checked = settings.streakAnimation, testTag = "switch_streak_animation_settings",
-            ) { v -> vm.updateSettings { it.copy(streakAnimation = v) } }
         }
 
         }

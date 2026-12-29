@@ -245,6 +245,7 @@
     <string name="streak_music_days">Music days</string>
     <string name="streak_recovery">Recovery</string>
     <string name="streak_show_home">Show streak on Home</string>
+    <string name="streak_show_home_body">Streak flame card on Home. Turning it off does not delete streak data.</string>
     <string name="streak_animation">Streak animation</string>
     <string name="streak_info">One song a day keeps the streak. Recovery days cover a missed day.</string>
     <string name="you_title">You</string>
