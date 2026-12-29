@@ -37,19 +37,26 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         // user ever opening About. All three are fire-and-forget on
         // the manager's own scope; nothing here blocks startup, and a
         // failure must never take the app down with it.
-        val _ = runCatching {
-            val updates = com.app.euristic.update.UpdateManager.get(this)
-            updates.schedulePeriodicChecks()
-            updates.cleanupOldApks()
-            updates.check(false)
-        }
+        // Ditunda 4 dtk: jangan bersaing dengan first frame/splash
+        // (profil startup 2026-12-30: antrean hitam lama).
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val _ = runCatching {
+                val updates = com.app.euristic.update.UpdateManager.get(this)
+                updates.schedulePeriodicChecks()
+                updates.cleanupOldApks()
+                updates.check(false)
+            }
+            val _ = runCatching {
+                com.app.euristic.releases.ReleaseScheduler.refreshAsync(this)
+            }
+            CoroutineScope(Dispatchers.IO).launch {
+                val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) }
+            }
+        }, 4_000L)
         // New-release check for followed artists: reconcile the
         // periodic work with the toggle + followed count (schedules
         // only when both say so, cancels otherwise). Off-main, KEEP
         // policy, so this never pushes the next check out.
-        val _ = runCatching { com.app.euristic.releases.ReleaseScheduler.refreshAsync(this) }
-        // Re-apply the persisted per-app language before any activity shows.
-        CoroutineScope(Dispatchers.IO).launch { val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) } }
         // IO, not Main: this read raced the first frame for the main
         // thread, and going through `graph` forced Dagger graph
         // creation at startup for one settings read (the DataStore

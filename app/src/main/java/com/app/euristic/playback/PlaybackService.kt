@@ -387,7 +387,7 @@ class EuristicPlaybackService : MediaLibraryService() {
         // service start, so a change applies from the next playback
         // session — also stated in the UI note.
         val initialSettings = runBlocking {
-            withTimeoutOrNull(600) {
+            withTimeoutOrNull(150) {
                 runCatching { SettingsStore(this@EuristicPlaybackService).settings.first() }
                     .getOrNull()
             }
