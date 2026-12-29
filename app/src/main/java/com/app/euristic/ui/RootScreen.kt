@@ -2411,8 +2411,13 @@ internal fun Modifier.cheapPanelGlass(
     shape = RoundedRectangle(28.dp),
     tint = Color(0xFF101214).copy(alpha = 0.58f),
     chromatic = false,
-    refract = true,
-    lensAmountDp = 24f,
+    // Large panel: lens refraction over the whole menu area was the
+    // stutter (cedat-cedut vs Auvalys). Blur+vibrancy+rim highlight
+    // still reads liquid glass; blur capped so open/close spring
+    // holds frame rate on G99-class GPUs.
+    refract = false,
+    lensAmountDp = 0f,
+    blurCapDp = 16f,
 )
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
