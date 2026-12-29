@@ -1383,6 +1383,13 @@ run_locale() {
   fi
   past_deadline && return
   fixture_screen "${tag}_35l_ask" "ask" 'ask_screen|Tanya Euristic|Ask Euristic|ask_input'
+  # Dengar Bersama online: deep-link landing with the invite code filled
+  # in (fixture code EURIST1C, no network), then the taste/blend card
+  # below the fold. notap: never tap Gabung/Buat ruangan in KVM.
+  fixture_screen "${tag}_35m_listen_together" "listen-together-room" \
+    'listen_together_screen|EURIST1C|Dengar Bersama|Listen together|一起听' 0 notap
+  fixture_screen "${tag}_35n_listen_blend" "listen-together-room" \
+    'listen_share_taste|Bagikan selera|Share my taste|分享我的品味' 3 notap
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'

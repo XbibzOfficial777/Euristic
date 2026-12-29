@@ -318,6 +318,12 @@ class MainActivity : ComponentActivity() {
                 "you" -> RootIntent(id, tab = 2)
                 "nowplaying", "now-playing" -> RootIntent(id, openNowPlaying = true)
                 "import" -> RootIntent(id, importLink = data.getQueryParameter("link").orEmpty())
+                // Titik Temu invite: euristic://join/CODE opens Dengar
+                // Bersama with the code filled in (join stays explicit).
+                "join" -> RootIntent(
+                    id,
+                    joinCode = data.pathSegments.firstOrNull().orEmpty().uppercase(),
+                )
                 "blend", "titik-temu" -> RootIntent(id, fixture = "blend")
                 "recap", "kilas-balik", "stats" -> RootIntent(id, fixture = "recap")
                 "guess", "tebak-lagu" -> RootIntent(id, fixture = "guess")
@@ -344,6 +350,17 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> {
                 val link = data?.toString().orEmpty()
                 if (link.isNotBlank()) {
+                    // Titik Temu invite link:
+                    // https://euristic.xbibzsubdo.web.id/join/CODE
+                    if (data?.host == "euristic.xbibzsubdo.web.id" &&
+                        data.pathSegments.firstOrNull() == "join"
+                    ) {
+                        return RootIntent(
+                            id,
+                            joinCode = data.pathSegments.getOrNull(1)
+                                .orEmpty().uppercase(),
+                        )
+                    }
                     return when {
                         link.contains("spotify") || link.contains("music.apple") ||
                             link.contains("list=") || link.contains("/playlist") ->

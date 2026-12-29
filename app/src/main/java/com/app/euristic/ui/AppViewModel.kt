@@ -34,6 +34,8 @@ import com.app.euristic.lyrics.LyricsTranslationMode
 import com.app.euristic.lyrics.LyricsTranslationRepository
 import com.app.euristic.lyrics.lyricsTranslationModeOf
 import com.app.euristic.lyrics.LyricsResult
+import com.app.euristic.listen.ListenTogetherClient
+import com.app.euristic.listen.TasteProfile
 import com.app.euristic.playback.PlayerController
 import com.app.euristic.releases.ReleaseCandidate
 import com.app.euristic.releases.ReleaseKind
@@ -120,6 +122,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
     val playerState: StateFlow<PlayerState> = player.state
+
+    /**
+     * Online Titik Temu / Dengar Bersama session (euristic.xbibzsubdo
+     * backend). Owned here so host broadcast / guest sync keep running
+     * while browsing; taste comes from the real Room play history and is
+     * only sent after the explicit opt-in toggle in the screen.
+     */
+    val listenTogether = ListenTogetherClient(
+        context = appContext,
+        scope = viewModelScope,
+        player = player,
+        displayNameProvider = {
+            com.app.euristic.data.YouLocalStore.profile(appContext).name
+                .ifBlank { secureStore.get("ytm_cookie_name").orEmpty() }
+                .ifBlank { secureStore.get("spotify_cookie_name").orEmpty() }
+                .ifBlank { secureStore.get("apple_cookie_name").orEmpty() }
+        },
+        tasteProvider = { TasteProfile.fromHistory(library.history.value) },
+        searchSongs = { query -> innerTube.search(query) },
+    )
 
     private val _homeSections = MutableStateFlow<List<BrowseSection>>(emptyList())
     val homeSections: StateFlow<List<BrowseSection>> = _homeSections.asStateFlow()

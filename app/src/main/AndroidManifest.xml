@@ -102,6 +102,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="euristic" />
             </intent-filter>
+            <!-- Titik Temu invite: https://euristic.xbibzsubdo.web.id/join/CODE -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="euristic.xbibzsubdo.web.id"
+                    android:pathPattern="/join/.*" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

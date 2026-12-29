@@ -115,6 +115,9 @@ data class RootIntent(
     /** euristic://release/... from a new-release notification. */
     val release: com.app.euristic.releases.ReleaseCandidate? = null,
     val releaseAutoplay: Boolean = false,
+    /** Titik Temu invite code from https://euristic.xbibzsubdo.web.id/join/CODE
+     *  or euristic://join/CODE; opens Dengar Bersama with the code filled in. */
+    val joinCode: String = "",
 )
 
 private sealed interface Route {
@@ -155,7 +158,7 @@ private sealed interface Route {
     data class Poster(val songs: List<Song>, val shareTab: PosterShareTab? = null) : Route
     data object LyricsSettings : Route
     data object LyricsSelection : Route
-    data object ListenTogether : Route
+    data class ListenTogether(val initialCode: String = "") : Route
     data object Recap : Route
     data object Ask : Route
     data class Guess(val daily: Boolean = false) : Route
@@ -195,7 +198,7 @@ private fun routeToSaved(route: Route): String = when (route) {
     is Route.Poster -> "main"
     Route.LyricsSettings -> "lyrics-settings"
     Route.LyricsSelection -> "lyrics-selection"
-    Route.ListenTogether -> "listen-together"
+    is Route.ListenTogether -> "listen-together\u001F${route.initialCode}"
     Route.Recap -> "recap"
     Route.Ask -> "ask"
     is Route.Guess -> "guess\u001F${route.daily}"
@@ -248,7 +251,7 @@ private fun routeFromSaved(saved: String): Route {
         "ask" -> Route.Ask
         "lyrics-settings" -> Route.LyricsSettings
         "lyrics-selection" -> Route.LyricsSelection
-        "listen-together" -> Route.ListenTogether
+        "listen-together" -> Route.ListenTogether(parts.getOrElse(1) { "" })
         "recap" -> Route.Recap
         "guess" -> Route.Guess(parts.getOrElse(1) { "false" }.toBoolean())
         "ambient" -> Route.Ambient
@@ -726,7 +729,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "japanese" -> route = Route.Feature(SettingsEntry.JAPANESE)
                     "lyrics-settings" -> route = Route.LyricsSettings
                     "lyrics-selection", "selection" -> route = Route.LyricsSelection
-                    "listen-together" -> route = Route.ListenTogether
+                    "listen-together" -> route = Route.ListenTogether()
+                    // Fixture: Dengar Bersama with an invite code filled in
+                    // (deep-link landing), without touching the network.
+                    "listen-together-room", "dengar-bersama" ->
+                        route = Route.ListenTogether(initialCode = "EURIST1C")
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
@@ -878,6 +885,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                 }
             }
+            request.joinCode.isNotBlank() ->
+                navigate(Route.ListenTogether(initialCode = request.joinCode))
             request.release != null ->
                 navigate(Route.Release(request.release, request.releaseAutoplay))
             request.importLink.isNotBlank() ->
@@ -1058,7 +1067,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                     when (entry) {
                                         SettingsEntry.ABOUT -> Route.About
                                         SettingsEntry.AMBIENT -> Route.Ambient
-                                        SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                        SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether()
                                         SettingsEntry.LYRICS -> Route.LyricsSettings
                                         else -> Route.Feature(entry)
                                     },
@@ -1067,7 +1076,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             onOpenSettings = { navigate(Route.Settings) },
                             onOpenRecap = { navigate(Route.Recap) },
                             onOpenGuess = { daily -> navigate(Route.Guess(daily)) },
-                            onOpenListenTogether = { navigate(Route.ListenTogether) },
+                            onOpenListenTogether = { navigate(Route.ListenTogether()) },
                             onOpenAsk = { navigate(Route.Ask) },
                         )
                     }
@@ -1189,7 +1198,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                     SettingsEntry.ABOUT -> Route.About
                                     SettingsEntry.LYRICS -> Route.LyricsSettings
                                     SettingsEntry.AMBIENT -> Route.Ambient
-                                    SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether
+                                    SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether()
                                     else -> Route.Feature(entry)
                                 },
                             )
@@ -1291,10 +1300,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         bottomPadding = bottomPadding,
                     )
                 }
-                Route.ListenTogether -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                is Route.ListenTogether -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     ListenTogetherScreen(
                         vm = vm, onBack = { goBack() },
                         bottomPadding = bottomPadding,
+                        initialCode = currentRoute.initialCode,
                     )
                 }
                 Route.Ask -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
