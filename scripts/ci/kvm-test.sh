@@ -700,8 +700,10 @@ fixture_screen() { # name deep-link-path keyword-regex [max-scrolls] [notap]
       np_retried=$((np_retried + 1))
       adb shell input keyevent 4 >/dev/null 2>&1 || true
       sleep 1
-      adb shell am start -a android.intent.action.VIEW \
-        -d "euristic://fixture/$path" -n "$ACTIVITY" >/dev/null 2>&1 || true
+      # Extra form: VIEW deep link was swallowed while NP was top
+      # (83c repeated); the fixture extra always re-routes.
+      adb shell am start -n "$ACTIVITY" \
+        --es euristic_fixture "$path" >/dev/null 2>&1 || true
       sleep 2
       continue
     fi
