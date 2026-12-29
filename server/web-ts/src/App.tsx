@@ -69,37 +69,23 @@ const IMG_BERANDA = "/web/beranda.webp";
 const IMG_LIRIK = "/web/lirik.webp";
 const IMG_CARI = "/web/cari.webp";
 
-// Fallback pratinjau lokal ketika endpoint /euristic/latest.json tidak dapat dijangkau
+// Fallback bila manifest live tidak terjangkau: TANPA versi/ukuran
+// hardcoded — website selalu menampilkan versi dari latest.json live.
 const PREVIEW_MANIFEST: ReleaseManifest = {
-  versionName: "1.1.4",
-  versionCode: 101042,
-  publishedAt: "2026-12-20T00:00:00Z",
-  assets: {
-    "arm64-v8a": {
-      fileName: "euristic-1.1.4-arm64-v8a.apk",
-      size: 19922944,
-      sha256: "Menunggu manifest resmi dari /euristic/latest.json",
-      url: "https://euristic.xbibzsubdo.web.id/euristic/latest.json",
-    },
-    "armeabi-v7a": {
-      fileName: "euristic-1.1.4-armeabi-v7a.apk",
-      size: 18664652,
-      sha256: "Menunggu manifest resmi dari /euristic/latest.json",
-      url: "https://euristic.xbibzsubdo.web.id/euristic/latest.json",
-    },
-    x86_64: {
-      fileName: "euristic-1.1.4-x86_64.apk",
-      size: 21076377,
-      sha256: "Menunggu manifest resmi dari /euristic/latest.json",
-      url: "https://euristic.xbibzsubdo.web.id/euristic/latest.json",
-    },
-    x86: {
-      fileName: "euristic-1.1.4-x86.apk",
-      size: 20447232,
-      sha256: "Menunggu manifest resmi dari /euristic/latest.json",
-      url: "https://euristic.xbibzsubdo.web.id/euristic/latest.json",
-    },
-  },
+  versionName: "—",
+  versionCode: 0,
+  publishedAt: "",
+  assets: Object.fromEntries(
+    ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"].map((abi) => [
+      abi,
+      {
+        fileName: `Euristic-${abi}.apk`,
+        size: 0,
+        sha256: "Menunggu manifest resmi dari /euristic/latest.json",
+        url: "https://euristic.xbibzsubdo.web.id/euristic/latest.json",
+      },
+    ]),
+  ),
 };
 
 const fmtMB = (bytes: number): string =>
@@ -1143,7 +1129,7 @@ export default function App() {
                 />
                 {isLiveManifest
                   ? `Manifest live · ${publishedDate}`
-                  : "Data pratinjau (server rilis terhubung saat deploy)"}
+                  : "Manifest belum terjangkau — coba muat ulang"}
               </div>
             </div>
           </RevealBlock>
