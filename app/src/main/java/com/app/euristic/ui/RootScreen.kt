@@ -939,7 +939,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
                 // padding shrinks so content is not buried.
-                val compact = LocalConfiguration.current.screenHeightDp < 560
+                val compact = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() < 560.dp
+                }
                 when {
                     current != null && (!showNowPlaying || npMorphActive) ->
                         if (compact) 150.dp else 200.dp
