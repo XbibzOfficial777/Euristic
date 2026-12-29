@@ -2714,7 +2714,11 @@ hold_switch_shot() {
   for attempt in 1 2 3 4 5 6; do
     dump="$(dump_ui "${name}_rest")"
     grep -q "$tag" "$dump" 2>/dev/null && break
-    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    if [[ "$attempt" -le 3 ]]; then
+      adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
+    else
+      adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    fi
     sleep 1
   done
   shot "${name}_rest"
@@ -2766,10 +2770,24 @@ for node in re.findall(r"<node[^>]*>", xml):
 PYEOF2
 }
 streak_toggle_ok=1
+find_streak_switch() { # name -> dump path with switch on screen
+  local name="$1" dump attempt
+  for attempt in 1 2 3 4 5 6 7 8; do
+    dump="$(dump_ui "$name")"
+    grep -q "switch_show_streak_settings" "$dump" 2>/dev/null && break
+    if [[ "$attempt" -le 5 ]]; then
+      adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
+    else
+      adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    fi
+    sleep 1
+  done
+  echo "$dump"
+}
 fixture_screen "83f_streak_settings" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 dismiss_dialogs
-streak_dump="$(dump_ui "83f_streak_settings")"
+streak_dump="$(find_streak_switch "83f_streak_settings")"
 read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
 if [[ "$streak_checked" == "true" && -n "$streak_x" ]]; then
   adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
@@ -2786,7 +2804,7 @@ shot "83f_home_streak_off"
 fixture_screen "83f_streak_settings_on" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 dismiss_dialogs
-streak_dump="$(dump_ui "83f_streak_settings_on")"
+streak_dump="$(find_streak_switch "83f_streak_settings_on")"
 read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
 if [[ "$streak_checked" == "false" && -n "$streak_x" ]]; then
   adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
