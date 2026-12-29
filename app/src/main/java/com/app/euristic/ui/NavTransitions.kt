@@ -46,9 +46,9 @@ import kotlinx.coroutines.launch
 internal object EuristicMotion {
     /** Emphasized decelerate: fast start, long soft landing. */
     val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    const val DETAIL_STIFFNESS = 300f
-    const val OVERLAY_STIFFNESS = 280f
-    const val MENU_STIFFNESS = 300f
+    const val DETAIL_STIFFNESS = 210f
+    const val OVERLAY_STIFFNESS = 220f
+    const val MENU_STIFFNESS = 240f
     const val DAMPING = 0.92f
 }
 
@@ -217,8 +217,8 @@ fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
         val p = progress.value
         if (p > 0f) {
             val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-            translationX = direction * p * size.width * 0.16f
-            val scale = 1f - 0.05f * p
+            translationX = direction * p * size.width * 0.28f
+            val scale = 1f - 0.08f * p
             scaleX = scale
             scaleY = scale
             // Opaque: no alpha dimming. Fading the sheet made the

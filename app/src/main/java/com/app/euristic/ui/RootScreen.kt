@@ -2073,7 +2073,7 @@ private fun CleanDetailNav(
             val isForward = forward || depth(targetState) > depth(initialState)
             val slide = spring(
                 dampingRatio = 0.95f,
-                stiffness = 300f,
+                stiffness = 220f,
                 visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
             )
             when {
