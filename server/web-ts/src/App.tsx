@@ -310,6 +310,22 @@ export default function App() {
   const { progress, scrolled } = useScrollProgress();
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeHeroIdx, setActiveHeroIdx] = useState(1);
+  // Posisi kontinu carousel hero (pecahan saat digeser) supaya kartu
+  // mengikuti jari/mouse 1:1, lalu snap ke indeks terdekat saat dilepas.
+  const [heroPos, setHeroPos] = useState(1);
+  const [heroDragging, setHeroDragging] = useState(false);
+  const heroDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPos: number;
+    lastX: number;
+    lastT: number;
+    velocity: number;
+    moved: boolean;
+    locked: boolean;
+  } | null>(null);
+  const heroSuppressClickRef = useRef(false);
   const [activeFeatureIdx, setActiveFeatureIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [showAllAbis, setShowAllAbis] = useState(false);
@@ -442,7 +458,7 @@ export default function App() {
 
   const handleHeroTilt = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = tiltRef.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!el || heroDragging || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const rect = el.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
@@ -455,6 +471,79 @@ export default function App() {
     if (!el) return;
     el.style.setProperty("--rx", "0deg");
     el.style.setProperty("--ry", "0deg");
+  };
+
+  // Geser carousel hero: 1:1 mengikuti jari/mouse (92px = 1 kartu, sama
+  // dengan jarak antar kartu), rubber-band di ujung, snap spring saat lepas.
+  const HERO_STEP_PX = 92;
+  const goHero = (idx: number) => {
+    const clamped = Math.min(HERO_SCREENS.length - 1, Math.max(0, idx));
+    setActiveHeroIdx(clamped);
+    setHeroPos(clamped);
+  };
+
+  const onHeroPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    heroDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startPos: heroPos,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      velocity: 0,
+      moved: false,
+      locked: false,
+    };
+  };
+
+  const onHeroPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = heroDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.locked) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      // Gerakan dominan vertikal = scroll halaman, jangan rebut.
+      if (Math.abs(dy) > Math.abs(dx)) {
+        heroDragRef.current = null;
+        return;
+      }
+      drag.locked = true;
+      drag.moved = true;
+      setHeroDragging(true);
+      resetHeroTilt();
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    const now = performance.now();
+    const dt = now - drag.lastT;
+    if (dt > 0) drag.velocity = (e.clientX - drag.lastX) / dt;
+    drag.lastX = e.clientX;
+    drag.lastT = now;
+
+    let pos = drag.startPos - dx / HERO_STEP_PX;
+    const max = HERO_SCREENS.length - 1;
+    if (pos < 0) pos = pos * 0.35;
+    if (pos > max) pos = max + (pos - max) * 0.35;
+    setHeroPos(pos);
+    setActiveHeroIdx(Math.min(max, Math.max(0, Math.round(pos))));
+  };
+
+  const endHeroDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = heroDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    heroDragRef.current = null;
+    if (!drag.moved) return;
+    heroSuppressClickRef.current = true;
+    setHeroDragging(false);
+    let target = Math.round(heroPos);
+    if (Math.abs(drag.velocity) > 0.35) {
+      target = drag.velocity < 0 ? Math.ceil(heroPos) : Math.floor(heroPos);
+      if (target === Math.round(drag.startPos)) {
+        target += drag.velocity < 0 ? 1 : -1;
+      }
+    }
+    goHero(target);
   };
 
   const scrollTo = (id: string) => {
@@ -809,32 +898,50 @@ export default function App() {
           >
             <div
               ref={tiltRef}
-              className="phone-tilt-stage relative w-full max-w-[440px] h-[430px] sm:h-[490px] flex items-center justify-center"
+              role="group"
+              aria-label="Geser untuk melihat layar Cari, Beranda, dan Lirik"
+              data-hero-pos={heroPos.toFixed(3)}
+              data-hero-active={activeHeroIdx}
+              onPointerDown={onHeroPointerDown}
+              onPointerMove={onHeroPointerMove}
+              onPointerUp={endHeroDrag}
+              onPointerCancel={endHeroDrag}
+              className={`phone-tilt-stage relative w-full max-w-[440px] h-[430px] sm:h-[490px] flex items-center justify-center touch-pan-y select-none ${
+                heroDragging ? "cursor-grabbing" : "cursor-grab"
+              }`}
             >
               {HERO_SCREENS.map((screen, idx) => {
-                const offset = idx - activeHeroIdx;
-                const isActive = offset === 0;
-                const translateX = offset * 92;
+                const offset = idx - heroPos;
+                const abs = Math.min(Math.abs(offset), 1);
+                const isActive = idx === activeHeroIdx;
+                const translateX = offset * HERO_STEP_PX;
                 const translateY = Math.abs(offset) * 18;
                 const rotate = offset * 6.5;
-                const scale = isActive ? 1 : 0.84;
-                const zIndex = isActive ? 30 : 20 - Math.abs(offset);
+                const scale = 1 - abs * 0.16;
+                const zIndex = 30 - Math.round(Math.abs(offset) * 10);
 
                 return (
                   <button
                     key={screen.id}
                     type="button"
                     aria-label={`Tampilkan layar ${screen.label}`}
-                    onClick={() => setActiveHeroIdx(idx)}
+                    onClick={() => {
+                      if (heroSuppressClickRef.current) {
+                        heroSuppressClickRef.current = false;
+                        return;
+                      }
+                      goHero(idx);
+                    }}
                     style={{
                       transform: `translate3d(${translateX}px, ${translateY}px, 0) rotate(${rotate}deg) scale(${scale})`,
                       zIndex,
-                      opacity: isActive ? 1 : 0.56,
+                      opacity: 1 - abs * 0.44,
+                      transition: heroDragging ? "none" : undefined,
                     }}
                     className={`phone-deck-card absolute w-[195px] sm:w-[228px] rounded-[32px] overflow-hidden border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
                       isActive
                         ? "border-white/20 shadow-[0_36px_80px_rgba(0,0,0,0.75)] ring-1 ring-[#F5B82E]/20"
-                        : "border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.55)] hover:opacity-85 cursor-pointer"
+                        : "border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
                     }`}
                   >
                     <img
@@ -856,7 +963,7 @@ export default function App() {
                   <button
                     key={screen.id}
                     type="button"
-                    onClick={() => setActiveHeroIdx(idx)}
+                    onClick={() => goHero(idx)}
                     className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-all duration-200 ${
                       active
                         ? "bg-white/[0.12] text-[#F4F4F5] shadow-sm"
