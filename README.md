@@ -137,11 +137,11 @@ gates pass on the same commit.
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes small and verified:
-CI enforces zero warnings (Kotlin, lint and a warning gate), unit tests,
-a dependency-use audit and KVM emulator checks. Exactly three UI
-languages (Indonesian, English, Simplified Chinese) — new strings land
-in all three. Never commit secrets, keystores or session cookies.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports:
+[SECURITY.md](SECURITY.md). Community rules:
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Changelog:
+[CHANGELOG.md](CHANGELOG.md). Support development:
+[Sociabuzz](https://sociabuzz.com/xbibzofficial).
 
 ## License
 
