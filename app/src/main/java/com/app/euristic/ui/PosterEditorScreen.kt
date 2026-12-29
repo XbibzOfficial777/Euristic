@@ -1715,10 +1715,13 @@ internal fun drawPosterFrame(
         }
     }
     // Vertical Euristic watermark along the right edge: logo + name.
+    // Always burned into every export (image/video/motion), no toggle
+    // anywhere to remove it (user 2026-12-29). Normal elegant spacing.
     val watermarkPaint = ShareRender.textPaint(width * 0.032f, bold = true, alpha = 225)
+    watermarkPaint.letterSpacing = 0.04f
     canvas.withTranslation(width * 0.965f, height * 0.5f) {
         rotate(-90f)
-        val label = "E u r i s t i c"
+        val label = "Euristic"
         val labelWidth = watermarkPaint.measureText(label)
         val logoSize = width * 0.055f
         val gap = width * 0.016f
