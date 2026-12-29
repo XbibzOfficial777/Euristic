@@ -160,6 +160,20 @@ if app_alive; then record launch PASS "proses hidup"; else record launch FAIL "p
 shot 01_home >/dev/null
 dump_ui 01_home >/dev/null
 
+# Splash Rive cold start: beberapa frame + frame stats + durasi log.
+adb shell am force-stop "$PKG" >/dev/null 2>&1; sleep 1
+adb logcat -c >/dev/null 2>&1 || true
+T=$(now)
+adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+sleep 0.3; shot 01b_splash_frame1 >/dev/null
+sleep 0.5; shot 01c_splash_frame2 >/dev/null
+sleep 0.7; shot 01d_splash_frame3 >/dev/null
+sleep 2
+echo "splash_coldstart_seconds=$(( $(now) - T ))" >> "$OUT/timing.txt"
+adb shell dumpsys gfxinfo "$PKG" framestats > "$OUT/splash-framestats.txt" 2>&1 || true
+adb logcat -d -s EuristicStartup:I > "$OUT/splash-log.txt" 2>&1 || true
+if app_alive; then record splash-rive PASS "cold start hidup, log: $(tail -1 "$OUT/splash-log.txt")"; else record splash-rive FAIL "proses mati setelah splash"; fi
+
 # Tap tab navbar: Pustaka -> Kamu -> Beranda (label id/en).
 for tab in 'Pustaka|Library' 'Kamu|You' 'Beranda|Home'; do
   if tap_match "^($tab)$|tab_"; then
