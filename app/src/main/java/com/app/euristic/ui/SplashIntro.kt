@@ -53,7 +53,7 @@ import kotlin.math.min
 // of a slow first frame, read as a 6-10s static emblem). The SVG
 // choreography below is authored on a 1750ms design timeline and
 // compressed into this duration, so shortening never cuts a phase.
-internal const val SPLASH_INTRO_MS = 1600
+internal const val SPLASH_INTRO_MS = 2000
 
 internal const val SPLASH_HOLD_EXTRA = "euristic_splash_hold"
 
@@ -215,9 +215,14 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
         return
     }
     val startMs = remember { System.currentTimeMillis() }
+    val fade = remember { Animatable(1f) }
     LaunchedEffect(hold) {
         if (hold == null) {
-            kotlinx.coroutines.delay(SPLASH_INTRO_MS.toLong())
+            kotlinx.coroutines.delay(SPLASH_INTRO_MS.toLong() - 320L)
+            fade.animateTo(
+                0f,
+                tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            )
             android.util.Log.i(
                 "EuristicStartup",
                 "rive splash shownMs=${System.currentTimeMillis() - startMs}",
@@ -228,6 +233,7 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxSize()
             .background(Color.Black)
+            .androidx.compose.ui.draw.alpha(fade.value)
             .clearAndSetSemantics {}
             .testTag("splash_intro"),
     ) {
