@@ -1320,6 +1320,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Fetch songs/episodes behind an album/playlist/podcast entry. */
+    fun fetchEntrySongs(
+        entry: com.app.euristic.data.BrowseEntry,
+        onSongs: (List<Song>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (!appContext.isOnline()) return@runCatching emptyList()
+                when (entry.kind) {
+                    com.app.euristic.data.BrowseEntry.Kind.ALBUM ->
+                        innerTube.album(entry.id).songs
+                    com.app.euristic.data.BrowseEntry.Kind.PLAYLIST ->
+                        innerTube.playlistSongs(entry.id)
+                    com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                        innerTube.podcast(entry.id).episodes
+                    com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                        innerTube.artist(entry.id).topSongs
+                }
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) {
+                showMessageRes(R.string.error_generic)
+            } else {
+                onSongs(songs)
+            }
+        }
+    }
+
     fun playSong(song: Song) = player.play(listOf(song), 0)
 
     fun loadLyrics(song: Song, forceProvider: String? = null) {

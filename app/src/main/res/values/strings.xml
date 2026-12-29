@@ -1306,6 +1306,9 @@
     <!-- Followed artists / new-release notifications -->
     <string name="sec_notifications">Notifications</string>
     <string name="artist_follow">Follow</string>
+    <string name="entry_open_album">Open album</string>
+    <string name="entry_open_playlist">Open playlist</string>
+    <string name="entry_open_podcast">Open podcast</string>
     <string name="artist_unfollow">Unfollow</string>
     <string name="artist_menu_play_top">Play top songs</string>
     <string name="artist_following">Following</string>

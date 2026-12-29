@@ -557,6 +557,7 @@ fun SearchScreen(
     onOpenEntry: (com.app.euristic.data.BrowseEntry) -> Unit = {},
     onOpenPlaylist: (Playlist) -> Unit = {},
     onArtistMenu: (ArtistMenuTarget) -> Unit = {},
+    onEntryMenu: (com.app.euristic.data.BrowseEntry) -> Unit = {},
     initialQuery: String = "",
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
@@ -1065,7 +1066,7 @@ fun SearchScreen(
                             ) {
                                 { onArtistMenu(ArtistMenuTarget(entry)) }
                             } else {
-                                null
+                                { onEntryMenu(entry) }
                             },
                         ) {
                             vm.recordSearch(query)
@@ -1083,7 +1084,10 @@ fun SearchScreen(
                         if (committed) podcastShows else podcastShows.take(5),
                         key = { _, e -> "podcast-${e.id}" },
                     ) { _, entry ->
-                        SearchEntryRow(entry = entry) {
+                        SearchEntryRow(
+                            entry = entry,
+                            onLongPress = { onEntryMenu(entry) },
+                        ) {
                             vm.recordSearch(query)
                             onOpenPodcast(entry)
                         }

@@ -372,6 +372,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var menuArtist by remember { mutableStateOf<ArtistMenuTarget?>(null) }
+    var menuEntry by remember {
+        mutableStateOf<com.app.euristic.data.BrowseEntry?>(null)
+    }
     // Beranda entry/taste/streak long-press menu (HomeFeed.kt).
     var homeCardMenu by remember { mutableStateOf<HomeCardMenu?>(null) }
     val homeMenuBridge = remember { HomeMenuBridge() }
@@ -969,7 +972,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
     val overlayOpen = menuSong != null || menuPlaylist != null ||
-        menuArtist != null ||
+        menuArtist != null || menuEntry != null ||
         homeCardMenu != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     // Same rule during the NP morph: mini + navbar are fading in
@@ -1065,6 +1068,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             },
                             onOpenArtistSong = { song -> openArtist(song) },
                             onArtistMenu = { menuArtist = it },
+                        onEntryMenu = { menuEntry = it },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1883,6 +1887,42 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             onOpenArtist = { entry ->
                 menuArtist = null; showNowPlaying = false
                 navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
+            },
+        )
+    }
+    menuEntry?.let { entry ->
+        EntryContextMenu(
+            vm = vm, entry = entry, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuEntry = null },
+            onOpenEntry = { opened ->
+                menuEntry = null; showNowPlaying = false
+                navigate(
+                    when (opened.kind) {
+                        com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                            Route.Podcast(opened.id, opened.title, opened.artworkUrl)
+                        com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                            Route.Artist(opened.id, opened.title, opened.artworkUrl)
+                        else -> Route.Release(
+                            com.app.euristic.releases.ReleaseCandidate(
+                                id = opened.id, title = opened.title,
+                                artistName = opened.subtitle
+                                    .split("•", "·").map { it.trim() }
+                                    .firstOrNull {
+                                        it.lowercase() !in setOf(
+                                            "album", "single", "ep", "playlist",
+                                        ) && !it.matches(Regex("(19|20)\\d{2}"))
+                                    }.orEmpty(),
+                                artworkUrl = opened.artworkUrl,
+                                year = opened.year,
+                            ),
+                        )
+                    },
+                )
+            },
+            onOpenArtist = { artist ->
+                menuEntry = null; showNowPlaying = false
+                navigate(Route.Artist(artist.id, artist.title, artist.artworkUrl))
             },
         )
     }

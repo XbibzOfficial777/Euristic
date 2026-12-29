@@ -1292,6 +1292,9 @@
     <!-- Artis diikuti / notifikasi rilis baru -->
     <string name="sec_notifications">Notifikasi</string>
     <string name="artist_follow">Ikuti</string>
+    <string name="entry_open_album">Buka album</string>
+    <string name="entry_open_playlist">Buka playlist</string>
+    <string name="entry_open_podcast">Buka podcast</string>
     <string name="artist_unfollow">Berhenti ikuti</string>
     <string name="artist_menu_play_top">Putar lagu teratas</string>
     <string name="artist_following">Diikuti</string>

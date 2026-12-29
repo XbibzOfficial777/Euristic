@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -817,11 +818,15 @@ private fun ArtistContent(
                         modifier = Modifier.liquidStretch()
                             .testTag("artist_popular_expand"),
                     ) {
+                        // Plain -> arrow at the right edge, aligned
+                        // with "Populer" (reference 2026-12-29).
                         Icon(
-                            CupertinoChevronRightIcon,
+                            Icons.Rounded.ArrowForward,
                             contentDescription = stringResource(
                                 R.string.artist_see_all,
                             ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }

@@ -1292,6 +1292,9 @@
     <!-- 关注艺人 / 新发行通知 -->
     <string name="sec_notifications">通知</string>
     <string name="artist_follow">关注</string>
+    <string name="entry_open_album">打开专辑</string>
+    <string name="entry_open_playlist">打开播放列表</string>
+    <string name="entry_open_podcast">打开播客</string>
     <string name="artist_unfollow">取消关注</string>
     <string name="artist_menu_play_top">播放热门歌曲</string>
     <string name="artist_following">已关注</string>
