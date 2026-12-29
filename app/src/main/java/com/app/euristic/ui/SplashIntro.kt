@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +53,7 @@ import kotlin.math.min
 // of a slow first frame, read as a 6-10s static emblem). The SVG
 // choreography below is authored on a 1750ms design timeline and
 // compressed into this duration, so shortening never cuts a phase.
-internal const val SPLASH_INTRO_MS = 1100
+internal const val SPLASH_INTRO_MS = 1600
 
 internal const val SPLASH_HOLD_EXTRA = "euristic_splash_hold"
 
@@ -188,8 +189,79 @@ private fun notePath(): Path = Path().apply {
     close()
 }
 
+/**
+ * User-supplied Rive splash (res/raw/euristic_splash.riv, artboard
+ * EuristicSplash / animation splash), rendered by the Rive runtime at
+ * display refresh. Any load failure falls back to the vector canvas
+ * intro below — splash must never block or crash startup.
+ */
+@Suppress("DEPRECATION")
 @Composable
 internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val hold = remember(context) {
+        if (!BuildConfig.DEBUG) null else {
+            val intent = (context as? Activity)?.intent
+            splashHoldProgress(
+                intent?.getFloatExtra(SPLASH_HOLD_EXTRA, -1f)?.takeIf { it >= 0f },
+            ) ?: splashHoldProgress(intent?.getStringExtra(SPLASH_HOLD_EXTRA))
+        }
+    }
+    var finished by remember { mutableStateOf(false) }
+    var riveFailed by remember { mutableStateOf(false) }
+    if (finished || (reduceMotion && hold == null)) return
+    if (riveFailed) {
+        SplashCanvasFallback(reduceMotion, modifier)
+        return
+    }
+    val startMs = remember { System.currentTimeMillis() }
+    LaunchedEffect(hold) {
+        if (hold == null) {
+            kotlinx.coroutines.delay(SPLASH_INTRO_MS.toLong())
+            android.util.Log.i(
+                "EuristicStartup",
+                "rive splash shownMs=${System.currentTimeMillis() - startMs}",
+            )
+            finished = true
+        }
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier.fillMaxSize()
+            .background(Color.Black)
+            .clearAndSetSemantics {}
+            .testTag("splash_intro"),
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                try {
+                    app.rive.runtime.kotlin.core.Rive.init(ctx)
+                    app.rive.runtime.kotlin.RiveAnimationView(ctx).apply {
+                        setRiveResource(
+                            com.app.euristic.R.raw.euristic_splash,
+                            artboardName = "EuristicSplash",
+                            animationName = "splash",
+                            autoplay = hold == null,
+                            fit = app.rive.runtime.kotlin.core.Fit.COVER,
+                        )
+                        if (hold != null) {
+                            // Freeze mid-animation for screenshots.
+                            play("splash")
+                            pause()
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    android.util.Log.w("EuristicStartup", "rive splash failed", failure)
+                    riveFailed = true
+                    android.view.View(ctx)
+                }
+            },
+            modifier = Modifier.fillMaxSize().testTag("splash_rive"),
+        )
+    }
+}
+
+@Composable
+private fun SplashCanvasFallback(reduceMotion: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val hold = remember(context) {
         if (!BuildConfig.DEBUG) {

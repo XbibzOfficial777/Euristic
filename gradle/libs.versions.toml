@@ -53,8 +53,10 @@ ionicons = "8.0.8"
 simpleIcons = "2.0.7"
 libyuv = "0.44.0"
 okio = "3.19.0"
+rive = "11.17.2"
 
 [libraries]
+rive-android = { group = "app.rive", name = "rive-android", version.ref = "rive" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 cmp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
 cmp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
