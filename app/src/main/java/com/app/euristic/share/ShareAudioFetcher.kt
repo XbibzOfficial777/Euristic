@@ -303,7 +303,7 @@ object ShareAudioFetcher {
         } catch (_: Exception) {
             false
         } finally {
-            runCatching { retriever.release() }
+            try { retriever.release() } catch (_: Exception) { }
         }
     }
 
