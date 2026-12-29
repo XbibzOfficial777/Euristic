@@ -1449,7 +1449,7 @@ private fun toolLabel(tool: PosterTool): String = stringResource(
 )
 
 /**
- * Artwork for export, decoded downsampled to at most 1024px. The old path
+ * Artwork for export, decoded downsampled to at most 1600px (HD source variant requested). The old path
  * decoded every card's cover at full resolution (and kept the raw bytes),
  * which OOM-killed the export on device before anything was written.
  * A failed cover degrades to the gradient tile, never a failed export.
@@ -1462,7 +1462,7 @@ internal suspend fun loadPosterArtwork(
     state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
         .mapNotNull { url ->
             runCatching {
-                val request = okhttp3.Request.Builder().url(url).build()
+                val request = okhttp3.Request.Builder().url(com.app.euristic.data.InnerTube.resizeArtwork(url, 1600)).build()
                 Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null
@@ -1473,7 +1473,7 @@ internal suspend fun loadPosterArtwork(
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         val options = BitmapFactory.Options().apply {
                             inSampleSize = ExportPolicy.sampleSize(
-                                bounds.outWidth, bounds.outHeight, 1024,
+                                bounds.outWidth, bounds.outHeight, 1600,
                             )
                         }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -1619,7 +1619,7 @@ internal fun drawPosterFrame(
         val rotation = card.rotationDeg + sin(phase + index) * 1.5f
         // Cheap 3D tilt: foreshorten + skew oscillating with the float
         // phase (offline export render, no per-frame UI cost).
-        val tilt = sin(phase + index * 1.3f)
+        val tilt = 0.55f + sin(phase + index * 1.3f) * 0.7f
         canvas.save()
         canvas.translate(centerX, centerY)
         canvas.rotate(rotation)
@@ -1637,19 +1637,53 @@ internal fun drawPosterFrame(
             radius, radius, shadowPaint,
         )
         // Dark glass body + bright rim.
+        // Liquid-glass body: translucent gradient (backdrop shows through,
+        // darker at the base like submerged glass), not a flat dark panel.
+        val bodyAlpha = (105 + state.glassIntensity * 80).toInt().coerceIn(0, 235)
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(
-                (150 + state.glassIntensity * 70).toInt().coerceIn(0, 255),
-                22, 24, 28,
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(
+                    android.graphics.Color.argb(bodyAlpha, 58, 64, 74),
+                    android.graphics.Color.argb(bodyAlpha + 45, 16, 18, 22),
+                ),
+                null, android.graphics.Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRoundRect(rect, radius, radius, bodyPaint)
+        // Specular rim: bright top-left edge fading to a faint base.
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.006f
-            color = android.graphics.Color.argb(150, 255, 255, 255)
+            strokeWidth = size * 0.007f
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(
+                    android.graphics.Color.argb(235, 255, 255, 255),
+                    android.graphics.Color.argb(60, 255, 255, 255),
+                    android.graphics.Color.argb(150, 255, 255, 255),
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
         }
         canvas.drawRoundRect(rect, radius, radius, rimPaint)
+        // Static diagonal sheen so even the still photo reads as glass.
+        canvas.save()
+        canvas.clipPath(android.graphics.Path().apply {
+            addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        })
+        val sheenPaint = Paint().apply {
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.left + size * 0.85f, rect.top + cardHeight * 0.7f,
+                intArrayOf(
+                    android.graphics.Color.argb(72, 255, 255, 255),
+                    android.graphics.Color.TRANSPARENT,
+                ),
+                null, android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(rect, sheenPaint)
+        canvas.restore()
         val pad = size * 0.07f
         ShareRender.drawArtwork(
             canvas, artworkByUrl[card.artworkUrl],

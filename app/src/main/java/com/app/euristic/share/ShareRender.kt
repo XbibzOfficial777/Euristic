@@ -94,7 +94,7 @@ data class LyricShareConfig(
 
     companion object {
         const val MIN_DURATION_MS = 3_000L
-        const val MAX_DURATION_MS = 30_000L
+        const val MAX_DURATION_MS = 900_000L // full song, not a 30s clip
     }
 }
 
@@ -191,8 +191,23 @@ object ShareRender {
         val width = normalized.aspect.videoWidth
         val height = normalized.aspect.videoHeight
         // ~0.11 bits/pixel/frame at 24fps: clean text edges, small file.
-        val bitRate = (width * height * 24 * 11 / 100).coerceIn(1_200_000, 6_000_000)
-        return LyricVideoSpec(width, height, fps = 24, bitRate = bitRate, durationMs = normalized.durationMs)
+        // Full-song exports: fewer fps keeps encode time/size sane while
+        // lyric scroll + word sweep stay smooth (12fps scroll is fluid).
+        val fps = when {
+            normalized.durationMs > 90_000L -> 12
+            normalized.durationMs > 45_000L -> 15
+            else -> 24
+        }
+        val bitRate = (width * height * fps * 11 / 100).coerceIn(1_200_000, 6_000_000)
+        return LyricVideoSpec(width, height, fps = fps, bitRate = bitRate, durationMs = normalized.durationMs)
+    }
+
+    /** Scrolling window of [count] lines keeping [active] visible (lyrics
+     *  move up as the song plays instead of freezing on the first lines). */
+    internal fun lyricWindow(lines: List<LyricLine>, active: Int, count: Int): IntRange {
+        if (lines.isEmpty()) return IntRange.EMPTY
+        val start = (active - count / 3).coerceIn(0, maxOf(0, lines.size - count))
+        return start until minOf(lines.size, start + count)
     }
 
     /** Active line index for a clip position; plain/untimed lines spread evenly. */
@@ -414,8 +429,8 @@ object ShareRender {
         val margin = width * 0.09f
         val maxWidth = width - margin * 2
         var y = height * 0.16f
-        lines.take(8).forEachIndexed { index, line ->
-            if (y > height * 0.78f) return@forEachIndexed
+        lyricWindow(lines, active, 8).forEach { index -> val line = lines[index]
+            if (y > height * 0.78f) return@forEach return@forEachIndexed
             val distance = abs(index - active)
             val alpha = when {
                 index == active -> 255
@@ -452,8 +467,8 @@ object ShareRender {
         }
         canvas.drawText("“", margin, height * 0.24f, quotePaint)
         var y = height * 0.34f
-        lines.take(6).forEachIndexed { index, line ->
-            if (y > height * 0.76f) return@forEachIndexed
+        lyricWindow(lines, active, 6).forEach { index -> val line = lines[index]
+            if (y > height * 0.76f) return@forEach
             val paint = lyricPaint(
                 width, config, serif = true,
                 alpha = if (index == active) 255 else 140,
@@ -482,8 +497,8 @@ object ShareRender {
         val margin = width * 0.09f
         val maxWidth = width - margin * 2
         var y = height * 0.18f
-        lines.take(7).forEachIndexed { index, line ->
-            if (y > height * 0.78f) return@forEachIndexed
+        lyricWindow(lines, active, 7).forEach { index -> val line = lines[index]
+            if (y > height * 0.78f) return@forEach
             val paint = lyricPaint(width, config, serif = false, alpha = 255).apply {
                 color = Color.rgb(17, 19, 22)
                 textSize = width * 0.05f * config.textScale
@@ -810,6 +825,7 @@ object ShareRender {
                     }
                 }
                 if (file.length() == 0L) throw IOException("image export is empty")
+                file.setLastModified(System.currentTimeMillis())
                 logExport("image saved ${bitmap.width}x${bitmap.height} ${file.length()}B")
                 file
             } catch (cancelled: CancellationException) {
@@ -1048,6 +1064,16 @@ object ShareRender {
                                 "/Euristic",
                         )
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        // Real dates: without these some galleries show
+                        // 1 Jan 1970 for the exported poster/video.
+                        val nowMs = System.currentTimeMillis()
+                        put(MediaStore.MediaColumns.DATE_ADDED, nowMs / 1000)
+                        put(MediaStore.MediaColumns.DATE_MODIFIED, nowMs / 1000)
+                        if (video) {
+                            put(MediaStore.Video.Media.DATE_TAKEN, nowMs)
+                        } else {
+                            put(MediaStore.Images.Media.DATE_TAKEN, nowMs)
+                        }
                     }
                     val uri = context.contentResolver.insert(collection, values)
                         ?: throw ShareExportException(ShareExportError.GALLERY_FAILED)
@@ -1180,7 +1206,7 @@ object ShareRender {
             var frame = 0
             var eosSent = false
             var eosReceived = false
-            val deadline = System.currentTimeMillis() + 180_000L
+            val deadline = System.currentTimeMillis() + maxOf(180_000L, spec.durationMs * 4)
             while (!eosReceived) {
                 currentCoroutineContext().ensureActive()
                 if (System.currentTimeMillis() > deadline) {
@@ -1709,7 +1735,7 @@ object ShareRender {
             var samplesWritten = 0
             // Encoded samples produced before the muxer can start.
             val pending = ArrayDeque<Pair<java.nio.ByteBuffer, MediaCodec.BufferInfo>>()
-            val deadline = System.currentTimeMillis() + 120_000L
+            val deadline = System.currentTimeMillis() + maxOf(120_000L, durationMs * 2)
             while (!encoderDone) {
                 currentCoroutineContext().ensureActive()
                 if (System.currentTimeMillis() > deadline) {
@@ -1917,7 +1943,7 @@ object ShareRender {
         canvas.withClip(clip) {
             if (artwork != null) {
                 val src = centerCrop(artwork.width, artwork.height, rect.width() / rect.height())
-                canvas.drawBitmap(artwork, src, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+                canvas.drawBitmap(artwork, src, rect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG or Paint.ANTI_ALIAS_FLAG))
             } else {
                 val paint = Paint().apply {
                     shader = LinearGradient(

@@ -75,6 +75,21 @@ class ShareExportTest {
     }
 
     @Test
+    fun `lyric window scrolls with the active line and full song fits`() {
+        val lines = (0 until 40).map { LyricLine(it * 3000L, it * 3000L + 2800, "l$it") }
+        assertEquals(0, ShareRender.lyricWindow(lines, 0, 8).first)
+        val mid = ShareRender.lyricWindow(lines, 20, 8)
+        assertTrue(20 in mid && mid.first > 0)
+        val end = ShareRender.lyricWindow(lines, 39, 8)
+        assertEquals(39, end.last)
+        // A 4-minute song is a legal export duration (no 30s cap), and
+        // long exports drop fps so encoding stays feasible.
+        val full = ShareRender.videoSpec(LyricShareConfig(durationMs = 240_000L))
+        assertEquals(240_000L, full.durationMs)
+        assertEquals(12, full.fps)
+    }
+
+    @Test
     fun `synthesized timings spread plain lines over the clip`() {
         val lines = ShareRender.synthesizeTimings(listOf("a", "", "b", "c"), 5_000, 12_000)
         assertEquals(3, lines.size)

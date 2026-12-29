@@ -127,7 +127,7 @@ fun LyricsSelectionScreen(
     }.collectAsStateWithLifecycle(initialValue = null)
     // Local val so null checks smart-cast (delegated property cannot).
     val song = currentSong
-    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
+    val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1600)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
     var selected by remember(song?.id) { mutableStateOf<Set<Int>>(emptySet()) }
     var fontPickerOpen by remember { mutableStateOf(false) }
@@ -403,7 +403,7 @@ private fun LyricShareEditor(
     val defaultConfig = remember(song.id, lines, seedColor) {
         val clipStart = if (timed) lines.first().startMs else 0L
         val span = if (timed) {
-            (lines.last().endMs - clipStart).coerceIn(5_000L, 30_000L)
+            (lines.last().endMs - clipStart).coerceIn(5_000L, LyricShareConfig.MAX_DURATION_MS)
         } else {
             12_000L
         }
@@ -995,7 +995,7 @@ private fun ClipPanel(
     onChange: (LyricShareConfig) -> Unit,
 ) {
     val maxStartSec = ((song.durationMs - config.durationMs) / 1000L)
-        .coerceIn(0L, 600L).toFloat()
+        .coerceIn(0L, 900L).toFloat()
     Text(
         stringResource(R.string.share_clip_start) + " · " +
             stringResource(R.string.share_seconds, (config.clipStartMs / 1000L).toInt()),
@@ -1015,7 +1015,7 @@ private fun ClipPanel(
     EuristicSlider(
         value = (config.durationMs / 1000L).toFloat(),
         onValueChange = { onChange(config.copy(durationMs = (it * 1000L).toLong())) },
-        valueRange = 3f..30f,
+        valueRange = 3f..maxOf(30f, (song.durationMs / 1000L).toFloat()),
         modifier = Modifier.testTag("share_clip_duration"),
     )
     ToggleRow(
