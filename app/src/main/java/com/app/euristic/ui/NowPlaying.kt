@@ -18,6 +18,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -868,6 +870,37 @@ fun NowPlayingScreen(
                         (state.isVideoEnabled && !state.videoFrameRendered)
                     ) {
                         CircularProgressIndicator(color = Color.White)
+                    }
+                    // Video does not work on the user's phone yet
+                    // (verdict 2026-12-29): Coming Soon over the video
+                    // area instead of a confusing black screen. Audio
+                    // keeps playing; vector slot ic_coming_soon is
+                    // replaced by the user's own file when it arrives.
+                    Column(
+                        Modifier.fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .testTag("np_video_coming_soon"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_coming_soon),
+                            contentDescription = null,
+                            modifier = Modifier.size(120.dp),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            stringResource(R.string.video_coming_soon),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.video_coming_soon_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.75f),
+                        )
                     }
                 }
                 else -> Box(

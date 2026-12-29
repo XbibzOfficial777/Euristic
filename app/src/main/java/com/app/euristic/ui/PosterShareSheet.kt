@@ -213,7 +213,7 @@ fun PosterShareSheet(
                         tab = if (motion) PosterShareTab.MOTION else PosterShareTab.VIDEO,
                     )
                 }.onFailure { failure -> fail(failure) }
-                runCatching { bgRetriever?.release() }.getOrNull()
+                try { bgRetriever?.release() } catch (_: Exception) { }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

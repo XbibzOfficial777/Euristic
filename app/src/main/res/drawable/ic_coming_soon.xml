@@ -1,0 +1,13 @@
+<!-- Coming Soon slot (user 2026-12-29): user is making their own vector;
+     replace this file with theirs, keep the name ic_coming_soon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <path android:fillColor="#1C2023"
+        android:pathData="M20,28 h80 a12,12 0 0 1 12,12 v40 a12,12 0 0 1 -12,12 h-80 a12,12 0 0 1 -12,-12 v-40 a12,12 0 0 1 12,-12 z"/>
+    <path android:fillColor="#FF6D00"
+        android:pathData="M52,44 L82,60 L52,76 z"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:fillColor="#00000000"
+        android:pathData="M24,36 v-4 M24,88 v-4 M96,36 v-4 M96,88 v-4"/>
+</vector>

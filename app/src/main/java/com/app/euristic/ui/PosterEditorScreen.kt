@@ -182,11 +182,13 @@ fun PosterEditorScreen(
         ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            try {
                 context.contentResolver.takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
-            }.getOrNull()
+            } catch (_: SecurityException) {
+                // Non-persistable grant: session read still works.
+            }
             val type = context.contentResolver.getType(uri).orEmpty()
             state = state.copy(
                     backgroundPhotoUri = uri.toString(),
