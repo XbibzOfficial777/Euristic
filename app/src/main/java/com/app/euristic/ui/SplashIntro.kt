@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.content.edit
+import app.rive.runtime.kotlin.RiveAnimationView
+import app.rive.runtime.kotlin.core.Fit
+import app.rive.runtime.kotlin.core.Rive
 import com.app.euristic.BuildConfig
 import kotlin.math.min
 
@@ -240,14 +243,14 @@ internal fun SplashIntroOverlay(reduceMotion: Boolean, modifier: Modifier = Modi
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
                 try {
-                    app.rive.runtime.kotlin.core.Rive.init(ctx)
-                    app.rive.runtime.kotlin.RiveAnimationView(ctx).apply {
+                    Rive.init(ctx)
+                    RiveAnimationView(ctx).apply {
                         setRiveResource(
                             com.app.euristic.R.raw.euristic_splash,
                             artboardName = "EuristicSplash",
                             animationName = "splash",
                             autoplay = hold == null,
-                            fit = app.rive.runtime.kotlin.core.Fit.COVER,
+                            fit = Fit.COVER,
                         )
                         if (hold != null) {
                             // Freeze mid-animation for screenshots.
