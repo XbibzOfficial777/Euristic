@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -397,6 +400,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // tabs (no pager neighbours composed, no navbar glass). Portrait
     // keeps the pager + liquid navbar exactly as before.
     val wideLandscape = rememberWideLandscape()
+    val windowWidthDp = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp().value.toInt()
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     fun goTab(index: Int) {
@@ -1774,12 +1780,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     onOpen = { showNowPlaying = true },
                     modifier = Modifier
                         .then(miniDragUp)
+                        // Safe margins: clear nav bar + display cutout
+                        // (landscape punch-hole side), anchored
+                        // bottom-right above content, never over rail.
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.End),
+                        )
                         .navigationBarsPadding()
-                        .padding(end = 16.dp, bottom = 12.dp)
-                        // Narrower capsule: 66%/600dp covered most of
-                        // the landscape card row underneath it.
-                        .fillMaxWidth(0.44f)
-                        .widthIn(max = 420.dp),
+                        .padding(end = 20.dp, bottom = 16.dp)
+                        // Proportional clamped width (340-480dp):
+                        // phone landscape compact, tablet capped.
+                        .width(miniCapsuleWidthDp(windowWidthDp).dp),
                 )
             }
           }
@@ -1811,8 +1822,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // Ref9 proportions: capsule and navbar share the same
             // 16dp side margins (mini was 3dp wider each side) and
             // the capsule sits 7dp above the navbar (was 11dp).
+            // Tablet portrait: centered max-640dp chrome column
+            // instead of capsule/navbar stretched edge-to-edge.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             Column(
-                Modifier.fillMaxWidth()
+                Modifier.widthIn(max = portraitChromeMaxWidthDp(windowWidthDp).dp)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -1837,6 +1852,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     fixturePosition = fixtureNavbar,
                     modifier = navbarMorphAlpha,
                 )
+            }
             }
           }
         }

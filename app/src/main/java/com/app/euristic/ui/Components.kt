@@ -3261,13 +3261,15 @@ fun MiniPlayer(
                 )
             }
         }
+        // Seekbar tucked neatly inside the capsule: inset from the
+        // capsule curve, clear of the bottom edge.
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 4.dp).height(2.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 7.dp).height(3.dp)
                 .clip(Capsule())
                 .background(Color.White.copy(alpha = 0.18f)),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(2.dp)
+                Modifier.fillMaxWidth().height(3.dp)
                     .graphicsLayer {
                         scaleX = progress().coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0f, 0.5f)

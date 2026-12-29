@@ -22,6 +22,19 @@ class AdaptiveLayoutTest {
         assertFalse(isWideLandscape(800, 800))
     }
 
+    @Test fun miniCapsuleProportionalAndClamped() {
+        assertEquals(340, miniCapsuleWidthDp(600))   // floor
+        assertEquals(340, miniCapsuleWidthDp(800))
+        assertEquals(480, miniCapsuleWidthDp(1280))  // tablet cap
+        assertEquals(480, miniCapsuleWidthDp(1920))
+    }
+
+    @Test fun portraitChromeCapsOnTablet() {
+        assertEquals(360, portraitChromeMaxWidthDp(360))
+        assertEquals(640, portraitChromeMaxWidthDp(800))
+        assertEquals(640, portraitChromeMaxWidthDp(1280))
+    }
+
     @Test fun adaptiveColumnsTripleInWideLandscape() {
         assertEquals(1, adaptiveColumns(wideLandscape = false))
         assertEquals(3, adaptiveColumns(wideLandscape = true))
