@@ -119,9 +119,13 @@ data class RootIntent(
     /** euristic://release/... from a new-release notification. */
     val release: com.app.euristic.releases.ReleaseCandidate? = null,
     val releaseAutoplay: Boolean = false,
-    /** Titik Temu invite code from https://euristic.xbibzsubdo.web.id/join/CODE
-     *  or euristic://join/CODE; opens Dengar Bersama with the code filled in. */
-    val joinCode: String = "",
+    /** Titik Temu invite from https://euristic.xbibzsubdo.web.id/join/CODE
+     *  or euristic://join/CODE; opens Dengar Bersama with the code filled
+     *  in. Null = no join intent at all; "" = a join link whose segment
+     *  was junk (sanitizeJoinCode dropped it) and must still land on the
+     *  blank join form, never silently on Beranda (KVM 52671395676:
+     *  euristic://join/!!! landed Home on API 35 light + API 29). */
+    val joinCode: String? = null,
 )
 
 private sealed interface Route {
@@ -960,10 +964,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                 }
             }
-            request.joinCode.isNotBlank() -> {
+            request.joinCode != null -> {
                 // Host tapping their own invite link while already on
                 // Dengar Bersama must not stack a second copy of the
-                // screen over the connected session.
+                // screen over the connected session. A blank code (junk
+                // segment) still opens the blank join form.
                 if (route !is Route.ListenTogether) {
                     navigate(Route.ListenTogether(initialCode = request.joinCode))
                 }

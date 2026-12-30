@@ -49,6 +49,21 @@ class ListenTogetherProtocolTest {
     }
 
     @Test
+    fun `junk join link still routes to blank join form`() {
+        // Regression 52671395676: euristic://join/!!! sanitized to ""
+        // and RootScreen treated blank as "no join intent", landing
+        // on Beranda. The contract: null = no join link, "" = join
+        // link with junk segment -> blank Dengar Bersama form.
+        val junk = com.app.euristic.ui.RootIntent(
+            id = 1,
+            joinCode = ListenTogetherProtocol.sanitizeJoinCode("!!!"),
+        )
+        assertEquals("", junk.joinCode)
+        assertTrue(junk.joinCode != null)
+        assertNull(com.app.euristic.ui.RootIntent(id = 2).joinCode)
+    }
+
+    @Test
     fun `legacy payload and junk are not invite codes`() {
         assertNull(
             ListenTogetherProtocol.parseInviteCode(

@@ -1475,12 +1475,52 @@ run_locale() {
       >/dev/null 2>&1 || true
     sleep 8
     shot "${tag}_35p_multiwindow_${mw_name}"
-    mw_dump="$(adb_t 10 shell dumpsys activity activities 2>/dev/null | \
-      grep -iE "windowingMode|mWindowingMode" | head -5)"
-    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
-       echo "$mw_dump" | grep -qE "windowingMode[= ]$mw_mode|mWindowingMode[= ]$mw_mode"; then
+    # Parse the FULL dumpsys and associate the windowing mode with OUR
+    # activity/task. The old `grep | head -5` read other tasks first
+    # (launcher fullscreen) and only matched the numeric token, so
+    # API 29 -- which prints mWindowingMode=split-screen-primary and
+    # lists the launcher first -- failed deterministically while the
+    # screenshot showed split-screen active (52671395676). API 35
+    # prints the numeric mode. Accept both spellings, but only on
+    # lines belonging to this package's Hist/Task block.
+    local mw_try mw_ok=""
+    for mw_try in 1 2 3; do
+      adb_t 15 shell dumpsys activity activities \
+        >"$OUT_DIR/logs/dumpsys-multiwindow-${mw_name}.txt" 2>/dev/null || true
+      mw_dump="$(python3 - "$OUT_DIR/logs/dumpsys-multiwindow-${mw_name}.txt" \
+        "$PACKAGE" "$mw_mode" <<'PYEOF'
+import re, sys
+path, package, want = sys.argv[1], sys.argv[2], sys.argv[3]
+names = {"3": {"3", "split-screen-primary", "splitscreen"},
+         "5": {"5", "freeform"}}
+try:
+    lines = open(path, encoding="utf-8", errors="ignore").read().splitlines()
+except OSError:
+    lines = []
+found, stack_mode, in_ours = [], None, False
+for line in lines:
+    m = re.search(r"Stack #\d+:.*\bmode=([\w-]+)", line)
+    if m:
+        stack_mode = m.group(1)
+    if re.search(r"\* (Hist|ActivityRecord)", line) or "TaskRecord{" in line \
+            or re.search(r"\* Task\{", line):
+        in_ours = package in line
+        if in_ours and stack_mode:
+            found.append(f"stack mode={stack_mode}")
+        continue
+    if in_ours:
+        for tok in re.findall(r"mWindowingMode=([\w-]+)", line):
+            found.append(f"mWindowingMode={tok}")
+print(" ".join(found))
+sys.exit(0 if any(f.split("=", 1)[1] in names.get(want, {want})
+                  for f in found) else 1)
+PYEOF
+)" && mw_ok=1 && break
+      sleep 2
+    done
+    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && [[ -n "$mw_ok" ]]; then
       record "multiwindow-${mw_name}" PASS \
-        "windowingMode=$mw_mode active, process alive: $(echo "$mw_dump" | head -1)"
+        "windowingMode=$mw_mode active for $PACKAGE, process alive: $mw_dump"
     elif [[ "$mw_name" == "freeform" ]] && \
          ! adb_t 8 shell pm has-feature \
            android.software.freeform_window_management 2>/dev/null | \
@@ -2717,14 +2757,34 @@ hold_switch_shot() {
   local name="$1" tag="$2"
   local dump xy x y
   dismiss_dialogs
-  # The switch may sit below the fold after fixture_screen's keyword
-  # scroll (83c lyrics_follow flaked in 52430069448): scroll-search the
-  # tag before giving up instead of failing on the first dump.
-  local attempt
-  for attempt in 1 2 3 4 5 6; do
+  # Scroll-search the tag before giving up. Direction matters:
+  # lyrics_follow sits BELOW the translation section, but the old
+  # search scrolled toward the top 3x first, then back up 3x, ending
+  # where it started without ever reaching the toggle (deterministic
+  # API 29 FAIL in 52671395676; fixture_screen's 4 scrolls land at
+  # Highlight mode). Search downward first (content up), then back
+  # toward the top, and only accept bounds whose center is in the
+  # safe area above the mini-player (~1888px top edge) so the hold
+  # cannot land on the mini-player instead of the switch.
+  local attempt probe
+  for attempt in $(seq 1 20); do
     dump="$(dump_ui "${name}_rest")"
-    grep -q "$tag" "$dump" 2>/dev/null && break
-    if [[ "$attempt" -le 3 ]]; then
+    probe="$(python3 - "$dump" "$tag" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+tag = re.escape(sys.argv[2])
+m = re.search(r'resource-id="[^"]*' + tag + r'"[^>]*bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', xml)
+if not m:
+    m = re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"[^>]*resource-id="[^"]*' + tag + r'"', xml)
+if not m:
+    print("absent")
+else:
+    cy = (int(m.group(2)) + int(m.group(4))) // 2
+    print("ok" if 200 <= cy <= 1850 else ("up" if cy > 1850 else "down"))
+PYEOF
+)"
+    [[ "$probe" == "ok" ]] && break
+    if [[ "$probe" == "down" ]] || { [[ "$probe" == "absent" ]] && [[ "$attempt" -gt 10 ]]; }; then
       adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
     else
       adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
@@ -2842,28 +2902,40 @@ fi
 fixture_screen "83e_app_icon" "settings-appearance" \
   'settings_app_icon_card|Icon aplikasi|App icon' 0 notap
 dismiss_dialogs
+# Tile tap point, or the scroll direction that brings it into the
+# safe area. Safe = fully below the header AND fully above the
+# mini-player (top edge ~1888px on the 1080x2400 KVM display):
+# 52671395676 tapped E3's center (225,1926), which sat inside
+# mini_player_open, opened Now Playing, and the alias never
+# switched. A clipped top sliver likewise taps the label
+# (52516218050). Direction comes from the tile's own bounds.
+icon_tile_probe() { # dump tag -> "x y" | up | down | ""
+  python3 - "$1" "$2" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+tag = re.escape(sys.argv[2])
+m = re.search(r'resource-id="[^"]*' + tag + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    print("up")
+else:
+    x1, y1, x2, y2 = map(int, m.groups())
+    if y2 - y1 > 200 and y1 > 150 and y2 < 1850:
+        print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+    elif y1 <= 150:
+        print("down")
+    else:
+        print("up")
+PYEOF
+}
 icon_xy=""
 for icon_attempt in 1 2 3 4 5 6 7 8; do
   icon_dump="$(dump_ui "83e_app_icon")"
-  # Only tap when the tile node is (nearly) fully on screen: a
-  # clipped node at the top edge taps the label, not the tile
-  # (first run 52516218050 tapped a 43px-tall sliver).
-  icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
-import re, sys
-xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
-m = re.search(r'resource-id="[^"]*settings_app_icon_e03"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
-    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
-PYEOF
-)"
-  [[ -n "$icon_xy" ]] && break
-  # fixture_screen lands scrolled past the card (only E6..E8 in
-  # the dump), so E3 is ABOVE: scroll down first, then up.
-  if [[ "$icon_attempt" -le 5 ]]; then
-    adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
-  else
-    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
-  fi
+  icon_probe="$(icon_tile_probe "$icon_dump" "settings_app_icon_e03")"
+  case "$icon_probe" in
+    up) adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true ;;
+    down) adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true ;;
+    *) icon_xy="$icon_probe"; break ;;
+  esac
   sleep 1
 done
 shot "83e_app_icon_picker"
@@ -2888,18 +2960,14 @@ PYEOF
   fi
   # Restore the default icon so later checks see the stock launcher.
   icon_xy=""
-  for icon_attempt in 1 2 3 4 5 6; do
+  for icon_attempt in 1 2 3 4 5 6 7 8; do
     icon_dump="$(dump_ui "83e_app_icon_restore")"
-    icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
-import re, sys
-xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
-m = re.search(r'resource-id="[^"]*settings_app_icon_default"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
-    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
-PYEOF
-)"
-    [[ -n "$icon_xy" ]] && break
-    adb shell input swipe 540 900 540 1500 300 >/dev/null 2>&1 || true
+    icon_probe="$(icon_tile_probe "$icon_dump" "settings_app_icon_default")"
+    case "$icon_probe" in
+      up) adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true ;;
+      down) adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true ;;
+      *) icon_xy="$icon_probe"; break ;;
+    esac
     sleep 1
   done
   if [[ -n "$icon_xy" ]]; then
@@ -2910,8 +2978,11 @@ PYEOF
 else
   record "app-icon-switch" FAIL "settings_app_icon_e03 tile not found (see 83e screenshot/dump)"
 fi
+# 8 scrolls: lyrics_follow is below display/highlight/alignment/
+# spacing/size/font/translation; 4 landed at Highlight mode on
+# API 29 (52671395676 screenshot) and never reached the toggle.
 fixture_screen "83c_toggle_lyrics" "lyrics-settings" \
-  'lyrics_follow|Ikuti baris aktif|Follow active line' 4 notap
+  'lyrics_follow|Ikuti baris aktif|Follow active line' 8 notap
 hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"
 
 # --- playlist detail 135 lagu (verdict HP 2026-12-29) -----------------------
