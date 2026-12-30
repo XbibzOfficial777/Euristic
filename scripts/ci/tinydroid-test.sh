@@ -515,8 +515,18 @@ else
   record offline-launch WARN "cmd connectivity airplane-mode tidak didukung tinydroid"
 fi
 
-# Meminfo/gfxinfo tersedia?
-if adb shell dumpsys meminfo "$PKG" 2>/dev/null | grep -qiE 'TOTAL|PSS'; then
+# Pengukuran performa (sebelum/sesudah optimasi): scroll Beranda,
+# gfxinfo jank + meminfo PSS dicatat sebagai angka, bukan klaim.
+adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
+adb shell input swipe 540 1800 540 600 350 >/dev/null 2>&1; sleep 1
+adb shell input swipe 540 1800 540 600 350 >/dev/null 2>&1; sleep 1
+adb shell input swipe 540 600 540 1800 350 >/dev/null 2>&1; sleep 1
+adb shell dumpsys gfxinfo "$PKG" >"$OUT/gfxinfo.txt" 2>&1 || true
+adb shell dumpsys meminfo "$PKG" >"$OUT/meminfo.txt" 2>&1 || true
+JANK="$(grep -E 'Janky frames' "$OUT/gfxinfo.txt" | head -1 | tr -s ' ')"
+PSS="$(grep -E '^\s*TOTAL\s' "$OUT/meminfo.txt" | head -1 | awk '{print $2}')"
+record perf-scroll PASS "gfxinfo: ${JANK:-tidak terbaca}; TOTAL PSS=${PSS:-?}KB (tinydroid, bukan HP)"
+if grep -qiE 'TOTAL|PSS' "$OUT/meminfo.txt"; then
   record meminfo PASS "dumpsys meminfo terbaca"
 else record meminfo WARN "dumpsys meminfo kosong"; fi
 

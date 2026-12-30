@@ -424,6 +424,9 @@ fun StreakFlame(
             DeviceTierDetector.tier(
                 androidx.compose.ui.platform.LocalContext.current,
             ),
+            DeviceTierDetector.refreshHz(
+                androidx.compose.ui.platform.LocalContext.current,
+            ),
         )
     } else {
         frameIntervalMs

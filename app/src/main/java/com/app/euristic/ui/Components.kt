@@ -442,6 +442,17 @@ fun Modifier.liquidGlass(
     val blurPx = with(density) { minOf(DeviceTierPolicy.glassBlurDp(tier), blurCapDp).dp.toPx() }
     val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
+    // Cached across draws: allocating a gradient brush + highlight
+    // copy inside onDrawSurface ran on every backdrop re-record
+    // (scroll/flame/drag frames) for every glass surface.
+    val specularBrush = remember(dark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.16f else 0.38f),
+            0.45f to Color.Transparent,
+            1f to Color.Black.copy(alpha = if (dark) 0.18f else 0.06f),
+        )
+    }
+    val glassHighlight = remember { Highlight.Default.copy(alpha = 0.85f) }
     var result = this
     result = if (backdrop != null && glassEffectsSupported) {
         result.drawBackdrop(
@@ -456,7 +467,7 @@ fun Modifier.liquidGlass(
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default.copy(alpha = 0.85f) },
+            highlight = { glassHighlight },
             shadow = {
                 Shadow(
                     radius = DeviceTierPolicy.chromeShadowDp(tier).dp,
@@ -477,13 +488,7 @@ fun Modifier.liquidGlass(
                 // settles into a soft bottom shade, so the surface
                 // reads as thick glass, not a flat tint. No extra
                 // blur/SDF pass: two gradient rects in onDrawSurface.
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.16f else 0.38f),
-                        0.45f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (dark) 0.18f else 0.06f),
-                    ),
-                )
+                drawRect(specularBrush)
             },
         )
     } else {
@@ -3507,8 +3512,10 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
             .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val eqContext = LocalContext.current
     val eqTickMs = DeviceTierPolicy.eqTickMs(
-        DeviceTierDetector.tier(LocalContext.current),
+        DeviceTierDetector.tier(eqContext),
+        DeviceTierDetector.refreshHz(eqContext),
     )
     LaunchedEffect(isPlaying, reduceMotion, onScreen, resumed, eqTickMs) {
         if (!isPlaying || reduceMotion || !onScreen || !resumed) {

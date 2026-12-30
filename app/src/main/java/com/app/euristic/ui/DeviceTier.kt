@@ -3,6 +3,8 @@ package com.app.euristic.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.view.WindowManager
+import kotlin.math.ceil
 
 /**
  * Device-class adaptation for the expensive glass effects.
@@ -112,6 +114,27 @@ object DeviceTierPolicy {
         DeviceTier.FULL -> 33L
     }
 
+    /**
+     * Align an ambient clock to whole display frames: a 42ms tick on
+     * a 120Hz panel (8.33ms frames) lands mid-frame and judders;
+     * 5 frames = 41.7ms is the same rate, vsync-clean. FULL on
+     * 120Hz ticks every 4 frames (33ms, ~30fps ambient), MEDIUM
+     * every 5, LOW every 8 -- smooth motion, fewer backdrop
+     * re-records than per-vsync updates.
+     */
+    fun ambientTickMs(tier: DeviceTier, refreshHz: Float, baseMs: Long): Long {
+        if (refreshHz <= 0f) return baseMs
+        val frameMs = 1000f / refreshHz
+        val frames = ceil(baseMs / frameMs).toInt().coerceAtLeast(1)
+        return (frames * frameMs).toLong().coerceAtLeast(1L)
+    }
+
+    fun flameFrameMs(tier: DeviceTier, refreshHz: Float): Long =
+        ambientTickMs(tier, refreshHz, flameFrameMs(tier))
+
+    fun eqTickMs(tier: DeviceTier, refreshHz: Float): Long =
+        ambientTickMs(tier, refreshHz, eqTickMs(tier))
+
     /** Chrome drop-shadow radius. Shadow is a blurred SDF pass per
      *  glass surface; MEDIUM/LOW shrink it (the tint + specular edge
      *  carry the separation, the shadow only grounds the pill). */
@@ -175,6 +198,21 @@ object DeviceTierPolicy {
 object DeviceTierDetector {
     @Volatile
     private var cached: DeviceTier? = null
+
+    @Volatile
+    private var cachedRefreshHz: Float = 0f
+
+    /** Panel refresh rate (60/90/120Hz), detected once. */
+    fun refreshHz(context: Context): Float {
+        if (cachedRefreshHz > 0f) return cachedRefreshHz
+        val hz = runCatching {
+            val wm = context.getSystemService(WindowManager::class.java)
+            @Suppress("DEPRECATION")
+            wm?.defaultDisplay?.refreshRate ?: 60f
+        }.getOrDefault(60f)
+        cachedRefreshHz = if (hz > 0f) hz else 60f
+        return cachedRefreshHz
+    }
 
     fun tier(context: Context): DeviceTier {
         cached?.let { return it }

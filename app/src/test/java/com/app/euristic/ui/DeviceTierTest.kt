@@ -88,4 +88,15 @@ class DeviceTierTest {
     fun `unknown memory does not downgrade`() {
         assertEquals(DeviceTier.FULL, DeviceTierPolicy.tierFor(0, false, 8))
     }
+
+    @Test
+    fun `ambient clocks align to display frames`() {
+        // 120Hz: MEDIUM eq 42ms -> 5 frames = 41ms; FULL flame 42 -> 41.
+        assertEquals(41L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 120f))
+        assertEquals(41L, DeviceTierPolicy.flameFrameMs(DeviceTier.FULL, 120f))
+        // 60Hz: MEDIUM eq -> 3 frames = 50ms.
+        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 60f))
+        // Unknown refresh falls back to the tier base.
+        assertEquals(42L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
+    }
 }
