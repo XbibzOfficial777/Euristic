@@ -147,14 +147,15 @@ fun LyricsSelectionScreen(
         mode != null && song != null && selectedLines.isNotEmpty() -> "editor"
         else -> "select"
     }
-    val predictiveBack = predictiveBackModifier(enabled = shownSurface != "select") {
-        if (fontPickerOpen) fontPickerOpen = false else editorMode = null
-    }
     AnimatedDetailNav(
         targetState = shownSurface,
         depth = { if (it == "select") 0 else 1 },
         forward = shownSurface != "select",
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = shownSurface != "select",
+        onPredictiveBack = {
+            if (fontPickerOpen) fontPickerOpen = false else editorMode = null
+        },
         label = "lyricsSelectionNav",
     ) { surface ->
     when (surface) {

@@ -149,14 +149,13 @@ fun ListenTogetherScreen(
         }
     }
 
-    val predictiveBack = predictiveBackModifier(enabled = scanning) {
-        scanning = false
-    }
     AnimatedDetailNav(
         targetState = scanning,
         depth = { if (it) 1 else 0 },
         forward = scanning,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = scanning,
+        onPredictiveBack = { scanning = false },
         label = "listenQrNav",
     ) { shownScanning ->
         if (shownScanning) {

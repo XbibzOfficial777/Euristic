@@ -21,14 +21,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -81,12 +89,40 @@ fun <T> AnimatedDetailNav(
     modifier: Modifier = Modifier,
     forward: Boolean? = null,
     label: String = "detailNav",
+    predictiveBackEnabled: Boolean = false,
+    onPredictiveBack: (() -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    AnimatedContent(
+    // Predictive back needs the page UNDERNEATH composed while the
+    // gesture runs (verdict 2026-12-30: back from Pengaturan shrank
+    // into a stiff box over empty brown -- only the current page was
+    // transformed, the previous page was never rendered). Track the
+    // last distinct state and reveal it behind the foreground card.
+    var previousState by remember { mutableStateOf<T?>(null) }
+    var seenState by remember { mutableStateOf(targetState) }
+    if (seenState != targetState) {
+        previousState = seenState
+        seenState = targetState
+    }
+    val predictive = rememberPredictiveBackState(
+        enabled = predictiveBackEnabled && onPredictiveBack != null,
+        onBack = { onPredictiveBack?.invoke() },
+    )
+    Box(modifier) {
+        val behind = previousState
+        if (predictive.active && behind != null && behind != targetState) {
+            PredictiveBehind(predictive) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    content(behind)
+                }
+            }
+        }
+        AnimatedContent(
         targetState = targetState,
-        modifier = modifier,
         transitionSpec = {
             val isForward = forward ?: (depth(targetState) >= depth(initialState))
             val slide = spring(
@@ -115,14 +151,16 @@ fun <T> AnimatedDetailNav(
                     }
             }
         },
-        contentKey = { it },
-        label = label,
-    ) { state ->
-        Box(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
-            content(state)
+            contentKey = { it },
+            label = label,
+            modifier = Modifier.fillMaxSize().then(predictive.foregroundModifier()),
+        ) { state ->
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                content(state)
+            }
         }
     }
 }
@@ -173,61 +211,182 @@ fun AnimatedDetailOverlay(
 }
 
 /**
- * Predictive back (Android 14+ gesture): the current screen follows the
- * finger -- shifting toward the swipe edge, shrinking and dimming --
- * then either commits into the normal pop transition or springs back
- * when the gesture is cancelled. Button/3-button back completes the
- * progress flow immediately and commits with no transform.
- *
- * Returns the modifier to apply to the screen container. Progress is
- * read only inside graphicsLayer, so gesture frames never recompose
- * the screen. Register this AFTER (inside) any parent back handler so
- * the innermost surface wins the gesture.
+ * True while rendering the page UNDER a predictive-back gesture.
+ * That copy is a visual preview only: it must not register its own
+ * back handlers or steal the gesture from the foreground page.
  */
-@SuppressLint("ModifierFactoryExtensionFunction")
+val LocalPredictivePreview = compositionLocalOf { false }
+
+/** Pure transform math (unit-tested): foreground card + revealed page. */
+internal object PredictiveBackMath {
+    /** Foreground travel at full progress, fraction of width. */
+    const val TRAVEL = 0.22f
+    const val MIN_SCALE = 0.94f
+    const val MAX_RADIUS_DP = 32f
+    /** Revealed page starts offset this fraction, settles to 0. */
+    const val BEHIND_OFFSET = 0.14f
+    const val BEHIND_MIN_SCALE = 0.97f
+    const val BEHIND_MAX_DIM = 0.38f
+
+    fun direction(edge: Int): Float =
+        if (edge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+
+    /** Eased progress: the card tracks the finger early, then the
+     *  last stretch softens instead of slamming into the edge. */
+    fun eased(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return 1f - (1f - p) * (1f - p)
+    }
+
+    fun foregroundTranslationX(progress: Float, edge: Int, width: Float): Float =
+        direction(edge) * eased(progress) * width * TRAVEL
+
+    fun foregroundScale(progress: Float): Float =
+        1f - (1f - MIN_SCALE) * eased(progress)
+
+    fun foregroundRadiusDp(progress: Float): Float =
+        MAX_RADIUS_DP * eased(progress)
+
+    fun behindTranslationX(progress: Float, edge: Int, width: Float): Float =
+        -direction(edge) * (1f - eased(progress)) * width * BEHIND_OFFSET
+
+    fun behindScale(progress: Float): Float =
+        BEHIND_MIN_SCALE + (1f - BEHIND_MIN_SCALE) * eased(progress)
+
+    fun behindDim(progress: Float): Float =
+        BEHIND_MAX_DIM * (1f - eased(progress))
+}
+
+/**
+ * Shared predictive-back state: one handler drives BOTH the
+ * foreground card (slides/shrinks/rounds, following the gesture)
+ * and the revealed previous page (parallaxes in, undims). Progress
+ * is read only in graphicsLayer, so gesture frames never recompose
+ * either screen; [active] flips once per gesture to compose the
+ * page underneath, and back off when the settle finishes.
+ */
+internal class PredictiveBackState {
+    val progress = Animatable(0f)
+    var edge by mutableIntStateOf(BackEventCompat.EDGE_LEFT)
+    var active by mutableStateOf(false)
+
+    /** Debug fixture: freeze the gesture mid-flight for screenshots
+     *  (tinydroid is API 30, no real predictive gesture there). */
+    var forcedProgress: Float? = null
+
+    fun foregroundModifier(): Modifier = Modifier.graphicsLayer {
+        val p = forcedProgress ?: progress.value
+        if (p > 0.001f) {
+            translationX = PredictiveBackMath.foregroundTranslationX(p, edge, size.width)
+            val scale = PredictiveBackMath.foregroundScale(p)
+            scaleX = scale
+            scaleY = scale
+            shape = RoundedCornerShape(PredictiveBackMath.foregroundRadiusDp(p).dp)
+            clip = true
+            shadowElevation = 28.dp.toPx() * PredictiveBackMath.eased(p)
+        }
+    }
+
+    fun behindModifier(): Modifier = Modifier.graphicsLayer {
+        val p = forcedProgress ?: progress.value
+        translationX = PredictiveBackMath.behindTranslationX(p, edge, size.width)
+        val scale = PredictiveBackMath.behindScale(p)
+        scaleX = scale
+        scaleY = scale
+    }
+
+    fun dimModifier(): Modifier = Modifier.graphicsLayer {
+        alpha = PredictiveBackMath.behindDim(forcedProgress ?: progress.value)
+    }
+}
+
 @Composable
-fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
+internal fun rememberPredictiveBackState(
+    enabled: Boolean,
+    onBack: () -> Unit,
+    forcedProgress: Float? = null,
+    forcedEdge: Int = BackEventCompat.EDGE_RIGHT,
+): PredictiveBackState {
     val reduceMotion = LocalReduceMotion.current
+    val preview = LocalPredictivePreview.current
     val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(0f) }
-    var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
-    PredictiveBackHandler(enabled = enabled) { events ->
+    val state = remember { PredictiveBackState() }
+    state.forcedProgress = forcedProgress
+    if (forcedProgress != null) {
+        state.edge = forcedEdge
+        state.active = true
+    }
+    PredictiveBackHandler(enabled = enabled && !preview) { events ->
         try {
             events.collect { event ->
-                swipeEdge = event.swipeEdge
-                progress.snapTo(event.progress.coerceIn(0f, 1f))
+                state.edge = event.swipeEdge
+                if (!reduceMotion) {
+                    state.active = true
+                    state.progress.snapTo(event.progress.coerceIn(0f, 1f))
+                }
             }
             onBack()
             // Ease the preview transform out while the pop transition
             // runs, so commit does not jump from shrunken to full size.
             scope.launch {
-                progress.animateTo(0f, spring(EuristicMotion.DAMPING, 260f))
+                state.progress.animateTo(0f, spring(EuristicMotion.DAMPING, 260f))
+                state.active = false
             }
         } catch (cancelled: CancellationException) {
             scope.launch {
-                progress.animateTo(
+                state.progress.animateTo(
                     0f,
-                    spring(dampingRatio = 0.88f, stiffness = 300f),
+                    spring(dampingRatio = 0.86f, stiffness = 320f),
                 )
+                state.active = false
             }
         }
     }
-    if (reduceMotion) return Modifier
-    return Modifier.graphicsLayer {
-        val p = progress.value
-        if (p > 0f) {
-            val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-            translationX = direction * p * size.width * 0.28f
-            val scale = 1f - 0.08f * p
-            scaleX = scale
-            scaleY = scale
-            // Opaque: no alpha dimming. Fading the sheet made the
-            // parent text read through the child text mid-gesture
-            // (double-exposure on Cari/artis back); the sheet now
-            // slides/shrinks as a solid card over the parent.
-            alpha = 1f
+    return state
+}
+
+/** The revealed previous page: parallax + dim, input/semantics off. */
+@Composable
+internal fun PredictiveBehind(
+    state: PredictiveBackState,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize()
+            .then(state.behindModifier())
+            .clearAndSetSemantics { }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            },
+    ) {
+        CompositionLocalProvider(LocalPredictivePreview provides true) {
+            content()
         }
+        Box(
+            Modifier.fillMaxSize()
+                .then(state.dimModifier())
+                .background(Color.Black),
+        )
     }
+}
+
+/**
+ * Predictive back for a surface whose underneath is already composed
+ * (Now Playing card over the route, recap story, dialogs): the card
+ * follows the finger -- sliding toward the swipe edge, shrinking,
+ * corners rounding -- then either commits or springs back on cancel.
+ * Surfaces with a nav stack should use AnimatedDetailNav's
+ * predictive params instead, so the previous page is revealed too.
+ */
+@SuppressLint("ModifierFactoryExtensionFunction")
+@Composable
+fun predictiveBackModifier(enabled: Boolean, onBack: () -> Unit): Modifier {
+    val state = rememberPredictiveBackState(enabled = enabled, onBack = onBack)
+    return state.foregroundModifier()
 }
 
 /**

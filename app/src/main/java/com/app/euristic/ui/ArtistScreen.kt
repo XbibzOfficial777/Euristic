@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -129,7 +128,6 @@ fun ArtistScreen(
     var showTopSongs by rememberSaveable(browseId) {
         mutableStateOf(initialTopSongs)
     }
-    BackHandler(enabled = showTopSongs) { showTopSongs = false }
     Box(Modifier.fillMaxSize().testTag("artist_screen")) {
       // Opaque slide between artist <-> Lagu teratas: instant swap +
       // item fades read as double-exposure (verdict 2026-12-29).
@@ -137,6 +135,8 @@ fun ArtistScreen(
         targetState = showTopSongs && detail != null,
         depth = { if (it) 1 else 0 },
         label = "artistTopSongsNav",
+        predictiveBackEnabled = showTopSongs,
+        onPredictiveBack = { showTopSongs = false },
       ) { topSongsOpen ->
         when {
             detail != null && topSongsOpen -> ArtistTopSongsPage(

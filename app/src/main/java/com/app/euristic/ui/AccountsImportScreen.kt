@@ -526,14 +526,13 @@ fun AccountsImportScreen(
     }
 
     // QR scanner push/pop animated; camera leaves composition on exit.
-    val predictiveBack = predictiveBackModifier(enabled = scanning) {
-        scanning = false
-    }
     AnimatedDetailNav(
         targetState = scanning,
         depth = { if (it) 1 else 0 },
         forward = scanning,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = scanning,
+        onPredictiveBack = { scanning = false },
         label = "importQrNav",
     ) { shownScanning ->
     if (shownScanning) {

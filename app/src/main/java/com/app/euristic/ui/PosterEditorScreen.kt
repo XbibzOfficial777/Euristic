@@ -233,14 +233,13 @@ fun PosterEditorScreen(
 
     // Font picker push/pop animated; editor state above survives, the
     // float animation below leaves composition while the picker is open.
-    val predictiveBack = predictiveBackModifier(enabled = fontPickerOpen) {
-        fontPickerOpen = false
-    }
     AnimatedDetailNav(
         targetState = fontPickerOpen,
         depth = { if (it) 1 else 0 },
         forward = fontPickerOpen,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = fontPickerOpen,
+        onPredictiveBack = { fontPickerOpen = false },
         label = "posterFontNav",
     ) { shownFontPicker ->
     if (shownFontPicker) {

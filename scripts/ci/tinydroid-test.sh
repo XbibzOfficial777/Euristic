@@ -230,6 +230,9 @@ fixture_screen 10_home_rich home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 11_playlist_badges playlist-badges 'playlist_source_|Pustaka|Library'
 fixture_screen 12_flame flame 'flame_fixture|streak'
 fixture_screen 13_navbar_mid_drag navbar-mid-drag 'Beranda|Home'
+# Predictive back beku di tengah gestur: Pengaturan meluncur membulat,
+# halaman Kamu tampil di belakangnya (bukan kotak kaku di atas kosong).
+fixture_screen 13b_predictive_back predictive-back 'settings_screen|Pengaturan|Settings'
 fixture_screen 14_settings_playback settings-playback 'settings_quality_card|Kualitas|Quality'
 fixture_screen 15_settings_appearance settings-appearance 'switch_show_streak_settings|Tampilkan streak|Show streak'
 fixture_screen 16_settings_toggle_on settings-toggle-on 'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC'

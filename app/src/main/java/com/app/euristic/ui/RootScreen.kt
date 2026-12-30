@@ -371,6 +371,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // Debug fixture only: Pengaturan Pemutaran screenshot bands
     // (settings-playback/-bottom/-dropdown/-between/-quality/-toggle-*).
     var fixtureSettings by remember { mutableStateOf<String?>(null) }
+    // Debug fixture only: freeze predictive back mid-gesture over
+    // Pengaturan (tinydroid API 30 has no real predictive gesture).
+    var fixturePredictiveBack by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var fixtureLove by rememberSaveable { mutableStateOf(false) }
@@ -571,6 +574,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureLyrics = false
                 fixtureDiagnostics = false
                 fixtureSettings = null
+                fixturePredictiveBack = false
                 fixtureVideo = false
                 fixtureLove = false
                 backStack = emptyList()
@@ -677,6 +681,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixture = true,
                     )
                     "settings", "language" -> route = Route.Settings
+                    "predictive-back", "back-gesture" -> {
+                        // Pengaturan pushed over Kamu, gesture frozen
+                        // mid-flight: previous page must show behind.
+                        goTab(2)
+                        backStack = listOf(Route.Main)
+                        fixturePredictiveBack = true
+                        route = Route.Settings
+                    }
                     "settings-playback", "settings-playback-bottom",
                     "settings-dropdown", "settings-between",
                     "settings-quality", "settings-toggle-on",
@@ -1077,14 +1089,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // 8.3ms budget). Flat tint for ~300ms, glass returns at settle.
     val chromeBackdrop = if (overlayOpen || npMorphActive) null else backdrop
 
-    // Predictive back: screen follows the gesture, commit pops the stack
-    // (or closes Now Playing), cancel springs back. Inner surfaces
+    // Predictive back: Now Playing card follows the gesture over the
+    // route underneath (already composed). Route pops are handled by
+    // CleanDetailNav, which reveals the previous route behind the
+    // foreground card -- transforming the whole content box here
+    // shrank BOTH pages over the empty top wash (verdict 2026-12-30:
+    // back from Pengaturan = stiff box over brown). Inner surfaces
     // (settings section, font picker, QR scanner, editors) register
     // their own handler later in composition and win the gesture.
-    val predictiveBack = predictiveBackModifier(
-        enabled = showNowPlaying || route != Route.Main,
+    val npPredictiveBack = predictiveBackModifier(
+        enabled = showNowPlaying,
     ) {
-        if (showNowPlaying) showNowPlaying = false else goBack()
+        showNowPlaying = false
     }
 
     // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
@@ -1111,7 +1127,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
-        Box(Modifier.fillMaxSize().then(predictiveBack).layerBackdrop(backdrop)) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
             CleanDetailNav(
                 targetState = route,
@@ -1119,6 +1135,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 forward = navForward,
                 reduceMotion = settings.reduceMotion,
                 background = topWash,
+                previousState = backStack.lastOrNull(),
+                predictiveBackEnabled = route != Route.Main && !showNowPlaying,
+                onPredictiveBack = { goBack() },
+                fixturePredictiveProgress = if (fixturePredictiveBack) 0.55f else null,
                 // Wide landscape: content starts right of the rail
                 // (Now Playing below stays full-bleed).
                 modifier = Modifier.fillMaxSize().padding(
@@ -1502,6 +1522,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             clip = q > 0.001f
                             shadowElevation = 24.dp.toPx() * q
                         }
+                        .then(npPredictiveBack)
                         .background(topWash)
                         // Drag-down-to-mini, observed in Initial so
                         // taps/buttons/seekbar keep working: only a
@@ -2131,11 +2152,33 @@ private fun CleanDetailNav(
     background: Brush,
     modifier: Modifier = Modifier,
     label: String = "cleanDetailNav",
+    previousState: Route? = null,
+    predictiveBackEnabled: Boolean = false,
+    onPredictiveBack: (() -> Unit)? = null,
+    fixturePredictiveProgress: Float? = null,
     content: @Composable (Route) -> Unit,
 ) {
-    AnimatedContent(
+    val predictive = rememberPredictiveBackState(
+        enabled = predictiveBackEnabled && onPredictiveBack != null,
+        onBack = { onPredictiveBack?.invoke() },
+        forcedProgress = fixturePredictiveProgress,
+    )
+    Box(modifier) {
+        // Previous route revealed behind the foreground card while
+        // the gesture runs (parallax + dim). Composed only during
+        // the gesture; at rest nothing extra is alive.
+        if (predictive.active && previousState != null &&
+            previousState != targetState
+        ) {
+            PredictiveBehind(predictive) {
+                Box(Modifier.fillMaxSize().background(background)) {
+                    content(previousState)
+                }
+            }
+        }
+        AnimatedContent(
         targetState = targetState,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize().then(predictive.foregroundModifier()),
         transitionSpec = {
             val isForward = forward || depth(targetState) > depth(initialState)
             val slide = spring(
@@ -2163,9 +2206,10 @@ private fun CleanDetailNav(
         },
         contentKey = { it },
         label = label,
-    ) { state ->
-        Box(Modifier.fillMaxSize().background(background)) {
-            content(state)
+        ) { state ->
+            Box(Modifier.fillMaxSize().background(background)) {
+                content(state)
+            }
         }
     }
 }
