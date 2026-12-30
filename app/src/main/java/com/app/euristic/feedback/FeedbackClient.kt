@@ -2,6 +2,7 @@ package com.app.euristic.feedback
 
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import com.app.euristic.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,7 +67,7 @@ object FeedbackStore {
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, arr.toString()).apply()
+            .edit { putString(KEY, arr.toString()) }
     }
 }
 
