@@ -489,30 +489,33 @@ fun EntryContextMenu(
                         }
                     }
                 }
-                if (entry.kind == BrowseEntry.Kind.ALBUM &&
-                    entry.subtitle.isNotBlank()
-                ) {
+                // Only offer the artist row when a name can actually
+                // be extracted; before, a subtitle like "Album • 2024"
+                // dismissed the menu and did nothing.
+                val albumArtistName = if (entry.kind == BrowseEntry.Kind.ALBUM) {
+                    entry.subtitle
+                        .split("•", "·").map { it.trim() }
+                        .firstOrNull {
+                            it.lowercase() !in setOf(
+                                "album", "single", "ep",
+                            ) && !it.matches(Regex("(19|20)\\d{2}"))
+                        }.orEmpty()
+                } else {
+                    ""
+                }
+                if (albumArtistName.isNotBlank()) {
                     ContextRow(
                         Icons.Rounded.PersonAdd,
                         stringResource(R.string.artist_view),
                         "entry_context_artist",
                     ) {
-                        val artistName = entry.subtitle
-                            .split("•", "·").map { it.trim() }
-                            .firstOrNull {
-                                it.lowercase() !in setOf(
-                                    "album", "single", "ep",
-                                ) && !it.matches(Regex("(19|20)\\d{2}"))
-                            }.orEmpty()
                         onDismiss()
-                        if (artistName.isNotBlank()) {
-                            vm.resolveArtistEntry(
-                                BrowseEntry(
-                                    id = "", title = artistName,
-                                    kind = BrowseEntry.Kind.ARTIST,
-                                ),
-                            ) { resolved -> onOpenArtist(resolved) }
-                        }
+                        vm.resolveArtistEntry(
+                            BrowseEntry(
+                                id = "", title = albumArtistName,
+                                kind = BrowseEntry.Kind.ARTIST,
+                            ),
+                        ) { resolved -> onOpenArtist(resolved) }
                     }
                 }
                 ContextRow(

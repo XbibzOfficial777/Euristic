@@ -764,6 +764,7 @@ fun createLoginWebView(
             )
         }
 
+        @Deprecated("Deprecated in Java")
         override fun onTooManyRedirects(
             view: WebView,
             cancelMsg: Message?,

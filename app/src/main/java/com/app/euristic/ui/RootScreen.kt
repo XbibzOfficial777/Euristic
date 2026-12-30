@@ -37,11 +37,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -2565,6 +2565,7 @@ fun SongContextMenu(
     fromNowPlaying: Boolean = false,
 ) {
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val librarySongs by vm.library.librarySongs.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val playerState by vm.playerState.collectAsStateWithLifecycle()
@@ -2574,16 +2575,26 @@ fun SongContextMenu(
     val showPlaybackRows = SongMenuPolicy.showPlaybackRows(
         song.id, playerState.current?.id, fromNowPlaying,
     )
-    var showPlaylists by rememberSaveable { mutableStateOf(false) }
-    var showDeleteDownload by rememberSaveable { mutableStateOf(false) }
+    // Per-open state, NOT rememberSaveable: the saveable registry
+    // outlives the dismissed menu, so a picker left expanded restored
+    // open on the next song and the first tap on "Masukkan ke
+    // playlist" closed it instead of opening it (dead-button verdict
+    // HP 2026-12-31).
+    var showPlaylists by remember(song.id) { mutableStateOf(false) }
+    var showCreatePlaylist by remember(song.id) { mutableStateOf(false) }
+    var newPlaylistName by remember(song.id) { mutableStateOf("") }
+    var showDeleteDownload by remember(song.id) { mutableStateOf(false) }
     val downloadTasks by vm.downloads.tasks.collectAsStateWithLifecycle()
     val downloadTask = downloadTasks[song.id]
     // Derived once per library change, not nested scans per recomposition.
     val liked = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     val downloaded = remember(downloads, song.id) { downloads.any { it.id == song.id } }
-    val inLibrary = remember(liked, downloaded, playlists, song.id) {
-        liked || downloaded ||
-            playlists.any { playlist -> playlist.songs.any { it.id == song.id } }
+    // "Ada di ✓ Pustaka" is the explicit saved-to-library collection
+    // (LibraryCollection.kt), not a derived liked/downloaded/playlist
+    // indicator: the row toggles exactly this, so every tap flips
+    // the check and the song appears in Pustaka.
+    val inLibrary = remember(librarySongs, song.id) {
+        librarySongs.any { it.id == song.id }
     }
     var appeared by remember { mutableStateOf(reduceMotion) }
     var closing by remember { mutableStateOf(false) }
@@ -2689,8 +2700,11 @@ fun SongContextMenu(
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Own drag key: sharing "context_header_song" with
+                    // the title line made the two targets overwrite
+                    // each other's bounds/action registration.
                     Artwork(song, Modifier.size(52.dp)
-                        .contextDragTarget("context_header_song") { onInfo() }
+                        .contextDragTarget("context_header_artwork") { onInfo() }
                         .glassTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -2709,10 +2723,17 @@ fun SongContextMenu(
                 }
                     },
                     panel = {
+                // Scrollable + height-capped like the playlist menu:
+                // with the playlist picker expanded this panel is
+                // taller than the screen, and without scroll the
+                // picker rows (and Pustaka/share/poster below them)
+                // sat off-screen unreachable (verdict HP 2026-12-31).
                 Column(
                     Modifier.fillMaxWidth()
+                        .heightIn(max = 640.dp)
                         .cheapPanelGlass(backdrop)
                         .clip(RoundedRectangle(28.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
                 ) {
                 if (showPlaybackRows) {
@@ -2757,11 +2778,37 @@ fun SongContextMenu(
                     "context_add_playlist",
                 ) { showPlaylists = !showPlaylists }
                 if (showPlaylists) {
-                    // Lazy + height-capped: a large library must not compose
-                    // every playlist row inside the menu panel (or overflow
-                    // the screen with no way to scroll).
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
-                        items(playlists, key = { it.id }) { playlist ->
+                    // Plain column: the panel itself scrolls, and a
+                    // nested LazyColumn would get infinite height.
+                    // "Playlist baru" is always first: with no playlist
+                    // yet the picker used to expand to nothing, so the
+                    // tap looked dead (verdict HP 2026-12-31).
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.liquidStretch().fillMaxWidth()
+                                .clip(RoundedRectangle(14.dp))
+                                .contextDragTarget("context_playlist_new") {
+                                    showCreatePlaylist = true
+                                }
+                                .glassTap { showCreatePlaylist = true }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("context_playlist_new"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                LucideIcons.Plus, contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                stringResource(R.string.create_playlist),
+                                Modifier.weight(1f), color = Color.White,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        playlists.forEach { playlist ->
                             Row(
                                 Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
                                     .contextDragTarget("context_playlist_${playlist.id}") {
@@ -2921,13 +2968,24 @@ fun SongContextMenu(
                         else Icons.Rounded.FavoriteBorder,
                     trailingTint = if (liked) EmberRed else Color.White,
                 ) { vm.library.toggleFavorite(song) }
-                // Library membership is derived (liked/downloaded/playlist);
-                // there is no saved-to-library collection to toggle, so this
-                // row is an indicator only, not a fake button.
+                // Real toggle of the saved-to-Pustaka collection
+                // (was a derived indicator with no action: dead-button
+                // verdict HP 2026-12-31). Menu stays open like the
+                // liked row so the check flip is visible.
                 ContextCheckRow(
                     stringResource(R.string.menu_in_library), inLibrary, "context_in_library",
-                    trailingIcon = Icons.Rounded.LibraryMusic, clickable = false,
-                ) { }
+                    trailingIcon = Icons.Rounded.LibraryMusic,
+                ) {
+                    val saved = vm.library.toggleLibrarySong(song)
+                    vm.showMessageRes(
+                        if (saved) {
+                            R.string.msg_home_saved_library
+                        } else {
+                            R.string.msg_removed_library_song
+                        },
+                        song.title,
+                    )
+                }
                 ContextDivider()
                 ContextRow(CupertinoShareIcon, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
@@ -2937,6 +2995,58 @@ fun SongContextMenu(
                     },
                 )
             }
+    }
+    if (showCreatePlaylist) {
+        // "Playlist baru" from the picker: creates the playlist with
+        // this song already in it, same dialog as Pustaka's +.
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
+            title = {
+                Text(
+                    stringResource(R.string.create_playlist),
+                    color = Color.White,
+                )
+            },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text(stringResource(R.string.playlist_name)) },
+                    placeholder = {
+                        Text(stringResource(R.string.create_playlist_hint))
+                    },
+                    singleLine = true,
+                    modifier = Modifier.testTag("context_playlist_name_field"),
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showCreatePlaylist = false },
+                    modifier = Modifier.testTag("context_playlist_create_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel), color = Color.White)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val name = newPlaylistName.trim()
+                        if (name.isNotBlank()) {
+                            vm.library.createPlaylist(name, listOf(song))
+                            vm.showMessageRes(R.string.msg_added_playlist, name)
+                            showCreatePlaylist = false
+                            onDismiss()
+                        }
+                    },
+                    enabled = newPlaylistName.isNotBlank(),
+                    modifier = Modifier.testTag("context_playlist_create_confirm"),
+                ) {
+                    Text(stringResource(R.string.create), color = Color.White)
+                }
+            },
+            modifier = Modifier.testTag("context_create_playlist_dialog"),
+        )
     }
     if (showDeleteDownload) {
         val sizeBytes = vm.downloads.fileSizeBytes(song)

@@ -828,6 +828,7 @@
     <string name="home_menu_hide_streak">Sembunyikan dari Beranda</string>
     <string name="home_menu_choose_taste">Pilih racikan ini</string>
     <string name="msg_home_saved_library">%1$s tersimpan di Pustaka</string>
+    <string name="msg_removed_library_song">%1$s dilepas dari Pustaka</string>
     <string name="ask_card_title">Tanya Euristic</string>
     <string name="ask_card_body">Cari fitur, benahi masalah, atau atur musik dengan kata-kata.</string>
     <string name="library_pinned">Disematkan</string>

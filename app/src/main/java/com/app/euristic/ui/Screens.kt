@@ -1152,6 +1152,7 @@ fun LibraryScreen(
     val syncStates by vm.syncStates.collectAsStateWithLifecycle()
     val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val librarySongs by vm.library.librarySongs.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val history by vm.library.history.collectAsStateWithLifecycle()
     val local by vm.localSongs.collectAsStateWithLifecycle()
@@ -1170,8 +1171,9 @@ fun LibraryScreen(
             com.app.euristic.playback.PlaybackCache.cachedSongIds(context)
         }
     }
-    val cachedSongs = remember(cachedIds, history, favorites, playlists, downloads, local) {
-        (history.map { it.song } + favorites + playlists.flatMap { it.songs } +
+    val cachedSongs = remember(cachedIds, history, favorites, librarySongs, playlists, downloads, local) {
+        (history.map { it.song } + favorites + librarySongs +
+            playlists.flatMap { it.songs } +
             downloads + local).distinctBy { it.id }.filter { it.id in cachedIds }
     }
     var savedSortWarm by rememberSaveable { mutableStateOf(true) }
@@ -1181,7 +1183,7 @@ fun LibraryScreen(
     // warmest first by real last-play time; entries untouched for
     // 30+ days sit under a "Mulai dingin" label. The ... button
     // toggles Hangat / A-Z.
-    val savedEntries = remember(playlists, favorites, downloads, local, history, filter, savedSortWarm, followedArtists) {
+    val savedEntries = remember(playlists, favorites, librarySongs, downloads, local, history, filter, savedSortWarm, followedArtists) {
         val lastPlayedBySong = history.associate { it.song.id to it.playedAt }
         val entries = mutableListOf<SavedEntry>()
         playlists.forEach { playlist ->
@@ -1192,7 +1194,10 @@ fun LibraryScreen(
                     ?: maxOf(playlist.lastSyncedAt, playlist.createdAt),
             )
         }
-        val savedSongs = (favorites + playlists.flatMap { it.songs } + downloads + local)
+        // Explicitly saved-to-Pustaka songs count as saved here too,
+        // so their artist/podcaster appears in "Yang kamu simpan".
+        val savedSongs = (favorites + librarySongs +
+            playlists.flatMap { it.songs } + downloads + local)
             .distinctBy { it.id }
         savedSongs.filter { it.artist.isNotBlank() }
             .groupBy { it.artist.trim().lowercase() }
@@ -1497,7 +1502,8 @@ fun LibraryScreen(
             }
         }
         item {
-            val yourSongs = (favorites + history.map { it.song } + local).distinctBy { it.id }
+            val yourSongs = (favorites + librarySongs + history.map { it.song } + local)
+                .distinctBy { it.id }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)

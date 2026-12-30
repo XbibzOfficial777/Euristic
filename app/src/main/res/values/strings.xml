@@ -836,6 +836,7 @@
     <string name="home_menu_hide_streak">Hide from Home</string>
     <string name="home_menu_choose_taste">Choose this mix</string>
     <string name="msg_home_saved_library">Saved %1$s to your library</string>
+    <string name="msg_removed_library_song">Removed %1$s from your library</string>
     <string name="ask_card_title">Ask Euristic</string>
     <string name="ask_card_body">Find features, fix problems, or control music with words.</string>
     <string name="library_pinned">Pinned</string>

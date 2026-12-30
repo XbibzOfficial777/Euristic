@@ -828,6 +828,7 @@
     <string name="home_menu_hide_streak">从首页隐藏</string>
     <string name="home_menu_choose_taste">选择这个精选</string>
     <string name="msg_home_saved_library">已将 %1$s 保存到音乐库</string>
+    <string name="msg_removed_library_song">已将 %1$s 从音乐库移除</string>
     <string name="ask_card_title">问 Euristic</string>
     <string name="ask_card_body">用文字查找功能、解决问题或控制音乐。</string>
     <string name="library_pinned">已置顶</string>
