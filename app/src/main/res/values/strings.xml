@@ -1383,7 +1383,7 @@
     <string name="integrity_title">Warning</string>
     <string name="integrity_body">This copy of Euristic is not official or has been modified, so it cannot run. Download the official version from the install website.</string>
     <string name="integrity_button">Open official website</string>
-    <string name="feedback_title">Request & Feedback</string>
+    <string name="feedback_title">Request &amp; Feedback</string>
     <string name="feedback_sub">Feature requests, feedback, or issues — sent to the developer</string>
     <string name="feedback_type_feature">Request Feature</string>
     <string name="feedback_type_feedback">Feedback</string>

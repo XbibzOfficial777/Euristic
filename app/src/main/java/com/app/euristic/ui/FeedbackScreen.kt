@@ -72,9 +72,13 @@ fun FeedbackScreen(
     LaunchedEffect(openRef) {
         val ref = openRef ?: return@LaunchedEffect
         thread = null
+        FeedbackClient.fetch(ref).onSuccess { thread = it }
+        // Realtime first (Firebase RTDB stream); if it drops, light
+        // polling keeps replies syncing while the thread is open.
+        FeedbackClient.streamThread(ref) { thread = it }
         while (true) {
             FeedbackClient.fetch(ref).onSuccess { thread = it }
-            kotlinx.coroutines.delay(5_000)
+            kotlinx.coroutines.delay(15_000)
         }
     }
 

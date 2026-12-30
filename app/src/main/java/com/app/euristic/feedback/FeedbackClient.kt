@@ -142,6 +142,48 @@ object FeedbackClient {
             }
         }
 
+    /**
+     * Realtime ticket stream from Firebase RTDB (asia-southeast1):
+     * Server-Sent Events on the mirrored ticket node. Emits the
+     * thread on every change; returns when the stream ends so the
+     * caller can fall back to polling.
+     */
+    suspend fun streamThread(
+        ref: FeedbackThreadRef,
+        onThread: (FeedbackThread) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(
+                    "https://xbibz-tools-default-rtdb.asia-southeast1" +
+                        ".firebasedatabase.app/euristicTickets/${ref.id}.json",
+                )
+                .header("Accept", "text/event-stream")
+                .get().build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use
+                val source = response.body?.source() ?: return@use
+                var data = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    when {
+                        line.startsWith("data:") ->
+                            data.append(line.removePrefix("data:").trim())
+                        line.isBlank() && data.isNotEmpty() -> {
+                            val payload = JSONObject(data.toString())
+                            data = StringBuilder()
+                            val node = payload.optJSONObject("data")
+                            if (node != null && node.optString("id") == ref.id) {
+                                onThread(parseThread(node))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Unit
+    }
+
     private fun parseThread(o: JSONObject): FeedbackThread {
         val arr = o.optJSONArray("messages") ?: JSONArray()
         return FeedbackThread(

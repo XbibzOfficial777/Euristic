@@ -1367,7 +1367,7 @@
     <string name="integrity_title">Peringatan</string>
     <string name="integrity_body">Euristic ini bukan versi resmi atau sudah dimodifikasi, jadi tidak bisa dijalankan. Unduh versi resmi dari web instalasi.</string>
     <string name="integrity_button">Kunjungi web resmi</string>
-    <string name="feedback_title">Request & Feedback</string>
+    <string name="feedback_title">Request &amp; Feedback</string>
     <string name="feedback_sub">Minta fitur, feedback, atau laporan masalah — terkirim ke developer</string>
     <string name="feedback_type_feature">Request Feature</string>
     <string name="feedback_type_feedback">Feedback</string>

@@ -79,7 +79,7 @@ object DeviceTierPolicy {
     // merely dimmed. 5dp on MEDIUM was barely visible.
     fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
         DeviceTier.LOW -> 12f
-        DeviceTier.MEDIUM -> 24f
+        DeviceTier.MEDIUM -> 20f
         DeviceTier.FULL -> 32f
     }
 
@@ -91,7 +91,7 @@ object DeviceTierPolicy {
     fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
     /** Inner shadow is another SDF pass per glass surface. */
-    fun glassInnerShadow(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
+    fun glassInnerShadow(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
     /** Lens refraction (SDF shader) is the priciest glass pass. */
     fun lensRefraction(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
