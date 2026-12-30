@@ -2023,7 +2023,7 @@ fun NowPlayingScreen(
                 onDispose {
                     controller?.show(WindowInsetsCompat.Type.systemBars())
                     if (previousOrientation != null) {
-                        activity?.requestedOrientation = previousOrientation
+                        activity.requestedOrientation = previousOrientation
                     }
                 }
             }
