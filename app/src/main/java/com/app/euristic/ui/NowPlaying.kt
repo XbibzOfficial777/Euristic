@@ -1499,6 +1499,7 @@ fun NowPlayingScreen(
                     state.videoHeight, latchedVideoHeight,
                 )
                 val actualLabel = if (videoMode && chipHeight > 0 &&
+                    state.videoQualityHeight == 0 &&
                     (quality.isAuto || chipHeight != quality.height)
                 ) {
                     " \u2022 ${chipHeight}p"
@@ -2001,7 +2002,15 @@ fun NowPlayingScreen(
             ),
         ) {
             val activity = npContext as? Activity
-            DisposableEffect(activity) {
+            DisposableEffect(activity, videoAspect) {
+                // Fullscreen fills the screen: wide video rotates to
+                // landscape (YouTube-style) instead of a small 16:9
+                // strip between huge black bars in portrait.
+                val previousOrientation = activity?.requestedOrientation
+                if (videoAspect > 1f) {
+                    activity?.requestedOrientation =
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
                 // WindowCompat: works below API 30 too (the platform
                 // insetsController needs API 30, minSdk is 26).
                 val window = activity?.window
@@ -2013,6 +2022,9 @@ fun NowPlayingScreen(
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 onDispose {
                     controller?.show(WindowInsetsCompat.Type.systemBars())
+                    if (previousOrientation != null) {
+                        activity?.requestedOrientation = previousOrientation
+                    }
                 }
             }
             Box(

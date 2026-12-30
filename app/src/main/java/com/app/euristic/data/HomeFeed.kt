@@ -1,8 +1,11 @@
 package com.app.euristic.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -481,7 +484,7 @@ class HomeFeedRepository(
         today: LocalDate = LocalDate.now(),
         onState: (HomeFeedState) -> Unit,
     ) {
-        val cached = readCache()
+        val cached = withContext(Dispatchers.IO) { readCache() }
         val cacheFresh = !force && cached != null &&
             System.currentTimeMillis() - cached.loadedAtMs < CACHE_TTL_MS &&
             cached.kenalanDate == today.toString()
@@ -603,6 +606,45 @@ class HomeFeedRepository(
                         .distinctBy { it.id }.take(10)
                 }
             }
+            // Progressive per-section emit (2026-12-30): each section
+            // appears the moment its fetch lands instead of waiting
+            // for the slowest one behind skeleton rows.
+            val emitLock = Any()
+            fun emitSection(update: (HomeFeedState) -> HomeFeedState) {
+                synchronized(emitLock) {
+                    state = update(state)
+                    onState(state)
+                }
+            }
+            launch {
+                val kenalan = kenalanJob.await()
+                if (kenalan.isNotEmpty()) {
+                    emitSection { it.copy(kenalan = kenalan) }
+                }
+            }
+            launch {
+                val racikan = racikanJob.await()
+                if (racikan.isNotEmpty()) {
+                    emitSection { it.copy(racikan = racikan) }
+                }
+            }
+            launch {
+                val cover = coverJob.await()
+                if (cover.isNotEmpty()) {
+                    emitSection { it.copy(cover = cover) }
+                }
+            }
+            launch {
+                val similar = similarJob.await()
+                if (similar.isNotEmpty()) {
+                    emitSection {
+                        it.copy(
+                            similar = similar,
+                            similarArtist = leadArtist.orEmpty(),
+                        )
+                    }
+                }
+            }
             val kenalan = kenalanJob.await()
             val racikan = racikanJob.await()
             val discography = discographyJob.await()
@@ -648,7 +690,7 @@ class HomeFeedRepository(
                 similar = similar.ifEmpty { state.similar },
             )
         }
-        if (state.hasRemoteContent) writeCache(state)
+        if (state.hasRemoteContent) withContext(Dispatchers.IO) { writeCache(state) }
         onState(state)
     }
 
