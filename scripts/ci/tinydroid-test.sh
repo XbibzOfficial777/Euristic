@@ -361,6 +361,19 @@ done
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
+# Menu lagu yang sedang diputar (verdict 2026-12-30): trio antrean
+# (Putar setelah ini/Selipkan/Tambah di akhir) TIDAK boleh tampil,
+# Atur suara/Mode ambient tetap ada.
+fixture_screen 37c_song_context_current song-context-current 'song_context_menu|context_sound|Atur suara'
+current_dump="$(dump_ui 37c_song_context_current)"
+if grep -q 'context_sound' "$current_dump" 2>/dev/null \
+    && ! grep -qE 'context_play_after|context_insert_queue|context_add_end' "$current_dump" 2>/dev/null; then
+  record "song-context-current" PASS "trio antrean hilang, atur suara ada"
+else
+  record "song-context-current" FAIL "trio antrean masih tampil / atur suara hilang"
+fi
+fixture_screen 37d_integrity_warning integrity-warning 'integrity_warning|Peringatan|Warning|integrity_official_site'
+fixture_screen 37e_feedback feedback 'feedback_screen|Request & Feedback|feedback_send'
 fixture_screen 37b_you_week you-week 'you_week_detail|Detail Pekan Ini|This Week in Detail'
 fixture_screen 38_artist artist 'artist_screen|artist_hero|Artis Contoh|Sample Artist|artist_play'
 fixture_screen 38b_artist_top artist-top 'artist_top_songs|artist_top_count|24 lagu|24 songs|Lagu teratas|Top songs'
@@ -515,6 +528,64 @@ if [ -n "${SPOOF_APK:-}" ] && [ -f "${SPOOF_APK:-}" ]; then
   fi
 else
   record spoof35 WARN "SPOOF_APK tidak disediakan workflow"
+fi
+
+# --- Anti-mod resign scenario (user verdict 2026-12-30) ---
+# Re-sign the preview APK with a throwaway key (simulating a mod):
+# the integrity gate must block it with the warning screen, while
+# the genuine preview (whole suite above) runs normally.
+APKSIGNER="${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/apksigner"
+ZIPALIGN="${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/zipalign"
+if [ -x "$APKSIGNER" ] && command -v keytool >/dev/null 2>&1; then
+  rm -f /tmp/mod.keystore /tmp/euristic-resigned.apk /tmp/euristic-aligned.apk
+  keytool -genkeypair -keystore /tmp/mod.keystore -storetype PKCS12 \
+    -alias mod -keyalg RSA -keysize 2048 -validity 365 \
+    -storepass modpass123 -keypass modpass123 \
+    -dname "CN=Modder" >/dev/null 2>&1
+  "$ZIPALIGN" -f -p 4 "$APK" /tmp/euristic-aligned.apk >/dev/null 2>&1 || cp "$APK" /tmp/euristic-aligned.apk
+  if "$APKSIGNER" sign --ks /tmp/mod.keystore --ks-pass pass:modpass123 \
+      --key-pass pass:modpass123 --out /tmp/euristic-resigned.apk \
+      /tmp/euristic-aligned.apk >/dev/null 2>&1; then
+    "$APKSIGNER" verify --print-certs /tmp/euristic-resigned.apk \
+      > "$OUT/resigned-cert.txt" 2>&1 || true
+    adb uninstall "$PKG" >/dev/null 2>&1 || true
+    if adb install -r -g /tmp/euristic-resigned.apk >"$OUT/install-resigned.log" 2>&1 \
+        || adb install -r /tmp/euristic-resigned.apk >>"$OUT/install-resigned.log" 2>&1; then
+      adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+      sleep 4
+      shot 72_resigned_blocked >/dev/null
+      resign_dump="$(dump_ui 72_resigned_blocked)"
+      if grep -qE 'Peringatan|Kunjungi web resmi' "$resign_dump" 2>/dev/null; then
+        record resign-blocked PASS "APK resign cert beda terblokir layar Peringatan"
+      else
+        record resign-blocked FAIL "APK resign cert beda TIDAK terblokir (lihat 72_resigned_blocked)"
+      fi
+    else
+      record resign-blocked FAIL "install APK resign gagal: $(tail -3 "$OUT/install-resigned.log" | tr '\n' ' ')"
+    fi
+    # Restore genuine preview: must enter normally again.
+    adb uninstall "$PKG" >/dev/null 2>&1 || true
+    if adb install -r -g "$APK" >"$OUT/install-restore.log" 2>&1 \
+        || adb install -r "$APK" >>"$OUT/install-restore.log" 2>&1; then
+      adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+      sleep 4
+      shot 73_preview_restored >/dev/null
+      restore_dump="$(dump_ui 73_preview_restored)"
+      if grep -qE 'Peringatan|Kunjungi web resmi' "$restore_dump" 2>/dev/null; then
+        record preview-restored FAIL "preview asli ikut terblokir"
+      elif app_alive; then
+        record preview-restored PASS "preview asli masuk normal lagi"
+      else
+        record preview-restored FAIL "preview asli proses mati"
+      fi
+    else
+      record preview-restored FAIL "reinstall preview asli gagal"
+    fi
+  else
+    record resign-blocked FAIL "apksigner resign gagal"
+  fi
+else
+  record resign-blocked WARN "apksigner/keytool tidak tersedia"
 fi
 
 echo "total_test_seconds=$(( $(now) - T0 ))" >> "$OUT/timing.txt"

@@ -203,8 +203,9 @@ internal fun RichHomeScreen(
     LaunchedEffect(fixture, reloadKey, hasLocal) {
         if (fixture != null) return@LaunchedEffect
         feedEffectRuns++
-        // Let first frame + Room load land; local sections already show.
-        delay(if (reloadKey == 0 && !hasLocal) 900 else 250)
+        // No artificial wait: cache renders instantly, sections
+        // stream in progressively (skeleton verdict 2026-12-30).
+        delay(0)
         val snapshot = HomeLocalInputs(
             history = vm.library.history.value,
             favorites = vm.library.favorites.value,

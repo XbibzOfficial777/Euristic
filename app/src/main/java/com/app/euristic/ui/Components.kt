@@ -456,11 +456,11 @@ fun Modifier.liquidGlass(
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default.copy(alpha = 0.55f) },
+            highlight = { Highlight.Default.copy(alpha = 0.85f) },
             shadow = {
                 Shadow(
                     radius = DeviceTierPolicy.chromeShadowDp(tier).dp,
-                    color = Color.Black.copy(alpha = 0.35f),
+                    color = Color.Black.copy(alpha = 0.45f),
                 )
             },
             // Inner shadow only on FULL: one SDF pass fewer per chrome
@@ -470,7 +470,21 @@ fun Modifier.liquidGlass(
             } else {
                 null
             },
-            onDrawSurface = { drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f)) },
+            onDrawSurface = {
+                drawRect(fallbackTint.copy(alpha = fallbackTint.alpha * 0.55f))
+                // Specular depth in the same pass (flat-UI verdict
+                // 2026-12-30): light falls from the top edge and
+                // settles into a soft bottom shade, so the surface
+                // reads as thick glass, not a flat tint. No extra
+                // blur/SDF pass: two gradient rects in onDrawSurface.
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.16f else 0.38f),
+                        0.45f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = if (dark) 0.18f else 0.06f),
+                    ),
+                )
+            },
         )
     } else {
         result

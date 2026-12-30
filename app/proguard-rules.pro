@@ -67,3 +67,11 @@
 -keep class com.app.euristic.update.UpdateDownloadService { *; }
 -keep class com.app.euristic.update.UpdateInstallReceiver { *; }
 -keepnames enum com.app.euristic.update.UpdateError
+
+# Anti-modification hardening (2026-12-30): flatten packages and
+# strip source file/line info so a decompiled release is harder to
+# patch. Keep rules above still protect reflection surfaces.
+-repackageclasses ''
+-allowaccessmodification
+-renamesourcefileattribute SourceFile
+-keepattributes SourceFile,LineNumberTable

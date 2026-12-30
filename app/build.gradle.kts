@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.poko)
 }
 
-val appVersionName = "1.1.5"
-val appVersionCode = 115
+val appVersionName = "1.1.6"
+val appVersionCode = 116
 
 android {
     namespace = "com.app.euristic"
@@ -51,6 +51,30 @@ android {
         }
     }
 
+    // Stable preview signing: debug builds in CI are signed with
+    // the dedicated preview keystore (secrets EURISTIC_PREVIEW_*),
+    // never the ephemeral AGP debug key, so the integrity gate can
+    // allowlist exactly one preview certificate.
+    val previewKeystorePath = System.getenv("PREVIEW_KEYSTORE_PATH").orEmpty()
+    val hasPreviewSigning = previewKeystorePath.isNotBlank() &&
+        !System.getenv("PREVIEW_KEYSTORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("PREVIEW_KEY_ALIAS").isNullOrBlank() &&
+        !System.getenv("PREVIEW_KEY_PASSWORD").isNullOrBlank()
+    if (hasPreviewSigning) {
+        signingConfigs {
+            create("preview") {
+                storeFile = file(previewKeystorePath)
+                storePassword = System.getenv("PREVIEW_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PREVIEW_KEY_ALIAS")
+                keyPassword = System.getenv("PREVIEW_KEY_PASSWORD")
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Release only: R8 full mode + minify + shrink + PNG crunch ON.
@@ -77,6 +101,9 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isCrunchPngs = false
+            if (hasPreviewSigning) {
+                signingConfig = signingConfigs.getByName("preview")
+            }
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             // CI experiment only (tinydroid Android 15+ trial): build with

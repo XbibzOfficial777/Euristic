@@ -12,11 +12,13 @@
   ],
   "durable_objects": {
     "bindings": [
-      { "name": "ROOMS", "class_name": "ListenRoom" }
+      { "name": "ROOMS", "class_name": "ListenRoom" },
+      { "name": "FEEDBACK", "class_name": "FeedbackInbox" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["ListenRoom"] }
+    { "tag": "v1", "new_sqlite_classes": ["ListenRoom"] },
+      { "tag": "v2", "new_sqlite_classes": ["FeedbackInbox"] }
   ],
   "services": [
     // Update passthrough target (manifest + APKs live on update-server).

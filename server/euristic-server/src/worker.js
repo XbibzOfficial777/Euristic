@@ -25,7 +25,10 @@ import {
   alarmTarget,
   expiryDecision,
   rateLimited,
+  validateFeedback,
+  validateFeedbackMessage,
 } from "./logic.js";
+import { ADMIN_FEEDBACK_HTML } from "./admin-feedback-page.js";
 
 const BASE = "https://euristic.xbibzsubdo.web.id";
 const UPDATE_ORIGIN = "https://update.xbibzsubdo.web.id";
@@ -246,12 +249,30 @@ async function passthroughUpdate(request, env, url) {
   });
 }
 
+
+
 // ------------------------------------------------------------------ Worker
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Official signing identity: the app matches its own signing
+    // certificate against this; a mismatch = modified/unofficial
+    // build, blocked with a pointer to the install website.
+    if (request.method === "GET" && path === "/api/integrity") {
+      return json({
+        ok: true,
+        packageName: "com.app.euristic",
+        certSha256:
+          "598f6f8fca8a13b55d56da1bcef376393f882a27fbf2fa582ed9efb41f59ab5c",
+        previewPackageName: "com.app.euristic.debug",
+        previewCertSha256:
+          "29cfa4d4789d961e33308fe3848981255b729a7f8100d5b580b2e80f5508b22d",
+        installUrl: "https://euristic.xbibzsubdo.web.id",
+      }, 200, CORS_HEADERS);
+    }
 
     if (request.method === "GET" && path === "/health") {
       return json({
@@ -367,6 +388,50 @@ export default {
       // Forward as-is; the DO validates existence, capacity, name, token.
       // The token is only ever read from the query string and hashed.
       return stub.fetch(request);
+    }
+
+    // ---- Feedback / Request Feature / Issue (2026-12-30) ----
+    if (path.startsWith("/api/feedback") && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (path === "/api/feedback" && request.method === "POST") {
+      if (roomCreateRateLimited(request)) {
+        return json({ ok: false, error: "rate_limited" }, 429, CORS_HEADERS);
+      }
+      const raw = await request.text();
+      if (raw.length > 8192) return json({ ok: false, error: "body_too_large" }, 413, CORS_HEADERS);
+      let body;
+      try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "bad_json" }, 400, CORS_HEADERS); }
+      const checked = validateFeedback(body);
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      return stub.fetch("https://feedback.internal/create", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(checked.value),
+      });
+    }
+    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9_-]+)(\/messages)?$/);
+    if (fbMatch && (request.method === "GET" || request.method === "POST")) {
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      const inner = new URL(request.url);
+      inner.hostname = "feedback.internal";
+      inner.pathname = "/thread/" + fbMatch[1] + (fbMatch[2] || "");
+      return stub.fetch(new Request(inner, request));
+    }
+    if (path === "/admin/feedback" && request.method === "GET") {
+      return html(ADMIN_FEEDBACK_HTML);
+    }
+    if (path.startsWith("/api/admin/feedback")) {
+      const key = request.headers.get("x-admin-key") || "";
+      const expected = env.FEEDBACK_ADMIN_KEY || "";
+      if (!expected || !timingSafeEqual(key, expected)) {
+        return json({ ok: false, error: "unauthorized" }, 401);
+      }
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      const inner = new URL(request.url);
+      inner.hostname = "feedback.internal";
+      inner.pathname = path.replace("/api/admin/feedback", "/admin");
+      return stub.fetch(new Request(inner, request));
     }
 
     return json({ ok: false, error: "not_found" }, 404);
@@ -821,4 +886,233 @@ export class ListenRoom {
     }
     await this.scheduleAlarm();
   }
+}
+
+// ------------------------------------------------------ Feedback inbox DO
+// One Durable Object holds every feedback thread. The sender gets a
+// random token (stored only as SHA-256 hash) that authorizes reading
+// the thread and posting follow-ups; the developer replies through
+// the admin API (FEEDBACK_ADMIN_KEY secret) and the reply appears in
+// the sender's app thread.
+export class FeedbackInbox {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async loadThreads() {
+    return (await this.ctx.storage.get("threads")) ?? {};
+  }
+
+  async saveThreads(threads) {
+    await this.ctx.storage.put("threads", threads);
+  }
+
+  publicThread(t) {
+    return {
+      id: t.id, ticketNo: t.ticketNo ?? null, status: t.status ?? "open",
+      type: t.type, title: t.title,
+      contact: t.contact, appVersion: t.appVersion, device: t.device,
+      createdAt: t.createdAt, updatedAt: t.updatedAt,
+      messages: t.messages,
+    };
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const threads = await this.loadThreads();
+
+    if (url.pathname === "/create" && request.method === "POST") {
+      const value = await request.json();
+      const id = base64Url(crypto.getRandomValues(new Uint8Array(9)));
+      const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+      const now = Date.now();
+      const counter = ((await this.ctx.storage.get("ticketCounter")) ?? 1000) + 1;
+      await this.ctx.storage.put("ticketCounter", counter);
+      threads[id] = {
+        id, ticketNo: counter, status: "open",
+        type: value.type, title: value.title,
+        contact: value.contact, appVersion: value.appVersion,
+        device: value.device, tokenHash: await sha256Hex(token),
+        createdAt: now, updatedAt: now,
+        messages: [{ from: "user", body: value.body, at: now }],
+      };
+      // Bound storage: keep the newest 500 threads.
+      const ids = Object.keys(threads);
+      if (ids.length > 500) {
+        ids.sort((a, b) => threads[a].updatedAt - threads[b].updatedAt);
+        for (const old of ids.slice(0, ids.length - 500)) delete threads[old];
+      }
+      await this.saveThreads(threads);
+      await mirrorTicketToFirebase(this.env, this.publicThread(threads[id]));
+      return json({ ok: true, id, token, ticketNo: counter, status: "open" }, 201, CORS_HEADERS);
+    }
+
+    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9_-]+)(\/messages)?$/);
+    if (threadMatch) {
+      const thread = threads[threadMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404, CORS_HEADERS);
+      const token = url.searchParams.get("token") ||
+        request.headers.get("x-feedback-token") || "";
+      if (!timingSafeEqual(await sha256Hex(token), thread.tokenHash)) {
+        return json({ ok: false, error: "unauthorized" }, 401, CORS_HEADERS);
+      }
+      if (request.method === "GET") {
+        return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
+      }
+      if (request.method === "POST" && threadMatch[2]) {
+        const checked = validateFeedbackMessage(await request.json().catch(() => null));
+        if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
+        thread.messages.push({ from: "user", body: checked.value.body, at: Date.now(), ...(checked.value.replyTo ? { replyTo: checked.value.replyTo } : {}) });
+        if (thread.status !== "closed") thread.status = "open";
+        thread.updatedAt = Date.now();
+        await this.saveThreads(threads);
+        await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+        return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
+      }
+    }
+
+    if (url.pathname === "/admin" && request.method === "GET") {
+      const list = Object.values(threads)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map((t) => this.publicThread(t));
+      return json({ ok: true, threads: list });
+    }
+
+    if (url.pathname === "/admin/delete" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const ids = Array.isArray(body?.ids)
+        ? [...new Set(body.ids.filter((x) => typeof x === "string"))].slice(0, 500)
+        : [];
+      if (!ids.length) return json({ ok: false, error: "no_ids" }, 400);
+      let deleted = 0;
+      for (const id of ids) {
+        if (threads[id]) { delete threads[id]; deleted++; }
+      }
+      await this.saveThreads(threads);
+      await Promise.all(ids.map((id) => deleteTicketFromFirebase(this.env, id)));
+      return json({ ok: true, deleted });
+    }
+
+    const replyMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9_-]+)\/reply$/);
+    if (replyMatch && request.method === "POST") {
+      const thread = threads[replyMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404);
+      const checked = validateFeedbackMessage(await request.json().catch(() => null));
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      thread.messages.push({ from: "dev", body: checked.value.body, at: Date.now(), ...(checked.value.replyTo ? { replyTo: checked.value.replyTo } : {}) });
+      if (thread.status !== "closed") thread.status = "replied";
+      thread.updatedAt = Date.now();
+      await this.saveThreads(threads);
+      await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+      return json({ ok: true, thread: this.publicThread(thread) });
+    }
+
+    const statusMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9_-]+)\/status$/);
+    if (statusMatch && request.method === "POST") {
+      const thread = threads[statusMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404);
+      const body = await request.json().catch(() => null);
+      if (!["open", "replied", "closed"].includes(body?.status)) {
+        return json({ ok: false, error: "bad_status" }, 400);
+      }
+      thread.status = body.status;
+      thread.updatedAt = Date.now();
+      await this.saveThreads(threads);
+      await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+      return json({ ok: true, thread: this.publicThread(thread) });
+    }
+
+    return json({ ok: false, error: "not_found" }, 404);
+  }
+}
+
+// ------------------------------------------------- Firebase RTDB mirror
+// Tickets mirror to Firebase Realtime Database (project xbibz-tools,
+// asia-southeast1) at /euristicTickets/{id} so the app can stream
+// replies in realtime. The Admin SDK service account lives ONLY in
+// the FIREBASE_ADMINSDK Worker secret; the app never sees it and
+// the mirrored node never contains the sender token hash.
+const RTDB_BASE =
+  "https://xbibz-tools-default-rtdb.asia-southeast1.firebasedatabase.app";
+let firebaseTokenCache = { token: null, expiresAt: 0 };
+
+function base64UrlText(text) {
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function firebaseAccessToken(env) {
+  if (firebaseTokenCache.token && Date.now() < firebaseTokenCache.expiresAt) {
+    return firebaseTokenCache.token;
+  }
+  if (!env.FIREBASE_ADMINSDK) return null;
+  const account = JSON.parse(env.FIREBASE_ADMINSDK);
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned =
+    base64UrlText(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." +
+    base64UrlText(JSON.stringify({
+      iss: account.client_email, sub: account.client_email,
+      aud: "https://oauth2.googleapis.com/token",
+      iat: now, exp: now + 3600,
+      scope: "https://www.googleapis.com/auth/firebase.database " +
+        "https://www.googleapis.com/auth/userinfo.email",
+    }));
+  const pem = account.private_key
+    .replace(/-----BEGIN PRIVATE KEY-----/, "")
+    .replace(/-----END PRIVATE KEY-----/, "")
+    .replace(/\s/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false, ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned),
+  );
+  const jwt = unsigned + "." + base64Url(
+    new Uint8Array(signature),
+  );
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!data.access_token) return null;
+  firebaseTokenCache = {
+    token: data.access_token,
+    expiresAt: Date.now() + 50 * 60 * 1000,
+  };
+  return data.access_token;
+}
+
+/** Best-effort mirror delete; feedback never fails because Firebase did. */
+async function deleteTicketFromFirebase(env, id) {
+  try {
+    const token = await firebaseAccessToken(env);
+    if (!token) return;
+    await fetch(`${RTDB_BASE}/euristicTickets/${id}.json`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+  } catch { /* mirror is best-effort */ }
+}
+
+/** Best-effort mirror; feedback never fails because Firebase did. */
+async function mirrorTicketToFirebase(env, thread) {
+  try {
+    const token = await firebaseAccessToken(env);
+    if (!token) return;
+    await fetch(`${RTDB_BASE}/euristicTickets/${thread.id}.json`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(thread),
+    });
+  } catch { /* mirror is best-effort */ }
 }

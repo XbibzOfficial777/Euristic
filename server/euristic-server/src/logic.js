@@ -272,3 +272,63 @@ export function rateLimited(window, now, limit, windowMs = 1000) {
   window.push(now);
   return false;
 }
+
+// ------------------------------------------------------------ feedback
+// Request Feature / Feedback / Issue threads (2026-12-30). Pure
+// validation so it is unit-testable; storage lives in the
+// FeedbackInbox Durable Object.
+export const FEEDBACK_TYPES = ["feature", "feedback", "issue"];
+export const FEEDBACK_MAX_TITLE = 120;
+export const FEEDBACK_MAX_BODY = 4000;
+export const FEEDBACK_MAX_CONTACT = 120;
+
+function cleanText(raw, max) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\u0000/g, "").trim().slice(0, max);
+}
+
+/** Returns {ok:true,value} or {ok:false,error}. */
+export function validateFeedback(raw) {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "bad_body" };
+  const type = FEEDBACK_TYPES.includes(raw.type) ? raw.type : null;
+  if (!type) return { ok: false, error: "bad_type" };
+  const title = cleanText(raw.title, FEEDBACK_MAX_TITLE);
+  const body = cleanText(raw.body, FEEDBACK_MAX_BODY);
+  if (title.length < 3) return { ok: false, error: "title_too_short" };
+  if (body.length < 5) return { ok: false, error: "body_too_short" };
+  return {
+    ok: true,
+    value: {
+      type,
+      title,
+      body,
+      contact: cleanText(raw.contact, FEEDBACK_MAX_CONTACT),
+      appVersion: cleanText(raw.appVersion, 40),
+      device: cleanText(raw.device, 120),
+    },
+  };
+}
+
+export function validateFeedbackMessage(raw) {
+  const body = cleanText(raw?.body, FEEDBACK_MAX_BODY);
+  if (body.length < 1) return { ok: false, error: "body_too_short" };
+  // Swipe-to-reply quote (WhatsApp-style): optional, sanitized excerpt
+  // of the quoted message. Never trusted beyond display text.
+  let replyTo = null;
+  if (raw?.replyTo && typeof raw.replyTo === "object") {
+    const quoteBody = cleanText(raw.replyTo.body, 280);
+    if (quoteBody) {
+      replyTo = {
+        from: raw.replyTo.from === "dev" ? "dev" : "user",
+        body: quoteBody,
+        at: Number.isFinite(raw.replyTo.at) ? raw.replyTo.at : 0,
+      };
+    }
+  }
+  return { ok: true, value: { body, replyTo } };
+}
+
+// Thread ids are base64url: they may contain "_" and "-". Every route
+// regex must accept both or reply/status 404s for those tickets
+// (bug 2026-12-30: ticket #1002 id contains "_").
+export const FEEDBACK_ID_PATTERN = "[A-Za-z0-9_-]+";

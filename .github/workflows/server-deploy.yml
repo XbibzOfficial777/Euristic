@@ -30,6 +30,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_VERSION: "4.177.0"
+      FEEDBACK_ADMIN_KEY: ${{ secrets.FEEDBACK_ADMIN_KEY }}
+      FIREBASE_ADMINSDK: ${{ secrets.FIREBASE_ADMINSDK }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +39,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: server/web-ts/package-lock.json
+          cache-dependency-path: |
+            server/web-ts/package-lock.json
+            server/feedback-ts/package-lock.json
 
       - name: Secrets present (values never printed)
         run: |
@@ -61,6 +65,11 @@ jobs:
       - name: Build website (web-ts -> public-src)
         run: node server/web-ts/build-web.mjs
 
+      # Halaman admin feedback (server/feedback-ts, redesign user)
+      # dibangun ulang dari source dan di-inline ke worker sebelum deploy.
+      - name: Build admin feedback (feedback-ts -> worker)
+        run: node server/feedback-ts/build-feedback.mjs
+
       - name: Deploy update-server (website + preserve live apps)
         run: |
           node server/update-server/deploy-update-server.mjs \
@@ -70,6 +79,14 @@ jobs:
         run: |
           npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
             --config server/euristic-server/wrangler.jsonc
+          if [[ -n "${FIREBASE_ADMINSDK:-}" ]]; then
+            printf '%s' "$FIREBASE_ADMINSDK" | npx --yes "wrangler@${WRANGLER_VERSION}" secret put FIREBASE_ADMINSDK \
+              --config server/euristic-server/wrangler.jsonc
+          fi
+          if [[ -n "${FEEDBACK_ADMIN_KEY:-}" ]]; then
+            printf '%s' "$FEEDBACK_ADMIN_KEY" | npx --yes "wrangler@${WRANGLER_VERSION}" secret put FEEDBACK_ADMIN_KEY \
+              --config server/euristic-server/wrangler.jsonc
+          fi
 
       - name: Verify live (website, manifest, API health)
         run: |

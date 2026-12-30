@@ -69,3 +69,21 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   echo "signed=true" >>"$GITHUB_OUTPUT"
 fi
 echo "Release signing configured (keystore decoded to runner temp, not printed)."
+
+# Preview signing (stable cert for the integrity gate allowlist):
+# debug/preview builds must be signed with the dedicated preview
+# keystore, never the ephemeral AGP debug key.
+if [[ -n "${EURISTIC_PREVIEW_KEYSTORE_BASE64:-}" ]]; then
+  PREVIEW_FILE="${RUNNER_TEMP:-$(mktemp -d)}/euristic-preview.keystore"
+  printf '%s' "$EURISTIC_PREVIEW_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode >"$PREVIEW_FILE"
+  chmod 600 "$PREVIEW_FILE"
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    {
+      echo "PREVIEW_KEYSTORE_PATH=$PREVIEW_FILE"
+      echo "PREVIEW_KEYSTORE_PASSWORD=${EURISTIC_PREVIEW_KEYSTORE_PASSWORD:-}"
+      echo "PREVIEW_KEY_ALIAS=${EURISTIC_PREVIEW_KEY_ALIAS:-}"
+      echo "PREVIEW_KEY_PASSWORD=${EURISTIC_PREVIEW_KEY_PASSWORD:-}"
+    } >>"$GITHUB_ENV"
+  fi
+  echo "Preview signing configured (keystore decoded to runner temp, not printed)."
+fi

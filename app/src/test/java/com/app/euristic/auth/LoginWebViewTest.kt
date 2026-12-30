@@ -85,7 +85,7 @@ class LoginWebViewTest {
         assertTrue(loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa).contains("Mobile"))
         assertTrue(loginUserAgent(MusicService.APPLE_MUSIC, defaultUa).contains("Mobile"))
         // Root entry: no continue into the black web-player shell.
-        assertEquals("https://accounts.spotify.com/", MusicService.SPOTIFY.loginUrl)
+        assertEquals("https://accounts.spotify.com/en/login", MusicService.SPOTIFY.loginUrl)
         assertFalse(MusicService.SPOTIFY.loginUrl.contains("open.spotify.com"))
     }
 
