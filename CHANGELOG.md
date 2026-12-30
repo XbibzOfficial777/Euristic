@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [1.1.5] - 2026-12-30
+
+### Added
+- Real song and podcast video playback: quality choices from the
+  resolutions actually at the source (checked first, manually
+  selectable) plus Otomatis adapting to the network; Audio/Video
+  switching is seamless at the same position; the Video button hides
+  when a song or episode has no video.
+- Alternate app icons E1-E8 in Settings, default E3; the in-app logo
+  follows the chosen icon. Distinct app-shortcut icons with
+  Indonesian labels.
+- Double-tap the player artwork: a heart pops and flies into the
+  like button; smoother like/unlike burst animation.
+
+### Fixed
+- Liquid glass everywhere with cheaper menu blur (no stutter),
+  per-button transport animation, landscape header stacking,
+  top-songs full list with real artwork, native splash animation
+  (no library), faster first open, lyrics anchor, poster/lyrics
+  export, Dengar Bersama idle-room expiry, split-screen support,
+  and the duplicated view count in the player header.
+
 ## [1.1.4] - 2026-12-29
 
 ### Added
