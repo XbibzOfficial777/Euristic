@@ -274,6 +274,7 @@ internal class PredictiveBackState {
      *  (tinydroid is API 30, no real predictive gesture there). */
     var forcedProgress: Float? = null
 
+    @SuppressLint("ModifierFactoryExtensionFunction")
     fun foregroundModifier(): Modifier = Modifier.graphicsLayer {
         val p = forcedProgress ?: progress.value
         if (p > 0.001f) {
@@ -287,6 +288,7 @@ internal class PredictiveBackState {
         }
     }
 
+    @SuppressLint("ModifierFactoryExtensionFunction")
     fun behindModifier(): Modifier = Modifier.graphicsLayer {
         val p = forcedProgress ?: progress.value
         translationX = PredictiveBackMath.behindTranslationX(p, edge, size.width)
@@ -295,6 +297,7 @@ internal class PredictiveBackState {
         scaleY = scale
     }
 
+    @SuppressLint("ModifierFactoryExtensionFunction")
     fun dimModifier(): Modifier = Modifier.graphicsLayer {
         alpha = PredictiveBackMath.behindDim(forcedProgress ?: progress.value)
     }
