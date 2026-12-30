@@ -4,7 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.view.WindowManager
-import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Device-class adaptation for the expensive glass effects.
@@ -145,7 +145,7 @@ object DeviceTierPolicy {
     fun ambientTickMs(tier: DeviceTier, refreshHz: Float, baseMs: Long): Long {
         if (refreshHz <= 0f) return baseMs
         val frameMs = 1000f / refreshHz
-        val frames = ceil(baseMs / frameMs).toInt().coerceAtLeast(1)
+        val frames = (baseMs / frameMs).roundToInt().coerceAtLeast(1)
         return (frames * frameMs).toLong().coerceAtLeast(1L)
     }
 
