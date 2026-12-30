@@ -5,6 +5,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [1.1.6] - 2026-12-30
+
+### Added
+- Request Feature, Feedback and Issue inside the app as tickets with
+  realtime two-way chat; replies from the developer appear in the
+  ticket, swipe a message to quote-reply, and tickets deleted on the
+  server disappear from the app automatically.
+- Anti-mod integrity check: the signing certificate is matched
+  against the official one published by the server; unofficial or
+  re-signed builds are blocked with a warning and directed to the
+  official installation website.
+
+### Fixed
+- The currently playing song's menu no longer offers queue actions.
+- Home loading shows cached sections instantly and fills the rest
+  progressively; video fullscreen fills the screen and the quality
+  chip is no longer duplicated; Spotify login opens the real login
+  page; deeper liquid glass without extra rendering cost.
+
+## [1.1.5] - 2026-12-30
+
+### Added
+- Real song and podcast video playback: quality choices from the
+  resolutions actually at the source (checked first, manually
+  selectable) plus Otomatis adapting to the network; Audio/Video
+  switching is seamless at the same position; the Video button hides
+  when a song or episode has no video.
+- Alternate app icons E1-E8 in Settings, default E3; the in-app logo
+  follows the chosen icon. Distinct app-shortcut icons with
+  Indonesian labels.
+- Double-tap the player artwork: a heart pops and flies into the
+  like button; smoother like/unlike burst animation.
+
+### Fixed
+- Liquid glass everywhere with cheaper menu blur (no stutter),
+  per-button transport animation, landscape header stacking,
+  top-songs full list with real artwork, native splash animation
+  (no library), faster first open, lyrics anchor, poster/lyrics
+  export, Dengar Bersama idle-room expiry, split-screen support,
+  and the duplicated view count in the player header.
+
 ## [1.1.4] - 2026-12-29
 
 ### Added
