@@ -469,7 +469,7 @@ fun Modifier.liquidGlass(
                 if (DeviceTierPolicy.glassVibrancy(tier)) vibrancy()
                 blur(blurPx)
                 if (refract && lensEffectsSupported &&
-                    DeviceTierPolicy.lensRefraction(tier)
+                    DeviceTierPolicy.staticChromeRefraction(tier)
                 ) {
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }

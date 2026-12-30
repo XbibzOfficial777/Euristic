@@ -1152,6 +1152,7 @@
     <string name="login_error_blocked">登录页面试图打开此处不允许的网站，已被阻止。</string>
     <string name="login_error_renderer">登录页面已崩溃并关闭。重试以打开新页面。</string>
     <string name="login_error_blank">登录页面已加载但仍为空白。请重试，或清除已保存会话后重试。</string>
+    <string name="login_error_redirect">登录页面不断循环重定向。请清除已保存会话后重试。</string>
     <string name="login_error_detail">详情：%1$s（代码 %2$d）</string>
     <string name="login_clear_session_retry">清除已保存会话并重试</string>
     <string name="pb_quality">音质</string>

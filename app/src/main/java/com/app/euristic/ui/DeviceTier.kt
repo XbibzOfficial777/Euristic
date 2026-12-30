@@ -112,25 +112,45 @@ object DeviceTierPolicy {
      *  approximates. */
     fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
-    /** Inner shadow is another SDF pass per glass surface. */
-    fun glassInnerShadow(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
+    /** Inner shadow is another SDF pass per glass surface: FULL only.
+     *  It was `tier != LOW`, so MEDIUM (G99) silently kept it on all
+     *  four always-on chrome surfaces despite every call-site comment
+     *  saying FULL-only -- one of the passes the user still felt as
+     *  lag. The specular gradient + highlight rim carry the depth. */
+    fun glassInnerShadow(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
 
-    /** Lens refraction (SDF shader) is the priciest glass pass. */
+    /** Lens refraction (SDF shader) is the priciest glass pass. Kept
+     *  on MEDIUM for the ONE moving surface that is the visual
+     *  identity: the navbar lens indicator. */
     fun lensRefraction(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
+
+    /** Refraction on STATIC chrome (navbar bar, search circle,
+     *  mini-player, glass icon buttons): FULL only. liquidGlass's own
+     *  contract always said static chrome keeps blur+vibrancy+
+     *  highlight and only the moving lens refracts, but every caller
+     *  passed refract=true, so MEDIUM paid THREE extra lens SDF
+     *  passes (bar ~300x64dp, search 64x64dp, mini ~360x62dp) on
+     *  every frame the recorded layer changed (scroll/flame/EQ).
+     *  Blur radius, vibrancy, tint, specular and rim are unchanged,
+     *  so the submerged-glass look stays; only edge bending on
+     *  surfaces that never move goes. */
+    fun staticChromeRefraction(tier: DeviceTier): Boolean =
+        tier == DeviceTier.FULL
 
     /** Ambient animation clocks (flame / EQ bars) per tier. */
     // Every flame/EQ tick redraws inside the recorded backdrop layer
     // and re-runs the chrome blur passes above it, so MEDIUM ticks
-    // slower too (flame ~20fps, EQ ~24fps; both read the same).
+    // slower too (flame ~15fps, EQ ~20fps; periods are 0.9-2.6s, so
+    // both read the same, and each tick re-runs every chrome pass).
     fun flameFrameMs(tier: DeviceTier): Long = when (tier) {
         DeviceTier.LOW -> 66L
-        DeviceTier.MEDIUM -> 50L
+        DeviceTier.MEDIUM -> 66L
         DeviceTier.FULL -> 42L
     }
 
     fun eqTickMs(tier: DeviceTier): Long = when (tier) {
         DeviceTier.LOW -> 50L
-        DeviceTier.MEDIUM -> 42L
+        DeviceTier.MEDIUM -> 50L
         DeviceTier.FULL -> 33L
     }
 

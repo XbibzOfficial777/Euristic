@@ -1113,10 +1113,20 @@ private fun HomeArtwork(
     requestPx: Int = 192,
 ) {
     val context = LocalContext.current
+    // Placeholder painter, not a background fill: the surfaceVariant
+    // rect was drawn under every loaded cover on every scroll frame
+    // (same fix Artwork already had; Home tiles are the densest).
+    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
+    val placeholder = remember(placeholderColor) {
+        androidx.compose.ui.graphics.painter.ColorPainter(placeholderColor)
+    }
     Box(
         modifier = modifier
             .clip(RoundedRectangle(corner.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(
+                if (url.isBlank()) Modifier.background(placeholderColor)
+                else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (url.isNotBlank()) {
@@ -1127,6 +1137,8 @@ private fun HomeArtwork(
                         .size(requestPx, requestPx)
                         .build()
                 },
+                placeholder = placeholder,
+                error = placeholder,
                 contentDescription = title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

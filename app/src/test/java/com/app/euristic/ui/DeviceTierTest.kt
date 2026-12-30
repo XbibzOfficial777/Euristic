@@ -20,8 +20,12 @@ class DeviceTierTest {
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "Helio G99"),
         )
         assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM)) // strong liquid glass verdict
-        assertTrue(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
+        // Lag verdict after that: inner-shadow SDF + static-chrome
+        // refraction go on MEDIUM; blur/vibrancy/moving-lens stay.
+        assertFalse(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
+        assertFalse(DeviceTierPolicy.staticChromeRefraction(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
+        assertTrue(DeviceTierPolicy.staticChromeRefraction(DeviceTier.FULL))
         // Capable SoC with the same RAM/cores stays FULL.
         assertEquals(
             DeviceTier.FULL,
@@ -91,13 +95,14 @@ class DeviceTierTest {
 
     @Test
     fun `ambient clocks align to display frames`() {
-        // 120Hz: MEDIUM eq 42ms -> 5 frames = 41ms; FULL flame 42 -> 41.
-        assertEquals(41L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 120f))
+        // 120Hz: MEDIUM eq 50ms -> 6 frames = 50ms; FULL flame 42 -> 41.
+        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 120f))
         assertEquals(41L, DeviceTierPolicy.flameFrameMs(DeviceTier.FULL, 120f))
+        assertEquals(66L, DeviceTierPolicy.flameFrameMs(DeviceTier.MEDIUM, 120f))
         // 60Hz: MEDIUM eq -> 3 frames = 50ms.
         assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 60f))
         // Unknown refresh falls back to the tier base.
-        assertEquals(42L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
+        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
     }
 
     @Test

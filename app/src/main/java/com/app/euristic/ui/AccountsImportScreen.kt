@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -222,6 +223,7 @@ internal fun loginErrorMessageRes(kind: LoginErrorKind): Int = when (kind) {
     LoginErrorKind.BLOCKED -> R.string.login_error_blocked
     LoginErrorKind.RENDERER_GONE -> R.string.login_error_renderer
     LoginErrorKind.BLANK_PAGE -> R.string.login_error_blank
+    LoginErrorKind.REDIRECT_LOOP -> R.string.login_error_redirect
     LoginErrorKind.UNKNOWN -> R.string.login_load_failed
 }
 
@@ -1380,6 +1382,12 @@ private fun LoginDialog(
     // first load); retrying on the same view reproduced blank pages
     // from a dead renderer or poisoned cache/profile state.
     var webViewGeneration by remember { mutableIntStateOf(0) }
+    // Second rendering path (mobile UA for Spotify + software
+    // layer), switched on automatically when the primary config
+    // stays blank, or by the header retry button when the DOM is
+    // fine but the paint is black (the probe cannot see that).
+    // Manual retry keeps it: it was reached because primary failed.
+    var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
     var captured by remember { mutableStateOf(false) }
 
@@ -1431,6 +1439,24 @@ private fun LoginDialog(
         webViewGeneration++
     }
 
+    /** Blank on the primary config: rebuild on the fallback path. */
+    fun switchToFallbackConfig() {
+        android.util.Log.w(
+            "EuristicLogin",
+            "service=${service.name} switching to fallback config " +
+                "host=$currentHost",
+        )
+        useFallbackConfig = true
+        loadError = null
+        loading = true
+        firstPageFinished = false
+        contentConfirmed = false
+        childContentConfirmed = false
+        progress = 0
+        childWebView = null
+        webViewGeneration++
+    }
+
     // SPA session poll: only after the first real page, so a stale
     // cookie left in the profile cannot auto-close the dialog
     // before the user gets a chance to sign in again (the snapshot
@@ -1472,6 +1498,7 @@ private fun LoginDialog(
         var emptyProbes = 0
         var alreadyReloaded = false
         var probeFailures = 0
+        var nullProbes = 0
         var probedView: WebView? = null
         var probeScore: Int? = null
         while (true) {
@@ -1483,6 +1510,7 @@ private fun LoginDialog(
                 emptyProbes = 0
                 alreadyReloaded = false
                 probeFailures = 0
+                nullProbes = 0
             }
             probeScore = null
             val _ = runCatching {
@@ -1493,7 +1521,17 @@ private fun LoginDialog(
             delay(1_000)
             // The front window changed mid-probe; re-target.
             if ((childWebView ?: webView) !== view) continue
-            val score = probeScore ?: continue
+            // A probe callback that never returns (hung renderer /
+            // JS context) used to loop here forever behind the
+            // loading overlay: no reload, no fallback, no error.
+            // Five silent probes count as a blank episode instead.
+            if (probeScore == null) {
+                nullProbes++
+                if (nullProbes < 5) continue
+            } else {
+                nullProbes = 0
+            }
+            val score = probeScore ?: 0
             if (score < 0) {
                 // Probe itself failed (JS error): never punish the
                 // page, and never trap the user behind the loading
@@ -1531,7 +1569,14 @@ private fun LoginDialog(
                 continue
             }
             emptyProbes++
-            when (loginBlankAction(emptyProbes, alreadyReloaded)) {
+            when (
+                loginBlankAction(
+                    emptyProbes, alreadyReloaded,
+                    // A blank popup closes (FAIL branch); only the
+                    // main window escalates to the fallback config.
+                    alreadyFallback = useFallbackConfig || child != null,
+                )
+            ) {
                 LoginBlankAction.WAIT -> Unit
                 LoginBlankAction.RELOAD -> {
                     alreadyReloaded = true
@@ -1551,6 +1596,15 @@ private fun LoginDialog(
                     )
                     // Give the reload time to paint before counting again.
                     delay(3_000)
+                }
+                LoginBlankAction.FALLBACK -> {
+                    // Primary config blank even after a cache-free
+                    // reload: rebuild on the fallback rendering
+                    // path instead of erroring on the same config
+                    // that just failed twice. This effect restarts
+                    // via webViewGeneration/firstPageFinished.
+                    switchToFallbackConfig()
+                    break
                 }
                 LoginBlankAction.FAIL -> {
                     if (child != null) {
@@ -1634,6 +1688,22 @@ private fun LoginDialog(
                         )
                         Spacer(Modifier.size(10.dp))
                     }
+                    // Escape hatch for a page the probe cannot
+                    // judge (DOM fine, paint black): first tap
+                    // switches to the fallback rendering path,
+                    // later taps rebuild it fresh.
+                    IconButton(
+                        onClick = {
+                            if (useFallbackConfig) retry()
+                            else switchToFallbackConfig()
+                        },
+                        modifier = Modifier.testTag("login_reload"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.retry),
+                        )
+                    }
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("login_close"),
@@ -1666,6 +1736,7 @@ private fun LoginDialog(
                             createLoginWebView(
                                 context = ctx,
                                 service = service,
+                                fallbackConfig = useFallbackConfig,
                                 onPageStarted = { url ->
                                     if (!url.startsWith("about:")) {
                                         loading = true
