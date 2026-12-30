@@ -39,7 +39,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: server/web-ts/package-lock.json
+          cache-dependency-path: |
+            server/web-ts/package-lock.json
+            server/feedback-ts/package-lock.json
 
       - name: Secrets present (values never printed)
         run: |
@@ -62,6 +64,11 @@ jobs:
       # jadi yang live selalu cocok dengan source yang di-commit.
       - name: Build website (web-ts -> public-src)
         run: node server/web-ts/build-web.mjs
+
+      # Halaman admin feedback (server/feedback-ts, redesign user)
+      # dibangun ulang dari source dan di-inline ke worker sebelum deploy.
+      - name: Build admin feedback (feedback-ts -> worker)
+        run: node server/feedback-ts/build-feedback.mjs
 
       - name: Deploy update-server (website + preserve live apps)
         run: |
