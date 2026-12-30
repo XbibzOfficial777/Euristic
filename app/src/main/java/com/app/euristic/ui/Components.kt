@@ -2785,8 +2785,8 @@ private fun AnimatedLikeHeartInner(
     unlikedTint: Color,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val scaleX = remember { Animatable(1f) }
-    val scaleY = remember { Animatable(1f) }
+    val heartScaleX = remember { Animatable(1f) }
+    val heartScaleY = remember { Animatable(1f) }
     val rotation = remember { Animatable(0f) }
     val burstProgress = remember { Animatable(0f) }
     var burstActive by remember { mutableStateOf(false) }
@@ -2804,8 +2804,8 @@ private fun AnimatedLikeHeartInner(
         if (seen == liked) return@LaunchedEffect
         seen = liked
         if (reduceMotion) {
-            scaleX.snapTo(1f)
-            scaleY.snapTo(1f)
+            heartScaleX.snapTo(1f)
+            heartScaleY.snapTo(1f)
             rotation.snapTo(0f)
             burstActive = false
             present = liked || !hideWhenUnliked
@@ -2836,24 +2836,24 @@ private fun AnimatedLikeHeartInner(
                     rotation.snapTo(-7f)
                     launch { rotation.animateTo(0f, spring(0.45f, 300f)) }
                     launch {
-                        scaleY.animateTo(0.90f, tween(60))
-                        scaleY.animateTo(1.14f, spring(0.48f, 380f))
-                        scaleY.animateTo(1f, spring(0.60f, 320f))
+                        heartScaleY.animateTo(0.90f, tween(60))
+                        heartScaleY.animateTo(1.14f, spring(0.48f, 380f))
+                        heartScaleY.animateTo(1f, spring(0.60f, 320f))
                     }
-                    scaleX.animateTo(0.76f, tween(60))
-                    scaleX.animateTo(1.24f, spring(0.48f, 380f))
-                    scaleX.animateTo(1f, spring(0.60f, 320f))
+                    heartScaleX.animateTo(0.76f, tween(60))
+                    heartScaleX.animateTo(1.24f, spring(0.48f, 380f))
+                    heartScaleX.animateTo(1f, spring(0.60f, 320f))
                 } else {
                     rotation.snapTo(11f)
                     launch { rotation.animateTo(0f, spring(0.5f, 340f)) }
                     launch {
-                        scaleY.animateTo(0.80f, spring(0.7f, 560f))
-                        scaleY.animateTo(1.07f, spring(0.5f, 420f))
-                        scaleY.animateTo(1f, spring(0.62f, 360f))
+                        heartScaleY.animateTo(0.80f, spring(0.7f, 560f))
+                        heartScaleY.animateTo(1.07f, spring(0.5f, 420f))
+                        heartScaleY.animateTo(1f, spring(0.62f, 360f))
                     }
-                    scaleX.animateTo(0.66f, spring(0.7f, 560f))
-                    scaleX.animateTo(1.10f, spring(0.5f, 420f))
-                    scaleX.animateTo(1f, spring(0.62f, 360f))
+                    heartScaleX.animateTo(0.66f, spring(0.7f, 560f))
+                    heartScaleX.animateTo(1.10f, spring(0.5f, 420f))
+                    heartScaleX.animateTo(1f, spring(0.62f, 360f))
                 }
             }
         }
@@ -2925,8 +2925,8 @@ private fun AnimatedLikeHeartInner(
             ),
             tint = if (liked) likedTint else unlikedTint,
             modifier = Modifier.size(iconSize).graphicsLayer {
-                scaleX = scaleX.value
-                scaleY = scaleY.value
+                scaleX = heartScaleX.value
+                scaleY = heartScaleY.value
                 rotationZ = rotation.value
             },
         )
