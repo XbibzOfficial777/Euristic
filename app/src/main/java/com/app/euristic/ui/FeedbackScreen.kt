@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.feedback.FeedbackClient
+import com.app.euristic.feedback.FeedbackGoneException
 import com.app.euristic.feedback.FeedbackMessage
 import com.app.euristic.feedback.FeedbackQuote
 import com.app.euristic.feedback.FeedbackStore
@@ -73,7 +74,38 @@ fun FeedbackScreen(
     var replyText by remember { mutableStateOf("") }
     var quote by remember { mutableStateOf<FeedbackQuote?>(null) }
     val sentText = stringResource(R.string.feedback_sent)
+    val deletedText = stringResource(R.string.feedback_deleted)
     val failedText = stringResource(R.string.feedback_failed)
+
+    fun dropDeleted(ref: FeedbackThreadRef) {
+        FeedbackStore.remove(context, ref.id)
+        refs = FeedbackStore.list(context)
+        if (openRef?.id == ref.id) {
+            openRef = null; thread = null; quote = null; replyText = ""
+        }
+        status = deletedText
+    }
+
+    // Ticket list sync: a ticket deleted on the server disappears
+    // from the app automatically (on open + light poll while here).
+    LaunchedEffect(Unit) {
+        while (true) {
+            val local = FeedbackStore.list(context)
+            if (local.isNotEmpty()) {
+                val synced = FeedbackClient.syncRefs(local)
+                if (synced.map { it.id } != local.map { it.id } ||
+                    synced != local
+                ) {
+                    FeedbackStore.save(context, synced)
+                    refs = synced
+                    openRef?.let { open ->
+                        if (synced.none { it.id == open.id }) dropDeleted(open)
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
 
     // Realtime sync: light polling while a thread is open so a
     // developer reply appears without leaving the screen; stops
@@ -81,12 +113,21 @@ fun FeedbackScreen(
     LaunchedEffect(openRef) {
         val ref = openRef ?: return@LaunchedEffect
         thread = null
-        FeedbackClient.fetch(ref).onSuccess { thread = it }
-        // Realtime first (Firebase RTDB stream); if it drops, light
-        // polling keeps replies syncing while the thread is open.
-        FeedbackClient.streamThread(ref) { thread = it }
-        while (true) {
-            FeedbackClient.fetch(ref).onSuccess { thread = it }
+        FeedbackClient.fetch(ref)
+            .onSuccess { thread = it }
+            .onFailure { if (it is FeedbackGoneException) dropDeleted(ref) }
+        if (openRef?.id != ref.id) return@LaunchedEffect
+        // Realtime first (Firebase RTDB stream); node deletion =
+        // ticket deleted on the server, remove it locally at once.
+        FeedbackClient.streamThread(
+            ref, { thread = it }, { dropDeleted(ref) },
+        )
+        while (openRef?.id == ref.id) {
+            FeedbackClient.fetch(ref)
+                .onSuccess { thread = it }
+                .onFailure {
+                    if (it is FeedbackGoneException) dropDeleted(ref)
+                }
             kotlinx.coroutines.delay(15_000)
         }
     }
@@ -288,7 +329,13 @@ fun FeedbackScreen(
                         scope.launch {
                             FeedbackClient.reply(ref, text, quote)
                                 .onSuccess { thread = it; replyText = ""; quote = null }
-                                .onFailure { status = failedText }
+                                .onFailure {
+                                    if (it is FeedbackGoneException) {
+                                        dropDeleted(ref)
+                                    } else {
+                                        status = failedText
+                                    }
+                                }
                         }
                     }
                     .padding(vertical = 13.dp)

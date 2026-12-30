@@ -41,6 +41,17 @@ data class FeedbackThread(
     val messages: List<FeedbackMessage>,
 )
 
+/** Ticket deleted on the server (admin batch/single delete). */
+class FeedbackGoneException : Exception("feedback_gone")
+
+/** Pure sync policy: only a definitive 404 removes a local ticket. */
+object FeedbackSyncPolicy {
+    fun isGone(httpCode: Int): Boolean = httpCode == 404
+    /** Firebase SSE payload: node deleted when data is null at root. */
+    fun isFirebaseDeleted(path: String?, dataIsNull: Boolean): Boolean =
+        dataIsNull && (path == null || path == "/")
+}
+
 object FeedbackStore {
     private const val PREFS = "euristic_feedback"
     private const val KEY = "threads"
@@ -61,8 +72,13 @@ object FeedbackStore {
         }.getOrDefault(emptyList())
     }
 
-    fun add(context: Context, ref: FeedbackThreadRef) {
-        val all = (listOf(ref) + list(context)).distinctBy { it.id }.take(20)
+    fun add(context: Context, ref: FeedbackThreadRef) =
+        save(context, (listOf(ref) + list(context)).distinctBy { it.id }.take(20))
+
+    fun remove(context: Context, id: String) =
+        save(context, list(context).filterNot { it.id == id })
+
+    fun save(context: Context, all: List<FeedbackThreadRef>) {
         val arr = JSONArray()
         all.forEach {
             arr.put(
@@ -119,6 +135,9 @@ object FeedbackClient {
                     .url("$BASE/api/feedback/${ref.id}")
                     .header("x-feedback-token", ref.token).get().build()
                 client.newCall(request).execute().use { response ->
+                    if (FeedbackSyncPolicy.isGone(response.code)) {
+                        throw FeedbackGoneException()
+                    }
                     val json = JSONObject(response.body?.string().orEmpty())
                     check(response.isSuccessful && json.optBoolean("ok")) {
                         json.optString("error", "http_${response.code}")
@@ -151,6 +170,9 @@ object FeedbackClient {
                             .toRequestBody(jsonType),
                     ).build()
                 client.newCall(request).execute().use { response ->
+                    if (FeedbackSyncPolicy.isGone(response.code)) {
+                        throw FeedbackGoneException()
+                    }
                     val json = JSONObject(response.body?.string().orEmpty())
                     check(response.isSuccessful && json.optBoolean("ok")) {
                         json.optString("error", "http_${response.code}")
@@ -161,6 +183,29 @@ object FeedbackClient {
         }
 
     /**
+     * Sync local refs against the server: tickets deleted by the
+     * developer (404) drop out, live ones refresh status/title.
+     * Network/other errors keep the local ref (never delete on doubt).
+     */
+    suspend fun syncRefs(
+        refs: List<FeedbackThreadRef>,
+    ): List<FeedbackThreadRef> {
+        val kept = mutableListOf<FeedbackThreadRef>()
+        for (ref in refs) {
+            fetch(ref)
+                .onSuccess { t ->
+                    kept += ref.copy(
+                        title = t.title.ifBlank { ref.title },
+                        ticketNo = if (t.ticketNo > 0) t.ticketNo else ref.ticketNo,
+                        status = t.status,
+                    )
+                }
+                .onFailure { e -> if (e !is FeedbackGoneException) kept += ref }
+        }
+        return kept
+    }
+
+    /**
      * Realtime ticket stream from Firebase RTDB (asia-southeast1):
      * Server-Sent Events on the mirrored ticket node. Emits the
      * thread on every change; returns when the stream ends so the
@@ -169,6 +214,7 @@ object FeedbackClient {
     suspend fun streamThread(
         ref: FeedbackThreadRef,
         onThread: (FeedbackThread) -> Unit,
+        onDeleted: () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         val _ = runCatching {
             val request = Request.Builder()
@@ -193,6 +239,16 @@ object FeedbackClient {
                             val node = payload.optJSONObject("data")
                             if (node != null && node.optString("id") == ref.id) {
                                 onThread(parseThread(node))
+                            } else if (
+                                FeedbackSyncPolicy.isFirebaseDeleted(
+                                    payload.optString("path").ifBlank { null },
+                                    payload.isNull("data"),
+                                )
+                            ) {
+                                // Node removed on Firebase = ticket
+                                // deleted on the server.
+                                onDeleted()
+                                return@use
                             }
                         }
                     }

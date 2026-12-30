@@ -1386,5 +1386,6 @@
     <string name="feedback_refresh">Muat ulang</string>
     <string name="feedback_status_open">Terbuka</string>
     <string name="feedback_status_replied">Dibalas developer</string>
+    <string name="feedback_deleted">Tiket ini sudah dihapus developer.</string>
     <string name="feedback_status_closed">Ditutup</string>
 </resources>

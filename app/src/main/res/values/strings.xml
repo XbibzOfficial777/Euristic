@@ -1402,5 +1402,6 @@
     <string name="feedback_refresh">Refresh</string>
     <string name="feedback_status_open">Open</string>
     <string name="feedback_status_replied">Replied by developer</string>
+    <string name="feedback_deleted">This ticket was deleted by the developer.</string>
     <string name="feedback_status_closed">Closed</string>
 </resources>
