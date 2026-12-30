@@ -530,6 +530,64 @@ else
   record spoof35 WARN "SPOOF_APK tidak disediakan workflow"
 fi
 
+# --- Anti-mod resign scenario (user verdict 2026-12-30) ---
+# Re-sign the preview APK with a throwaway key (simulating a mod):
+# the integrity gate must block it with the warning screen, while
+# the genuine preview (whole suite above) runs normally.
+APKSIGNER="${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/apksigner"
+ZIPALIGN="${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/zipalign"
+if [ -x "$APKSIGNER" ] && command -v keytool >/dev/null 2>&1; then
+  rm -f /tmp/mod.keystore /tmp/euristic-resigned.apk /tmp/euristic-aligned.apk
+  keytool -genkeypair -keystore /tmp/mod.keystore -storetype PKCS12 \
+    -alias mod -keyalg RSA -keysize 2048 -validity 365 \
+    -storepass modpass123 -keypass modpass123 \
+    -dname "CN=Modder" >/dev/null 2>&1
+  "$ZIPALIGN" -f -p 4 "$APK" /tmp/euristic-aligned.apk >/dev/null 2>&1 || cp "$APK" /tmp/euristic-aligned.apk
+  if "$APKSIGNER" sign --ks /tmp/mod.keystore --ks-pass pass:modpass123 \
+      --key-pass pass:modpass123 --out /tmp/euristic-resigned.apk \
+      /tmp/euristic-aligned.apk >/dev/null 2>&1; then
+    "$APKSIGNER" verify --print-certs /tmp/euristic-resigned.apk \
+      > "$OUT/resigned-cert.txt" 2>&1 || true
+    adb uninstall "$PKG" >/dev/null 2>&1 || true
+    if adb install -r -g /tmp/euristic-resigned.apk >"$OUT/install-resigned.log" 2>&1 \
+        || adb install -r /tmp/euristic-resigned.apk >>"$OUT/install-resigned.log" 2>&1; then
+      adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+      sleep 4
+      shot 72_resigned_blocked >/dev/null
+      resign_dump="$(dump_ui 72_resigned_blocked)"
+      if grep -q 'integrity_warning' "$resign_dump" 2>/dev/null; then
+        record resign-blocked PASS "APK resign cert beda terblokir layar Peringatan"
+      else
+        record resign-blocked FAIL "APK resign cert beda TIDAK terblokir (lihat 72_resigned_blocked)"
+      fi
+    else
+      record resign-blocked FAIL "install APK resign gagal: $(tail -3 "$OUT/install-resigned.log" | tr '\n' ' ')"
+    fi
+    # Restore genuine preview: must enter normally again.
+    adb uninstall "$PKG" >/dev/null 2>&1 || true
+    if adb install -r -g "$APK" >"$OUT/install-restore.log" 2>&1 \
+        || adb install -r "$APK" >>"$OUT/install-restore.log" 2>&1; then
+      adb shell am start -n "$PKG/$ACT" >/dev/null 2>&1 || true
+      sleep 4
+      shot 73_preview_restored >/dev/null
+      restore_dump="$(dump_ui 73_preview_restored)"
+      if grep -q 'integrity_warning' "$restore_dump" 2>/dev/null; then
+        record preview-restored FAIL "preview asli ikut terblokir"
+      elif app_alive; then
+        record preview-restored PASS "preview asli masuk normal lagi"
+      else
+        record preview-restored FAIL "preview asli proses mati"
+      fi
+    else
+      record preview-restored FAIL "reinstall preview asli gagal"
+    fi
+  else
+    record resign-blocked FAIL "apksigner resign gagal"
+  fi
+else
+  record resign-blocked WARN "apksigner/keytool tidak tersedia"
+fi
+
 echo "total_test_seconds=$(( $(now) - T0 ))" >> "$OUT/timing.txt"
 echo "checks_pass=$(grep -c $'\tPASS\t' "$CHECKS" || true)" >> "$OUT/timing.txt"
 echo "checks_warn=$WARNINGS" >> "$OUT/timing.txt"
