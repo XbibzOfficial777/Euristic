@@ -152,7 +152,7 @@ object FeedbackClient {
         ref: FeedbackThreadRef,
         onThread: (FeedbackThread) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        runCatching {
+        val _ = runCatching {
             val request = Request.Builder()
                 .url(
                     "https://xbibz-tools-default-rtdb.asia-southeast1" +

@@ -69,7 +69,7 @@ fun IntegrityWarningScreen() {
                 Modifier.fillMaxWidth()
                     .liquidStretch()
                     .glassTap {
-                        runCatching {
+                        val _ = runCatching {
                             context.startActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
