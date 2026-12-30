@@ -312,6 +312,7 @@ fun NowPlayingScreen(
     onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
     fixtureVideo: Boolean = false,
+    fixtureLove: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
 ) {
     // Chrome projection: whole-state collection recomposed the entire
@@ -641,6 +642,24 @@ fun NowPlayingScreen(
         }
     }
     val currentDoubleTapLove by rememberUpdatedState(doubleTapLove)
+    // Debug fixture (tinydroid): adb cannot inject a double-tap
+    // inside the 300ms window reliably, so the fixture fires the
+    // exact same doubleTapLove path at the artwork centre for the
+    // frame-sequence proof. Never set outside fixture deep links.
+    LaunchedEffect(fixtureLove, song.id) {
+        if (fixtureLove) {
+            var waited = 0
+            while (artworkBounds == null && waited < 40) {
+                delay(50); waited++
+            }
+            delay(500)
+            artworkBounds?.let { bounds ->
+                currentDoubleTapLove(
+                    Offset(bounds.width / 2f, bounds.height / 2f),
+                )
+            }
+        }
+    }
     // Inline video-unavailable notice: replaces the Audio/Video pill
     // itself for ~2.6s instead of a global toast floating over the
     // lyrics. While it shows, the pill (and its tap target) is gone, so

@@ -366,6 +366,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureSettings by remember { mutableStateOf<String?>(null) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
+    var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     // True only when the song menu was opened from the Now Playing
     // titik-tiga button: the panel then grows out of that button
@@ -564,6 +565,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureDiagnostics = false
                 fixtureSettings = null
                 fixtureVideo = false
+                fixtureLove = false
                 backStack = emptyList()
                 navForward = true
                 val fixtureName = request.fixture.lowercase()
@@ -573,6 +575,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // dead Make-poster verdict).
                 if (fixtureName !in setOf(
                         "nowplaying", "now-playing", "now-playing-video",
+                        "now-playing-love",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
                         "local-playback", "stream-playback", "queue",
                         "queue-edit", "queue-confirm", "queue-clear",
@@ -806,7 +809,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
-                    "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -816,6 +819,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixtureLyrics = request.fixture.lowercase().startsWith("lyrics")
                         fixtureVideo =
                             request.fixture.equals("now-playing-video", ignoreCase = true)
+                        fixtureLove =
+                            request.fixture.equals("now-playing-love", ignoreCase = true)
                         showNowPlaying = true
                     }
                     "local-playback" -> {
@@ -1601,6 +1606,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixtureLyrics = fixtureLyrics,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
+                        fixtureLove = fixtureLove,
                     )
                 }
             }

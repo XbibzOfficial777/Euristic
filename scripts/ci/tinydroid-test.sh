@@ -277,7 +277,11 @@ coords="$(node_center "$dump" 'np_artwork_double_tap' || true)"
 set -- $coords; art_x="$1"; art_y="$2"
 liked=0
 for attempt in 1 2 3; do
-  adb shell "input tap $art_x $art_y; input tap $art_x $art_y" >/dev/null 2>&1
+  if [ "$attempt" = "2" ]; then
+    adb shell "input swipe $art_x $art_y $art_x $art_y 30; input swipe $art_x $art_y $art_x $art_y 30" >/dev/null 2>&1
+  else
+    adb shell "input tap $art_x $art_y; input tap $art_x $art_y" >/dev/null 2>&1
+  fi
   shot "35c_love_flight_a${attempt}_1" >/dev/null
   sleep 0.2; shot "35c_love_flight_a${attempt}_2" >/dev/null
   sleep 0.2; shot "35c_love_flight_a${attempt}_3" >/dev/null
@@ -289,6 +293,23 @@ if [ "$liked" = "1" ]; then
   record double-tap-love PASS "double-tap artwork -> liked (attempt $attempt), frame 35c_love_flight_a${attempt}_1..3"
 else
   record double-tap-love WARN "double-tap artwork belum mengubah state like (gesture timing tinydroid?)"
+fi
+# Fixture love: adb double-tap sering lewat jendela 300ms di
+# tinydroid, jadi fixture menembak jalur doubleTapLove yang sama
+# persis di tengah artwork buat bukti frame pop->terbang->mendarat.
+if [ "$liked" != "1" ]; then
+  adb shell am start -a android.intent.action.VIEW \
+    -d "euristic://fixture/now-playing-love" -n "$PKG/$ACT" >/dev/null 2>&1 || true
+  for frame in 1 2 3 4 5; do
+    sleep 0.25; shot "35c_love_fixture_$frame" >/dev/null
+  done
+  sleep 1
+  dump="$(dump_ui 35c_love_fixture_after)"
+  if grep -q 'Hapus dari favorit' "$dump"; then
+    record double-tap-love-fixture PASS "fixture love -> liked, frame 35c_love_fixture_1..5"
+  else
+    record double-tap-love-fixture WARN "fixture love belum mengubah state like"
+  fi
 fi
 # Tombol love bawah: unlike lalu like lagi, screenshot burst-nya.
 coords="$(node_center "$dump" 'np_like' || true)"
