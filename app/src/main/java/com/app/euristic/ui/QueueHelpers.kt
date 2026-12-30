@@ -34,6 +34,17 @@ import com.app.euristic.data.Song
  * - [QueueSwipeLike] wraps a row; swipe toggles favorite in LibraryStore so
  *   the heart state stays in sync everywhere.
  */
+/** Drag math for the Up-next bar / queue sheet (1:1 finger tracking). */
+internal fun queueDragProgress(current: Float, dragDeltaY: Float, travelPx: Float): Float =
+    if (travelPx <= 0f) current else (current - dragDeltaY / travelPx).coerceIn(0f, 1f)
+
+/** Release decision: fling wins, otherwise past 35% open stays open. */
+internal fun queueDragSettlesOpen(progress: Float, velocityY: Float): Boolean = when {
+    velocityY < -900f -> true
+    velocityY > 900f -> false
+    else -> progress > 0.35f
+}
+
 object QueueBulkActions {
     fun addToPlaylist(vm: AppViewModel, name: String, songs: List<Song>) {
         vm.library.createPlaylist(name, songs.distinctBy { it.id }, origin = "queue")

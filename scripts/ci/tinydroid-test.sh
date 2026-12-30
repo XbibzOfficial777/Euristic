@@ -256,6 +256,36 @@ fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
 
+# Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,
+# seret handle ke bawah menutup.
+dump="$(dump_ui 35q_up_next)"
+coords="$(node_center "$dump" 'np_up_next' || true)"
+if [ -n "$coords" ]; then
+  set -- $coords; bar_x="$1"; bar_y="$2"
+  adb shell input swipe "$bar_x" "$bar_y" "$bar_x" $((bar_y - 700)) 450 >/dev/null 2>&1; sleep 2
+  shot 35q_queue_drag_open >/dev/null
+  dump="$(dump_ui 35q_queue_drag_open)"
+  if grep -q 'queue_sheet' "$dump"; then
+    record queue-drag-open PASS "seret bar ke atas membuka antrean"
+  else
+    record queue-drag-open WARN "antrean belum terbuka sesudah drag (lihat 35q)"
+  fi
+  coords="$(node_center "$dump" 'queue_drag_handle' || true)"
+  if [ -n "$coords" ]; then
+    set -- $coords; h_x="$1"; h_y="$2"
+    adb shell input swipe "$h_x" "$h_y" "$h_x" $((h_y + 900)) 450 >/dev/null 2>&1; sleep 2
+    shot 35q_queue_drag_close >/dev/null
+    dump="$(dump_ui 35q_queue_drag_close)"
+    if grep -q 'queue_sheet' "$dump"; then
+      record queue-drag-close WARN "antrean masih terbuka sesudah drag turun"
+    else
+      record queue-drag-close PASS "seret handle ke bawah menutup antrean"
+    fi
+  fi
+else
+  record queue-drag-open WARN "bar np_up_next tidak ketemu di dump"
+fi
+
 # Love verdict 2026-12-30: header cukup "Lagu sekarang" (view count
 # fixture "11 jt x ditonton" hanya sekali, di bawah artis), double-tap
 # artwork = love terbang ke tombol love (ensure-like, tidak unlike),
@@ -405,6 +435,22 @@ fixture_screen 58_lyrics_selection lyrics-selection 'lyrics|baris|Baris'
 # WebView login host proof (tinydroid butuh Chromium di host CI).
 fixture_screen 59_login_ytm login-ytm 'login|Login|Masuk|Google|YouTube'
 fixture_screen 60_login_spotify login-spotify 'login|Login|Masuk|Spotify'
+# Bukti form Spotify benar-benar tampil (bukan blank/host saja):
+# probe in-app mengonfirmasi konten terlihat di accounts.spotify.com.
+SPOTIFY_OK=0
+for _try in 1 2 3 4 5 6 7 8 9 10; do
+  if adb logcat -d -s EuristicLogin 2>/dev/null | grep -q "service=SPOTIFY content confirmed host=accounts.spotify.com"; then
+    SPOTIFY_OK=1; break
+  fi
+  sleep 2
+done
+shot 60b_login_spotify_form >/dev/null
+adb logcat -d -s EuristicLogin >"$OUT/logs-login-spotify.txt" 2>&1 || true
+if [ "$SPOTIFY_OK" = 1 ]; then
+  record "spotify-login-form" PASS "form accounts.spotify.com/en/login tampil (probe konten)"
+else
+  record "spotify-login-form" WARN "probe konten Spotify belum terkonfirmasi di tinydroid (lihat 60b + logs-login-spotify.txt)"
+fi
 fixture_screen 61_login_apple login-apple 'login|Login|Masuk|Apple'
 adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
 

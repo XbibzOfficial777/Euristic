@@ -1509,8 +1509,25 @@ private fun LoginDialog(
             if (!isLoginPageBlank(score)) {
                 emptyProbes = 0
                 alreadyReloaded = false
-                if (child != null) childContentConfirmed = true
-                else contentConfirmed = true
+                if (child != null) {
+                    if (!childContentConfirmed) {
+                        android.util.Log.i(
+                            "EuristicLogin",
+                            "service=${service.name} content confirmed " +
+                                "host=$currentHost score=$score child=true",
+                        )
+                    }
+                    childContentConfirmed = true
+                } else {
+                    if (!contentConfirmed) {
+                        android.util.Log.i(
+                            "EuristicLogin",
+                            "service=${service.name} content confirmed " +
+                                "host=$currentHost score=$score",
+                        )
+                    }
+                    contentConfirmed = true
+                }
                 continue
             }
             emptyProbes++
