@@ -267,6 +267,9 @@ export default {
         packageName: "com.app.euristic",
         certSha256:
           "598f6f8fca8a13b55d56da1bcef376393f882a27fbf2fa582ed9efb41f59ab5c",
+        previewPackageName: "com.app.euristic.debug",
+        previewCertSha256:
+          "29cfa4d4789d961e33308fe3848981255b729a7f8100d5b580b2e80f5508b22d",
         installUrl: "https://euristic.xbibzsubdo.web.id",
       }, 200, CORS_HEADERS);
     }

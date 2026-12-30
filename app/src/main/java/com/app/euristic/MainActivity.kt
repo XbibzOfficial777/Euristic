@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.mutableStateOf(localBlocked)
             }
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (!BuildConfig.DEBUG) {
+                run {
                     val matches = com.app.euristic.util.Integrity
                         .serverCertMatches(this@MainActivity)
                     integrityBlocked =
@@ -222,7 +222,10 @@ class MainActivity : ComponentActivity() {
             }
             if (integrityBlocked) {
                 EuristicTheme {
-                    com.app.euristic.ui.IntegrityWarningScreen()
+                    com.app.euristic.ui.IntegrityWarningScreen(
+                        autoOpenOfficialSite =
+                            rootIntent?.fixture != "integrity-warning",
+                    )
                 }
                 return@setContent
             }

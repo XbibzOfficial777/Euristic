@@ -33,8 +33,22 @@ import com.app.euristic.util.Integrity
  * install website. Shown before any app UI is composed.
  */
 @Composable
-fun IntegrityWarningScreen() {
+fun IntegrityWarningScreen(autoOpenOfficialSite: Boolean = true) {
     val context = LocalContext.current
+    // Modified/unofficial build: automatically open the official
+    // install website (user order), button stays as fallback.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (autoOpenOfficialSite) {
+            val _ = runCatching {
+                context.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Integrity.officialSite.toUri(),
+                    ),
+                )
+            }
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF0D1114))
             .padding(28.dp).testTag("integrity_warning"),

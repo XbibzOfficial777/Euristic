@@ -36,6 +36,10 @@ jobs:
           EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
           EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
           EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+          EURISTIC_PREVIEW_KEYSTORE_BASE64: ${{ secrets.EURISTIC_PREVIEW_KEYSTORE_BASE64 }}
+          EURISTIC_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_PREVIEW_KEYSTORE_PASSWORD }}
+          EURISTIC_PREVIEW_KEY_ALIAS: ${{ secrets.EURISTIC_PREVIEW_KEY_ALIAS }}
+          EURISTIC_PREVIEW_KEY_PASSWORD: ${{ secrets.EURISTIC_PREVIEW_KEY_PASSWORD }}
         run: bash scripts/ci/decode-keystore.sh
       - name: Assemble debug APK (fast, no R8)
         run: |

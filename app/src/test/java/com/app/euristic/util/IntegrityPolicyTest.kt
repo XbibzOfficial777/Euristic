@@ -6,13 +6,17 @@ import org.junit.Test
 class IntegrityPolicyTest {
     private val pkg = "com.app.euristic"
     private val cert = "598f6f8fca8a13b55d56da1bcef376393f882a27fbf2fa582ed9efb41f59ab5c"
+    private val previewCert =
+        "29cfa4d4789d961e33308fe3848981255b729a7f8100d5b580b2e80f5508b22d"
 
     private fun verdict(
         debug: Boolean = false,
         packageName: String = pkg,
         certs: Collection<String> = listOf(cert),
         debuggable: Boolean = false,
-    ) = IntegrityPolicy.evaluate(debug, packageName, certs, debuggable, pkg, cert)
+    ) = IntegrityPolicy.evaluate(
+        debug, packageName, certs, debuggable, pkg, cert, previewCert,
+    )
 
     @Test
     fun officialReleasePasses() {
@@ -49,15 +53,41 @@ class IntegrityPolicyTest {
     }
 
     @Test
-    fun debugPreviewNeverBlocked() {
+    fun officialPreviewPassesResignedPreviewBlocked() {
+        // Our preview: .debug package + the one preview cert.
         assertEquals(
             IntegrityPolicy.Verdict.OK,
+            verdict(
+                debug = true,
+                packageName = "com.app.euristic.debug",
+                certs = listOf(previewCert),
+                debuggable = true,
+            ),
+        )
+        // Modded + re-signed preview (any other cert) blocks,
+        // exactly like a modded release.
+        assertEquals(
+            IntegrityPolicy.Verdict.BLOCKED,
             verdict(
                 debug = true,
                 packageName = "com.app.euristic.debug",
                 certs = listOf("aa".repeat(32)),
                 debuggable = true,
             ),
+        )
+        assertEquals(
+            IntegrityPolicy.Verdict.BLOCKED,
+            verdict(
+                debug = true,
+                packageName = "com.app.euristic.debug",
+                certs = emptyList(),
+                debuggable = true,
+            ),
+        )
+        // Preview cert on the release package does not pass either.
+        assertEquals(
+            IntegrityPolicy.Verdict.BLOCKED,
+            verdict(debug = true, certs = listOf(previewCert)),
         )
     }
 
