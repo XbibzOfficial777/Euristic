@@ -2999,13 +2999,11 @@ fun SongContextMenu(
     if (showCreatePlaylist) {
         // "Playlist baru" from the picker: creates the playlist with
         // this song already in it, same dialog as Pustaka's +.
-        androidx.compose.material3.AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
-            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
             title = {
                 Text(
                     stringResource(R.string.create_playlist),
-                    color = Color.White,
                 )
             },
             text = {
@@ -3017,15 +3015,15 @@ fun SongContextMenu(
                         Text(stringResource(R.string.create_playlist_hint))
                     },
                     singleLine = true,
-                    modifier = Modifier.testTag("context_playlist_name_field"),
+                    modifier = Modifier.fillMaxWidth().testTag("context_playlist_name_field"),
                 )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showCreatePlaylist = false },
-                    modifier = Modifier.testTag("context_playlist_create_cancel"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("context_playlist_create_cancel"),
                 ) {
-                    Text(stringResource(R.string.cancel), color = Color.White)
+                    Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
@@ -3040,9 +3038,9 @@ fun SongContextMenu(
                         }
                     },
                     enabled = newPlaylistName.isNotBlank(),
-                    modifier = Modifier.testTag("context_playlist_create_confirm"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("context_playlist_create_confirm"),
                 ) {
-                    Text(stringResource(R.string.create), color = Color.White)
+                    Text(stringResource(R.string.create))
                 }
             },
             modifier = Modifier.testTag("context_create_playlist_dialog"),
@@ -3058,13 +3056,11 @@ fun SongContextMenu(
         } else {
             "0 MB"
         }
-        androidx.compose.material3.AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showDeleteDownload = false },
-            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
             title = {
                 Text(
                     stringResource(R.string.delete_download_title),
-                    color = Color.White,
                 )
             },
             text = {
@@ -3072,15 +3068,14 @@ fun SongContextMenu(
                     stringResource(
                         R.string.delete_download_body, song.title, sizeText,
                     ),
-                    color = Color(0xFFB9BDC2),
                 )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showDeleteDownload = false },
-                    modifier = Modifier.testTag("delete_download_cancel"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("delete_download_cancel"),
                 ) {
-                    Text(stringResource(R.string.cancel), color = Color.White)
+                    Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
@@ -3090,7 +3085,7 @@ fun SongContextMenu(
                         vm.removeDownload(song)
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("delete_download_confirm"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("delete_download_confirm"),
                 ) {
                     Text(
                         stringResource(R.string.delete),

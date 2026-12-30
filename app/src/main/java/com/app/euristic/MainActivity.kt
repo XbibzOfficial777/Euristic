@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +49,7 @@ import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.ui.AppViewModel
 import com.app.euristic.ui.EuristicFontFamily
 import com.app.euristic.ui.EuristicTheme
+import com.app.euristic.ui.GlassAlertDialog
 import com.app.euristic.ui.LiquidGlassSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
@@ -499,11 +500,18 @@ private fun EuristicRoot(
                         rootReady = true
                     }
                 }
-                if (rootReady) RootScreen(vm = vm, intent = intent)
-                BatteryPrompt(vm = vm)
-                // Update sheet host: auto-opens once per new version;
-                // the splash intro below still covers it on cold start.
-                UpdateSheetHost()
+                if (rootReady) {
+                    RootScreen(vm = vm, intent = intent)
+                    BatteryPrompt(vm = vm)
+                    // Update sheet host: auto-opens once per new
+                    // version. Composing it at frame 0 instantiated
+                    // UpdateManager (OkHttp transport + restore IO +
+                    // foreground loop) under the splash, defeating
+                    // EuristicApp's 4 s startup deferral; the open
+                    // request is a StateFlow counter, so a deferred
+                    // host still honours a notification tap.
+                    UpdateSheetHost()
+                }
                 if (showSplashIntro) {
                     SplashIntroOverlay(
                         // The launch-time decision wins for this launch; a
@@ -550,7 +558,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
     }
     if (!playbackStarted || dismissed || alreadyExempt || settings.batteryPromptShown) return
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = {
             dismissed = true
             vm.updateSettings { it.copy(batteryPromptShown = true) }
@@ -588,7 +596,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                         }
                     }
                 },
-                modifier = Modifier.liquidStretch().testTag("battery_allow"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("battery_allow"),
             ) { Text(stringResource(R.string.battery_allow)) }
         },
         dismissButton = {
@@ -597,7 +605,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                     dismissed = true
                     vm.updateSettings { it.copy(batteryPromptShown = true) }
                 },
-                modifier = Modifier.liquidStretch().testTag("battery_later"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("battery_later"),
             ) { Text(stringResource(R.string.battery_later)) }
         },
         modifier = Modifier.padding(8.dp).testTag("battery_prompt"),

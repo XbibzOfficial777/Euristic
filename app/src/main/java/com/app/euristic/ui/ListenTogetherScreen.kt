@@ -19,7 +19,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +34,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.formatDuration
 import com.app.euristic.listen.BlendPlayResult
@@ -72,19 +72,19 @@ fun ListenTogetherScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val client = vm.listenTogether
-    val status by client.status.collectAsState()
-    val shareTaste by client.shareTaste.collectAsState()
-    val driftMs by client.lastDriftMs.collectAsState()
-    val notice by client.notice.collectAsState()
-    val history by vm.library.history.collectAsState()
+    val status by client.status.collectAsStateWithLifecycle()
+    val shareTaste by client.shareTaste.collectAsStateWithLifecycle()
+    val driftMs by client.lastDriftMs.collectAsStateWithLifecycle()
+    val notice by client.notice.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
     val playerKey by remember(vm) {
         vm.playerState.map { it.current to it.isPlaying }.distinctUntilChanged()
-    }.collectAsState(initial = null to false)
+    }.collectAsStateWithLifecycle(initialValue = null to false)
     // Manual payload position at second granularity: enough for a QR
     // snapshot without recomposing on every position tick.
     val positionSec by remember(vm) {
         vm.playerState.map { it.positionMs / 1000 }.distinctUntilChanged()
-    }.collectAsState(initial = 0L)
+    }.collectAsStateWithLifecycle(initialValue = 0L)
 
     val fallbackName = stringResource(R.string.listen_name_fallback)
     var name by remember { mutableStateOf(client.suggestedName()) }

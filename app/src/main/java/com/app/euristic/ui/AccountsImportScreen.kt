@@ -43,13 +43,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.app.euristic.R
 import com.app.euristic.auth.AccountSessions
@@ -361,9 +360,9 @@ fun AccountsImportScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val syncStates by vm.syncStates.collectAsState()
-    val connectedSources by vm.connectedSources.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val syncStates by vm.syncStates.collectAsStateWithLifecycle()
+    val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var loginService by remember(initialLogin) {
         mutableStateOf(
@@ -1021,11 +1020,10 @@ private fun DisconnectDialog(
     onConfirm: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        GlassWindowEffect()
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF1C2023))
-                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 420.dp)
+                .glassDialogSurface()
                 .padding(22.dp)
                 .testTag("account_disconnect_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1052,7 +1050,7 @@ private fun DisconnectDialog(
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Text(
@@ -1060,7 +1058,7 @@ private fun DisconnectDialog(
                     R.string.account_disconnect_body, service.displayName,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.75f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
             )
             Row(
                 Modifier.fillMaxWidth(),
@@ -1068,11 +1066,11 @@ private fun DisconnectDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         .testTag("account_disconnect_cancel"),
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(
@@ -1131,11 +1129,10 @@ private fun ManualMatchDialog(
     LaunchedEffect(track) { runSearch() }
 
     Dialog(onDismissRequest = onDismiss) {
+        GlassWindowEffect()
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF1C2023))
-                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 420.dp)
+                .glassDialogSurface()
                 .padding(22.dp)
                 .testTag("import_manual_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1144,12 +1141,12 @@ private fun ManualMatchDialog(
                 stringResource(R.string.import_manual_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 track.title + " — " + track.artist,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1165,15 +1162,6 @@ private fun ManualMatchDialog(
                 },
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    cursorColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
-                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
-                ),
                 modifier = Modifier.fillMaxWidth().testTag("import_manual_query"),
             )
             Row(
@@ -1182,11 +1170,11 @@ private fun ManualMatchDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         .testTag("import_manual_cancel"),
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(
@@ -1201,12 +1189,10 @@ private fun ManualMatchDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(
-                        Modifier.size(18.dp), color = Color.White,
-                    )
+                    CircularProgressIndicator(Modifier.size(18.dp))
                     Text(
                         stringResource(R.string.import_searching),
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1218,7 +1204,7 @@ private fun ManualMatchDialog(
                 )
                 searched && results.isEmpty() -> Text(
                     stringResource(R.string.search_no_results, query.trim()),
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("import_manual_empty"),
                 )
@@ -1264,8 +1250,7 @@ private fun ManualMatchDialog(
                                 Text(
                                     song.title,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = Color.White,
-                                    maxLines = 1,
+                                                                        maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(

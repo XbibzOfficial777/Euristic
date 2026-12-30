@@ -242,6 +242,19 @@ object DeviceTierPolicy {
         } else {
             positionFrameMs(tier)
         }
+
+    /** Window blur-behind radius for glass dialogs/sheets (iOS 26
+     *  alert look, Auvalys reference 2026-12-31). This is ONE
+     *  compositor pass over the static window behind, not a Compose
+     *  backdrop re-record: the page underneath does not redraw while
+     *  a dialog is up, so MEDIUM (G99) affords a strong radius.
+     *  LOW gets 0 = no blur flag at all and the dialog surface
+     *  falls back to a near-opaque tint (see GlassDialog). */
+    fun dialogBlurDp(tier: DeviceTier): Float = when (tier) {
+        DeviceTier.LOW -> 0f
+        DeviceTier.MEDIUM -> 20f
+        DeviceTier.FULL -> 28f
+    }
 }
 
 object DeviceTierDetector {

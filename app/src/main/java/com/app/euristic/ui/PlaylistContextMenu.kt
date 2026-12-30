@@ -550,13 +550,11 @@ fun PlaylistContextMenu(
     if (showCreatePlaylist) {
         // "Playlist baru" from the picker: new playlist containing
         // this playlist's songs, same dialog as the song menu.
-        androidx.compose.material3.AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
-            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
             title = {
                 Text(
                     stringResource(R.string.create_playlist),
-                    color = Color.White,
                 )
             },
             text = {
@@ -568,15 +566,15 @@ fun PlaylistContextMenu(
                         Text(stringResource(R.string.create_playlist_hint))
                     },
                     singleLine = true,
-                    modifier = Modifier.testTag("playlist_context_name_field"),
+                    modifier = Modifier.fillMaxWidth().testTag("playlist_context_name_field"),
                 )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showCreatePlaylist = false },
-                    modifier = Modifier.testTag("playlist_context_create_cancel"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_create_cancel"),
                 ) {
-                    Text(stringResource(R.string.cancel), color = Color.White)
+                    Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
@@ -591,9 +589,9 @@ fun PlaylistContextMenu(
                         }
                     },
                     enabled = newPlaylistName.isNotBlank(),
-                    modifier = Modifier.testTag("playlist_context_create_confirm"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_create_confirm"),
                 ) {
-                    Text(stringResource(R.string.create), color = Color.White)
+                    Text(stringResource(R.string.create))
                 }
             },
             modifier = Modifier.testTag("playlist_context_create_dialog"),
@@ -602,27 +600,24 @@ fun PlaylistContextMenu(
     if (showRemoveFromLibrary) {
         // Unchecking "Ada di ✓ Pustaka" removes the playlist from
         // Pustaka; destructive, so it confirms first.
-        androidx.compose.material3.AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showRemoveFromLibrary = false },
-            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
             title = {
                 Text(
                     stringResource(R.string.playlist_delete_title),
-                    color = Color.White,
                 )
             },
             text = {
                 Text(
                     stringResource(R.string.playlist_delete_body, current.name),
-                    color = Color(0xFFB9BDC2),
                 )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showRemoveFromLibrary = false },
-                    modifier = Modifier.testTag("playlist_context_remove_cancel"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_remove_cancel"),
                 ) {
-                    Text(stringResource(R.string.cancel), color = Color.White)
+                    Text(stringResource(R.string.cancel))
                 }
             },
             confirmButton = {
@@ -635,7 +630,7 @@ fun PlaylistContextMenu(
                         )
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("playlist_context_remove_confirm"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_remove_confirm"),
                 ) {
                     Text(
                         stringResource(R.string.delete),

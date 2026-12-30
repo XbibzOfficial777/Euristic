@@ -264,6 +264,7 @@ fun ReleaseScreen(
                 else -> itemsIndexed(
                     songs,
                     key = { _, song -> "release-${song.id}" },
+                    contentType = { _, _ -> "song_row" },
                 ) { index, song ->
                     SongRow(
                         song = song,

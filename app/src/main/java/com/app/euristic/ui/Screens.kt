@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -269,12 +268,14 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
         ),
     )
     ModalBottomSheet(
-        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        containerColor = glassSheetContainerColor(),
+        shape = GlassSheetShape,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         modifier = Modifier.testTag("streak_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -955,6 +956,7 @@ fun SearchScreen(
                     itemsIndexed(
                         libraryArtists,
                         key = { _, pair -> "lib-artist-${pair.first.title}" },
+                        contentType = { _, _ -> "search_entry" },
                     ) { _, pair ->
                         val (entry, artistSongs) = pair
                         SearchEntryRow(
@@ -978,6 +980,7 @@ fun SearchScreen(
                     itemsIndexed(
                         libraryAlbums,
                         key = { _, pair -> "lib-album-${pair.first}" },
+                        contentType = { _, _ -> "search_entry" },
                     ) { _, pair ->
                         val (album, songs) = pair
                         SearchEntryRow(
@@ -1001,6 +1004,7 @@ fun SearchScreen(
                     itemsIndexed(
                         libraryPlaylists,
                         key = { _, pl -> "lib-playlist-${pl.id}" },
+                        contentType = { _, _ -> "search_entry" },
                     ) { _, playlist ->
                         SearchEntryRow(
                             entry = com.app.euristic.data.BrowseEntry(
@@ -1018,6 +1022,7 @@ fun SearchScreen(
                     itemsIndexed(
                         localResults,
                         key = { _, s -> "lib-${s.id}" },
+                        contentType = { _, _ -> "song_row" },
                     ) { index, song ->
                         SongRow(
                             modifier = detailAnimateItem(reduceMotion),
@@ -1039,6 +1044,7 @@ fun SearchScreen(
                     itemsIndexed(
                         suggestions,
                         key = { _, text -> "suggest-$text" },
+                        contentType = { _, _ -> "search_suggestion" },
                     ) { _, text ->
                         SearchSuggestionRow(text) { commit(text) }
                     }
@@ -1060,6 +1066,7 @@ fun SearchScreen(
                     itemsIndexed(
                         if (committed) entries else entries.take(3),
                         key = { _, e -> "entry-${e.id}" },
+                        contentType = { _, _ -> "search_entry" },
                     ) { _, entry ->
                         SearchEntryRow(
                             entry = entry,
@@ -1085,6 +1092,7 @@ fun SearchScreen(
                     itemsIndexed(
                         if (committed) podcastShows else podcastShows.take(5),
                         key = { _, e -> "podcast-${e.id}" },
+                        contentType = { _, _ -> "search_entry" },
                     ) { _, entry ->
                         SearchEntryRow(
                             entry = entry,
@@ -1112,6 +1120,7 @@ fun SearchScreen(
                     itemsIndexed(
                         shownResults,
                         key = { _, s -> "result-${s.id}" },
+                        contentType = { _, _ -> "song_row" },
                     ) { index, song ->
                         SongRow(
                             modifier = detailAnimateItem(reduceMotion),
@@ -1659,7 +1668,7 @@ fun LibraryScreen(
         // "Mulai dingin" label before the first cooling entry.
         val savedColumns = adaptiveColumns(wideLandscape)
         if (savedColumns == 1) {
-            itemsIndexed(savedEntries, key = { _, entry -> entry.key }) { index, entry ->
+            itemsIndexed(savedEntries, key = { _, entry -> entry.key }, contentType = { _, _ -> "library_entry" }) { index, entry ->
                 Column(modifier = detailAnimateItem(reduceMotion)) {
                     if (index == coolingIndex && index > 0) {
                         Row(
@@ -1695,6 +1704,7 @@ fun LibraryScreen(
             items(
                 savedEntries.chunked(savedColumns),
                 key = { row -> row.joinToString("+") { it.key } },
+                contentType = { "library_entry_row" },
             ) { rowEntries ->
                 Row(
                     modifier = detailAnimateItem(reduceMotion),
@@ -1737,8 +1747,7 @@ fun LibraryScreen(
     }
 
     if (showCreate) {
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { showCreate = false },
             title = { Text(stringResource(R.string.create_playlist)) },
             text = {
@@ -1748,7 +1757,7 @@ fun LibraryScreen(
                     label = { Text(stringResource(R.string.playlist_name)) },
                     placeholder = { Text(stringResource(R.string.create_playlist_hint)) },
                     singleLine = true,
-                    modifier = Modifier.testTag("playlist_name_field"),
+                    modifier = Modifier.fillMaxWidth().testTag("playlist_name_field"),
                 )
             },
             confirmButton = {
@@ -1756,10 +1765,10 @@ fun LibraryScreen(
                     if (newName.isNotBlank()) vm.library.createPlaylist(newName.trim())
                     newName = ""
                     showCreate = false
-                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.create)) }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreate = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showCreate = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -2175,6 +2184,7 @@ fun SongListScreen(
                 itemsIndexed(
                     sorted.chunked(songColumns),
                     key = { _, row -> row.joinToString("+") { it.id } },
+                    contentType = { _, _ -> "song_row_chunk" },
                 ) { rowIndex, rowSongs ->
                     Row(
                         modifier = detailAnimateItem(reduceMotion),
@@ -2203,30 +2213,29 @@ fun SongListScreen(
     }
 
     if (showRename && playlist != null) {
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(R.string.rename)) },
             text = {
                 OutlinedTextField(
                     value = renameText, onValueChange = { renameText = it },
                     label = { Text(stringResource(R.string.playlist_name)) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (renameText.isNotBlank()) vm.library.renamePlaylist(playlist.id, renameText.trim())
                     showRename = false
-                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.confirm)) }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRename = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showRename = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
     if (showDelete && playlist != null) {
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { showDelete = false },
             title = { Text(stringResource(R.string.playlist_delete_title)) },
             text = { Text(stringResource(R.string.playlist_delete_body, playlist.name)) },
@@ -2235,10 +2244,10 @@ fun SongListScreen(
                     vm.library.deletePlaylist(playlist.id)
                     showDelete = false
                     onBack()
-                }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { showDelete = false }, modifier = Modifier.liquidStretch()) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showDelete = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

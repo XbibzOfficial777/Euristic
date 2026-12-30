@@ -5,14 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.CacheCategory
 import com.app.euristic.data.CacheManager
@@ -51,9 +51,9 @@ fun CacheScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val tasks by vm.downloads.tasks.collectAsState()
-    val downloadedSongs by vm.library.downloads.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val tasks by vm.downloads.tasks.collectAsStateWithLifecycle()
+    val downloadedSongs by vm.library.downloads.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<CacheReport?>(null) }
     var confirmCategory by remember { mutableStateOf<CacheCategory?>(null) }
@@ -469,8 +469,7 @@ fun CacheScreen(
     }
 
     confirmDeleteSong?.let { song ->
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { confirmDeleteSong = null },
             title = { Text(stringResource(R.string.download_delete)) },
             text = { Text("${song.title} — ${song.artist}") },
@@ -483,19 +482,18 @@ fun CacheScreen(
                             refresh()
                         }
                     },
-                    modifier = Modifier.liquidStretch().testTag("download_confirm_delete"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("download_confirm_delete"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteSong = null }, modifier = Modifier.liquidStretch()) {
+                TextButton(onClick = { confirmDeleteSong = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.cancel))
                 }
             },
         )
     }
     confirmCategory?.let { category ->
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { confirmCategory = null },
             title = {
                 Text(
@@ -518,19 +516,18 @@ fun CacheScreen(
             confirmButton = {
                 TextButton(
                     onClick = { clear(category); confirmCategory = null },
-                    modifier = Modifier.liquidStretch().testTag("cache_confirm_clear"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cache_confirm_clear"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmCategory = null }, modifier = Modifier.liquidStretch()) {
+                TextButton(onClick = { confirmCategory = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.cancel))
                 }
             },
         )
     }
     if (confirmAll) {
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { confirmAll = false },
             title = { Text(stringResource(R.string.cache_clear_all)) },
             text = { Text(stringResource(R.string.cache_clear_all_body)) },
@@ -545,11 +542,11 @@ fun CacheScreen(
                             refresh()
                         }
                     },
-                    modifier = Modifier.liquidStretch().testTag("cache_confirm_all"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cache_confirm_all"),
                 ) { Text(stringResource(R.string.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmAll = false }, modifier = Modifier.liquidStretch()) {
+                TextButton(onClick = { confirmAll = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.cancel))
                 }
             },

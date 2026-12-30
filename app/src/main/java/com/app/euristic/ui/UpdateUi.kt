@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -233,8 +232,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
     }
 
     if (showNotifRationale) {
-        AlertDialog(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+        GlassAlertDialog(
             onDismissRequest = { showNotifRationale = false },
             title = { Text(stringResource(R.string.update_notif_permission_title)) },
             text = { Text(stringResource(R.string.update_notif_permission_body)) },
@@ -245,8 +243,8 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
                         notifLauncher.launch("android.permission.POST_NOTIFICATIONS")
                     },
                     modifier = Modifier
-                        .liquidStretch()
-                        .heightIn(min = 48.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .testTag("update_notif_allow"),
                 ) { Text(stringResource(R.string.update_notif_permission_allow)) }
             },
@@ -258,8 +256,8 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
                         manager.startDownload()
                     },
                     modifier = Modifier
-                        .liquidStretch()
-                        .heightIn(min = 48.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .testTag("update_notif_skip"),
                 ) { Text(stringResource(R.string.update_notif_permission_skip)) }
             },
@@ -273,12 +271,14 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     ModalBottomSheet(
-        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        containerColor = glassSheetContainerColor(),
+        shape = GlassSheetShape,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = { dismiss() },
         sheetState = sheetState,
         modifier = modifier.testTag("update_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         Column(
             Modifier
                 .fillMaxWidth()

@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -95,7 +95,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     // sheet on every 500 ms position tick.
     val sleepEnd by remember(vm) {
         vm.playerState.map { it.sleepTimerEndMs }.distinctUntilChanged()
-    }.collectAsState(initial = null)
+    }.collectAsStateWithLifecycle(initialValue = null)
     val audio = remember {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -156,9 +156,10 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         containerColor = SheetGlass,
         contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = 0.62f),
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        shape = GlassSheetShape,
         modifier = Modifier.testTag("output_panel_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .navigationBarsPadding()

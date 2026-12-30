@@ -14,7 +14,7 @@ locally by the project owner and is not part of the repository.
 | `auto-value` | Annotation processor generating `@AutoValue` implementations at compile time | `annotationProcessor` in `app/build.gradle.kts` |
 | `checker-qual` | Checker Framework qualifier annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
 | `jspecify` | Nullability annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
-| `androidx-profileinstaller` | Installs baseline-prof.txt via manifest provider at install; no code import by design | `implementation` + `app/src/main/baseline-prof.txt` |
+| `androidx-profileinstaller` | Installs baseline-prof.txt via manifest provider at install; no code import by design | `implementation` + `app/src/main/baselineProfiles/baseline-prof.txt` |
 | `jsr305` | FindBugs/JSR-305 annotations, compileOnly | `compileOnly` in `app/build.gradle.kts` |
 
 Adding a row here is a claim that the dependency is really used in the

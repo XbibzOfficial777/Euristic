@@ -13,7 +13,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.Song
 
@@ -64,7 +64,7 @@ fun QueueSwipeLike(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val favorites by vm.library.favorites.collectAsState()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val liked = favorites.any { it.id == song.id }
     val state = rememberSwipeToDismissBoxState()
     val haptics = LocalHapticFeedback.current

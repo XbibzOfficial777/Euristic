@@ -36,7 +36,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +59,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
@@ -85,8 +85,8 @@ fun songLink(song: Song): String = when (song.source) {
 @Composable
 fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val artwork = rememberArtworkBitmap(song, settings.imageCacheLimitMb, maxDimensionPx = 1024)
     val seed = remember(artwork) { ArtworkColors.seedFromBitmap(artwork) }
@@ -186,7 +186,8 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(
-        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        containerColor = glassSheetContainerColor(),
+        shape = GlassSheetShape,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // Deep scrim: page text must not stay readable above the
@@ -194,6 +195,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         scrimColor = Color.Black.copy(alpha = 0.62f),
         modifier = Modifier.testTag("share_song_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         // Cap + scroll like PosterShareSheet: the square preview cards
         // make this sheet taller than short/landscape screens, which
         // pushed share_video off screen with no way to scroll to it

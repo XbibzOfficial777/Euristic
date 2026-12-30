@@ -797,7 +797,12 @@ fun createLoginWebView(
                 "service=${service.name} safeBrowsing threat=$threatType " +
                     "host=${request.url.host.orEmpty()}",
             )
-            callback.showInterstitial(true)
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                callback.showInterstitial(true)
+            } else {
+                @Suppress("DEPRECATION")
+                callback.backToSafety(true)
+            }
         }
 
         override fun onReceivedError(

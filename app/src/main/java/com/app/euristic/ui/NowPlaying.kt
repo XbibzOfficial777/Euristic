@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -188,7 +189,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
@@ -1549,7 +1549,9 @@ fun NowPlayingScreen(
                     DropdownMenu(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
-                        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+                        shape = GlassMenuShape,
+                        border = glassMenuBorder(),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
                         // Otomatis (ABR adaptif jaringan) + daftar
@@ -3069,7 +3071,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         softWrap = false,
                     )
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
                         onClick = {}, enabled = false,
@@ -3923,7 +3925,7 @@ fun QueueSheet(
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
                                     onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
@@ -3980,7 +3982,7 @@ fun QueueSheet(
                                 }
                             }
                             if (playedExpanded) {
-                                itemsIndexed(played, key = { i, s -> "played-$i-${s.id}" }) { i, song ->
+                                itemsIndexed(played, key = { i, s -> "played-$i-${s.id}" }, contentType = { _, _ -> "queue_row" }) { i, song ->
                                     QueueRow(
                                         modifier = detailAnimateItem(reduceMotion),
                                         vm = vm, song = song, index = i,
@@ -4038,7 +4040,7 @@ fun QueueSheet(
                                 }
                             }
                         }
-                        itemsIndexed(upcoming, key = { i, s -> "next-${currentIndex + 1 + i}-${s.id}" }) { i, song ->
+                        itemsIndexed(upcoming, key = { i, s -> "next-${currentIndex + 1 + i}-${s.id}" }, contentType = { _, _ -> "queue_row" }) { i, song ->
                             val index = currentIndex + 1 + i
                             val startAt = timeFormat.format(Date(System.currentTimeMillis() + offsets[i]))
                             QueueRow(
@@ -4113,7 +4115,7 @@ fun QueueSheet(
                             enabled = selectedSongs.isNotEmpty(),
                             modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },
@@ -4137,11 +4139,13 @@ fun QueueSheet(
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
             containerColor = sheetTint,
+            shape = GlassSheetShape,
             contentColor = Color.White,
             scrimColor = Color.Black.copy(alpha = 0.62f),
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
+            GlassWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

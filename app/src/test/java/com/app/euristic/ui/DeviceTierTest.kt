@@ -55,6 +55,12 @@ class DeviceTierTest {
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(6144, false, 8))
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(8192, false, 6))
         assertEquals(20f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
+        // Dialog window blur-behind: one compositor pass over a
+        // static page, so MEDIUM affords it; LOW gets none and the
+        // surface falls back to a near-opaque tint.
+        assertEquals(0f, DeviceTierPolicy.dialogBlurDp(DeviceTier.LOW))
+        assertEquals(20f, DeviceTierPolicy.dialogBlurDp(DeviceTier.MEDIUM))
+        assertEquals(28f, DeviceTierPolicy.dialogBlurDp(DeviceTier.FULL))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
     }
 
