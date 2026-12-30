@@ -944,7 +944,7 @@ export class FeedbackInbox {
         for (const old of ids.slice(0, ids.length - 500)) delete threads[old];
       }
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(threads[id]));
+      await mirrorTicketToFirebase(this.env, this.publicThread(threads[id]), threads[id].tokenHash);
       return json({ ok: true, id, token, ticketNo: counter, status: "open" }, 201, CORS_HEADERS);
     }
 
@@ -967,7 +967,7 @@ export class FeedbackInbox {
         if (thread.status !== "closed") thread.status = "open";
         thread.updatedAt = Date.now();
         await this.saveThreads(threads);
-        await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+        await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
         return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
       }
     }
@@ -986,10 +986,12 @@ export class FeedbackInbox {
         : [];
       if (!ids.length) return json({ ok: false, error: "no_ids" }, 400);
       let deleted = 0;
+      const hashes = [];
       for (const id of ids) {
-        if (threads[id]) { delete threads[id]; deleted++; }
+        if (threads[id]) { hashes.push(threads[id].tokenHash); delete threads[id]; deleted++; }
       }
       await this.saveThreads(threads);
+      await Promise.all(hashes.map((h) => deleteTicketFromFirebase(this.env, h)));
       await Promise.all(ids.map((id) => deleteTicketFromFirebase(this.env, id)));
       return json({ ok: true, deleted });
     }
@@ -1004,7 +1006,7 @@ export class FeedbackInbox {
       if (thread.status !== "closed") thread.status = "replied";
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+      await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
       return json({ ok: true, thread: this.publicThread(thread) });
     }
 
@@ -1019,7 +1021,7 @@ export class FeedbackInbox {
       thread.status = body.status;
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(thread));
+      await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
       return json({ ok: true, thread: this.publicThread(thread) });
     }
 
@@ -1029,7 +1031,7 @@ export class FeedbackInbox {
 
 // ------------------------------------------------- Firebase RTDB mirror
 // Tickets mirror to Firebase Realtime Database (project xbibz-tools,
-// asia-southeast1) at /euristicTickets/{id} so the app can stream
+// asia-southeast1) at /euristicTickets/{sha256(token)} so the app can stream
 // replies in realtime. The Admin SDK service account lives ONLY in
 // the FIREBASE_ADMINSDK Worker secret; the app never sees it and
 // the mirrored node never contains the sender token hash.
@@ -1090,11 +1092,11 @@ async function firebaseAccessToken(env) {
 }
 
 /** Best-effort mirror delete; feedback never fails because Firebase did. */
-async function deleteTicketFromFirebase(env, id) {
+async function deleteTicketFromFirebase(env, nodeKey) {
   try {
     const token = await firebaseAccessToken(env);
     if (!token) return;
-    await fetch(`${RTDB_BASE}/euristicTickets/${id}.json`, {
+    await fetch(`${RTDB_BASE}/euristicTickets/${nodeKey}.json`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${token}` },
     });
@@ -1102,11 +1104,17 @@ async function deleteTicketFromFirebase(env, id) {
 }
 
 /** Best-effort mirror; feedback never fails because Firebase did. */
-async function mirrorTicketToFirebase(env, thread) {
+async function mirrorTicketToFirebase(env, thread, tokenHash) {
   try {
     const token = await firebaseAccessToken(env);
-    if (!token) return;
+    if (!token || !tokenHash) return;
+    // Node key = SHA-256 of the ticket token (unguessable), never the
+    // sequential ticket id. Also drop any legacy id-keyed node.
     await fetch(`${RTDB_BASE}/euristicTickets/${thread.id}.json`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    }).catch(() => {});
+    await fetch(`${RTDB_BASE}/euristicTickets/${tokenHash}.json`, {
       method: "PUT",
       headers: {
         "content-type": "application/json",

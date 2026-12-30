@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -50,6 +51,12 @@ object FeedbackSyncPolicy {
     /** Firebase SSE payload: node deleted when data is null at root. */
     fun isFirebaseDeleted(path: String?, dataIsNull: Boolean): Boolean =
         dataIsNull && (path == null || path == "/")
+
+    /** Firebase node key: SHA-256 hex of the ticket token. */
+    fun nodeKey(token: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(token.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }
 
 object FeedbackStore {
@@ -220,7 +227,8 @@ object FeedbackClient {
             val request = Request.Builder()
                 .url(
                     "https://xbibz-tools-default-rtdb.asia-southeast1" +
-                        ".firebasedatabase.app/euristicTickets/${ref.id}.json",
+                        ".firebasedatabase.app/euristicTickets/" +
+                            "${FeedbackSyncPolicy.nodeKey(ref.token)}.json",
                 )
                 .header("Accept", "text/event-stream")
                 .get().build()
