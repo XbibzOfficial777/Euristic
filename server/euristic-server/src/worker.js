@@ -462,6 +462,29 @@ input,textarea{font:inherit;color:inherit}
   background:rgba(255,255,255,.04);transition:.2s}
 .logout:hover{color:var(--rose);border-color:rgba(251,113,133,.4);background:rgba(251,113,133,.08)}
 .logout svg{width:15px;height:15px}
+.select-bar{display:none;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--rim-soft);
+  background:rgba(0,0,0,.25);font-size:13px;font-weight:700}
+.select-bar.on{display:flex}
+.select-bar .count{flex:1}
+.select-bar button{padding:8px 14px;border-radius:999px;font-weight:800;font-size:12.5px;cursor:pointer;
+  border:1px solid var(--rim-soft);background:rgba(255,255,255,.05);color:var(--text)}
+.select-bar button.danger{background:linear-gradient(160deg,#fb7185,#e11d48);color:#fff;border:0}
+.select-bar button:disabled{opacity:.45;cursor:default}
+.ticket .check{display:none;flex:none;width:24px;height:24px;border-radius:8px;place-items:center;
+  border:2px solid var(--rim-soft);color:#04211c;font-weight:900;font-size:14px;align-self:center}
+body.selecting .ticket .check{display:grid}
+.ticket.checked{border-color:rgba(45,212,191,.55);background:rgba(45,212,191,.08)}
+.ticket.checked .check{background:var(--teal);border-color:var(--teal)}
+.modal-back{display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.62);
+  backdrop-filter:blur(8px);place-items:center;padding:22px}
+.modal-back.on{display:grid}
+.modal{max-width:400px;width:100%;border-radius:26px;padding:26px;text-align:center}
+.modal h3{margin:0 0 8px;font-size:18px}
+.modal p{margin:0 0 20px;color:var(--muted);font-size:14px;line-height:1.5}
+.modal .row-btns{display:flex;gap:10px}
+.modal .row-btns button{flex:1;padding:13px;border-radius:999px;font-weight:800;cursor:pointer;
+  border:1px solid var(--rim-soft);background:rgba(255,255,255,.05);color:var(--text)}
+.modal .row-btns button.danger{background:linear-gradient(160deg,#fb7185,#e11d48);color:#fff;border:0}
 
 /* ---------- panel thread ---------- */
 .threadpane{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;
@@ -653,9 +676,16 @@ input,textarea{font:inherit;color:inherit}
         <button class="chip cat" data-filter="issue">Issue</button>
       </nav>
       <div class="ticket-list" id="ticket-list" role="listbox" aria-label="Daftar tiket"></div>
+      <div class="select-bar" id="select-bar">
+        <span class="count" id="select-count">0 dipilih</span>
+        <button type="button" id="select-all">Semua</button>
+        <button type="button" id="select-cancel">Batal</button>
+        <button type="button" class="danger" id="select-delete" disabled>Hapus</button>
+      </div>
       <div class="side-foot">
         <span class="live-dot" aria-hidden="true"></span>
         <span id="sync-label">Sinkron otomatis</span>
+        <button class="logout" id="select-mode" style="margin-left:0">Pilih</button>
         <button class="logout" id="logout">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
           Keluar
@@ -707,6 +737,16 @@ input,textarea{font:inherit;color:inherit}
 </section>
 
 <div id="toast" class="glass" role="status"></div>
+<div class="modal-back" id="confirm-back" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal glass">
+    <h3 id="confirm-title">Hapus tiket?</h3>
+    <p id="confirm-text"></p>
+    <div class="row-btns">
+      <button type="button" id="confirm-cancel">Batal</button>
+      <button type="button" class="danger" id="confirm-delete">Hapus</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -718,7 +758,7 @@ var TYPE_ICON = {
   issue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>'
 };
 var TICKS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4L14 9"/><path d="m9 16 1.5 1.5L20 8"/></svg>';
-var state = { key: "", threads: [], selectedId: null, filter: "all", query: "", drafts: {}, poll: null, sending: false, seenTickets: {}, seenMsgs: {}, quote: null };
+var state = { key: "", threads: [], selectedId: null, filter: "all", query: "", drafts: {}, poll: null, sending: false, seenTickets: {}, seenMsgs: {}, quote: null, selecting: false, checked: {} };
 var $ = function (id) { return document.getElementById(id); };
 
 function esc(s) {
@@ -803,9 +843,11 @@ function renderList() {
     var snippet = m ? ((m.from === "dev" ? "<b>Kamu:</b> " : "") + esc(m.body)) : "";
     var fresh = !state.seenTickets[t.id]; state.seenTickets[t.id] = true;
     return '<button class="ticket' + (t.id === state.selectedId ? " active" : "") +
+      (state.checked[t.id] ? " checked" : "") +
       (unread ? " unread-card" : "") + (fresh ? " fresh" : "") +
       '" role="option" aria-selected="' + (t.id === state.selectedId) +
       '" data-id="' + esc(t.id) + '" style="animation-delay:' + Math.min(i * 45, 360) + 'ms">' +
+      '<span class="check" aria-hidden="true">' + (state.checked[t.id] ? "✓" : "") + "</span>" +
       '<span class="avatar ' + esc(t.type) + '">' + (TYPE_ICON[t.type] || TYPE_ICON.feedback) + "</span>" +
       '<span class="ticket-main">' +
         '<span class="ticket-top"><span class="ticket-title">' + esc(t.title) + "</span>" +
@@ -818,7 +860,24 @@ function renderList() {
         "</span></span></button>";
   }).join("");
   Array.prototype.forEach.call(el.querySelectorAll(".ticket"), function (btn) {
-    btn.addEventListener("click", function () { selectThread(btn.getAttribute("data-id")); });
+    var pressTimer = null, longPressed = false;
+    btn.addEventListener("pointerdown", function () {
+      longPressed = false;
+      pressTimer = setTimeout(function () {
+        longPressed = true;
+        if (!state.selecting) setSelecting(true);
+        toggleChecked(btn.getAttribute("data-id"));
+      }, 500);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) {
+      btn.addEventListener(ev, function () { clearTimeout(pressTimer); });
+    });
+    btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    btn.addEventListener("click", function () {
+      if (longPressed) { longPressed = false; return; }
+      if (state.selecting) toggleChecked(btn.getAttribute("data-id"));
+      else selectThread(btn.getAttribute("data-id"));
+    });
   });
 }
 
@@ -910,6 +969,51 @@ function attachSwipe(box, t) {
     }
     bubble.addEventListener("pointerup", end);
     bubble.addEventListener("pointercancel", end);
+  });
+}
+function setSelecting(on) {
+  state.selecting = on;
+  if (!on) state.checked = {};
+  document.body.classList.toggle("selecting", on);
+  $("select-bar").className = "select-bar" + (on ? " on" : "");
+  syncSelectBar();
+  renderList();
+}
+function toggleChecked(id) {
+  if (state.checked[id]) delete state.checked[id]; else state.checked[id] = true;
+  syncSelectBar();
+  renderList();
+}
+function checkedIds() { return Object.keys(state.checked); }
+function syncSelectBar() {
+  var n = checkedIds().length;
+  $("select-count").textContent = n + " dipilih";
+  $("select-delete").disabled = n === 0;
+  $("select-delete").textContent = n ? "Hapus (" + n + ")" : "Hapus";
+}
+function batchDelete() {
+  var ids = checkedIds();
+  if (!ids.length) return;
+  $("confirm-delete").disabled = true;
+  api("/api/admin/feedback/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids: ids })
+  }).then(function (res) {
+    $("confirm-delete").disabled = false;
+    $("confirm-back").className = "modal-back";
+    if (!res.data.ok) { toast("Gagal menghapus tiket.", true); return; }
+    state.threads = state.threads.filter(function (t) { return !state.checked[t.id]; });
+    if (state.selectedId && state.checked[state.selectedId]) {
+      state.selectedId = null;
+      $("shell").classList.remove("show-thread");
+    }
+    setSelecting(false);
+    renderList(); renderThread(false);
+    toast(res.data.deleted + " tiket dihapus.");
+  }).catch(function () {
+    $("confirm-delete").disabled = false;
+    toast("Jaringan bermasalah, tiket belum terhapus.", true);
   });
 }
 function selectThread(id) {
@@ -1066,6 +1170,24 @@ $("composer").addEventListener("keydown", function (e) {
 });
 $("send").addEventListener("click", sendReply);
 $("quote-cancel").addEventListener("click", function () { setQuote(null); });
+$("select-mode").addEventListener("click", function () { setSelecting(!state.selecting); });
+$("select-cancel").addEventListener("click", function () { setSelecting(false); });
+$("select-all").addEventListener("click", function () {
+  visibleThreads().forEach(function (t) { state.checked[t.id] = true; });
+  syncSelectBar(); renderList();
+});
+$("select-delete").addEventListener("click", function () {
+  var n = checkedIds().length;
+  if (!n) return;
+  $("confirm-text").textContent = n + " tiket akan dihapus permanen dari inbox dan Firebase. " +
+    "Pengguna tidak bisa lagi melihat percakapan ini. Tindakan ini tidak bisa dibatalkan.";
+  $("confirm-back").className = "modal-back on";
+});
+$("confirm-cancel").addEventListener("click", function () { $("confirm-back").className = "modal-back"; });
+$("confirm-back").addEventListener("click", function (e) {
+  if (e.target === $("confirm-back")) $("confirm-back").className = "modal-back";
+});
+$("confirm-delete").addEventListener("click", batchDelete);
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") $("shell").classList.remove("show-thread");
 });
@@ -1803,6 +1925,21 @@ export class FeedbackInbox {
       return json({ ok: true, threads: list });
     }
 
+    if (url.pathname === "/admin/delete" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const ids = Array.isArray(body?.ids)
+        ? [...new Set(body.ids.filter((x) => typeof x === "string"))].slice(0, 500)
+        : [];
+      if (!ids.length) return json({ ok: false, error: "no_ids" }, 400);
+      let deleted = 0;
+      for (const id of ids) {
+        if (threads[id]) { delete threads[id]; deleted++; }
+      }
+      await this.saveThreads(threads);
+      await Promise.all(ids.map((id) => deleteTicketFromFirebase(this.env, id)));
+      return json({ ok: true, deleted });
+    }
+
     const replyMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9_-]+)\/reply$/);
     if (replyMatch && request.method === "POST") {
       const thread = threads[replyMatch[1]];
@@ -1896,6 +2033,18 @@ async function firebaseAccessToken(env) {
     expiresAt: Date.now() + 50 * 60 * 1000,
   };
   return data.access_token;
+}
+
+/** Best-effort mirror delete; feedback never fails because Firebase did. */
+async function deleteTicketFromFirebase(env, id) {
+  try {
+    const token = await firebaseAccessToken(env);
+    if (!token) return;
+    await fetch(`${RTDB_BASE}/euristicTickets/${id}.json`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+  } catch { /* mirror is best-effort */ }
 }
 
 /** Best-effort mirror; feedback never fails because Firebase did. */
