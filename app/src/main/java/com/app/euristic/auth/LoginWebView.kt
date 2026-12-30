@@ -783,6 +783,7 @@ fun createLoginWebView(
             )
         }
 
+        @androidx.annotation.RequiresApi(27)
         override fun onSafeBrowsingHit(
             view: WebView,
             request: WebResourceRequest,
@@ -797,12 +798,9 @@ fun createLoginWebView(
                 "service=${service.name} safeBrowsing threat=$threatType " +
                     "host=${request.url.host.orEmpty()}",
             )
-            if (android.os.Build.VERSION.SDK_INT >= 27) {
-                callback.showInterstitial(true)
-            } else {
-                @Suppress("DEPRECATION")
-                callback.backToSafety(true)
-            }
+            // onSafeBrowsingHit itself is API 27+, so this is never
+            // invoked on API 26.
+            callback.showInterstitial(true)
         }
 
         override fun onReceivedError(
