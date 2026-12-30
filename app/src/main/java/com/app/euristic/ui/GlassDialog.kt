@@ -271,7 +271,7 @@ private fun GlassDialogPill(
     Box(
         modifier
             .heightIn(min = 52.dp)
-            .clip(Capsule)
+            .clip(Capsule())
             .background(
                 if (dark) Color.White.copy(alpha = 0.14f)
                 else Color.Black.copy(alpha = 0.06f),
@@ -280,7 +280,7 @@ private fun GlassDialogPill(
                 0.7.dp,
                 if (dark) Color.White.copy(alpha = 0.16f)
                 else Color.White.copy(alpha = 0.55f),
-                Capsule,
+                Capsule(),
             ),
         contentAlignment = Alignment.Center,
     ) {
