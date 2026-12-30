@@ -905,8 +905,6 @@
     <string name="lyrics_set_lockscreen_body">Tampilkan lirik saat layar terkunci.</string>
     <string name="lyrics_set_japanese_body">Bacaan furigana dan romaji untuk baris bahasa Jepang.</string>
     <string name="np_header_now">Lagu sekarang</string>
-    <string name="np_seek_forward">+%1$d detik</string>
-    <string name="np_seek_back">-%1$d detik</string>
     <string name="output_phone_speaker">Speaker ponsel</string>
     <string name="output_change_device">Ganti perangkat</string>
     <string name="output_invite_friends">Ajak teman</string>

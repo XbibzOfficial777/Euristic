@@ -913,8 +913,6 @@
     <string name="lyrics_set_lockscreen_body">Show lyrics while the screen is locked.</string>
     <string name="lyrics_set_japanese_body">Furigana readings and romaji for Japanese lines.</string>
     <string name="np_header_now">Now playing</string>
-    <string name="np_seek_forward">+%1$d s</string>
-    <string name="np_seek_back">-%1$d s</string>
     <string name="output_phone_speaker">Phone speaker</string>
     <string name="output_change_device">Change device</string>
     <string name="output_invite_friends">Invite friends</string>

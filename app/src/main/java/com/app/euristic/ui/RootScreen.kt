@@ -505,7 +505,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val fixtureReleaseTitle = stringResource(R.string.release_fixture_single)
     fun fixtureSong() = Song(
         id = "euristic-fixture", title = fixtureTitle, artist = fixtureArtist,
-        album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
+        // Album slot carries a view-count string exactly like the
+        // 2026-12-30 screenshot: it must render once, under the
+        // artist, and never duplicated in the NP header.
+        album = "11 jt x ditonton", durationMs = 214_000,
+        source = SongSource.LOCAL,
     )
 
     // Debug-fixture queue (KVM screenshot): one played song, the fixture song

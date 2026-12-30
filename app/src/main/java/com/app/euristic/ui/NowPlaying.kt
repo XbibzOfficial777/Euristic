@@ -74,8 +74,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -138,6 +136,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -154,6 +153,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -601,25 +602,45 @@ fun NowPlayingScreen(
     }
     fun swipeSnapBack(velocityPxPerSec: Float = 0f) =
         swipeSettle(0f, velocityPxPerSec)
-    var seekHint by remember { mutableStateOf<Int?>(null) }
-    var seekHintKey by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(seekHintKey) {
-        if (seekHintKey != 0L) {
-            delay(700)
-            seekHint = null
+    // Double-tap artwork = love (verdict 2026-12-30): a heart pops
+    // at the tap point, then flies into the like button beside the
+    // title. Ensure-like only -- double-tap NEVER unlikes; the
+    // favorite state flips exactly when the heart lands so the
+    // button burst/spring and the flight read as one motion, and
+    // every surface stays in sync through the one favorites flow.
+    // Already liked: pop + flight replay as affirmation, no state
+    // change. Reduce-motion: like instantly, no flight. The
+    // overlay is composed only while a flight runs (zero idle
+    // cost) and its progress is read in the Canvas draw phase, so
+    // flight frames never recompose Now Playing. Animatable runs
+    // on the vsync frame clock: 120Hz panels get 120fps.
+    var npRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var artworkBounds by remember { mutableStateOf<Rect?>(null) }
+    var likeButtonCenter by remember { mutableStateOf<Offset?>(null) }
+    var loveFlight by remember { mutableStateOf<LoveFlight?>(null) }
+    val loveScope = rememberCoroutineScope()
+    // A track change mid-flight cancels it: the heart must never
+    // land (or like) on the next song.
+    LaunchedEffect(song.id) { loveFlight = null }
+    val doubleTapLove: (Offset) -> Unit = { tapInArtwork ->
+        val bounds = artworkBounds
+        if (bounds != null) {
+            val start = bounds.topLeft - npRootOrigin + tapInArtwork
+            val target = (likeButtonCenter ?: bounds.center) - npRootOrigin
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (reduceMotion) {
+                if (!vm.library.isFavorite(song.id)) {
+                    vm.library.toggleFavorite(song)
+                }
+            } else {
+                loveFlight = LoveFlight(
+                    id = System.nanoTime(), song = song,
+                    start = start, target = target,
+                )
+            }
         }
     }
-    val doubleTapSeek: (Boolean) -> Unit = { forward ->
-        val delta = if (forward) 5_000L else -5_000L
-        val now = vm.playerState.value
-        val duration = now.durationMs.takeIf { it > 0 }
-            ?: now.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
-        vm.player.seekTo((now.positionMs + delta).coerceIn(0L, duration.coerceAtLeast(0L)))
-        seekHint = if (forward) 5 else -5
-        seekHintKey = System.currentTimeMillis()
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-    }
-    val currentDoubleTapSeek by rememberUpdatedState(doubleTapSeek)
+    val currentDoubleTapLove by rememberUpdatedState(doubleTapLove)
     // Inline video-unavailable notice: replaces the Audio/Video pill
     // itself for ~2.6s instead of a global toast floating over the
     // lyrics. While it shows, the pill (and its tap target) is gone, so
@@ -642,7 +663,11 @@ fun NowPlayingScreen(
 
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("now_playing")) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onGloballyPositioned { npRootOrigin = it.boundsInRoot().topLeft }
+            .testTag("now_playing"),
+    ) {
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(swipeBlendedTint().copy(alpha = 0.55f))
@@ -775,24 +800,20 @@ fun NowPlayingScreen(
                 Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
-            // Flexible width + ellipsis: a long queue source/album title
-            // must shrink, never slide under the actions pill (screenshot
-            // verdict: header title covered by the pill).
-            Column(Modifier.weight(1f).padding(start = 2.dp, end = 10.dp)) {
-                Text(
-                    stringResource(R.string.np_header_now),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.75f),
-                )
-                Text(
-                    state.queueSource.ifBlank {
-                        song.album.ifBlank { stringResource(R.string.queue_source_yours) }
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            // Header is ONLY "Lagu sekarang" (verdict 2026-12-30):
+            // the old second line (queue source / album) duplicated
+            // the view count already shown under the artist
+            // ("11 jt x ditonton" twice on one screen).
+            Text(
+                stringResource(R.string.np_header_now),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = Color.White, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+                    .padding(start = 2.dp, end = 10.dp)
+                    .testTag("np_header"),
+            )
             // Output / share / menu glass capsule: three distinct
             // outline glyphs (cast arcs, share box+arrow, ellipsis) at
             // one size -- the old filled cast next to the share box read
@@ -1310,35 +1331,25 @@ fun NowPlayingScreen(
                             }
                         },
                 ) {
-                    Row(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier.weight(1f).fillMaxSize()
-                                .testTag("np_seek_back_zone")
-                                .pointerInput(song.id) {
-                                    detectTapGestures(
-                                        onDoubleTap = { currentDoubleTapSeek(false) },
-                                    )
-                                },
-                        )
-                        Box(
-                            Modifier.weight(1f).fillMaxSize()
-                                .testTag("np_seek_forward_zone")
-                                .pointerInput(song.id) {
-                                    detectTapGestures(
-                                        onDoubleTap = { currentDoubleTapSeek(true) },
-                                    )
-                                },
-                        )
-                    }
-                    seekHint?.let { hint ->
-                        SeekHint(
-                            seconds = hint,
-                            hintKey = seekHintKey,
-                            modifier = Modifier.align(
-                                if (hint > 0) Alignment.CenterEnd else Alignment.CenterStart,
-                            ).padding(horizontal = 28.dp),
-                        )
-                    }
+                    // Double-tap anywhere on the artwork = love.
+                    // The swipe handler above observes in Initial
+                    // and consumes horizontal drags, so a swipe
+                    // never also fires this; a still double-tap
+                    // reaches here untouched.
+                    Box(
+                        Modifier.fillMaxSize()
+                            .testTag("np_artwork_double_tap")
+                            .onGloballyPositioned {
+                                artworkBounds = it.boundsInRoot()
+                            }
+                            .pointerInput(song.id) {
+                                detectTapGestures(
+                                    onDoubleTap = { offset ->
+                                        currentDoubleTapLove(offset)
+                                    },
+                                )
+                            },
+                    )
                 }
             }
         }
@@ -1709,7 +1720,9 @@ fun NowPlayingScreen(
                 liked = favorites.any { it.id == song.id },
                 songId = song.id,
                 onToggle = { vm.library.toggleFavorite(song) },
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(48.dp).onGloballyPositioned {
+                    likeButtonCenter = it.boundsInRoot().center
+                },
                 iconSize = 30.dp,
                 burst = true,
                 testTag = "np_like",
@@ -1923,6 +1936,39 @@ fun NowPlayingScreen(
             }
         }
     }
+        loveFlight?.let { flight ->
+            NpLoveFlightOverlay(
+                flight = flight,
+                onArrive = {
+                    // Land = like, exactly once, only if this song
+                    // is still current and not already liked (the
+                    // button may have been tapped mid-flight).
+                    fun ensureLiked() {
+                        if (vm.playerState.value.current?.id ==
+                            flight.song.id &&
+                            !vm.library.isFavorite(flight.song.id)
+                        ) {
+                            vm.library.toggleFavorite(flight.song)
+                        }
+                    }
+                    ensureLiked()
+                    // The 350ms anti-double-toggle gate can reject
+                    // the landing toggle if the user unliked via
+                    // the button a split second before the
+                    // double-tap; one delayed retry keeps the
+                    // landed heart and the state in sync.
+                    if (!vm.library.isFavorite(flight.song.id)) {
+                        loveScope.launch {
+                            delay(420)
+                            ensureLiked()
+                        }
+                    }
+                },
+                onDone = {
+                    if (loveFlight?.id == flight.id) loveFlight = null
+                },
+            )
+        }
 
     }
     }
@@ -2017,44 +2063,6 @@ fun NowPlayingScreen(
     }
 }
 
-
-/** "+5 detik" / "-5 detik" pill shown after a double-tap seek. */
-@Composable
-private fun SeekHint(seconds: Int, hintKey: Long, modifier: Modifier = Modifier) {
-    val reduceMotion = LocalReduceMotion.current
-    var shown by remember(hintKey) { mutableStateOf(reduceMotion) }
-    LaunchedEffect(hintKey) { shown = true }
-    val scale by animateFloatAsState(
-        targetValue = if (shown) 1f else 0.7f,
-        animationSpec = if (reduceMotion) tween(0) else spring(0.55f, 460f),
-        label = "npSeekHintScale",
-    )
-    Row(
-        modifier.scale(scale)
-            .clip(Capsule())
-            .background(Color.Black.copy(alpha = 0.55f))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("np_seek_hint"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (seconds > 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            stringResource(
-                if (seconds > 0) R.string.np_seek_forward else R.string.np_seek_back,
-                kotlin.math.abs(seconds),
-            ),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-        )
-    }
-}
 
 /** One segment of the Audio/Video pill (icon + label, white when active). */
 @Composable
@@ -4703,3 +4711,252 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
     }
 }
 
+/** One double-tap love flight: pop at [start], land on [target]. */
+private data class LoveFlight(
+    val id: Long,
+    val song: Song,
+    val start: Offset,
+    val target: Offset,
+)
+
+/** Pose of the flying heart at progress [t] (0..1). Pure/testable. */
+internal data class LoveFlightPose(
+    val center: Offset,
+    val scale: Float,
+    val alpha: Float,
+    val rotationDeg: Float,
+    val burstProgress: Float,
+    val ringProgress: Float,
+)
+
+internal const val LOVE_POP_END = 0.30f
+internal const val LOVE_LAND_AT = 0.88f
+
+internal fun loveEaseOutBack(p: Float, strength: Float = 1.9f): Float {
+    val q = p.coerceIn(0f, 1f) - 1f
+    return 1f + (strength + 1f) * q * q * q + strength * q * q
+}
+
+internal fun loveQuadBezier(
+    start: Offset,
+    control: Offset,
+    end: Offset,
+    p: Float,
+): Offset {
+    val q = 1f - p
+    return Offset(
+        q * q * start.x + 2f * q * p * control.x + p * p * end.x,
+        q * q * start.y + 2f * q * p * control.y + p * p * end.y,
+    )
+}
+
+/** Arc control point: bowed up and sideways off the straight line. */
+internal fun loveFlightControl(start: Offset, target: Offset): Offset {
+    val mid = Offset((start.x + target.x) / 2f, (start.y + target.y) / 2f)
+    val dx = target.x - start.x
+    val dy = target.y - start.y
+    val distance = kotlin.math.hypot(dx, dy)
+    return Offset(
+        mid.x - dy * 0.16f,
+        mid.y + dx * 0.16f - distance * 0.14f,
+    )
+}
+
+internal fun loveFlightPose(
+    t: Float,
+    start: Offset,
+    target: Offset,
+): LoveFlightPose {
+    val time = t.coerceIn(0f, 1f)
+    return when {
+        time < LOVE_POP_END -> {
+            // Pop at the tap point: elastic overshoot, slight
+            // counter-tilt unwinding, gentle rise, particle burst.
+            val p = time / LOVE_POP_END
+            LoveFlightPose(
+                center = Offset(start.x, start.y - 14f * p),
+                scale = loveEaseOutBack(p),
+                alpha = (p * 3f).coerceIn(0f, 1f),
+                rotationDeg = -10f * (1f - p),
+                burstProgress = p,
+                ringProgress = 0f,
+            )
+        }
+        time < LOVE_LAND_AT -> {
+            // Flight along the arc into the like button, shrinking
+            // to button-icon size and merging (alpha) at the end.
+            val p = (time - LOVE_POP_END) / (LOVE_LAND_AT - LOVE_POP_END)
+            val popTop = Offset(start.x, start.y - 14f)
+            val center = loveQuadBezier(
+                popTop, loveFlightControl(popTop, target), target, p,
+            )
+            val merge = ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+            val tilt = ((target.x - start.x) * 0.02f)
+                .coerceIn(-14f, 14f) *
+                kotlin.math.sin(p * Math.PI.toFloat())
+            LoveFlightPose(
+                center = center,
+                scale = 1f - 0.64f * (p + kotlin.math.sqrt(p)) / 2f,
+                alpha = 1f - merge * merge * 0.92f,
+                rotationDeg = tilt,
+                burstProgress = 1f,
+                ringProgress = 0f,
+            )
+        }
+        else -> {
+            // Landed: heart gone (button heart takes over with its
+            // own burst), ring pulse expands from the button.
+            val p = (time - LOVE_LAND_AT) / (1f - LOVE_LAND_AT)
+            LoveFlightPose(
+                center = target,
+                scale = 0.36f,
+                alpha = 0f,
+                rotationDeg = 0f,
+                burstProgress = 1f,
+                ringProgress = p,
+            )
+        }
+    }
+}
+
+/**
+ * Double-tap love overlay (original implementation). One Canvas,
+ * progress read only in the draw phase; composed only while a
+ * flight runs. Timeline: pop 280ms -> flight 540ms -> ring 240ms,
+ * each segment emphasized-eased (never linear = never kaku), all
+ * on the vsync frame clock so 120Hz panels animate at 120fps.
+ */
+@Composable
+private fun NpLoveFlightOverlay(
+    flight: LoveFlight,
+    onArrive: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val progress = remember(flight.id) { Animatable(0f) }
+    val currentOnArrive by rememberUpdatedState(onArrive)
+    val currentOnDone by rememberUpdatedState(onDone)
+    LaunchedEffect(flight.id) {
+        progress.animateTo(
+            LOVE_POP_END,
+            tween(280, easing = EuristicMotion.easing),
+        )
+        progress.animateTo(
+            LOVE_LAND_AT,
+            tween(
+                540,
+                easing = androidx.compose.animation.core
+                    .CubicBezierEasing(0.45f, 0f, 0.15f, 1f),
+            ),
+        )
+        currentOnArrive()
+        progress.animateTo(1f, tween(240, easing = EuristicMotion.easing))
+        currentOnDone()
+    }
+    Canvas(
+        Modifier.fillMaxSize().testTag("np_love_flight"),
+    ) {
+        val t = progress.value
+        val pose = loveFlightPose(t, flight.start, flight.target)
+        val heartPx = 84.dp.toPx()
+        val red = Color(0xFFFF453A)
+        // Pop particle burst around the tap point.
+        if (pose.burstProgress in 0.01f..0.99f) {
+            val bp = pose.burstProgress
+            repeat(10) { i ->
+                val angle = (i / 10f) * Math.PI.toFloat() * 2f + 0.3f
+                val spread = 0.75f + ((i * 37) % 10) / 10f * 0.5f
+                val dist = (16f + 52f * bp) * spread * density
+                drawCircle(
+                    color = if (i % 3 == 0) Color.White else red,
+                    radius = ((1f - bp) * 3.2f + 1.1f) * density,
+                    center = Offset(
+                        flight.start.x +
+                            kotlin.math.cos(angle) * dist,
+                        flight.start.y - 14f * bp +
+                            kotlin.math.sin(angle) * dist,
+                    ),
+                    alpha = (1f - bp) * (1f - bp),
+                )
+            }
+        }
+        // Fading trail hearts sampled behind the flight path.
+        if (t > LOVE_POP_END && t < LOVE_LAND_AT) {
+            for (k in 3 downTo 1) {
+                val trail = loveFlightPose(
+                    t - k * 0.035f, flight.start, flight.target,
+                )
+                drawLoveHeart(
+                    center = trail.center,
+                    sizePx = heartPx * trail.scale * 0.72f,
+                    rotationDeg = trail.rotationDeg,
+                    color = red,
+                    alpha = 0.16f / k,
+                )
+            }
+        }
+        // Arrival ring pulse on the like button.
+        if (pose.ringProgress > 0f) {
+            val rp = pose.ringProgress
+            drawCircle(
+                color = red,
+                radius = (15f + 30f * rp) * density,
+                center = flight.target,
+                alpha = (1f - rp) * (1f - rp) * 0.65f,
+                style = Stroke(width = ((1f - rp) * 2.6f + 0.6f) * density),
+            )
+        }
+        if (pose.alpha > 0f && pose.scale > 0f) {
+            // Soft drop shadow first (one extra path, flight only).
+            drawLoveHeart(
+                center = Offset(pose.center.x, pose.center.y + 5f * density),
+                sizePx = heartPx * pose.scale,
+                rotationDeg = pose.rotationDeg,
+                color = Color.Black,
+                alpha = pose.alpha * 0.28f,
+            )
+            drawLoveHeart(
+                center = pose.center,
+                sizePx = heartPx * pose.scale,
+                rotationDeg = pose.rotationDeg,
+                color = red,
+                alpha = pose.alpha,
+                strokeColor = Color.White,
+                strokeAlpha = pose.alpha * 0.35f,
+            )
+        }
+    }
+}
+
+/** Original heart path in a unit box, drawn scaled/rotated. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
+    center: Offset,
+    sizePx: Float,
+    rotationDeg: Float,
+    color: Color,
+    alpha: Float,
+    strokeColor: Color? = null,
+    strokeAlpha: Float = 0f,
+) {
+    if (alpha <= 0f || sizePx <= 0f) return
+    val path = Path().apply {
+        moveTo(0f, 0.42f)
+        cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
+        cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
+        cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
+        cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
+        close()
+    }
+    withTransform({
+        translate(center.x, center.y)
+        rotate(rotationDeg)
+        scale(sizePx, sizePx)
+    }) {
+        drawPath(path, color, alpha = alpha)
+        if (strokeColor != null && strokeAlpha > 0f) {
+            drawPath(
+                path, strokeColor, alpha = strokeAlpha,
+                style = Stroke(width = 0.028f),
+            )
+        }
+    }
+}

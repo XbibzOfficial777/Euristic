@@ -252,6 +252,73 @@ fixture_screen 32_font font 'font|Font'
 fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
+
+# Love verdict 2026-12-30: header cukup "Lagu sekarang" (view count
+# fixture "11 jt x ditonton" hanya sekali, di bawah artis), double-tap
+# artwork = love terbang ke tombol love (ensure-like, tidak unlike),
+# tombol love burst/spring like+unlike. Frame sequence sesudah tap.
+dump="$(dump_ui 35c_love_header)"
+views_count="$(grep -o '11 jt x ditonton' "$dump" | wc -l | tr -d ' ')"
+if grep -qE 'Lagu sekarang|Now playing' "$dump" && [ "$views_count" = "1" ]; then
+  record np-header PASS "header Lagu sekarang, view count tepat 1x di bawah artis"
+else
+  record np-header WARN "header/view-count count=$views_count (lihat 35_now_playing.png + dump)"
+fi
+# Pastikan mulai dari belum-like (kalau sudah, unlike dulu via tombol).
+if grep -q 'Hapus dari favorit' "$dump"; then
+  coords="$(node_center "$dump" 'np_like' || true)"
+  # shellcheck disable=SC2086
+  [ -n "$coords" ] && adb shell input tap $coords >/dev/null 2>&1
+  sleep 1
+  dump="$(dump_ui 35c_love_header)"
+fi
+coords="$(node_center "$dump" 'np_artwork_double_tap' || true)"
+[ -n "$coords" ] || coords="540 850"
+set -- $coords; art_x="$1"; art_y="$2"
+liked=0
+for attempt in 1 2 3; do
+  adb shell "input tap $art_x $art_y; input tap $art_x $art_y" >/dev/null 2>&1
+  shot "35c_love_flight_a${attempt}_1" >/dev/null
+  sleep 0.2; shot "35c_love_flight_a${attempt}_2" >/dev/null
+  sleep 0.2; shot "35c_love_flight_a${attempt}_3" >/dev/null
+  sleep 1
+  dump="$(dump_ui 35c_love_after)"
+  if grep -q 'Hapus dari favorit' "$dump"; then liked=1; break; fi
+done
+if [ "$liked" = "1" ]; then
+  record double-tap-love PASS "double-tap artwork -> liked (attempt $attempt), frame 35c_love_flight_a${attempt}_1..3"
+else
+  record double-tap-love WARN "double-tap artwork belum mengubah state like (gesture timing tinydroid?)"
+fi
+# Tombol love bawah: unlike lalu like lagi, screenshot burst-nya.
+coords="$(node_center "$dump" 'np_like' || true)"
+if [ -n "$coords" ]; then
+  # shellcheck disable=SC2086
+  adb shell input tap $coords >/dev/null 2>&1
+  shot 35d_like_button_unlike_1 >/dev/null
+  sleep 0.2; shot 35d_like_button_unlike_2 >/dev/null
+  sleep 1
+  dump="$(dump_ui 35d_like_unliked)"
+  if grep -q 'Hapus dari favorit' "$dump"; then
+    record like-button-unlike WARN "tap np_like belum unlike"
+  else
+    record like-button-unlike PASS "tap np_like -> unlike, frame 35d_like_button_unlike_1..2"
+  fi
+  coords="$(node_center "$dump" 'np_like' || true)"
+  # shellcheck disable=SC2086
+  [ -n "$coords" ] && adb shell input tap $coords >/dev/null 2>&1
+  shot 35d_like_button_like_1 >/dev/null
+  sleep 0.2; shot 35d_like_button_like_2 >/dev/null
+  sleep 1
+  dump="$(dump_ui 35d_like_liked)"
+  if grep -q 'Hapus dari favorit' "$dump"; then
+    record like-button-like PASS "tap np_like -> like, frame 35d_like_button_like_1..2"
+  else
+    record like-button-like WARN "tap np_like belum like"
+  fi
+else
+  record like-button WARN "tombol np_like tidak ketemu di dump NP"
+fi
 # Transport per tombol (user 2026-12-30): pencet next HANYA next yang
 # beranimasi, prev HANYA prev. Screenshot segera sesudah tap buat
 # bukti visual glyph sebelahnya diam; isolasinya di kode (trigger =

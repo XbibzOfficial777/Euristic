@@ -905,8 +905,6 @@
     <string name="lyrics_set_lockscreen_body">锁屏时显示歌词。</string>
     <string name="lyrics_set_japanese_body">为日语歌词行显示假名注音和罗马字。</string>
     <string name="np_header_now">正在播放</string>
-    <string name="np_seek_forward">快进 %1$d 秒</string>
-    <string name="np_seek_back">快退 %1$d 秒</string>
     <string name="output_phone_speaker">手机扬声器</string>
     <string name="output_change_device">更换设备</string>
     <string name="output_invite_friends">邀请朋友</string>

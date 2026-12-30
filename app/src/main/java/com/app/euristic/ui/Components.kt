@@ -2785,7 +2785,8 @@ private fun AnimatedLikeHeartInner(
     unlikedTint: Color,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val scale = remember { Animatable(1f) }
+    val scaleX = remember { Animatable(1f) }
+    val scaleY = remember { Animatable(1f) }
     val rotation = remember { Animatable(0f) }
     val burstProgress = remember { Animatable(0f) }
     var burstActive by remember { mutableStateOf(false) }
@@ -2803,7 +2804,8 @@ private fun AnimatedLikeHeartInner(
         if (seen == liked) return@LaunchedEffect
         seen = liked
         if (reduceMotion) {
-            scale.snapTo(1f)
+            scaleX.snapTo(1f)
+            scaleY.snapTo(1f)
             rotation.snapTo(0f)
             burstActive = false
             present = liked || !hideWhenUnliked
@@ -2816,23 +2818,42 @@ private fun AnimatedLikeHeartInner(
                 if (burst) {
                     burstActive = true
                     burstProgress.snapTo(0f)
-                    burstProgress.animateTo(1f, tween(420))
+                    // Emphasized-decelerate, never linear: particles
+                    // leave fast and land soft (linear travel read
+                    // as kaku/stiff in the phone verdict).
+                    burstProgress.animateTo(
+                        1f, tween(560, easing = EuristicMotion.easing),
+                    )
                     burstActive = false
                 }
             }
             launch {
+                // Squash-stretch springs (scaleX != scaleY briefly)
+                // so the heart feels elastic, not a rigid icon
+                // zooming. Springs run on the vsync frame clock:
+                // 120Hz panels get 120fps, no fixed-rate tween.
                 if (liked) {
-                    rotation.snapTo(-4f)
-                    scale.animateTo(0.82f, tween(70))
-                    launch { rotation.animateTo(0f, spring(0.5f, 420f)) }
-                    scale.animateTo(1.18f, spring(0.55f, 520f))
-                    scale.animateTo(1f, spring(0.62f, 420f))
+                    rotation.snapTo(-7f)
+                    launch { rotation.animateTo(0f, spring(0.45f, 300f)) }
+                    launch {
+                        scaleY.animateTo(0.90f, tween(60))
+                        scaleY.animateTo(1.14f, spring(0.48f, 380f))
+                        scaleY.animateTo(1f, spring(0.60f, 320f))
+                    }
+                    scaleX.animateTo(0.76f, tween(60))
+                    scaleX.animateTo(1.24f, spring(0.48f, 380f))
+                    scaleX.animateTo(1f, spring(0.60f, 320f))
                 } else {
-                    rotation.snapTo(12f)
-                    scale.animateTo(0.70f, spring(0.72f, 650f))
-                    launch { rotation.animateTo(0f, spring(0.55f, 460f)) }
-                    scale.animateTo(1.10f, spring(0.5f, 500f))
-                    scale.animateTo(1f, spring(0.65f, 440f))
+                    rotation.snapTo(11f)
+                    launch { rotation.animateTo(0f, spring(0.5f, 340f)) }
+                    launch {
+                        scaleY.animateTo(0.80f, spring(0.7f, 560f))
+                        scaleY.animateTo(1.07f, spring(0.5f, 420f))
+                        scaleY.animateTo(1f, spring(0.62f, 360f))
+                    }
+                    scaleX.animateTo(0.66f, spring(0.7f, 560f))
+                    scaleX.animateTo(1.10f, spring(0.5f, 420f))
+                    scaleX.animateTo(1f, spring(0.62f, 360f))
                 }
             }
         }
@@ -2846,21 +2867,51 @@ private fun AnimatedLikeHeartInner(
     }
     Box(modifier.size(iconSize), contentAlignment = Alignment.Center) {
         if (burstActive) {
-            Canvas(Modifier.size(iconSize * 2.4f).testTag("like_burst")) {
+            Canvas(Modifier.size(iconSize * 2.6f).testTag("like_burst")) {
                 val p = burstProgress.value
                 if (p <= 0f || p >= 1f) return@Canvas
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val travel = if (burstOutward) p else 1f - p
-                val distance = size.minDimension * (0.16f + 0.30f * travel)
-                val alpha = if (burstOutward) 1f - p else p * (1f - p) * 3.2f
-                repeat(8) { i ->
-                    val angle = (i / 8f) * Math.PI.toFloat() * 2f + 0.4f
+                // Expanding ring under the particles (like only):
+                // one stroked circle, alpha dies with the burst.
+                if (burstOutward) {
+                    drawCircle(
+                        color = likedTint,
+                        radius = size.minDimension * (0.15f + 0.30f * p),
+                        center = center,
+                        alpha = (1f - p) * (1f - p) * 0.55f,
+                        style = Stroke(width = (1f - p) * 3f + 0.8f),
+                    )
+                }
+                repeat(10) { i ->
+                    // Deterministic per-particle stagger/spread so
+                    // the burst is organic, not a rigid ring of
+                    // identical dots moving in lockstep.
+                    val local = ((p - i * 0.022f) / 0.82f).coerceIn(0f, 1f)
+                    if (local <= 0f || local >= 1f) return@repeat
+                    val spread = 0.72f + ((i * 37) % 10) / 10f * 0.55f
+                    val travel = if (burstOutward) local else 1f - local
+                    val distance = size.minDimension *
+                        (0.13f + 0.33f * travel) * spread
+                    val angle = (i / 10f) * Math.PI.toFloat() * 2f +
+                        0.35f + ((i * 53) % 7) * 0.045f
+                    val alpha = if (burstOutward) {
+                        (1f - local) * (1f - local)
+                    } else {
+                        sin(local * Math.PI.toFloat())
+                    }
+                    // Slight gravity droop on the way out.
+                    val droop = if (burstOutward) {
+                        travel * travel * size.minDimension * 0.07f
+                    } else {
+                        0f
+                    }
                     drawCircle(
                         color = if (i % 3 == 0) Color.White else likedTint,
-                        radius = (1f - travel) * 3.6f + 1.4f,
+                        radius = ((1f - travel) * 3.4f + 1.3f) *
+                            (0.75f + ((i * 29) % 5) * 0.14f),
                         center = Offset(
                             center.x + cos(angle) * distance,
-                            center.y + sin(angle) * distance,
+                            center.y + sin(angle) * distance + droop,
                         ),
                         alpha = alpha.coerceIn(0f, 1f),
                     )
@@ -2874,8 +2925,8 @@ private fun AnimatedLikeHeartInner(
             ),
             tint = if (liked) likedTint else unlikedTint,
             modifier = Modifier.size(iconSize).graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
+                scaleX = scaleX.value
+                scaleY = scaleY.value
                 rotationZ = rotation.value
             },
         )
@@ -2915,8 +2966,12 @@ fun LikeHeartButton(
             }
         },
         modifier = (if (anchored) modifier else modifier.liquidStretch())
-            .clip(CircleShape)
-            .background(background).testTag(testTag),
+            .drawBehind {
+                if (background != Color.Transparent) {
+                    drawCircle(background, radius = size.minDimension / 2f)
+                }
+            }
+            .testTag(testTag),
     ) {
         AnimatedLikeHeart(
             liked = liked, songId = songId, iconSize = iconSize, burst = burst,
