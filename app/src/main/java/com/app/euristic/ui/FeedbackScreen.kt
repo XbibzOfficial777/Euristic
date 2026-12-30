@@ -117,7 +117,7 @@ fun FeedbackScreen(
             .onSuccess { thread = it }
             .onFailure { if (it is FeedbackGoneException) dropDeleted(ref) }
         if (openRef?.id != ref.id) return@LaunchedEffect
-        // Realtime first (Firebase RTDB stream); node deletion =
+        // Realtime first (server WebSocket stream); deleted event =
         // ticket deleted on the server, remove it locally at once.
         FeedbackClient.streamThread(
             ref, { thread = it }, { dropDeleted(ref) },

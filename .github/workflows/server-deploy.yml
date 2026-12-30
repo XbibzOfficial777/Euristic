@@ -31,7 +31,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_VERSION: "4.177.0"
       FEEDBACK_ADMIN_KEY: ${{ secrets.FEEDBACK_ADMIN_KEY }}
-      FIREBASE_ADMINSDK: ${{ secrets.FIREBASE_ADMINSDK }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,10 +78,11 @@ jobs:
         run: |
           npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
             --config server/euristic-server/wrangler.jsonc
-          if [[ -n "${FIREBASE_ADMINSDK:-}" ]]; then
-            printf '%s' "$FIREBASE_ADMINSDK" | npx --yes "wrangler@${WRANGLER_VERSION}" secret put FIREBASE_ADMINSDK \
-              --config server/euristic-server/wrangler.jsonc
-          fi
+          # Firebase mirror retired 2026-12-30: realtime now runs on
+          # the FeedbackInbox Durable Object WebSocket. Purge the
+          # now-unused secret from the Worker (best-effort).
+          npx --yes "wrangler@${WRANGLER_VERSION}" secret delete FIREBASE_ADMINSDK \
+            --config server/euristic-server/wrangler.jsonc || true
           if [[ -n "${FEEDBACK_ADMIN_KEY:-}" ]]; then
             printf '%s' "$FEEDBACK_ADMIN_KEY" | npx --yes "wrangler@${WRANGLER_VERSION}" secret put FEEDBACK_ADMIN_KEY \
               --config server/euristic-server/wrangler.jsonc

@@ -410,7 +410,7 @@ export default {
         body: JSON.stringify(checked.value),
       });
     }
-    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9_-]+)(\/messages)?$/);
+    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9_-]+)(\/messages|\/stream)?$/);
     if (fbMatch && (request.method === "GET" || request.method === "POST")) {
       const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
       const inner = new URL(request.url);
@@ -918,6 +918,24 @@ export class FeedbackInbox {
     };
   }
 
+  broadcast(thread) {
+    const payload = JSON.stringify({ type: "thread", thread: this.publicThread(thread) });
+    for (const ws of this.ctx.getWebSockets(thread.id)) {
+      try { ws.send(payload); } catch { /* dead socket */ }
+    }
+  }
+
+  broadcastDeleted(id) {
+    const payload = JSON.stringify({ type: "deleted", id });
+    for (const ws of this.ctx.getWebSockets(id)) {
+      try { ws.send(payload); ws.close(1000, "deleted"); } catch { /* dead */ }
+    }
+  }
+
+  webSocketMessage(ws, message) {
+    if (message === "ping") { try { ws.send("pong"); } catch {} }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const threads = await this.loadThreads();
@@ -944,11 +962,11 @@ export class FeedbackInbox {
         for (const old of ids.slice(0, ids.length - 500)) delete threads[old];
       }
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(threads[id]), threads[id].tokenHash);
+      this.broadcast(threads[id]);
       return json({ ok: true, id, token, ticketNo: counter, status: "open" }, 201, CORS_HEADERS);
     }
 
-    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9_-]+)(\/messages)?$/);
+    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9_-]+)(\/messages|\/stream)?$/);
     if (threadMatch) {
       const thread = threads[threadMatch[1]];
       if (!thread) return json({ ok: false, error: "not_found" }, 404, CORS_HEADERS);
@@ -956,6 +974,16 @@ export class FeedbackInbox {
         request.headers.get("x-feedback-token") || "";
       if (!timingSafeEqual(await sha256Hex(token), thread.tokenHash)) {
         return json({ ok: false, error: "unauthorized" }, 401, CORS_HEADERS);
+      }
+      if (threadMatch[2] === "/stream") {
+        if (request.headers.get("upgrade") !== "websocket") {
+          return json({ ok: false, error: "upgrade_required" }, 426, CORS_HEADERS);
+        }
+        const pair = new WebSocketPair();
+        this.ctx.acceptWebSocket(pair[1], [thread.id]);
+        pair[1].send(JSON.stringify(
+          { type: "thread", thread: this.publicThread(thread) }));
+        return new Response(null, { status: 101, webSocket: pair[0] });
       }
       if (request.method === "GET") {
         return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
@@ -967,7 +995,7 @@ export class FeedbackInbox {
         if (thread.status !== "closed") thread.status = "open";
         thread.updatedAt = Date.now();
         await this.saveThreads(threads);
-        await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
+        this.broadcast(thread);
         return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
       }
     }
@@ -986,13 +1014,12 @@ export class FeedbackInbox {
         : [];
       if (!ids.length) return json({ ok: false, error: "no_ids" }, 400);
       let deleted = 0;
-      const hashes = [];
+      const gone = [];
       for (const id of ids) {
-        if (threads[id]) { hashes.push(threads[id].tokenHash); delete threads[id]; deleted++; }
+        if (threads[id]) { gone.push(id); delete threads[id]; deleted++; }
       }
       await this.saveThreads(threads);
-      await Promise.all(hashes.map((h) => deleteTicketFromFirebase(this.env, h)));
-      await Promise.all(ids.map((id) => deleteTicketFromFirebase(this.env, id)));
+      for (const id of gone) this.broadcastDeleted(id);
       return json({ ok: true, deleted });
     }
 
@@ -1006,7 +1033,7 @@ export class FeedbackInbox {
       if (thread.status !== "closed") thread.status = "replied";
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
+      this.broadcast(thread);
       return json({ ok: true, thread: this.publicThread(thread) });
     }
 
@@ -1021,106 +1048,10 @@ export class FeedbackInbox {
       thread.status = body.status;
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
-      await mirrorTicketToFirebase(this.env, this.publicThread(thread), thread.tokenHash);
+      this.broadcast(thread);
       return json({ ok: true, thread: this.publicThread(thread) });
     }
 
     return json({ ok: false, error: "not_found" }, 404);
   }
-}
-
-// ------------------------------------------------- Firebase RTDB mirror
-// Tickets mirror to Firebase Realtime Database (project xbibz-tools,
-// asia-southeast1) at /euristicTickets/{sha256(token)} so the app can stream
-// replies in realtime. The Admin SDK service account lives ONLY in
-// the FIREBASE_ADMINSDK Worker secret; the app never sees it and
-// the mirrored node never contains the sender token hash.
-const RTDB_BASE =
-  "https://xbibz-tools-default-rtdb.asia-southeast1.firebasedatabase.app";
-let firebaseTokenCache = { token: null, expiresAt: 0 };
-
-function base64UrlText(text) {
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-async function firebaseAccessToken(env) {
-  if (firebaseTokenCache.token && Date.now() < firebaseTokenCache.expiresAt) {
-    return firebaseTokenCache.token;
-  }
-  if (!env.FIREBASE_ADMINSDK) return null;
-  const account = JSON.parse(env.FIREBASE_ADMINSDK);
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned =
-    base64UrlText(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." +
-    base64UrlText(JSON.stringify({
-      iss: account.client_email, sub: account.client_email,
-      aud: "https://oauth2.googleapis.com/token",
-      iat: now, exp: now + 3600,
-      scope: "https://www.googleapis.com/auth/firebase.database " +
-        "https://www.googleapis.com/auth/userinfo.email",
-    }));
-  const pem = account.private_key
-    .replace(/-----BEGIN PRIVATE KEY-----/, "")
-    .replace(/-----END PRIVATE KEY-----/, "")
-    .replace(/\s/g, "");
-  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey(
-    "pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false, ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned),
-  );
-  const jwt = unsigned + "." + base64Url(
-    new Uint8Array(signature),
-  );
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: jwt,
-    }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!data.access_token) return null;
-  firebaseTokenCache = {
-    token: data.access_token,
-    expiresAt: Date.now() + 50 * 60 * 1000,
-  };
-  return data.access_token;
-}
-
-/** Best-effort mirror delete; feedback never fails because Firebase did. */
-async function deleteTicketFromFirebase(env, nodeKey) {
-  try {
-    const token = await firebaseAccessToken(env);
-    if (!token) return;
-    await fetch(`${RTDB_BASE}/euristicTickets/${nodeKey}.json`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${token}` },
-    });
-  } catch { /* mirror is best-effort */ }
-}
-
-/** Best-effort mirror; feedback never fails because Firebase did. */
-async function mirrorTicketToFirebase(env, thread, tokenHash) {
-  try {
-    const token = await firebaseAccessToken(env);
-    if (!token || !tokenHash) return;
-    // Node key = SHA-256 of the ticket token (unguessable), never the
-    // sequential ticket id. Also drop any legacy id-keyed node.
-    await fetch(`${RTDB_BASE}/euristicTickets/${thread.id}.json`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${token}` },
-    }).catch(() => {});
-    await fetch(`${RTDB_BASE}/euristicTickets/${tokenHash}.json`, {
-      method: "PUT",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(thread),
-    });
-  } catch { /* mirror is best-effort */ }
 }
