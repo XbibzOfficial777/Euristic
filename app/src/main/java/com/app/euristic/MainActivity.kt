@@ -188,12 +188,38 @@ class MainActivity : ComponentActivity() {
         // build never composes the app UI (debug previews are
         // allowlisted inside Integrity). The debug fixture forces
         // the warning screen so it can be screenshot-tested.
-        val integrityBlocked =
+        val localBlocked =
             com.app.euristic.util.Integrity.verdict(this) ==
                 com.app.euristic.util.IntegrityPolicy.Verdict.BLOCKED ||
                 (BuildConfig.DEBUG &&
                     rootIntent?.fixture == "integrity-warning")
         setContent {
+            // Server signature match: our signing cert vs the
+            // official cert on the server. Mismatch blocks with a
+            // pointer to the install website; unreachable server
+            // falls back to the embedded check (never blocks an
+            // official user for being offline).
+            var integrityBlocked by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(localBlocked)
+            }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (!BuildConfig.DEBUG) {
+                    val matches = com.app.euristic.util.Integrity
+                        .serverCertMatches(this@MainActivity)
+                    integrityBlocked =
+                        com.app.euristic.util.IntegrityPolicy.resolveServer(
+                            if (localBlocked) {
+                                com.app.euristic.util.IntegrityPolicy
+                                    .Verdict.BLOCKED
+                            } else {
+                                com.app.euristic.util.IntegrityPolicy
+                                    .Verdict.OK
+                            },
+                            matches,
+                        ) == com.app.euristic.util.IntegrityPolicy
+                            .Verdict.BLOCKED
+                }
+            }
             if (integrityBlocked) {
                 EuristicTheme {
                     com.app.euristic.ui.IntegrityWarningScreen()

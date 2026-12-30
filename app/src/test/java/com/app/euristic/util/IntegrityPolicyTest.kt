@@ -60,4 +60,24 @@ class IntegrityPolicyTest {
             ),
         )
     }
+
+    @Test fun serverMatchAllowsAndMismatchBlocks() {
+        assertEquals(
+            IntegrityPolicy.Verdict.OK,
+            IntegrityPolicy.resolveServer(IntegrityPolicy.Verdict.BLOCKED, true),
+        )
+        assertEquals(
+            IntegrityPolicy.Verdict.BLOCKED,
+            IntegrityPolicy.resolveServer(IntegrityPolicy.Verdict.OK, false),
+        )
+        // Offline: embedded verdict stands, official user not blocked.
+        assertEquals(
+            IntegrityPolicy.Verdict.OK,
+            IntegrityPolicy.resolveServer(IntegrityPolicy.Verdict.OK, null),
+        )
+        assertEquals(
+            IntegrityPolicy.Verdict.BLOCKED,
+            IntegrityPolicy.resolveServer(IntegrityPolicy.Verdict.BLOCKED, null),
+        )
+    }
 }

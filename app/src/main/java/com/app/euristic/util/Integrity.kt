@@ -6,6 +6,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.app.euristic.BuildConfig
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
  * Anti-modification / anti-repackage gate (2026-12-30).
@@ -40,6 +46,23 @@ object IntegrityPolicy {
             return Verdict.BLOCKED
         }
         return Verdict.OK
+    }
+
+    /**
+     * Server is the authority when reachable: [serverCertMatches]
+     * true = our cert equals the official cert published on the
+     * server (allow even if the embedded copy is stale after a key
+     * rotation); false = mismatch, modified/unofficial, block.
+     * Null = server unreachable, fall back to the embedded verdict
+     * so official users are never blocked by being offline.
+     */
+    fun resolveServer(
+        local: Verdict,
+        serverCertMatches: Boolean?,
+    ): Verdict = when (serverCertMatches) {
+        true -> Verdict.OK
+        false -> Verdict.BLOCKED
+        null -> local
     }
 }
 
@@ -104,6 +127,36 @@ object Integrity {
                 .joinToString("") { "%02x".format(it) }
         }
     }.getOrDefault(emptyList())
+
+    /**
+     * Match our signing cert against the official cert published
+     * on the Euristic server. Null when unreachable/unparseable.
+     */
+    suspend fun serverCertMatches(context: Context): Boolean? {
+        if (BuildConfig.DEBUG) return true
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(6, TimeUnit.SECONDS)
+                    .build()
+                val request = Request.Builder()
+                    .url(officialSite + "/api/integrity").get().build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val json = JSONObject(response.body?.string().orEmpty())
+                    if (!json.optBoolean("ok")) return@use null
+                    if (json.optString("packageName") != context.packageName) {
+                        return@use false
+                    }
+                    val official = json.optString("certSha256")
+                        .lowercase().replace(":", "")
+                    if (official.length != 64) return@use null
+                    official in signingCerts(context)
+                }
+            }.getOrNull()
+        }
+    }
 
     fun verdict(context: Context): IntegrityPolicy.Verdict =
         IntegrityPolicy.evaluate(

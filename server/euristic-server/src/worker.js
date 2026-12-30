@@ -258,6 +258,19 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // Official signing identity: the app matches its own signing
+    // certificate against this; a mismatch = modified/unofficial
+    // build, blocked with a pointer to the install website.
+    if (request.method === "GET" && path === "/api/integrity") {
+      return json({
+        ok: true,
+        packageName: "com.app.euristic",
+        certSha256:
+          "598f6f8fca8a13b55d56da1bcef376393f882a27fbf2fa582ed9efb41f59ab5c",
+        installUrl: "https://euristic.xbibzsubdo.web.id",
+      }, 200, CORS_HEADERS);
+    }
+
     if (request.method === "GET" && path === "/health") {
       return json({
         ok: true,
