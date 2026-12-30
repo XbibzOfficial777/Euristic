@@ -555,7 +555,7 @@ if [ -x "$APKSIGNER" ] && command -v keytool >/dev/null 2>&1; then
       sleep 4
       shot 72_resigned_blocked >/dev/null
       resign_dump="$(dump_ui 72_resigned_blocked)"
-      if grep -q 'integrity_warning' "$resign_dump" 2>/dev/null; then
+      if grep -qE 'Peringatan|Kunjungi web resmi' "$resign_dump" 2>/dev/null; then
         record resign-blocked PASS "APK resign cert beda terblokir layar Peringatan"
       else
         record resign-blocked FAIL "APK resign cert beda TIDAK terblokir (lihat 72_resigned_blocked)"
@@ -571,7 +571,7 @@ if [ -x "$APKSIGNER" ] && command -v keytool >/dev/null 2>&1; then
       sleep 4
       shot 73_preview_restored >/dev/null
       restore_dump="$(dump_ui 73_preview_restored)"
-      if grep -q 'integrity_warning' "$restore_dump" 2>/dev/null; then
+      if grep -qE 'Peringatan|Kunjungi web resmi' "$restore_dump" 2>/dev/null; then
         record preview-restored FAIL "preview asli ikut terblokir"
       elif app_alive; then
         record preview-restored PASS "preview asli masuk normal lagi"
