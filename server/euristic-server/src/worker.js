@@ -541,6 +541,19 @@ input,textarea{font:inherit;color:inherit}
 .send-btn:active{transform:scale(.9)}
 .send-btn[disabled]{pointer-events:none;color:var(--faint);filter:none;
   background:rgba(255,255,255,.07);border:1px solid var(--rim-soft);box-shadow:none}
+.row{touch-action:pan-y}
+.bubble{transition:transform .18s var(--ease);will-change:transform}
+.bubble .quote{display:block;border-left:3px solid var(--teal);background:rgba(255,255,255,.07);
+  border-radius:8px;padding:6px 9px;margin-bottom:7px;font-size:12.5px;line-height:1.35;opacity:.92}
+.bubble .quote b{display:block;font-size:11px;letter-spacing:.02em;color:var(--teal);margin-bottom:2px}
+.quote-bar{display:none;align-items:center;gap:10px;margin:0 4px 8px;padding:9px 12px;border-radius:16px;
+  border-left:3px solid var(--teal);background:rgba(255,255,255,.06);font-size:13px}
+.quote-bar.on{display:flex}
+.quote-bar .q-main{flex:1;min-width:0}
+.quote-bar .q-main b{display:block;font-size:11px;color:var(--teal)}
+.quote-bar .q-main span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
+.quote-bar button{flex:none;width:30px;height:30px;border-radius:50%;border:0;cursor:pointer;
+  background:rgba(255,255,255,.09);color:var(--text);font-size:15px;line-height:1}
 .composer-hint{margin:9px 6px 0;color:var(--faint);font-size:11.5px;font-weight:600;text-align:center}
 
 /* ---------- toast ---------- */
@@ -677,13 +690,17 @@ input,textarea{font:inherit;color:inherit}
       </header>
       <div class="messages" id="messages" aria-live="polite"></div>
       <div class="composer">
+        <div class="quote-bar" id="quote-bar">
+          <div class="q-main"><b id="quote-who"></b><span id="quote-text"></span></div>
+          <button type="button" id="quote-cancel" aria-label="Batalkan kutipan">×</button>
+        </div>
         <div class="composer-box">
           <textarea id="composer" rows="1" placeholder="Balas sebagai developer…" aria-label="Balas sebagai developer"></textarea>
           <button class="send-btn" id="send" aria-label="Kirim balasan" disabled>
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87z"/></svg>
           </button>
         </div>
-        <p class="composer-hint">Enter untuk kirim · Shift + Enter baris baru</p>
+        <p class="composer-hint">Enter untuk kirim · Shift + Enter baris baru · Geser pesan untuk membalas</p>
       </div>
     </section>
   </div>
@@ -701,7 +718,7 @@ var TYPE_ICON = {
   issue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>'
 };
 var TICKS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4L14 9"/><path d="m9 16 1.5 1.5L20 8"/></svg>';
-var state = { key: "", threads: [], selectedId: null, filter: "all", query: "", drafts: {}, poll: null, sending: false, seenTickets: {}, seenMsgs: {} };
+var state = { key: "", threads: [], selectedId: null, filter: "all", query: "", drafts: {}, poll: null, sending: false, seenTickets: {}, seenMsgs: {}, quote: null };
 var $ = function (id) { return document.getElementById(id); };
 
 function esc(s) {
@@ -839,21 +856,67 @@ function renderThread(forceScroll) {
     var dev = m.from === "dev";
     var mkey = t.id + ":" + i + ":" + m.at;
     var mfresh = !state.seenMsgs[mkey]; state.seenMsgs[mkey] = true;
+    var quoteHtml = m.replyTo
+      ? '<span class="quote"><b>' + (m.replyTo.from === "dev" ? "Developer" : "Pengguna") +
+        "</b>" + esc(m.replyTo.body) + "</span>"
+      : "";
     html += '<div class="row ' + (dev ? "dev" : "user") + (mfresh ? " fresh" : "") +
-      '" style="animation-delay:' + Math.min(i * 40, 320) + 'ms"><div class="bubble">' +
-      esc(m.body) +
+      '" style="animation-delay:' + Math.min(i * 40, 320) + 'ms"><div class="bubble" data-idx="' + i + '">' +
+      quoteHtml + esc(m.body) +
       '<span class="when">' + clock(m.at) + (dev ? TICKS : "") + "</span></div></div>";
   });
   box.innerHTML = html;
+  attachSwipe(box, t);
   if (forceScroll || nearBottom) box.scrollTop = box.scrollHeight;
   var ta = $("composer");
   if (document.activeElement !== ta) ta.value = state.drafts[t.id] || "";
   autoGrow(); syncSend();
 }
+function setQuote(q) {
+  state.quote = q;
+  var bar = $("quote-bar");
+  if (!q) { bar.className = "quote-bar"; return; }
+  $("quote-who").textContent = q.from === "dev" ? "Membalas Developer" : "Membalas Pengguna";
+  $("quote-text").textContent = q.body;
+  bar.className = "quote-bar on";
+  $("composer").focus();
+}
+/* Geser pesan ke kanan untuk membalas, seperti WhatsApp. */
+function attachSwipe(box, t) {
+  Array.prototype.forEach.call(box.querySelectorAll(".bubble"), function (bubble) {
+    var startX = 0, startY = 0, dx = 0, tracking = false;
+    bubble.addEventListener("pointerdown", function (e) {
+      startX = e.clientX; startY = e.clientY; dx = 0; tracking = true;
+      bubble.style.transition = "none";
+    });
+    bubble.addEventListener("pointermove", function (e) {
+      if (!tracking) return;
+      dx = e.clientX - startX;
+      var dy = Math.abs(e.clientY - startY);
+      if (dy > 24 && dx < 12) { tracking = false; bubble.style.transform = ""; return; }
+      if (dx > 0) bubble.style.transform = "translateX(" + Math.min(dx, 84) + "px)";
+    });
+    function end() {
+      if (!tracking) return;
+      tracking = false;
+      bubble.style.transition = "";
+      bubble.style.transform = "";
+      if (dx >= 56) {
+        var m = (t.messages || [])[Number(bubble.getAttribute("data-idx"))];
+        if (m) setQuote({ from: m.from === "dev" ? "dev" : "user",
+          body: String(m.body || "").slice(0, 280), at: m.at || 0 });
+      }
+      dx = 0;
+    }
+    bubble.addEventListener("pointerup", end);
+    bubble.addEventListener("pointercancel", end);
+  });
+}
 function selectThread(id) {
   var prev = selected();
   if (prev) state.drafts[prev.id] = $("composer").value;
   state.selectedId = id;
+  setQuote(null);
   $("shell").classList.add("show-thread");
   renderList(); renderThread(true);
 }
@@ -911,11 +974,11 @@ function sendReply() {
   api("/api/admin/feedback/" + encodeURIComponent(t.id) + "/reply", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ body: body })
+    body: JSON.stringify(state.quote ? { body: body, replyTo: state.quote } : { body: body })
   }).then(function (res) {
     state.sending = false;
     if (!res.data.ok) { syncSend(); toast("Balasan gagal terkirim.", true); return; }
-    ta.value = ""; delete state.drafts[t.id]; autoGrow(); syncSend();
+    ta.value = ""; setQuote(null); delete state.drafts[t.id]; autoGrow(); syncSend();
     for (var i = 0; i < state.threads.length; i++)
       if (state.threads[i].id === t.id) state.threads[i] = res.data.thread;
     state.threads.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
@@ -1002,6 +1065,7 @@ $("composer").addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); }
 });
 $("send").addEventListener("click", sendReply);
+$("quote-cancel").addEventListener("click", function () { setQuote(null); });
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") $("shell").classList.remove("show-thread");
 });
@@ -1170,7 +1234,7 @@ export default {
         body: JSON.stringify(checked.value),
       });
     }
-    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9-]+)(\/messages)?$/);
+    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9_-]+)(\/messages)?$/);
     if (fbMatch && (request.method === "GET" || request.method === "POST")) {
       const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
       const inner = new URL(request.url);
@@ -1708,7 +1772,7 @@ export class FeedbackInbox {
       return json({ ok: true, id, token, ticketNo: counter, status: "open" }, 201, CORS_HEADERS);
     }
 
-    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9-]+)(\/messages)?$/);
+    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9_-]+)(\/messages)?$/);
     if (threadMatch) {
       const thread = threads[threadMatch[1]];
       if (!thread) return json({ ok: false, error: "not_found" }, 404, CORS_HEADERS);
@@ -1723,7 +1787,7 @@ export class FeedbackInbox {
       if (request.method === "POST" && threadMatch[2]) {
         const checked = validateFeedbackMessage(await request.json().catch(() => null));
         if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
-        thread.messages.push({ from: "user", body: checked.value.body, at: Date.now() });
+        thread.messages.push({ from: "user", body: checked.value.body, at: Date.now(), ...(checked.value.replyTo ? { replyTo: checked.value.replyTo } : {}) });
         if (thread.status !== "closed") thread.status = "open";
         thread.updatedAt = Date.now();
         await this.saveThreads(threads);
@@ -1739,13 +1803,13 @@ export class FeedbackInbox {
       return json({ ok: true, threads: list });
     }
 
-    const replyMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9-]+)\/reply$/);
+    const replyMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9_-]+)\/reply$/);
     if (replyMatch && request.method === "POST") {
       const thread = threads[replyMatch[1]];
       if (!thread) return json({ ok: false, error: "not_found" }, 404);
       const checked = validateFeedbackMessage(await request.json().catch(() => null));
       if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
-      thread.messages.push({ from: "dev", body: checked.value.body, at: Date.now() });
+      thread.messages.push({ from: "dev", body: checked.value.body, at: Date.now(), ...(checked.value.replyTo ? { replyTo: checked.value.replyTo } : {}) });
       if (thread.status !== "closed") thread.status = "replied";
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
@@ -1753,7 +1817,7 @@ export class FeedbackInbox {
       return json({ ok: true, thread: this.publicThread(thread) });
     }
 
-    const statusMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9-]+)\/status$/);
+    const statusMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9_-]+)\/status$/);
     if (statusMatch && request.method === "POST") {
       const thread = threads[statusMatch[1]];
       if (!thread) return json({ ok: false, error: "not_found" }, 404);

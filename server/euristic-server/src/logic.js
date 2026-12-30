@@ -312,5 +312,23 @@ export function validateFeedback(raw) {
 export function validateFeedbackMessage(raw) {
   const body = cleanText(raw?.body, FEEDBACK_MAX_BODY);
   if (body.length < 1) return { ok: false, error: "body_too_short" };
-  return { ok: true, value: { body } };
+  // Swipe-to-reply quote (WhatsApp-style): optional, sanitized excerpt
+  // of the quoted message. Never trusted beyond display text.
+  let replyTo = null;
+  if (raw?.replyTo && typeof raw.replyTo === "object") {
+    const quoteBody = cleanText(raw.replyTo.body, 280);
+    if (quoteBody) {
+      replyTo = {
+        from: raw.replyTo.from === "dev" ? "dev" : "user",
+        body: quoteBody,
+        at: Number.isFinite(raw.replyTo.at) ? raw.replyTo.at : 0,
+      };
+    }
+  }
+  return { ok: true, value: { body, replyTo } };
 }
+
+// Thread ids are base64url: they may contain "_" and "-". Every route
+// regex must accept both or reply/status 404s for those tickets
+// (bug 2026-12-30: ticket #1002 id contains "_").
+export const FEEDBACK_ID_PATTERN = "[A-Za-z0-9_-]+";

@@ -25,7 +25,12 @@ data class FeedbackThreadRef(
     val ticketNo: Int = 0, val status: String = "open",
 )
 
-data class FeedbackMessage(val fromDev: Boolean, val body: String, val at: Long)
+data class FeedbackQuote(val fromDev: Boolean, val body: String, val at: Long)
+
+data class FeedbackMessage(
+    val fromDev: Boolean, val body: String, val at: Long,
+    val replyTo: FeedbackQuote? = null,
+)
 
 data class FeedbackThread(
     val id: String,
@@ -123,14 +128,26 @@ object FeedbackClient {
             }
         }
 
-    suspend fun reply(ref: FeedbackThreadRef, body: String): Result<FeedbackThread> =
+    suspend fun reply(
+        ref: FeedbackThreadRef, body: String, quote: FeedbackQuote? = null,
+    ): Result<FeedbackThread> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
                     .url("$BASE/api/feedback/${ref.id}/messages")
                     .header("x-feedback-token", ref.token)
                     .post(
-                        JSONObject().put("body", body).toString()
+                        JSONObject().put("body", body).apply {
+                            if (quote != null) {
+                                put(
+                                    "replyTo",
+                                    JSONObject()
+                                        .put("from", if (quote.fromDev) "dev" else "user")
+                                        .put("body", quote.body.take(280))
+                                        .put("at", quote.at),
+                                )
+                            }
+                        }.toString()
                             .toRequestBody(jsonType),
                     ).build()
                 client.newCall(request).execute().use { response ->
@@ -195,10 +212,18 @@ object FeedbackClient {
             title = o.optString("title"),
             messages = List(arr.length()) { i ->
                 val m = arr.getJSONObject(i)
+                val q = m.optJSONObject("replyTo")
                 FeedbackMessage(
                     fromDev = m.optString("from") == "dev",
                     body = m.optString("body"),
                     at = m.optLong("at"),
+                    replyTo = q?.let {
+                        FeedbackQuote(
+                            fromDev = it.optString("from") == "dev",
+                            body = it.optString("body"),
+                            at = it.optLong("at"),
+                        )
+                    },
                 )
             },
         )

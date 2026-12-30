@@ -178,4 +178,10 @@ test("feedback validation: types, lengths, trimming", () => {
   assert.equal(validateFeedback({ type: "feedback", title: "abc", body: "hi" }).error, "body_too_short");
   assert.equal(validateFeedbackMessage({ body: "  siap, diperbaiki  " }).value.body, "siap, diperbaiki");
   assert.equal(validateFeedbackMessage({ body: " " }).ok, false);
+  // Swipe-to-reply quote is sanitized and capped.
+  const quoted = validateFeedbackMessage({
+    body: "siap", replyTo: { from: "user", body: "  pbshshs  ", at: 123 },
+  });
+  assert.deepEqual(quoted.value.replyTo, { from: "user", body: "pbshshs", at: 123 });
+  assert.equal(validateFeedbackMessage({ body: "x", replyTo: { body: " " } }).value.replyTo, null);
 });

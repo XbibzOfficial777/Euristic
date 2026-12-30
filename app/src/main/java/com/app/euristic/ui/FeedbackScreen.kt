@@ -1,6 +1,8 @@
 package com.app.euristic.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +25,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -35,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.app.euristic.R
 import com.app.euristic.feedback.FeedbackClient
+import com.app.euristic.feedback.FeedbackMessage
+import com.app.euristic.feedback.FeedbackQuote
 import com.app.euristic.feedback.FeedbackStore
 import com.app.euristic.feedback.FeedbackThread
 import com.app.euristic.feedback.FeedbackThreadRef
@@ -63,6 +71,7 @@ fun FeedbackScreen(
     var openRef by remember { mutableStateOf<FeedbackThreadRef?>(null) }
     var thread by remember { mutableStateOf<FeedbackThread?>(null) }
     var replyText by remember { mutableStateOf("") }
+    var quote by remember { mutableStateOf<FeedbackQuote?>(null) }
     val sentText = stringResource(R.string.feedback_sent)
     val failedText = stringResource(R.string.feedback_failed)
 
@@ -230,26 +239,34 @@ fun FeedbackScreen(
                 fontWeight = FontWeight.SemiBold,
             )
             currentThread.messages.forEach { message ->
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
-                        .background(
-                            if (message.fromDev) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            },
-                        )
-                        .padding(14.dp)
-                        .testTag(if (message.fromDev) "feedback_msg_dev" else "feedback_msg_user"),
+                SwipeReplyBubble(message) {
+                    quote = FeedbackQuote(message.fromDev, message.body.take(280), message.at)
+                }
+            }
+            quote?.let { q ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("feedback_quote_bar"),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        stringResource(
-                            if (message.fromDev) R.string.feedback_dev else R.string.feedback_you,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(
+                                if (q.fromDev) R.string.feedback_dev else R.string.feedback_you,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            q.body, style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                        )
+                    }
+                    IconButton(onClick = { quote = null }) {
+                        Text("×", style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
             OutlinedTextField(
@@ -269,8 +286,8 @@ fun FeedbackScreen(
                         val ref = openRef ?: return@glassTap
                         val text = replyText.trim()
                         scope.launch {
-                            FeedbackClient.reply(ref, text)
-                                .onSuccess { thread = it; replyText = "" }
+                            FeedbackClient.reply(ref, text, quote)
+                                .onSuccess { thread = it; replyText = ""; quote = null }
                                 .onFailure { status = failedText }
                         }
                     }
@@ -287,5 +304,71 @@ fun FeedbackScreen(
             }
         }
         Spacer(Modifier.height(bottomPadding.calculateBottomPadding()))
+    }
+}
+
+/**
+ * WhatsApp-style swipe-to-reply: drag a message right past the
+ * threshold and it becomes the quoted message above the composer.
+ */
+@Composable
+private fun SwipeReplyBubble(message: FeedbackMessage, onQuote: () -> Unit) {
+    var dragX by remember(message.at, message.body) { mutableFloatStateOf(0f) }
+    val animatedX by animateFloatAsState(dragX, label = "swipeReply")
+    val thresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val maxPx = with(LocalDensity.current) { 84.dp.toPx() }
+    Column(
+        Modifier.fillMaxWidth()
+            .graphicsLayer { translationX = animatedX }
+            .pointerInput(message.at, message.body) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragX >= thresholdPx) onQuote()
+                        dragX = 0f
+                    },
+                    onDragCancel = { dragX = 0f },
+                ) { _, dragAmount ->
+                    dragX = (dragX + dragAmount).coerceIn(0f, maxPx)
+                }
+            }
+            .clip(RoundedRectangle(16.dp))
+            .background(
+                if (message.fromDev) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            )
+            .padding(14.dp)
+            .testTag(if (message.fromDev) "feedback_msg_dev" else "feedback_msg_user"),
+    ) {
+        Text(
+            stringResource(
+                if (message.fromDev) R.string.feedback_dev else R.string.feedback_you,
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        message.replyTo?.let { q ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    .clip(RoundedRectangle(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("feedback_msg_quote"),
+            ) {
+                Text(
+                    stringResource(
+                        if (q.fromDev) R.string.feedback_dev else R.string.feedback_you,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    q.body, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                )
+            }
+        }
+        Text(message.body, style = MaterialTheme.typography.bodyLarge)
     }
 }
