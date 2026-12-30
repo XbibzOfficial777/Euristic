@@ -221,6 +221,11 @@ class MainActivity : ComponentActivity() {
         applyDebugLanguageFixture(intent)
         rootIntent = parseIntent(intent)
         handleOpenUpdateExtra(intent)
+        // Debug fixture: the integrity gate is evaluated in
+        // onCreate, so a warm-start fixture intent must recreate.
+        if (BuildConfig.DEBUG && rootIntent?.fixture == "integrity-warning") {
+            recreate()
+        }
     }
 
     override fun onResume() {
