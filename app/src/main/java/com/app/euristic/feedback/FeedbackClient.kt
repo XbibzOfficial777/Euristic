@@ -19,12 +19,17 @@ import java.util.concurrent.TimeUnit
  * kept locally so developer replies show up in the sender's app and
  * the conversation is two-way.
  */
-data class FeedbackThreadRef(val id: String, val token: String, val title: String, val type: String)
+data class FeedbackThreadRef(
+    val id: String, val token: String, val title: String, val type: String,
+    val ticketNo: Int = 0, val status: String = "open",
+)
 
 data class FeedbackMessage(val fromDev: Boolean, val body: String, val at: Long)
 
 data class FeedbackThread(
     val id: String,
+    val ticketNo: Int = 0,
+    val status: String = "open",
     val type: String,
     val title: String,
     val messages: List<FeedbackMessage>,
@@ -44,6 +49,7 @@ object FeedbackStore {
                 FeedbackThreadRef(
                     o.optString("id"), o.optString("token"),
                     o.optString("title"), o.optString("type"),
+                    o.optInt("ticketNo"), o.optString("status", "open"),
                 )
             }.filter { it.id.isNotBlank() && it.token.isNotBlank() }
         }.getOrDefault(emptyList())
@@ -55,7 +61,8 @@ object FeedbackStore {
         all.forEach {
             arr.put(
                 JSONObject().put("id", it.id).put("token", it.token)
-                    .put("title", it.title).put("type", it.type),
+                    .put("title", it.title).put("type", it.type)
+                        .put("ticketNo", it.ticketNo).put("status", it.status),
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -93,6 +100,7 @@ object FeedbackClient {
                 }
                 FeedbackThreadRef(
                     json.getString("id"), json.getString("token"), title, type,
+                    json.optInt("ticketNo"), json.optString("status", "open"),
                 )
             }
         }
@@ -138,6 +146,8 @@ object FeedbackClient {
         val arr = o.optJSONArray("messages") ?: JSONArray()
         return FeedbackThread(
             id = o.optString("id"),
+            ticketNo = o.optInt("ticketNo"),
+            status = o.optString("status", "open"),
             type = o.optString("type"),
             title = o.optString("title"),
             messages = List(arr.length()) { i ->

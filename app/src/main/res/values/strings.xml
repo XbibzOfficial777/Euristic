@@ -1400,4 +1400,7 @@
     <string name="feedback_dev">Developer</string>
     <string name="feedback_you">You</string>
     <string name="feedback_refresh">Refresh</string>
+    <string name="feedback_status_open">Open</string>
+    <string name="feedback_status_replied">Replied by developer</string>
+    <string name="feedback_status_closed">Closed</string>
 </resources>

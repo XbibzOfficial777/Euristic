@@ -196,7 +196,23 @@ fun FeedbackScreen(
                         .padding(16.dp)
                         .testTag("feedback_thread_${ref.id}"),
                 ) {
-                    Text(ref.title, style = MaterialTheme.typography.bodyLarge)
+                    Column {
+                        Text(
+                            "#${ref.ticketNo} · ${ref.title}",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(
+                                when (ref.status) {
+                                    "replied" -> R.string.feedback_status_replied
+                                    "closed" -> R.string.feedback_status_closed
+                                    else -> R.string.feedback_status_open
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -205,7 +221,7 @@ fun FeedbackScreen(
         if (openRef != null && currentThread != null) {
             Spacer(Modifier.height(8.dp))
             Text(
-                currentThread.title,
+                "#${currentThread.ticketNo} · ${currentThread.title}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )

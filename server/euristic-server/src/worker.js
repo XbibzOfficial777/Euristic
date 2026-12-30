@@ -269,7 +269,7 @@ async function load(){
   const r=await fetch('/api/admin/feedback',{headers:{'x-admin-key':key()}});
   const d=await r.json(); const el=document.getElementById('list');
   if(!d.ok){el.textContent='Gagal: '+d.error;return;}
-  el.innerHTML=d.threads.map(t=>'<div class="card"><b>['+t.type+'] '+esc(t.title)+'</b><br><small>'+
+  el.innerHTML=d.threads.map(t=>'<div class="card"><b>#'+(t.ticketNo??'-')+' ['+t.type+'] '+esc(t.title)+'</b> <small>('+esc(t.status||'open')+')</small><br><small>'+
     new Date(t.updatedAt).toLocaleString()+' · '+esc(t.appVersion||'')+' · '+esc(t.device||'')+
     (t.contact?' · '+esc(t.contact):'')+'</small>'+
     t.messages.map(m=>'<div class="msg'+(m.from==='dev'?' dev':'')+'"><small>'+(m.from==='dev'?'Developer':'Pengguna')+
@@ -931,7 +931,8 @@ export class FeedbackInbox {
 
   publicThread(t) {
     return {
-      id: t.id, type: t.type, title: t.title,
+      id: t.id, ticketNo: t.ticketNo ?? null, status: t.status ?? "open",
+      type: t.type, title: t.title,
       contact: t.contact, appVersion: t.appVersion, device: t.device,
       createdAt: t.createdAt, updatedAt: t.updatedAt,
       messages: t.messages,
@@ -947,8 +948,11 @@ export class FeedbackInbox {
       const id = base64Url(crypto.getRandomValues(new Uint8Array(9)));
       const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
       const now = Date.now();
+      const counter = ((await this.ctx.storage.get("ticketCounter")) ?? 1000) + 1;
+      await this.ctx.storage.put("ticketCounter", counter);
       threads[id] = {
-        id, type: value.type, title: value.title,
+        id, ticketNo: counter, status: "open",
+        type: value.type, title: value.title,
         contact: value.contact, appVersion: value.appVersion,
         device: value.device, tokenHash: await sha256Hex(token),
         createdAt: now, updatedAt: now,
@@ -961,7 +965,7 @@ export class FeedbackInbox {
         for (const old of ids.slice(0, ids.length - 500)) delete threads[old];
       }
       await this.saveThreads(threads);
-      return json({ ok: true, id, token }, 201, CORS_HEADERS);
+      return json({ ok: true, id, token, ticketNo: counter, status: "open" }, 201, CORS_HEADERS);
     }
 
     const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9-]+)(\/messages)?$/);
@@ -980,6 +984,7 @@ export class FeedbackInbox {
         const checked = validateFeedbackMessage(await request.json().catch(() => null));
         if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
         thread.messages.push({ from: "user", body: checked.value.body, at: Date.now() });
+        if (thread.status !== "closed") thread.status = "open";
         thread.updatedAt = Date.now();
         await this.saveThreads(threads);
         return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
@@ -1000,6 +1005,21 @@ export class FeedbackInbox {
       const checked = validateFeedbackMessage(await request.json().catch(() => null));
       if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
       thread.messages.push({ from: "dev", body: checked.value.body, at: Date.now() });
+      if (thread.status !== "closed") thread.status = "replied";
+      thread.updatedAt = Date.now();
+      await this.saveThreads(threads);
+      return json({ ok: true, thread: this.publicThread(thread) });
+    }
+
+    const statusMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9-]+)\/status$/);
+    if (statusMatch && request.method === "POST") {
+      const thread = threads[statusMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404);
+      const body = await request.json().catch(() => null);
+      if (!["open", "replied", "closed"].includes(body?.status)) {
+        return json({ ok: false, error: "bad_status" }, 400);
+      }
+      thread.status = body.status;
       thread.updatedAt = Date.now();
       await this.saveThreads(threads);
       return json({ ok: true, thread: this.publicThread(thread) });

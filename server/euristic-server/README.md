@@ -108,3 +108,29 @@ Angka dari dokumentasi Cloudflare (pricing Durable Objects, dicek
 - Satu ruangan = satu DO; 20 peserta maks. Tidak ada autentikasi user —
   siapa pun yang punya kode bisa gabung sebagai guest, dan yang punya
   `hostToken` adalah host. Perlakukan token seperti kata sandi ruangan.
+
+## Feedback / tiket (2026-12-30)
+
+- `POST /api/feedback` {type: feature|feedback|issue, title, body,
+  contact?, appVersion, device} -> {id, token, ticketNo, status:"open"}.
+  Token pengirim disimpan sebagai hash SHA-256.
+- `GET /api/feedback/:id` + header `x-feedback-token` -> thread.
+- `POST /api/feedback/:id/messages` (token sama) -> balasan pengguna,
+  status kembali "open".
+- Admin: halaman `/admin/feedback`, API `/api/admin/feedback`
+  (header `x-admin-key` = secret `FEEDBACK_ADMIN_KEY`),
+  `POST /api/admin/feedback/:id/reply` (status "replied"),
+  `POST /api/admin/feedback/:id/status` {status: open|replied|closed}.
+- App polling ringan 5 detik saat thread dibuka (realtime sinkron).
+
+### Firebase (Firestore/FCM) — menunggu file user
+
+Integrasi Firebase disiapkan tapi BELUM aktif: butuh
+`google-services.json` dari project Firebase user (package
+`com.app.euristic`, plus `com.app.euristic.debug` untuk preview)
+ditaruh di `app/google-services.json`. Setelah file itu ada:
+tambah plugin `com.google.gms.google-services` + Firebase BoM
+(firestore, messaging), pindahkan transport tiket ke Firestore
+collection `tickets` (dokumen per tiket + subcollection messages)
+dan FCM untuk notifikasi balasan developer; server Euristic tetap
+jadi fallback. Tanpa file itu build tidak boleh bergantung Firebase.

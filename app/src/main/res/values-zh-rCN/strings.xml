@@ -1384,4 +1384,7 @@
     <string name="feedback_dev">开发者</string>
     <string name="feedback_you">你</string>
     <string name="feedback_refresh">刷新</string>
+    <string name="feedback_status_open">待处理</string>
+    <string name="feedback_status_replied">开发者已回复</string>
+    <string name="feedback_status_closed">已关闭</string>
 </resources>
