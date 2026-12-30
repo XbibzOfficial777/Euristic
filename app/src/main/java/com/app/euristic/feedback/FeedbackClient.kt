@@ -230,7 +230,7 @@ object FeedbackClient {
                     webSocket: okhttp3.WebSocket, text: String,
                 ) {
                     if (text == "pong") return
-                    runCatching {
+                    val _ = runCatching {
                         val payload = JSONObject(text)
                         when {
                             FeedbackSyncPolicy.isDeletedEvent(
@@ -265,7 +265,7 @@ object FeedbackClient {
                 if (!ws.send("ping")) break
             }
         } finally {
-            runCatching { ws.close(1000, null) }
+            val _ = runCatching { ws.close(1000, null) }
         }
         Unit
     }
