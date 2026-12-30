@@ -173,6 +173,7 @@ private sealed interface Route {
     data class Guess(val daily: Boolean = false) : Route
     data object Ambient : Route
     data object About : Route
+    data object Feedback : Route
 }
 
 /**
@@ -213,6 +214,7 @@ private fun routeToSaved(route: Route): String = when (route) {
     is Route.Guess -> "guess\u001F${route.daily}"
     Route.Ambient -> "ambient"
     Route.About -> "about"
+    Route.Feedback -> "feedback"
 }
 
 private fun routeFromSaved(saved: String): Route {
@@ -265,6 +267,7 @@ private fun routeFromSaved(saved: String): Route {
         "guess" -> Route.Guess(parts.getOrElse(1) { "false" }.toBoolean())
         "ambient" -> Route.Ambient
         "about" -> Route.About
+        "feedback" -> Route.Feedback
         else -> Route.Main
     }
 }
@@ -813,6 +816,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
+                    "feedback" -> route = Route.Feedback
                     "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
@@ -1165,6 +1169,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 navigate(
                                     when (entry) {
                                         SettingsEntry.ABOUT -> Route.About
+                                        SettingsEntry.FEEDBACK -> Route.Feedback
                                         SettingsEntry.AMBIENT -> Route.Ambient
                                         SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether()
                                         SettingsEntry.LYRICS -> Route.LyricsSettings
@@ -1297,6 +1302,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             navigate(
                                 when (entry) {
                                     SettingsEntry.ABOUT -> Route.About
+                                        SettingsEntry.FEEDBACK -> Route.Feedback
                                     SettingsEntry.LYRICS -> Route.LyricsSettings
                                     SettingsEntry.AMBIENT -> Route.Ambient
                                     SettingsEntry.LISTEN_TOGETHER -> Route.ListenTogether()
@@ -1437,6 +1443,13 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 Route.Ambient -> AmbientScreen(vm = vm, onClose = { goBack() })
                 Route.About -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     AboutScreen(
+                        onBack = { goBack() },
+                        onFeedback = { navigate(Route.Feedback) },
+                        bottomPadding = bottomPadding,
+                    )
+                }
+                Route.Feedback -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    FeedbackScreen(
                         onBack = { goBack() },
                         bottomPadding = bottomPadding,
                     )

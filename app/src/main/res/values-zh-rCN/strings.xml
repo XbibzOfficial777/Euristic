@@ -1367,4 +1367,21 @@
     <string name="integrity_title">警告</string>
     <string name="integrity_body">此 Euristic 不是官方版本或已被修改，无法运行。请从官方安装网站下载官方版本。</string>
     <string name="integrity_button">打开官方网站</string>
+    <string name="feedback_title">请求与反馈</string>
+    <string name="feedback_sub">功能请求、反馈或问题 — 发送给开发者</string>
+    <string name="feedback_type_feature">功能请求</string>
+    <string name="feedback_type_feedback">反馈</string>
+    <string name="feedback_type_issue">问题</string>
+    <string name="feedback_field_title">标题</string>
+    <string name="feedback_field_body">详细说明</string>
+    <string name="feedback_field_contact">联系方式（可选）</string>
+    <string name="feedback_send">发送</string>
+    <string name="feedback_sending">发送中…</string>
+    <string name="feedback_sent">已发送。开发者的回复会显示在这里。</string>
+    <string name="feedback_failed">发送失败。请检查网络后重试。</string>
+    <string name="feedback_my_threads">我的对话</string>
+    <string name="feedback_reply_hint">写回复…</string>
+    <string name="feedback_dev">开发者</string>
+    <string name="feedback_you">你</string>
+    <string name="feedback_refresh">刷新</string>
 </resources>

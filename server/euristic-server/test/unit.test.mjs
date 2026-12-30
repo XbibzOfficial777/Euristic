@@ -15,6 +15,8 @@ import {
   JOIN_DEADLINE_MS,
   joinDeadlineAt,
   isJoinDeadlineExpired,
+  validateFeedback,
+  validateFeedbackMessage,
 } from "../src/logic.js";
 
 test("code normalization: case, aliases, rejects junk", () => {
@@ -165,4 +167,15 @@ test("idle deadline: runs while no guest, join cancels, leave restarts", () => {
     alarmTarget({ createdAt: t0, expiresAt: null, guestCount: 1, lastActivityAt: t1, emptySince: null, connectionCount: 2 }),
     t1 + IDLE_TTL_MS,
   );
+});
+
+test("feedback validation: types, lengths, trimming", () => {
+  const ok = validateFeedback({ type: "feature", title: "  Mode tidur  ", body: "Tolong tambah timer tidur", contact: "@user" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value.title, "Mode tidur");
+  assert.equal(validateFeedback({ type: "spam", title: "abc", body: "abcde" }).ok, false);
+  assert.equal(validateFeedback({ type: "issue", title: "ab", body: "abcde" }).error, "title_too_short");
+  assert.equal(validateFeedback({ type: "feedback", title: "abc", body: "hi" }).error, "body_too_short");
+  assert.equal(validateFeedbackMessage({ body: "  siap, diperbaiki  " }).value.body, "siap, diperbaiki");
+  assert.equal(validateFeedbackMessage({ body: " " }).ok, false);
 });

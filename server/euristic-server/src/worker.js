@@ -25,6 +25,8 @@ import {
   alarmTarget,
   expiryDecision,
   rateLimited,
+  validateFeedback,
+  validateFeedbackMessage,
 } from "./logic.js";
 
 const BASE = "https://euristic.xbibzsubdo.web.id";
@@ -246,6 +248,46 @@ async function passthroughUpdate(request, env, url) {
   });
 }
 
+
+function feedbackAdminPage() {
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox Feedback Euristic</title>
+<style>body{font-family:system-ui;background:#0d1114;color:#eee;margin:0;padding:20px}
+.card{background:#171b1e;border-radius:16px;padding:16px;margin:12px 0}
+input,textarea{width:100%;box-sizing:border-box;background:#0d1114;color:#eee;border:1px solid #333;border-radius:10px;padding:10px;margin:6px 0}
+button{background:#fff;color:#000;border:0;border-radius:999px;padding:10px 18px;font-weight:600;cursor:pointer}
+.msg{margin:8px 0;padding:10px;border-radius:12px;background:#22282d}.dev{background:#14532d}
+small{color:#9ba0a8}</style></head><body>
+<h1>Inbox Feedback Euristic</h1>
+<input id="key" type="password" placeholder="Admin key">
+<button onclick="load()">Muat inbox</button>
+<div id="list"></div>
+<script>
+const key=()=>document.getElementById('key').value;
+async function load(){
+  const r=await fetch('/api/admin/feedback',{headers:{'x-admin-key':key()}});
+  const d=await r.json(); const el=document.getElementById('list');
+  if(!d.ok){el.textContent='Gagal: '+d.error;return;}
+  el.innerHTML=d.threads.map(t=>'<div class="card"><b>['+t.type+'] '+esc(t.title)+'</b><br><small>'+
+    new Date(t.updatedAt).toLocaleString()+' · '+esc(t.appVersion||'')+' · '+esc(t.device||'')+
+    (t.contact?' · '+esc(t.contact):'')+'</small>'+
+    t.messages.map(m=>'<div class="msg'+(m.from==='dev'?' dev':'')+'"><small>'+(m.from==='dev'?'Developer':'Pengguna')+
+    ' · '+new Date(m.at).toLocaleString()+'</small><br>'+esc(m.body)+'</div>').join('')+
+    '<textarea id="r-'+t.id+'" placeholder="Balas sebagai developer..."></textarea>'+
+    '<button onclick="reply(\''+t.id+'\')">Kirim balasan</button></div>').join('')||'<p>Belum ada pesan.</p>';
+}
+async function reply(id){
+  const body=document.getElementById('r-'+id).value;
+  const r=await fetch('/api/admin/feedback/'+id+'/reply',{method:'POST',
+    headers:{'content-type':'application/json','x-admin-key':key()},
+    body:JSON.stringify({body})});
+  if(r.ok) load(); else alert('Gagal kirim');
+}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+</script></body></html>`;
+}
+
 // ------------------------------------------------------------------ Worker
 
 export default {
@@ -367,6 +409,50 @@ export default {
       // Forward as-is; the DO validates existence, capacity, name, token.
       // The token is only ever read from the query string and hashed.
       return stub.fetch(request);
+    }
+
+    // ---- Feedback / Request Feature / Issue (2026-12-30) ----
+    if (path.startsWith("/api/feedback") && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (path === "/api/feedback" && request.method === "POST") {
+      if (roomCreateRateLimited(request)) {
+        return json({ ok: false, error: "rate_limited" }, 429, CORS_HEADERS);
+      }
+      const raw = await request.text();
+      if (raw.length > 8192) return json({ ok: false, error: "body_too_large" }, 413, CORS_HEADERS);
+      let body;
+      try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "bad_json" }, 400, CORS_HEADERS); }
+      const checked = validateFeedback(body);
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      return stub.fetch("https://feedback.internal/create", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(checked.value),
+      });
+    }
+    const fbMatch = path.match(/^\/api\/feedback\/([A-Za-z0-9-]+)(\/messages)?$/);
+    if (fbMatch && (request.method === "GET" || request.method === "POST")) {
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      const inner = new URL(request.url);
+      inner.hostname = "feedback.internal";
+      inner.pathname = "/thread/" + fbMatch[1] + (fbMatch[2] || "");
+      return stub.fetch(new Request(inner, request));
+    }
+    if (path === "/admin/feedback" && request.method === "GET") {
+      return html(feedbackAdminPage());
+    }
+    if (path.startsWith("/api/admin/feedback")) {
+      const key = request.headers.get("x-admin-key") || "";
+      const expected = env.FEEDBACK_ADMIN_KEY || "";
+      if (!expected || !timingSafeEqual(key, expected)) {
+        return json({ ok: false, error: "unauthorized" }, 401);
+      }
+      const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("inbox"));
+      const inner = new URL(request.url);
+      inner.hostname = "feedback.internal";
+      inner.pathname = path.replace("/api/admin/feedback", "/admin");
+      return stub.fetch(new Request(inner, request));
     }
 
     return json({ ok: false, error: "not_found" }, 404);
@@ -820,5 +906,105 @@ export class ListenRoom {
       return;
     }
     await this.scheduleAlarm();
+  }
+}
+
+// ------------------------------------------------------ Feedback inbox DO
+// One Durable Object holds every feedback thread. The sender gets a
+// random token (stored only as SHA-256 hash) that authorizes reading
+// the thread and posting follow-ups; the developer replies through
+// the admin API (FEEDBACK_ADMIN_KEY secret) and the reply appears in
+// the sender's app thread.
+export class FeedbackInbox {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async loadThreads() {
+    return (await this.ctx.storage.get("threads")) ?? {};
+  }
+
+  async saveThreads(threads) {
+    await this.ctx.storage.put("threads", threads);
+  }
+
+  publicThread(t) {
+    return {
+      id: t.id, type: t.type, title: t.title,
+      contact: t.contact, appVersion: t.appVersion, device: t.device,
+      createdAt: t.createdAt, updatedAt: t.updatedAt,
+      messages: t.messages,
+    };
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const threads = await this.loadThreads();
+
+    if (url.pathname === "/create" && request.method === "POST") {
+      const value = await request.json();
+      const id = base64Url(crypto.getRandomValues(new Uint8Array(9)));
+      const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+      const now = Date.now();
+      threads[id] = {
+        id, type: value.type, title: value.title,
+        contact: value.contact, appVersion: value.appVersion,
+        device: value.device, tokenHash: await sha256Hex(token),
+        createdAt: now, updatedAt: now,
+        messages: [{ from: "user", body: value.body, at: now }],
+      };
+      // Bound storage: keep the newest 500 threads.
+      const ids = Object.keys(threads);
+      if (ids.length > 500) {
+        ids.sort((a, b) => threads[a].updatedAt - threads[b].updatedAt);
+        for (const old of ids.slice(0, ids.length - 500)) delete threads[old];
+      }
+      await this.saveThreads(threads);
+      return json({ ok: true, id, token }, 201, CORS_HEADERS);
+    }
+
+    const threadMatch = url.pathname.match(/^\/thread\/([A-Za-z0-9-]+)(\/messages)?$/);
+    if (threadMatch) {
+      const thread = threads[threadMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404, CORS_HEADERS);
+      const token = url.searchParams.get("token") ||
+        request.headers.get("x-feedback-token") || "";
+      if (!timingSafeEqual(await sha256Hex(token), thread.tokenHash)) {
+        return json({ ok: false, error: "unauthorized" }, 401, CORS_HEADERS);
+      }
+      if (request.method === "GET") {
+        return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
+      }
+      if (request.method === "POST" && threadMatch[2]) {
+        const checked = validateFeedbackMessage(await request.json().catch(() => null));
+        if (!checked.ok) return json({ ok: false, error: checked.error }, 400, CORS_HEADERS);
+        thread.messages.push({ from: "user", body: checked.value.body, at: Date.now() });
+        thread.updatedAt = Date.now();
+        await this.saveThreads(threads);
+        return json({ ok: true, thread: this.publicThread(thread) }, 200, CORS_HEADERS);
+      }
+    }
+
+    if (url.pathname === "/admin" && request.method === "GET") {
+      const list = Object.values(threads)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map((t) => this.publicThread(t));
+      return json({ ok: true, threads: list });
+    }
+
+    const replyMatch = url.pathname.match(/^\/admin\/([A-Za-z0-9-]+)\/reply$/);
+    if (replyMatch && request.method === "POST") {
+      const thread = threads[replyMatch[1]];
+      if (!thread) return json({ ok: false, error: "not_found" }, 404);
+      const checked = validateFeedbackMessage(await request.json().catch(() => null));
+      if (!checked.ok) return json({ ok: false, error: checked.error }, 400);
+      thread.messages.push({ from: "dev", body: checked.value.body, at: Date.now() });
+      thread.updatedAt = Date.now();
+      await this.saveThreads(threads);
+      return json({ ok: true, thread: this.publicThread(thread) });
+    }
+
+    return json({ ok: false, error: "not_found" }, 404);
   }
 }

@@ -30,6 +30,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_VERSION: "4.177.0"
+      FEEDBACK_ADMIN_KEY: ${{ secrets.FEEDBACK_ADMIN_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -70,6 +71,10 @@ jobs:
         run: |
           npx --yes "wrangler@${WRANGLER_VERSION}" deploy \
             --config server/euristic-server/wrangler.jsonc
+          if [[ -n "${FEEDBACK_ADMIN_KEY:-}" ]]; then
+            printf '%s' "$FEEDBACK_ADMIN_KEY" | npx --yes "wrangler@${WRANGLER_VERSION}" secret put FEEDBACK_ADMIN_KEY \
+              --config server/euristic-server/wrangler.jsonc
+          fi
 
       - name: Verify live (website, manifest, API health)
         run: |

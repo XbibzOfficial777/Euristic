@@ -139,7 +139,7 @@ import compose.icons.lucideicons.Zap
 
 enum class SettingsEntry {
     CACHE, ACCOUNTS, EQUALIZER, FONT, ARTWORK, JAPANESE, LYRICS, LICENSES,
-    QR, LISTEN_TOGETHER, AMBIENT, ABOUT,
+    QR, LISTEN_TOGETHER, AMBIENT, ABOUT, FEEDBACK,
 }
 
 /**
@@ -1872,6 +1872,10 @@ fun SettingsScreen(
                     stringResource(R.string.about_version, BuildConfig.VERSION_NAME), "settings_about",
                 ) { onNavigate(SettingsEntry.ABOUT) }
                 SettingsRow(
+                    LucideIcons.Sparkles, stringResource(R.string.feedback_title),
+                    stringResource(R.string.feedback_sub), "settings_feedback",
+                ) { onNavigate(SettingsEntry.FEEDBACK) }
+                SettingsRow(
                     LucideIcons.Shield, stringResource(R.string.settings_licenses),
                     "", "settings_licenses",
                 ) { onNavigate(SettingsEntry.LICENSES) }
@@ -2014,6 +2018,7 @@ private fun updatePercent(downloadedBytes: Long, totalBytes: Long): Int =
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
+    onFeedback: () -> Unit = {},
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
@@ -2117,6 +2122,10 @@ fun AboutScreen(
             updateManager.check(true)
             UpdateUi.requestOpen()
         }
+        SettingsRow(
+            LucideIcons.Sparkles, stringResource(R.string.feedback_title),
+            stringResource(R.string.feedback_sub), "about_feedback",
+        ) { onFeedback() }
         // ---- Developer: Xbibz Official Technology ID / GitHub profile ----
         // Cached profile renders instantly (and offline); a stale or missing
         // cache refreshes from the public GitHub API, no token. A failed
