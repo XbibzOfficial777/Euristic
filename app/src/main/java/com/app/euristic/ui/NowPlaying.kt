@@ -4967,8 +4967,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     }
     withTransform({
         translate(center.x, center.y)
-        rotate(rotationDeg)
-        scale(sizePx, sizePx)
+        // Pivot MUST be origin: DrawTransform defaults rotate/scale
+        // pivot to the canvas centre, which flung the unit heart
+        // off-screen (tinydroid frame proof: particles + ring
+        // visible, heart missing).
+        rotate(rotationDeg, pivot = Offset.Zero)
+        scale(sizePx, sizePx, pivot = Offset.Zero)
     }) {
         drawPath(path, color, alpha = alpha)
         if (strokeColor != null && strokeAlpha > 0f) {
