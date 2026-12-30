@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
         // Permission prompt after the splash, not over it: launching it
         // before setContent put a system dialog on top of the intro and
         // delayed the first frame on a fresh install.
-        window.decorView.postDelayed(permissionRunnable, 1_400L)
+        window.decorView.postDelayed(permissionRunnable, 2_400L)
         setContent {
             val vm: AppViewModel = viewModel()
             EuristicRoot(
@@ -322,7 +322,8 @@ class MainActivity : ComponentActivity() {
                 // Bersama with the code filled in (join stays explicit).
                 "join" -> RootIntent(
                     id,
-                    joinCode = data.pathSegments.firstOrNull().orEmpty().uppercase(),
+                    joinCode = com.app.euristic.listen.ListenTogetherProtocol
+                        .sanitizeJoinCode(data.pathSegments.firstOrNull()),
                 )
                 "blend", "titik-temu" -> RootIntent(id, fixture = "blend")
                 "recap", "kilas-balik", "stats" -> RootIntent(id, fixture = "recap")
@@ -357,8 +358,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         return RootIntent(
                             id,
-                            joinCode = data.pathSegments.getOrNull(1)
-                                .orEmpty().uppercase(),
+                            joinCode = com.app.euristic.listen.ListenTogetherProtocol
+                                .sanitizeJoinCode(data.pathSegments.getOrNull(1)),
                         )
                     }
                     return when {

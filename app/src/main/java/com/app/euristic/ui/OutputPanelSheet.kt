@@ -76,7 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val SheetGlass = Color(0xFF14181B)
+private val SheetGlass = Color(0xFF14181B).copy(alpha = 0.82f)
 private val CardGlass = Color.White.copy(alpha = 0.08f)
 private val CardEdge = Color.White.copy(alpha = 0.10f)
 

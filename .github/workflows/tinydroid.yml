@@ -1,0 +1,107 @@
+name: Tinydroid debug (fast, nightly main path)
+
+# Jalur debug UTAMA nightly (user 2026-12-29: "ada yang cepat ngapain
+# pilih lambat"). Tinydroid = compatibility layer Android 11/API 30,
+# satu proses, tanpa VM/KVM: fixture ringan (tab/search/Pengaturan/
+# menu/screenshot per layar) jalan di sini dalam hitungan menit.
+# KVM hanya gate rilis (release.yml -> workflow_call) + cek API 35/
+# AGSL, API 29, kamera, WebView, ekspor, playback yang tinydroid
+# tidak bisa. Eksperimental, tanpa Google services/kamera/Bluetooth/
+# 32-bit. Lisensi: PolyForm Noncommercial (personal/noncommercial).
+on:
+  push:
+    branches: [nightly]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinydroid-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Tinydroid debug suite (API 30)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TINYDROID_VERSION: v0.11.5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Install Android SDK packages
+        run: bash scripts/ci/setup-android-sdk.sh
+      - name: Decode signing keystore (if secrets present)
+        env:
+          EURISTIC_KEYSTORE_BASE64: ${{ secrets.EURISTIC_KEYSTORE_BASE64 }}
+          EURISTIC_KEYSTORE_PASSWORD: ${{ secrets.EURISTIC_KEYSTORE_PASSWORD }}
+          EURISTIC_KEY_ALIAS: ${{ secrets.EURISTIC_KEY_ALIAS }}
+          EURISTIC_KEY_PASSWORD: ${{ secrets.EURISTIC_KEY_PASSWORD }}
+        run: bash scripts/ci/decode-keystore.sh
+      - name: Assemble debug APK (fast, no R8)
+        run: |
+          mkdir -p ci-out/tinydroid
+          start=$(date +%s)
+          ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false
+          echo "build_seconds=$(( $(date +%s) - start ))" | tee ci-out/tinydroid/timing.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" /tmp/euristic-normal.apk
+      - name: Assemble spoof-SDK35 debug APK (tinydroid Android 15+ trial)
+        # User 2026-12-29: "cobain/paksa tinydroid menggunakan android
+        # 15+". Tinydroid tidak punya config SDK (framework AOSP 11
+        # tetap); trial ini memalsukan SDK_INT=35 di app debug saja
+        # untuk mengukur jalur AGSL/API35: jalan atau crash. Bukan
+        # Android 15 asli. Incremental build, diukur terpisah.
+        run: |
+          start=$(date +%s)
+          ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false -PspoofSdk=35
+          echo "spoof_build_seconds=$(( $(date +%s) - start ))" >> ci-out/tinydroid/timing.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" /tmp/euristic-spoof35.apk
+          ls -la /tmp/euristic-normal.apk /tmp/euristic-spoof35.apk
+      - name: Download tinydroid (official release, checksum-verified)
+        run: |
+          start=$(date +%s)
+          base="https://github.com/zhinea/tinydroid/releases/download/${TINYDROID_VERSION}"
+          curl -fsSL -o /tmp/tinydroid.tar.xz "$base/tinydroid-${TINYDROID_VERSION}-linux-x86_64.tar.xz"
+          curl -fsSL -o /tmp/SHA256SUMS "$base/SHA256SUMS"
+          grep "tinydroid-${TINYDROID_VERSION}-linux-x86_64.tar.xz" /tmp/SHA256SUMS > /tmp/sum.txt
+          sed -i "s|tinydroid-${TINYDROID_VERSION}-linux-x86_64.tar.xz|/tmp/tinydroid.tar.xz|" /tmp/sum.txt
+          sha256sum -c /tmp/sum.txt
+          mkdir -p /tmp/tinydroid && tar -xJf /tmp/tinydroid.tar.xz -C /tmp/tinydroid
+          find /tmp/tinydroid -maxdepth 2 -type f -name tinydroid -exec chmod +x {} \;
+          echo "download_seconds=$(( $(date +%s) - start ))" >> ci-out/tinydroid/timing.txt
+          ls -la /tmp/tinydroid
+      - name: Tinydroid suite (interaksi + fixture layar)
+        env:
+          NORMAL_APK: /tmp/euristic-normal.apk
+          SPOOF_APK: /tmp/euristic-spoof35.apk
+        run: bash scripts/ci/tinydroid-test.sh
+      - name: Upload tinydroid artifacts
+        if: always()
+        # Kuota artifact pernah penuh (52538639807): suite hijau tidak
+        # boleh jadi merah hanya karena upload screenshot gagal.
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: euristic-tinydroid-${{ github.run_id }}
+          path: ci-out/tinydroid/
+          if-no-files-found: warn
+          retention-days: 2
+          compression-level: 9
+
+      - name: Timing summary
+        if: always()
+        run: |
+          {
+            echo '## Tinydroid debug suite'
+            echo '```'
+            cat ci-out/tinydroid/timing.txt 2>/dev/null || true
+            echo '```'
+            grep -E $'\t(FAIL|WARN)\t' ci-out/tinydroid/checks.tsv 2>/dev/null || echo 'tanpa FAIL/WARN'
+          } >> "$GITHUB_STEP_SUMMARY"

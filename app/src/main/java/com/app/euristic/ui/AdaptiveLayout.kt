@@ -37,6 +37,25 @@ internal fun rememberWideLandscape(): Boolean {
 /** True inside the wide-landscape shell (provided by RootScreen). */
 internal val LocalWideLandscape = compositionLocalOf { false }
 
+/**
+ * Landscape/tablet mini-player capsule width (verdict 2026-12-29
+ * 23:00: "miniplayer di mode tablet atau landscape kok gitu ya").
+ * Proportional to the window but clamped: phone landscape ~800dp
+ * gets a compact right-anchored capsule that never spans the card
+ * row; tablet landscape grows only to a readable max instead of
+ * stretching with the screen. Pure + unit-tested.
+ */
+internal fun miniCapsuleWidthDp(windowWidthDp: Int): Int =
+    (windowWidthDp * 0.42f).toInt().coerceIn(340, 480)
+
+/**
+ * Portrait chrome (mini + navbar) max width: phones fill the width,
+ * tablet portrait centers a 640dp column instead of stretching the
+ * capsule/navbar edge-to-edge across 800dp+.
+ */
+internal fun portraitChromeMaxWidthDp(windowWidthDp: Int): Int =
+    if (windowWidthDp >= 600) 640 else windowWidthDp
+
 /** Content columns for list/grid surfaces in each shell. */
 internal fun adaptiveColumns(wideLandscape: Boolean): Int =
     // 3 in wide landscape (was 2): at ~760dp content width rows were

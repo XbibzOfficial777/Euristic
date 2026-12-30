@@ -27,6 +27,9 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.StreamBitrateRequest
 import com.app.euristic.data.StreamQuality
 import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoAvailability
+import com.app.euristic.data.VideoPlaybackPolicy
+import com.app.euristic.data.VideoPhase
 import com.app.euristic.data.VideoQualityPolicy
 import com.app.euristic.data.downloadFileName
 import com.app.euristic.lyrics.ChorusFallback
@@ -84,8 +87,30 @@ data class PlayerState(
     val videoHeight: Int = 0,
     /** Stable notice code (e.g. metered low-res video), not an error. */
     val videoNotice: String? = null,
+    /**
+     * The ONE video state machine (see VideoPlaybackPolicy): the
+     * overlay derives from this alone, never from resolving /
+     * buffering / pending booleans toggling underneath it.
+     */
+    val videoPhase: VideoPhase = VideoPhase.OFF,
+    /** Latched video failure code for the current song+attempt.
+     *  Separate from [error]: the audio player reaching READY (or
+     *  any settings emission) must never clear it. Only an explicit
+     *  retry, an Audio tap, or a new track does. */
+    val videoError: String? = null,
+    /** Attempt counter for the current song; increments per real
+     *  apply so the UI can key one-shot effects per attempt. */
+    val videoAttempt: Int = 0,
+    /** Checked video availability for the current song/episode;
+     *  the Video button is hidden until this is AVAILABLE (or
+     *  Video mode is already latched for the queue). */
+    val videoAvailability: VideoAvailability = VideoAvailability.UNKNOWN,
     /** Persisted video-quality choice (OTOMATIS = ABR default). */
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
+    /** Real source ladder of the current song/episode (manual menu). */
+    val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
+    /** Manual source-height pick; 0 = Otomatis/enum. */
+    val videoQualityHeight: Int = 0,
     /** User volume level (0..1), independent of sleep/crossfade fades. */
     val volume: Float = 1f,
     val outputRouteLabel: String = "",
@@ -417,6 +442,10 @@ object PlaybackFlags {
  * just-in-time, so skipping, expiry and process-death restore never depend on
  * a URL resolved earlier. Local/downloaded songs play from their file URI.
  */
+// VideoSession is @UnstableApi for its internal Media3 use;
+// referencing it inside this class is safe (same pattern as the
+// service class reference in connect()).
+@android.annotation.SuppressLint("UnsafeOptInUsageError")
 class PlayerController(
     private val context: Context,
     private val innerTube: InnerTube,
@@ -478,18 +507,93 @@ class PlayerController(
     /** Last Now Playing surface, re-attached after a reconnect. */
     private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.SurfaceView>? =
         null
-    /** First-frame watchdog state for the current video item. The
-     *  service fallback only fires on a player ERROR; a picture path
-     *  that silently never renders (unparseable segment index,
-     *  decoder dropping frames) produces no error while audio
-     *  advances, so the controller bounds the black screen itself:
-     *  DASH -> merging -> honest audio, each stage recorded in
-     *  diagnostics. Armed only while a surface is attached. */
-    private var videoActiveSongId: String = ""
-    private var videoWatchdogDeadlineMs: Long = 0L
-    private var videoFallbackStage: Int = 0
+    /**
+     * Video apply bookkeeping for the state machine: which song an
+     * apply is in flight for (duplicates never start), which song
+     * last failed (auto/settings never retry it; only a user tap or
+     * a new track does), and which song [PlayerState.videoPhase]
+     * belongs to.
+     */
+    private var videoInFlightSongId: String? = null
+    private var videoFailedSongId: String? = null
+    private var videoPhaseSongId: String? = null
     private var lastVideoQuality: VideoQuality? = null
     private var lastEffectiveVideoCap: Int = 0
+    private var lastSettingsVideoEnabled: Boolean? = null
+    /** Per-song availability cache + in-flight check guard, so
+     *  reopening Now Playing or revisiting a song never re-resolves
+     *  just to decide whether the Video button exists. */
+    private val videoAvailabilityBySong = LinkedHashMap<String, VideoAvailability>()
+    private var videoAvailabilityCheckSongId: String? = null
+
+    /**
+     * The muted picture player, created on first video use so
+     * audio-only listening allocates no second player/decoder. The
+     * service audio item is never swapped for video, so the proven
+     * audio path cannot regress and Audio<->Video is seamless.
+     */
+    private var videoSession: VideoSession? = null
+
+    private fun videoSession(): VideoSession =
+        videoSession ?: VideoSession(context, videoSessionListener)
+            .also { session ->
+                videoSession = session
+                videoSurfaceRef?.get()?.let { session.attachSurface(it) }
+            }
+
+    private val videoSessionListener = object : VideoSession.Listener {
+        override fun onFirstFrame(songId: String) {
+            if (videoPhaseSongId != songId) return
+            videoInFlightSongId = null
+            videoFailedSongId = null
+            _state.value = _state.value.copy(
+                videoPhase = VideoPhase.PLAYING,
+                videoError = null,
+                isVideoEnabled = true,
+                videoFrameRendered = true,
+            )
+        }
+
+        override fun onVideoSize(songId: String, width: Int, height: Int) {
+            if (_state.value.current?.id != songId) return
+            _state.value = _state.value.copy(
+                videoWidth = width, videoHeight = height,
+            )
+        }
+
+        override fun onExhausted(songId: String, errorCode: Int) {
+            if (videoPhaseSongId != songId) return
+            // Latched ERROR for this song+attempt: stays until the
+            // user taps Coba lagi / Video again or the track
+            // changes. Settings emissions must not retry it.
+            videoInFlightSongId = null
+            videoFailedSongId = songId
+            Log.w("EuristicPlayback", "video exhausted song=$songId " +
+                "code=$errorCode; latched error")
+            _state.value = _state.value.copy(
+                videoPhase = VideoPhase.ERROR,
+                videoError = "video_unavailable",
+                isVideoEnabled = false,
+                videoFrameRendered = false,
+            )
+        }
+    }
+
+    /** Sync the picture to the song (position, play state, speed).
+     *  No surface (background/mini-player) pauses the decoder. */
+    private fun syncVideoSession(
+        targetMs: Long? = null,
+        playing: Boolean? = null,
+    ) {
+        val session = videoSession ?: return
+        val player = controller ?: return
+        if (!session.isActive) return
+        session.sync(
+            targetMs = targetMs ?: player.currentPosition.coerceAtLeast(0L),
+            playing = (playing ?: player.playWhenReady) && session.hasSurface,
+            speed = player.playbackParameters.speed,
+        )
+    }
     /** Recently played song ids, oldest first; feeds autoplay exclusion. */
     private val recentPlayedIds = ArrayDeque<String>()
 
@@ -518,43 +622,12 @@ class PlayerController(
             ))
         }
 
-        @Suppress("DEPRECATION")
-        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-            // Portrait/rotated renditions report the encoded size
-            // plus unappliedRotationDegrees; the surface aspect must
-            // use the DISPLAY size or the picture is stretched.
-            val rotated = videoSize.unappliedRotationDegrees == 90 ||
-                videoSize.unappliedRotationDegrees == 270
-            _state.value = _state.value.copy(
-                videoWidth = if (rotated) videoSize.height else videoSize.width,
-                videoHeight = if (rotated) videoSize.width else videoSize.height,
-            )
-        }
-
-        override fun onRenderedFirstFrame() {
-            // Real picture on the surface: disarm the watchdog and
-            // let the spinner key off buffering alone from here.
-            videoWatchdogDeadlineMs = 0L
-            if (!_state.value.videoFrameRendered) {
-                _state.value = _state.value.copy(videoFrameRendered = true)
-            }
-        }
-
         override fun onPlayerError(error: PlaybackException) {
             Log.w("EuristicPlayback", "controller error code=${error.errorCode} " +
                 "song=${_state.value.current?.id}")
-            if (_state.value.isVideoEnabled) {
-                // The service is already falling back (DASH->merging,
-                // decoder->audio) or the watchdog will; flashing a
-                // playback-error banner for a recovery in progress
-                // is noise. The fallback outcome sets the honest
-                // state (frame rendered, or video-unavailable).
-                _state.value = _state.value.copy(
-                    resolving = false,
-                    buffering = true,
-                )
-                return
-            }
+            // This is the AUDIO player; the picture runs on its own
+            // muted session and reports through its own listener, so
+            // an error here is a real playback error.
             _state.value = _state.value.copy(
                 error = "playback_error_${error.errorCode}",
                 resolving = false,
@@ -564,6 +637,10 @@ class PlayerController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
+                // Clears the AUDIO error only. The latched video
+                // error (videoError/videoPhase) is untouched: audio
+                // reaching READY after a picture failure used to
+                // clear the video error and restart the flicker.
                 _state.value = _state.value.copy(resolving = false, buffering = false, error = null)
             } else if (playbackState == Player.STATE_BUFFERING) {
                 _state.value = _state.value.copy(buffering = true)
@@ -586,27 +663,46 @@ class PlayerController(
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                     return@let
                 }
-                videoApplyGeneration++
                 recordRecent(song.id)
                 refreshQuality(song)
-                // New track: previous track's frame size must not
-                // size this track's surface/chip, and its watchdog
-                // stage must not carry over.
-                videoFallbackStage = 0
-                videoWatchdogDeadlineMs = 0L
+                // Repeat-one / restart of the SAME song: the picture
+                // session just re-syncs to position 0; tearing it
+                // down would flash the loading overlay every loop.
+                if (song.id == videoPhaseSongId &&
+                    (_state.value.videoPhase == VideoPhase.PLAYING ||
+                        _state.value.videoPhase == VideoPhase.LOADING)
+                ) {
+                    syncVideoSession()
+                    return@let
+                }
+                // New track: a fresh attempt is allowed even if the
+                // previous song failed; its frame size, phase and
+                // latched error must not carry over.
+                videoApplyGeneration++
+                videoInFlightSongId = null
+                videoFailedSongId = null
+                videoPhaseSongId = null
+                videoSession?.stop()
                 _state.value = _state.value.copy(
                     videoWidth = 0, videoHeight = 0,
                     videoFrameRendered = false,
+                    isVideoEnabled = false,
+                    videoPhase = VideoPhase.OFF,
+                    videoError = null,
+                    videoNotice = null,
+                    videoAvailability = if (song.isLocal) {
+                        VideoAvailability.UNAVAILABLE
+                    } else {
+                        videoAvailabilityBySong[song.id]
+                            ?: VideoAvailability.UNKNOWN
+                    },
+                    availableVideoQualities = emptyList(),
                 )
                 if (videoWanted && !song.isLocal) {
                     applyVideoForCurrent(song, userInitiated = false)
-                } else if (_state.value.isVideoEnabled && song.isLocal) {
-                    // Local track plays audio; intent survives so
-                    // the next streamable track resumes video.
-                    _state.value = _state.value.copy(
-                        isVideoEnabled = false, videoNotice = null,
-                    )
                 }
+                // Local track plays audio; intent survives so the
+                // next streamable track resumes video.
             }
             controller?.let { saveQueueState(it, force = true) }
             maybeAutoplayPrefetch()
@@ -705,28 +801,11 @@ class PlayerController(
                 }
             }
         }
-        // Reconnect/process-death: if the service is already on a
-        // video item, state must say so (the Audio/Video pill and
-        // surface follow state), and the surface must be re-attached
-        // to the new controller or video plays black with audio.
-        val currentScheme =
-            player.currentMediaItem?.localConfiguration?.uri?.scheme
-        if (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME ||
-            currentScheme == SongMediaItem.VIDEO_MERGE_SCHEME
-        ) {
-            videoWanted = true
-            videoActiveSongId = player.currentMediaItem?.mediaId.orEmpty()
-            videoFallbackStage =
-                if (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME) 0 else 1
-            videoWatchdogDeadlineMs = System.currentTimeMillis() +
-                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
-            _state.value = _state.value.copy(
-                isVideoEnabled = true,
-                videoFrameRendered = false,
-            )
-        }
+        // The picture session is controller-owned; a reconnect only
+        // needs the surface re-attached to it (never to the audio
+        // player, which renders no video anymore).
         videoSurfaceRef?.get()?.let { surface ->
-            val _ = runCatching { player.setVideoSurfaceView(surface) }
+            videoSession?.attachSurface(surface)
         }
         applyEffectiveVolume()
         refresh(player, structural = true)
@@ -750,6 +829,8 @@ class PlayerController(
             }
         }
         networkCallback = null
+        videoSession?.release()
+        videoSession = null
         controller?.removeListener(listener)
         controller?.release()
         controller = null
@@ -817,25 +898,51 @@ class PlayerController(
                     }
                     if (lastPersistedSpeed == null) lastPersistedSpeed = settings.playbackSpeed
                     // Video quality: one persisted choice for Settings
-                    // and the Now Playing card. On a DASH item the
-                    // service re-constrains ABR live (no swap, position
-                    // untouched); a merging/muxed fallback item has a
-                    // single rendition, so it is re-applied at the
-                    // exact same position with the new ceiling.
+                    // and the Now Playing card. The picture session
+                    // re-constrains ABR live (DASH) or reloads its
+                    // single part at position (progressive); the
+                    // audio item is never swapped for quality.
                     val qualityWas = lastVideoQuality
+                    val heightWas = _state.value.videoQualityHeight
                     lastVideoQuality = settings.videoQuality
-                    if (_state.value.videoQuality != settings.videoQuality) {
+                    if (_state.value.videoQuality != settings.videoQuality ||
+                        _state.value.videoQualityHeight != settings.videoQualityHeight
+                    ) {
                         _state.value = _state.value.copy(
                             videoQuality = settings.videoQuality,
+                            videoQualityHeight = settings.videoQualityHeight,
                         )
                     }
-                    if (qualityWas != null && qualityWas != settings.videoQuality &&
-                        _state.value.isVideoEnabled
+                    if (qualityWas != null &&
+                        (qualityWas != settings.videoQuality ||
+                            heightWas != settings.videoQualityHeight) &&
+                        videoSession?.isActive == true
                     ) {
-                        reapplyVideoIfFallback()
+                        val cap = VideoQualityPolicy.maxHeight(
+                            settings.videoQuality,
+                            context.isMeteredNetwork(),
+                            settings.videoQualityHeight,
+                        )
+                        lastEffectiveVideoCap = cap
+                        videoSession?.setCap(
+                            cap,
+                            autoQuality = settings.videoQuality.isAuto &&
+                                settings.videoQualityHeight == 0,
+                        )
                     }
+                    // Auto-apply ONLY when the persisted switch turns
+                    // on (or first emission). The old collector
+                    // re-applied on EVERY emission while video was
+                    // off: after a failure that looped forever
+                    // (overlay flicker), and after an Audio tap it
+                    // fought the user. Track changes use videoWanted.
+                    val videoEnabledWas = lastSettingsVideoEnabled
+                    lastSettingsVideoEnabled = settings.videoEnabled
                     if (settings.videoEnabled) videoWanted = true
-                    if (settings.videoEnabled && !_state.value.isVideoEnabled) {
+                    if (VideoPlaybackPolicy.settingsAutoApply(
+                            videoEnabledWas, settings.videoEnabled,
+                        ) && !_state.value.isVideoEnabled
+                    ) {
                         _state.value.current?.takeIf { !it.isLocal }?.let { song ->
                             if (VideoQualityPolicy.autoStartAllowed(
                                     context.isMeteredNetwork(), userInitiated = false,
@@ -887,33 +994,21 @@ class PlayerController(
                     context.isWifi(),
                 ),
             )
-            // OTOMATIS ceiling flips with metered state: DASH ABR is
-            // re-constrained by the service; a fallback item needs a
-            // same-position re-apply to honour the new ceiling.
-            if (_state.value.isVideoEnabled && settings.videoQuality.isAuto) {
+            // OTOMATIS ceiling flips with metered state: the picture
+            // session re-constrains ABR / reloads its part at the
+            // new ceiling; audio is untouched.
+            if (videoSession?.isActive == true && settings.videoQuality.isAuto &&
+                settings.videoQualityHeight == 0
+            ) {
                 val cap = VideoQualityPolicy.maxHeight(
                     settings.videoQuality, context.isMeteredNetwork(),
                 )
-                if (cap != lastEffectiveVideoCap) reapplyVideoIfFallback()
+                if (cap != lastEffectiveVideoCap) {
+                    lastEffectiveVideoCap = cap
+                    videoSession?.setCap(cap, autoQuality = true)
+                }
             }
         }
-    }
-
-    /** True when the current item is the adaptive DASH video source. */
-    private fun currentItemIsDashVideo(): Boolean =
-        controller?.currentMediaItem?.localConfiguration?.uri?.scheme ==
-            SongMediaItem.VIDEO_ITEM_SCHEME
-
-    /**
-     * Quality/network ceiling changed while a non-ABR fallback item
-     * (merging parts or muxed) is playing: re-apply video so the new
-     * rendition is picked, preserving position/play state/speed.
-     * DASH items need nothing here — ABR parameters already moved.
-     */
-    private fun reapplyVideoIfFallback() {
-        if (currentItemIsDashVideo()) return
-        val song = _state.value.current?.takeIf { !it.isLocal } ?: return
-        applyVideoForCurrent(song, userInitiated = true, force = true)
     }
 
     private fun onStreamRequestChanged(request: StreamBitrateRequest) {
@@ -934,7 +1029,7 @@ class PlayerController(
      */
     private fun switchCurrentQuality(request: StreamBitrateRequest) {
         val song = _state.value.current ?: return
-        if (song.isLocal || downloadedFile(song) != null || _state.value.isVideoEnabled) return
+        if (song.isLocal || downloadedFile(song) != null) return
         val player = controller
         if (player == null || !player.isConnected || player.currentMediaItem?.mediaId != song.id) {
             return
@@ -1074,22 +1169,6 @@ class PlayerController(
                 shuffle = player.shuffleModeEnabled,
             ),
         )
-        // Service-side decoder fallback swapped this song's video
-        // item back to the audio placeholder: mirror it in state so
-        // the pill/surface/chip stop claiming video is playing.
-        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
-        if (_state.value.isVideoEnabled &&
-            current?.id == videoActiveSongId &&
-            scheme == SongMediaItem.PLACEHOLDER_SCHEME
-        ) {
-            videoWatchdogDeadlineMs = 0L
-            _state.value = _state.value.copy(
-                isVideoEnabled = false,
-                videoFrameRendered = false,
-                videoWidth = 0, videoHeight = 0,
-                error = "video_unavailable",
-            )
-        }
         maybeUpdateRoute()
         saveQueueState(player, force = false)
         maybeAutoplayPrefetch()
@@ -1099,7 +1178,9 @@ class PlayerController(
     fun tick() {
         val player = controller ?: return
         if (!player.isConnected) return
-        checkVideoFirstFrameWatchdog(player)
+        // Picture sync rides the existing tick (500ms playing);
+        // seek/play-pause sync immediately at their call sites.
+        syncVideoSession()
         val position = player.currentPosition.coerceAtLeast(0)
         val duration = player.duration.takeIf { it > 0 } ?: _state.value.durationMs
         if (position != _state.value.positionMs || player.isPlaying != _state.value.isPlaying) {
@@ -1138,82 +1219,6 @@ class PlayerController(
         }
         maybeUpdateRoute()
         saveQueueState(player, force = false)
-    }
-
-    /**
-     * Bound the black screen: video item swapped in, surface
-     * attached, player wants to play, but no frame rendered within
-     * [VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS]. Stage 0 (DASH)
-     * degrades to merging progressive parts at the same position;
-     * stage 1 (merging/muxed) degrades honestly to audio with the
-     * video-unavailable notice. Paused playback just extends the
-     * deadline — a paused first frame is not a failure. Runs on the
-     * existing 2 Hz tick; disarmed (deadline 0) it is one compare.
-     */
-    private fun checkVideoFirstFrameWatchdog(player: MediaController) {
-        val deadline = videoWatchdogDeadlineMs
-        if (deadline <= 0L || !_state.value.isVideoEnabled) return
-        val song = _state.value.current ?: return
-        if (song.id != videoActiveSongId) return
-        if (!player.playWhenReady) {
-            videoWatchdogDeadlineMs =
-                System.currentTimeMillis() +
-                    VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
-            return
-        }
-        val due = VideoFallbackPolicy.firstFrameWatchdogDue(
-            nowMs = System.currentTimeMillis(),
-            deadlineMs = deadline,
-            playWhenReady = player.playWhenReady,
-            surfaceAttached = videoSurfaceRef?.get() != null,
-            frameRendered = _state.value.videoFrameRendered,
-        )
-        if (!due) return
-        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
-        if (videoFallbackStage == 0 &&
-            scheme == SongMediaItem.VIDEO_ITEM_SCHEME
-        ) {
-            videoFallbackStage = 1
-            videoWatchdogDeadlineMs = System.currentTimeMillis() +
-                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
-            Log.w("EuristicPlayback", "video no first frame song=${song.id} " +
-                "stage=dash; falling back to merging parts")
-            InnerTube.recordAttempt(
-                InnerTube.StreamAttempt(
-                    atMs = System.currentTimeMillis(),
-                    videoId = song.id,
-                    client = "VIDEO",
-                    outcome = "video_no_first_frame_dash_to_merging",
-                ),
-            )
-            val cap = lastEffectiveVideoCap.takeIf { it > 0 }
-                ?: InnerTube.DEFAULT_MAX_VIDEO_HEIGHT
-            swapCurrentItem(
-                player, song,
-                SongMediaItem.fromSong(song, mergeVideoHeightCap = cap),
-            )
-            player.prepare()
-            return
-        }
-        videoWatchdogDeadlineMs = 0L
-        Log.w("EuristicPlayback", "video no first frame song=${song.id} " +
-            "stage=$videoFallbackStage; falling back to audio")
-        InnerTube.recordAttempt(
-            InnerTube.StreamAttempt(
-                atMs = System.currentTimeMillis(),
-                videoId = song.id,
-                client = "VIDEO",
-                outcome = "video_no_first_frame_fallback_audio",
-            ),
-        )
-        _state.value = _state.value.copy(
-            isVideoEnabled = false,
-            videoFrameRendered = false,
-            videoWidth = 0, videoHeight = 0,
-            error = "video_unavailable",
-        )
-        swapCurrentItem(player, song, SongMediaItem.fromSong(song))
-        player.prepare()
     }
 
     private fun maybeUpdateRoute() {
@@ -1650,6 +1655,7 @@ class PlayerController(
                 player.play()
             }
             refresh(player)
+            syncVideoSession(playing = player.playWhenReady)
         }
     }
 
@@ -1702,7 +1708,13 @@ class PlayerController(
         val index = player.previousMediaItemIndex
         if (index >= 0) player.seekTo(index, 0L) else player.seekTo(0L)
     }
-    fun seekTo(positionMs: Long) = withPlayer { it.seekTo(positionMs.coerceAtLeast(0)) }
+    fun seekTo(positionMs: Long) = withPlayer { player ->
+        val target = positionMs.coerceAtLeast(0)
+        player.seekTo(target)
+        // Picture follows the seek now, not on the next 500ms tick
+        // (paused ticks are 10s apart).
+        syncVideoSession(targetMs = target)
+    }
 
     fun seekToQueueIndex(index: Int) {
         withPlayer { player ->
@@ -1763,6 +1775,7 @@ class PlayerController(
         withPlayer { player ->
             player.playbackParameters = PlaybackParameters(clamped, player.playbackParameters.pitch)
             refresh(player)
+            syncVideoSession()
             saveQueueState(player, force = true)
         }
         lastPersistedSpeed = clamped
@@ -2012,118 +2025,199 @@ class PlayerController(
     }
 
     /**
-     * Attach the Now Playing video surface to the session player.
-     * Idempotent for the same surface while connected, so the UI may
-     * re-assert it on every recompose (inline <-> fullscreen moves
-     * of the one shared surface) without posting redundant surface
-     * changes to the player.
+     * Attach the Now Playing surface to the picture session (never
+     * to the audio player). Idempotent for the same surface, so the
+     * UI may re-assert it on every recompose (inline <-> fullscreen
+     * moves of the one shared surface).
      */
     fun attachVideoSurface(view: android.view.SurfaceView) {
-        val already = videoSurfaceRef?.get() === view &&
-            controller?.isConnected == true
         videoSurfaceRef = java.lang.ref.WeakReference(view)
-        // Surface (re)attached while video should be showing but no
-        // frame has rendered yet: (re)arm the first-frame watchdog
-        // from now, so time spent without a surface (mini-player)
-        // never counts against the picture path.
-        if (_state.value.isVideoEnabled && !_state.value.videoFrameRendered &&
-            videoWatchdogDeadlineMs <= 0L
-        ) {
-            videoWatchdogDeadlineMs = System.currentTimeMillis() +
-                VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
-        }
-        if (already) return
-        withPlayer { it.setVideoSurfaceView(view) }
+        videoSession?.attachSurface(view)
+        syncVideoSession()
     }
 
     fun detachVideoSurface(view: android.view.SurfaceView) {
         if (videoSurfaceRef?.get() === view) videoSurfaceRef = null
-        withPlayer { it.clearVideoSurfaceView(view) }
+        videoSession?.detachSurface(view)
+        // No surface: pause the decoder instead of rendering unseen.
+        syncVideoSession()
     }
 
     fun setVideoEnabled(enabled: Boolean, userInitiated: Boolean = true) {
         if (!enabled) {
-            // Invalidate any in-flight video resolve first: switching
-            // back to audio while video is still resolving must win.
+            // Audio tap: invalidate any in-flight resolve, stop the
+            // picture, clear the latched error. The audio item is
+            // never swapped, so position/play state/speed are
+            // untouched by construction.
             videoApplyGeneration++
             videoWanted = false
-            videoWatchdogDeadlineMs = 0L
-            videoFallbackStage = 0
+            videoInFlightSongId = null
+            videoFailedSongId = null
+            videoPhaseSongId = null
+            videoSession?.stop()
             _state.value = _state.value.copy(
                 isVideoEnabled = false, videoNotice = null,
                 videoWidth = 0, videoHeight = 0,
                 videoFrameRendered = false,
+                videoPhase = VideoPhase.OFF,
+                videoError = null,
             )
-            val song = _state.value.current ?: return
-            withPlayer { player ->
-                // Same position, same play state (playWhenReady, so a
-                // switch made while video was buffering keeps playing
-                // instead of landing paused), same speed.
-                swapCurrentItem(player, song, SongMediaItem.fromSong(song))
-            }
             return
         }
         val song = _state.value.current ?: return
         videoWanted = true
         if (song.isLocal) {
+            videoPhaseSongId = song.id
+            videoFailedSongId = song.id
             _state.value = _state.value.copy(
                 isVideoEnabled = false, isVideoAvailable = false,
-                error = "video_unavailable",
+                videoPhase = VideoPhase.ERROR,
+                videoError = "video_unavailable",
+                videoAvailability = VideoAvailability.UNAVAILABLE,
             )
             return
         }
         applyVideoForCurrent(song, userInitiated)
     }
 
+    private fun rememberVideoAvailability(
+        songId: String,
+        availability: VideoAvailability,
+    ) {
+        if (availability == VideoAvailability.UNKNOWN) return
+        videoAvailabilityBySong[songId] = availability
+        while (videoAvailabilityBySong.size > 64) {
+            videoAvailabilityBySong.remove(videoAvailabilityBySong.keys.first())
+        }
+    }
+
     /**
-     * Switch the current song/episode to video at the exact position
-     * it has reached when the resolve lands (audio keeps playing
-     * meanwhile, nothing is rewound). With a ranged adaptive ladder
-     * the item is DASH and Media3 ABR owns rendition choice under the
-     * quality ceiling; without one, merging progressive parts (or a
-     * muxed format) at the ceiling is the fallback. Podcast episodes
-     * take this same path, so position, queue, downloads and speed
-     * behave identically.
+     * Check whether the current song/episode has a directly
+     * playable video stream, BEFORE the Video button is shown.
+     * Called when Now Playing opens / the song changes there; the
+     * resolve warms the same cache the tap will use, so showing
+     * the button and tapping it stay consistent. Songs and podcast
+     * episodes share this path. A failed check (offline) stays
+     * UNKNOWN and may re-check on the next visit.
+     */
+    fun checkVideoAvailability() {
+        val song = _state.value.current ?: return
+        if (song.isLocal) {
+            rememberVideoAvailability(song.id, VideoAvailability.UNAVAILABLE)
+            if (_state.value.videoAvailability != VideoAvailability.UNAVAILABLE) {
+                _state.value = _state.value.copy(
+                    videoAvailability = VideoAvailability.UNAVAILABLE,
+                )
+            }
+            return
+        }
+        videoAvailabilityBySong[song.id]?.let { cached ->
+            if (_state.value.videoAvailability != cached) {
+                _state.value = _state.value.copy(videoAvailability = cached)
+            }
+            return
+        }
+        if (videoAvailabilityCheckSongId == song.id) return
+        if (videoInFlightSongId == song.id) return
+        videoAvailabilityCheckSongId = song.id
+        scope.launch {
+            val stream = runCatching {
+                withContext(Dispatchers.IO) {
+                    val request = streamRequestProvider()
+                    innerTube.resolveStream(
+                        song.id, request.targetBps, request.capBps,
+                        wantVideo = true,
+                        maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
+                    )
+                }
+            }.getOrNull()
+            if (videoAvailabilityCheckSongId == song.id) {
+                videoAvailabilityCheckSongId = null
+            }
+            val availability =
+                VideoPlaybackPolicy.availabilityFor(stream?.isVideo)
+            rememberVideoAvailability(song.id, availability)
+            if (_state.value.current?.id == song.id &&
+                availability != VideoAvailability.UNKNOWN
+            ) {
+                _state.value = _state.value.copy(
+                    videoAvailability = availability,
+                    isVideoAvailable =
+                        availability == VideoAvailability.AVAILABLE,
+                )
+            }
+            Log.i("EuristicPlayback", "video availability song=${song.id} " +
+                "podcast=${song.isPodcastEpisode} -> $availability")
+        }
+    }
+
+    /**
+     * Explicit "Coba lagi" from the latched error overlay: a real
+     * retry with fresh stream links (the cached resolve is dropped
+     * first), not a UI toggle. This and the Video pill are the only
+     * ways a failed song retries; settings/auto never do.
+     */
+    fun retryVideo() {
+        val song = _state.value.current ?: return
+        InnerTube.invalidateStream(song.id)
+        videoWanted = true
+        applyVideoForCurrent(song, userInitiated = true)
+    }
+
+    /**
+     * Start the muted picture for [song] at the position the song
+     * has reached when the resolve lands (audio keeps playing
+     * meanwhile, nothing is rewound or swapped). The session then
+     * owns stage fallback (DASH ABR -> progressive step-downs) and
+     * sync; this function owns the phase transitions around it:
+     * LOADING once here, PLAYING on first frame, ERROR latched on
+     * resolve failure or session exhaustion.
      */
     private fun applyVideoForCurrent(
         song: Song,
         userInitiated: Boolean,
-        force: Boolean = false,
     ) {
         val metered = context.isMeteredNetwork()
         if (!VideoQualityPolicy.autoStartAllowed(metered, userInitiated)) {
-            // Auto-enable (settings / next track) never burns metered
-            // data on video. An explicit tap gets the plain reason;
-            // auto attempts stay silent (a banner on every track
-            // change is spam) and intent survives for Wi-Fi.
-            _state.value = _state.value.copy(
-                isVideoEnabled = false,
-                error = if (userInitiated) "video_metered_disabled" else null,
-            )
+            // Auto-enable never burns metered data on video; intent
+            // survives for Wi-Fi and no failure is latched (this is
+            // a policy pause, not an error).
             return
         }
-        // Already on a video item for this track (repeat, settings
-        // re-emit): nothing to swap, ABR parameters are already live.
-        val currentScheme =
-            controller?.currentMediaItem?.localConfiguration?.uri?.scheme
-        if (!force && _state.value.isVideoEnabled &&
-            (currentScheme == SongMediaItem.VIDEO_ITEM_SCHEME ||
-                currentScheme == SongMediaItem.VIDEO_MERGE_SCHEME)
+        if (!VideoPlaybackPolicy.shouldStart(
+                songId = song.id,
+                userInitiated = userInitiated,
+                inFlightSongId = videoInFlightSongId,
+                failedSongId = videoFailedSongId,
+                phase = _state.value.videoPhase,
+                phaseSongId = videoPhaseSongId,
+            )
         ) {
             return
         }
         val quality = latestSettings?.videoQuality ?: _state.value.videoQuality
-        val heightCap = VideoQualityPolicy.maxHeight(quality, metered)
+        val customHeight = latestSettings?.videoQualityHeight ?: 0
+        val heightCap = VideoQualityPolicy.maxHeight(quality, metered, customHeight)
         lastEffectiveVideoCap = heightCap
         val generation = ++videoApplyGeneration
+        videoInFlightSongId = song.id
+        videoPhaseSongId = song.id
+        if (userInitiated) videoFailedSongId = null
+        // LOADING exactly once for this attempt. Resolving/buffering
+        // toggles underneath never move the overlay again.
+        _state.value = _state.value.copy(
+            videoPhase = VideoPhase.LOADING,
+            videoError = null,
+            videoAttempt = _state.value.videoAttempt + 1,
+            videoFrameRendered = false,
+        )
         scope.launch {
             val stream = runCatching {
                 withContext(Dispatchers.IO) {
                     val request = streamRequestProvider()
                     // Resolve the full ladder once; the ceiling is a
                     // track-selector constraint, not a resolve input,
-                    // so quality/network changes never re-resolve and
-                    // the service manifest hits this same cache entry.
+                    // so quality/network changes never re-resolve.
                     innerTube.resolveStream(
                         song.id, request.targetBps, request.capBps, wantVideo = true,
                         maxVideoHeight = VideoQualityPolicy.LADDER_MAX_HEIGHT,
@@ -2134,70 +2228,80 @@ class PlayerController(
             if (generation != videoApplyGeneration) return@launch
             if (_state.value.current?.id != song.id) return@launch
             if (stream == null || !stream.isVideo) {
-                // Honest fallback: audio keeps playing untouched, the
-                // toggle flips back, and the banner says video is not
-                // available for this song/episode.
-                // Intent survives: the next track may have video.
-                // Only an explicit tap gets the banner; auto-apply
-                // on track change must not error-spam every song
-                // that has no video (official-audio uploads).
+                // Real failure for this song+attempt: latch ERROR.
+                // Audio keeps playing untouched; settings/auto will
+                // not retry this song (shouldStart guard), only the
+                // user's Coba lagi / Video tap or a new track will.
+                videoInFlightSongId = null
+                videoFailedSongId = song.id
+                rememberVideoAvailability(song.id, VideoAvailability.UNAVAILABLE)
                 _state.value = _state.value.copy(
                     isVideoEnabled = false,
-                    isVideoAvailable = stream?.isVideoAvailable ?: false,
-                    error = if (userInitiated) "video_unavailable" else null,
+                    // Auto-apply discovering "no video" is not an
+                    // error to flash: the button simply does not
+                    // exist for this song/episode and audio plays.
+                    // Only an explicit tap (button was shown, then
+                    // the stream vanished) latches the error overlay.
+                    videoPhase = if (userInitiated) {
+                        VideoPhase.ERROR
+                    } else {
+                        VideoPhase.OFF
+                    },
+                    videoError = if (userInitiated) "video_unavailable" else null,
+                    videoAvailability = VideoAvailability.UNAVAILABLE,
+                    availableVideoQualities = emptyList(),
+                    isVideoAvailable = false,
                 )
                 Log.w("EuristicPlayback", "video unavailable song=${song.id} " +
-                    "userInitiated=$userInitiated")
+                    "userInitiated=$userInitiated; latched error")
                 return@launch
             }
-            withPlayer { player ->
-                val item = when {
-                    stream.hasAdaptiveLadder ->
-                        SongMediaItem.fromSong(song, videoHeightCap = heightCap)
-                    stream.videoUrl.isNotBlank() ->
-                        SongMediaItem.fromSong(song, mergeVideoHeightCap = heightCap)
-                    else -> SongMediaItem.fromSong(song, streamUrl = stream.url)
-                }
-                val swapPosition = swapCurrentItem(player, song, item)
-                if (swapPosition >= 0L) {
-                    Log.i("EuristicPlayback", "video on song=${song.id} " +
-                        "mode=${when {
-                            stream.hasAdaptiveLadder -> "dash-abr"
-                            stream.videoUrl.isNotBlank() -> "merging"
-                            else -> "muxed"
-                        }} quality=$quality cap=${heightCap}p " +
-                        "ladder=${stream.videoRenditions.map { it.height }} " +
-                        "at=$swapPosition")
-                    val initial = stream.videoRenditions
-                        .lastOrNull { it.height <= heightCap }
-                        ?: stream.videoRenditions.firstOrNull()
-                    // Arm the first-frame watchdog for this item:
-                    // DASH starts at stage 0, merging/muxed at
-                    // stage 1 (next failure is honest audio).
-                    videoActiveSongId = song.id
-                    videoFallbackStage =
-                        if (stream.hasAdaptiveLadder) 0 else 1
-                    videoWatchdogDeadlineMs = System.currentTimeMillis() +
-                        VideoFallbackPolicy.FIRST_FRAME_TIMEOUT_MS
-                    _state.value = _state.value.copy(
-                        isVideoEnabled = true,
-                        videoFrameRendered = false,
-                        isVideoAvailable = true,
-                        videoWidth = initial?.width ?: stream.width,
-                        videoHeight = initial?.height ?: stream.height,
-                        videoNotice = if (metered && quality.isAuto) {
-                            "video_metered_lowres"
+            val player = controller
+            val position = player?.currentPosition?.coerceAtLeast(0L)
+                ?: _state.value.positionMs
+            val initial = stream.videoRenditions
+                .lastOrNull { it.height <= heightCap }
+                ?: stream.videoRenditions.firstOrNull()
+            Log.i("EuristicPlayback", "video on song=${song.id} " +
+                "quality=$quality cap=${heightCap}p " +
+                "ladder=${stream.videoRenditions.map { it.height }} " +
+                "codecs=${stream.videoRenditions.map { it.codecs }.distinct()} " +
+                "at=$position")
+            rememberVideoAvailability(song.id, VideoAvailability.AVAILABLE)
+            _state.value = _state.value.copy(
+                videoAvailability = VideoAvailability.AVAILABLE,
+                availableVideoQualities = VideoQualityPolicy.sourceQualities(
+                    stream.videoRenditions.map {
+                        Triple(it.height, it.qualityLabel, it.bitrate)
+                    }.ifEmpty {
+                        if (stream.height > 0) {
+                            listOf(Triple(stream.height, "", 0))
                         } else {
-                            null
-                        },
-                        error = null,
-                        streamQualityLabel = stream.qualityLabel,
-                        streamQualityCode = stream.qualityCode,
-                        streamBitrateBps = stream.bitrate,
-                        streamItag = stream.itag,
-                    )
-                }
-            }
+                            emptyList()
+                        }
+                    },
+                ),
+                isVideoEnabled = true,
+                isVideoAvailable = true,
+                videoWidth = initial?.width ?: stream.width,
+                videoHeight = initial?.height ?: stream.height,
+                videoNotice = if (metered && quality.isAuto) {
+                    "video_metered_lowres"
+                } else {
+                    null
+                },
+            )
+            val session = videoSession()
+            videoSurfaceRef?.get()?.let { session.attachSurface(it) }
+            session.load(
+                songId = song.id,
+                stream = stream,
+                cap = heightCap,
+                autoQuality = quality.isAuto && customHeight == 0,
+                startPositionMs = position,
+                playing = (player?.playWhenReady == true) && session.hasSurface,
+                speed = player?.playbackParameters?.speed ?: _state.value.speed,
+            )
         }
     }
 

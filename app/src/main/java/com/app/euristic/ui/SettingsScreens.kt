@@ -540,6 +540,9 @@ fun SettingsScreen(
                     "playback" to stringResource(R.string.pb_sound_shape),
                     "lyrics" to stringResource(R.string.sec_lyrics),
                     "appearance" to stringResource(R.string.sec_appearance),
+                    "appearance" to stringResource(R.string.settings_app_icon),
+                    "appearance" to stringResource(R.string.streak_show_home),
+                    "appearance" to stringResource(R.string.streak_animation),
                     "island" to stringResource(R.string.sec_island_widget),
                     "performance" to stringResource(R.string.sec_performance),
                     "notifications" to stringResource(R.string.sec_notifications),
@@ -1333,6 +1336,150 @@ fun SettingsScreen(
             ) { v -> vm.updateSettings { it.copy(dynamicColor = v) } }
         }
         item {
+            // Streak di Beranda: toggle yang sama dengan menu tekan-lama
+            // kartu streak (showStreak), ditaruh di atas pemilih ikon
+            // supaya gampang ditemukan lagi setelah dimatikan dari
+            // Beranda. Data streak tidak disentuh saat dimatikan.
+            SettingsSwitchRow(
+                LucideIcons.Sparkles, stringResource(R.string.streak_show_home),
+                stringResource(R.string.streak_show_home_body),
+                checked = settings.showStreak, testTag = "switch_show_streak_settings",
+            ) { v -> vm.updateSettings { it.copy(showStreak = v) } }
+        }
+        item {
+            SettingsSwitchRow(
+                LucideIcons.Zap, stringResource(R.string.streak_animation), "",
+                checked = settings.streakAnimation, testTag = "switch_streak_animation_settings",
+            ) { v -> vm.updateSettings { it.copy(streakAnimation = v) } }
+        }
+        item {
+            // Ganti-ganti icon aplikasi (SVG user logo-e-01..08):
+            // preview semua varian + bawaan, tap langsung mengganti
+            // launcher icon via activity-alias (util/AppIcon).
+            var selectedIconId by remember(settings.appIconId) {
+                mutableStateOf(
+                    com.app.euristic.util.AppIcon.currentId(context)
+                        ?: settings.appIconId,
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp).testTag("settings_app_icon_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column {
+                    Text(
+                        stringResource(R.string.settings_app_icon),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.settings_app_icon_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                com.app.euristic.util.AppIcon.VARIANTS.chunked(3).forEach { rowVariants ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowVariants.forEach { variant ->
+                            val selected = variant.id == selectedIconId
+                            Column(
+                                Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(1f)
+                                        .testTag("settings_app_icon_${variant.id}")
+                                        .clip(RoundedRectangle(22.dp))
+                                        .background(
+                                            Color.Black,
+                                        )
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedRectangle(22.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .glassTap {
+                                            val applied =
+                                                com.app.euristic.util.AppIcon.apply(
+                                                    context, variant.id,
+                                                )
+                                            if (applied != null) {
+                                                selectedIconId = applied
+                                                vm.updateSettings {
+                                                    it.copy(appIconId = applied)
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(variant.previewRes),
+                                        contentDescription = null,
+                                        // No extra padding: the vector
+                                        // already sits in the adaptive
+                                        // safe zone, so the preview
+                                        // matches the launcher size.
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    if (selected) {
+                                        Box(
+                                            Modifier.align(Alignment.TopEnd)
+                                                .padding(6.dp).size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                CupertinoCheckIcon,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    if (variant.number == 0) {
+                                        stringResource(R.string.app_icon_default)
+                                    } else {
+                                        stringResource(
+                                            R.string.app_icon_variant,
+                                            variant.number,
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.settings_app_icon_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item {
             SettingsRow(
                 LucideIcons.Type, stringResource(R.string.settings_font),
                 stringResource(R.string.settings_font_body), "settings_font",
@@ -1349,18 +1496,6 @@ fun SettingsScreen(
                 LucideIcons.Moon, stringResource(R.string.settings_reduce_motion), "",
                 checked = settings.reduceMotion, testTag = "switch_reduce_motion",
             ) { v -> vm.updateSettings { it.copy(reduceMotion = v) } }
-        }
-        item {
-            SettingsSwitchRow(
-                LucideIcons.Sparkles, stringResource(R.string.streak_show_home), "",
-                checked = settings.showStreak, testTag = "switch_show_streak_settings",
-            ) { v -> vm.updateSettings { it.copy(showStreak = v) } }
-        }
-        item {
-            SettingsSwitchRow(
-                LucideIcons.Zap, stringResource(R.string.streak_animation), "",
-                checked = settings.streakAnimation, testTag = "switch_streak_animation_settings",
-            ) { v -> vm.updateSettings { it.copy(streakAnimation = v) } }
         }
 
         }
@@ -1878,7 +2013,7 @@ private fun updatePercent(downloadedBytes: Long, totalBytes: Long): Int =
 
 @Composable
 fun AboutScreen(
-    onBack: () -> Unit, onOpenLicenses: () -> Unit,
+    onBack: () -> Unit,
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
@@ -2008,97 +2143,158 @@ fun AboutScreen(
                 stringResource(R.string.about_developer_title), "about_developer_title",
             )
         }
-        Row(
-            Modifier.liquidStretch().fillMaxWidth()
-                .clip(RoundedRectangle(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .glassTap { openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL) }
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+        // Premium developer card (verdict 2026-12-29: kartu lama
+        // terlalu basic, teks stats kepotong wrap): big ringed
+        // avatar, name, handle, bio, three stat cells (never one
+        // wrapping line), full-width GitHub button.
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedRectangle(24.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    RoundedRectangle(24.dp),
+                )
+                .padding(horizontal = 20.dp, vertical = 22.dp)
                 .testTag("about_developer"),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val avatarUrl = profile?.avatarUrl.orEmpty()
-            if (avatarUrl.isNotBlank()) {
-                coil3.compose.AsyncImage(
-                    model = com.app.euristic.data.RendererParser.resizeArtwork(avatarUrl, 192),
-                    contentDescription = profile?.name,
-                    modifier = Modifier.size(56.dp).clip(CircleShape)
-                        .testTag("about_developer_avatar"),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                )
-            } else {
-                Box(
-                    Modifier.size(56.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceBright)
-                        .testTag("about_developer_avatar"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        DeveloperProfileStore.DEVELOPER_NAME.first().uppercase(),
-                        style = MaterialTheme.typography.headlineSmall,
+            Box(
+                Modifier.size(92.dp).clip(CircleShape)
+                    .border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                        CircleShape,
                     )
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (avatarUrl.isNotBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = com.app.euristic.data.RendererParser
+                            .resizeArtwork(avatarUrl, 320),
+                        contentDescription = profile?.name,
+                        modifier = Modifier.size(84.dp).clip(CircleShape)
+                            .testTag("about_developer_avatar"),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier.size(84.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceBright)
+                            .testTag("about_developer_avatar"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            DeveloperProfileStore.DEVELOPER_NAME.first().uppercase(),
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    profile?.name ?: DeveloperProfileStore.DEVELOPER_NAME,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("about_developer_name"),
-                )
-                Text(
-                    "@" + DeveloperProfileStore.GITHUB_LOGIN + " · " +
-                        DeveloperProfileStore.DEVELOPER_NAME,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    profile?.bio?.takeIf { it.isNotBlank() }
-                        ?: stringResource(
-                            if (profile == null) {
-                                R.string.about_profile_offline
-                            } else {
-                                R.string.about_developer_role
-                            },
-                        ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("about_developer_bio"),
-                )
-                profile?.let {
-                    Text(
-                        stringResource(
-                            R.string.about_followers,
-                            it.followers, it.following, it.publicRepos,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("about_developer_followers"),
-                    )
-                }
-            }
-            Icon(
-                SimpleIcons.Github, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+            Text(
+                profile?.name ?: DeveloperProfileStore.DEVELOPER_NAME,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("about_developer_name"),
             )
+            Surface(
+                shape = Capsule(),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    "@" + DeveloperProfileStore.GITHUB_LOGIN,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        .testTag("about_developer_handle"),
+                )
+            }
+            Text(
+                profile?.bio?.takeIf { it.isNotBlank() }
+                    ?: stringResource(
+                        if (profile == null) {
+                            R.string.about_profile_offline
+                        } else {
+                            R.string.about_developer_role
+                        },
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("about_developer_bio"),
+            )
+            profile?.let { p ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedRectangle(16.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                                .copy(alpha = 0.55f),
+                        )
+                        .padding(vertical = 14.dp)
+                        .testTag("about_developer_followers"),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    listOf(
+                        p.followers to R.string.about_stat_followers,
+                        p.following to R.string.about_stat_following,
+                        p.publicRepos to R.string.about_stat_repos,
+                    ).forEach { (value, labelRes) ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                value.toString(),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                maxLines = 1, softWrap = false,
+                            )
+                            Text(
+                                stringResource(labelRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL)
+                },
+                modifier = Modifier.liquidStretch().fillMaxWidth()
+                    .height(50.dp).testTag("about_developer_github"),
+            ) {
+                Icon(
+                    SimpleIcons.Github, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.about_open_github))
+            }
         }
         SettingsRow(
             LucideIcons.Heart, stringResource(R.string.about_donate_title),
             stringResource(R.string.about_donate_body) +
                 " · sociabuzz.com/xbibzofficial", "about_donate",
         ) { openUrl(DeveloperProfileStore.donateUrl(profile?.blog)) }
-        SettingsRow(
-            SimpleIcons.Github, stringResource(R.string.about_repo_title),
-            "github.com/XbibzOfficial777/Euristic", "about_repo",
-        ) { openUrl(DeveloperProfileStore.REPO_URL) }
-        SettingsRow(
-            LucideIcons.Shield, stringResource(R.string.about_license_title),
-            stringResource(R.string.about_license_body), "about_license",
-        ) { openUrl(DeveloperProfileStore.LICENSE_URL) }
-        Button(onClick = onOpenLicenses, modifier = Modifier.liquidStretch().testTag("about_licenses")) {
-            Text(stringResource(R.string.settings_licenses))
-        }
         // Scroll clear of the floating mini-player + navbar.
         Spacer(Modifier.height(bottomPadding.calculateBottomPadding() + 24.dp))
     }

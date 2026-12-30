@@ -4,7 +4,7 @@ name: CI
 # (user rule: no local builds). Zero warnings is a hard gate.
 on:
   push:
-    branches: [main]
+    branches: [main, nightly]
   pull_request:
   workflow_dispatch:
     inputs:

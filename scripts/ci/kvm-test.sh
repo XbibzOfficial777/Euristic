@@ -1297,6 +1297,17 @@ run_locale() {
   fi
   fixture_screen "${tag}_33_cache" "cache" 'cache|Cache|缓存'
   fixture_screen "${tag}_34_licenses" "licenses" 'lisensi|license|许可证|Apache|MIT'
+  # About: developer profile + donate stay; the source-code and
+  # open-source-license rows were removed by user verdict 2026-12-29.
+  fixture_screen "${tag}_34b_about" "about" 'about_donate|about_developer' 4 notap
+  about_dump="$(dump_ui "${tag}_34b_about")"
+  if grep -qE 'about_repo|about_license|about_licenses' "$about_dump" 2>/dev/null; then
+    record "about-removed-rows:$locale" FAIL "removed About rows still in UI dump"
+  elif grep -q 'about_developer' "$about_dump" 2>/dev/null; then
+    record "about-removed-rows:$locale" PASS "developer profile present, repo/license rows absent"
+  else
+    record "about-removed-rows:$locale" WARN "about developer row not confirmed in dump"
+  fi
   fixture_screen "${tag}_35_accounts_import" "import" \
     'accounts_import_screen|Akun & impor|Accounts & import|账号与导入'
   if [[ "$depth" == "full" ]]; then
@@ -1390,6 +1401,103 @@ run_locale() {
     'listen_together_screen|DENGAR12|Dengar Bersama|Listen together|一起听' 0 notap
   fixture_screen "${tag}_35n_listen_blend" "listen-together-room" \
     'listen_share_taste|Bagikan selera|Share my taste|分享我的品味' 3 notap
+  # Idle-deadline states: waiting countdown, guest joined (no
+  # countdown), expired with the create-new-code button.
+  fixture_screen "${tag}_35n2_listen_waiting" "listen-waiting" \
+    'listen_room_expires_in|Menunggu peserta|Waiting for a participant|等待参与者' 0 notap
+  fixture_screen "${tag}_35n3_listen_joined" "listen-joined" \
+    'DENGAR12|Connected as host|Terhubung sebagai host' 0 notap
+  fixture_screen "${tag}_35n4_listen_expired" "listen-expired" \
+    'listen_create_new_code|Buat kode baru|Create a new code|创建新代码' 0 notap
+  # Real browser path (user verdict 2026-12-29: tapping "Buka di
+  # aplikasi Euristic" on the /join landing force-closed the app):
+  # IMPLICIT VIEW intents, no -n component, exactly like Brave sends.
+  # Valid code, invalid code, and the https invite must all land on
+  # Dengar Bersama with the process alive (crash gate reads logcat).
+  local join_case join_uri join_dump
+  for join_case in \
+    "valid|euristic://join/6RM4B65G|6RM4B65G|cold" \
+    "warm|euristic://join/6RM4B65G|6RM4B65G|warm" \
+    "invalid|euristic://join/!!!|listen_together_screen|cold" \
+    "https|https://euristic.xbibzsubdo.web.id/join/6RM4B65G|6RM4B65G|pkg"; do
+    local join_name="${join_case%%|*}"
+    join_uri="$(echo "$join_case" | cut -d'|' -f2)"
+    local join_expect="$(echo "$join_case" | cut -d'|' -f3)"
+    local join_mode="${join_case##*|}"
+    if [[ "$join_mode" == "warm" ]]; then
+      # App already running (the phone case): singleTop onNewIntent.
+      launch_app
+    else
+      adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    if [[ "$join_mode" == "pkg" ]]; then
+      # https invite is not auto-verified (browser/chooser owns it);
+      # -p forces resolution to this app to prove the parse path.
+      adb shell am start -a android.intent.action.VIEW \
+        -c android.intent.category.BROWSABLE -d "$join_uri" \
+        -p "$PACKAGE" >/dev/null 2>&1 || true
+    else
+      adb shell am start -a android.intent.action.VIEW \
+        -c android.intent.category.BROWSABLE -d "$join_uri" >/dev/null 2>&1 || true
+    fi
+    # Poll: cold start + splash on a loaded emulator can exceed 4s.
+    local join_try=0
+    join_dump=""
+    while [[ "$join_try" -lt 6 ]]; do
+      sleep 2
+      join_dump="$(dump_ui "${tag}_35o_join_${join_name}")"
+      grep -qE "$join_expect|listen_together_screen" "$join_dump" 2>/dev/null && break
+      join_try=$((join_try + 1))
+    done
+    shot "${tag}_35o_join_${join_name}"
+    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
+       grep -qE "$join_expect|listen_together_screen" "$join_dump" 2>/dev/null; then
+      record "join-deeplink-${join_name}" PASS \
+        "implicit VIEW $join_uri opened Dengar Bersama, process alive"
+    else
+      record "join-deeplink-${join_name}" FAIL \
+        "implicit VIEW $join_uri did not land on Dengar Bersama or process died (see screenshot/logcat)"
+    fi
+  done
+  # Multi-window beneran (verdict HP user 2026-12-29: HyperOS toast
+  # "does not support split screen" + jendela mengambang gagal walau
+  # resizeableActivity=true; akar: layout minWidth/minHeight lama
+  # 280x320dp > 30% sisi terpanjang layar). Launch split-screen
+  # (windowingMode 3) lalu freeform (5): task harus benar-benar
+  # masuk mode itu (dumpsys), proses hidup, screenshot adaptif.
+  local mw_mode mw_name mw_dump
+  for mw_case in "3|split" "5|freeform"; do
+    mw_mode="${mw_case%%|*}"; mw_name="${mw_case##*|}"
+    adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+    sleep 1
+    adb shell am start -n "$ACTIVITY" --windowingMode "$mw_mode" \
+      >/dev/null 2>&1 || true
+    sleep 8
+    shot "${tag}_35p_multiwindow_${mw_name}"
+    mw_dump="$(adb_t 10 shell dumpsys activity activities 2>/dev/null | \
+      grep -iE "windowingMode|mWindowingMode" | head -5)"
+    if adb_t 8 shell pidof "$PACKAGE" >/dev/null 2>&1 && \
+       echo "$mw_dump" | grep -qE "windowingMode[= ]$mw_mode|mWindowingMode[= ]$mw_mode"; then
+      record "multiwindow-${mw_name}" PASS \
+        "windowingMode=$mw_mode active, process alive: $(echo "$mw_dump" | head -1)"
+    elif [[ "$mw_name" == "freeform" ]] && \
+         ! adb_t 8 shell pm has-feature \
+           android.software.freeform_window_management 2>/dev/null | \
+           grep -qi true; then
+      # AOSP phone image has no freeform window management; the
+      # system forces fullscreen regardless of the app. HyperOS
+      # floating windows key off the same resizeable+min-size
+      # eligibility the split check above proves.
+      record "multiwindow-${mw_name}" WARN \
+        "emulator lacks freeform_window_management feature (device limit, not app); split eligibility is the proof"
+    else
+      record "multiwindow-${mw_name}" FAIL \
+        "windowingMode=$mw_mode not active or process died: $(echo "$mw_dump" | head -1)"
+    fi
+  done
+  adb shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  sleep 1
   fixture_screen "${tag}_36_equalizer" "equalizer" 'eq_screen|equalizer|Equalizer|均衡器|AutoEq'
   fixture_screen "${tag}_37_font" "font" 'font|Font|字体'
   fixture_screen "${tag}_38_qr" "qr" 'QR|qr|scan|pindai|扫描'
@@ -1421,6 +1529,19 @@ run_locale() {
   past_deadline && return
   # Lyrics: fixture, settings+preview, selection, duet/chat/alignment.
   fixture_screen "${tag}_50_lyrics" "lyrics" 'lirik|lyrics|歌词'
+  # Anchor + idle return (verdict 2026-12-29 19:12): active block
+  # upper-middle in 50 shot; manual swipe away, then 2s idle must
+  # glide back smoothly (mid-return frame + settled frame).
+  sleep 4; shot "${tag}_50a_lyrics_anchor"
+  # Swipe DOWN (content follows finger down, active line pushed
+  # below anchor): the idle return must visibly glide back up,
+  # unambiguous even while the fixture clock advances lines.
+  swipe_rel 0.5 0.25 0.5 0.45 350
+  shot "${tag}_50f_lyrics_manual_scroll"
+  # Idle return starts 2s after settle and glides 950ms: catch it
+  # mid-flight, then settled back on the active line.
+  sleep 2.4; shot "${tag}_50g_lyrics_idle_return_mid"
+  sleep 2; shot "${tag}_50h_lyrics_idle_return_settled"
   if [[ "$depth" == "full" ]]; then
   sleep 2; shot "${tag}_50b_lyrics_word_t2"
   sleep 3; shot "${tag}_50c_lyrics_word_t5"
@@ -1545,6 +1666,24 @@ run_locale() {
   # sample data; real pages load InnerTube browse.
   fixture_screen "${tag}_63b_artist" "artist" \
     'artist_screen|artist_hero|Artis Contoh|Sample Artist|示例艺人|artist_play' 0 notap
+  # Chevron Populer selalu ada -> daftar penuh lagu teratas
+  # (verdict HP 2026-12-29: chevron hilang di halaman artis).
+  artist_dump="$(dump_ui "${tag}_63b_artist")"
+  if grep -q 'artist_popular_expand' "$artist_dump" 2>/dev/null \
+      && tap_match 'artist_popular_expand'; then
+    sleep 1
+    shot "${tag}_63b2_artist_top_songs"
+    top_dump="$(dump_ui "${tag}_63b2_artist_top_songs")"
+    if grep -q 'artist_top_songs' "$top_dump" 2>/dev/null; then
+      record "artist-popular-chevron:$locale" PASS "chevron opens full top-songs page"
+    else
+      record "artist-popular-chevron:$locale" FAIL "top-songs page did not open"
+    fi
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+  else
+    record "artist-popular-chevron:$locale" FAIL "artist_popular_expand chevron missing"
+  fi
   fixture_screen "${tag}_63c_artist_discography" "artist" \
     'artist_discography|Diskografi|Discography|唱片目录|artist_tab_albums' 4 notap
   fi
@@ -2585,7 +2724,11 @@ hold_switch_shot() {
   for attempt in 1 2 3 4 5 6; do
     dump="$(dump_ui "${name}_rest")"
     grep -q "$tag" "$dump" 2>/dev/null && break
-    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    if [[ "$attempt" -le 3 ]]; then
+      adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
+    else
+      adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    fi
     sleep 1
   done
   shot "${name}_rest"
@@ -2616,6 +2759,157 @@ PYEOF
 fixture_screen "83b_toggle_appearance" "settings-appearance" \
   'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
 hold_switch_shot "83b_toggle_appearance" "switch_show_streak_settings"
+
+# --- streak mati->nyala dari Pengaturan (verdict user 2026-12-29) ---
+# Matikan toggle streak di Tampilan -> kartu streak hilang di
+# Beranda; nyalakan lagi dari Pengaturan -> kartu tampil lagi.
+# Data streak tidak disentuh (showStreak hanya visibilitas kartu).
+streak_switch_state() { # dump -> "checked x y" or empty
+  python3 - "$1" <<'PYEOF2'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+for node in re.findall(r"<node[^>]*>", xml):
+    if "switch_show_streak_settings" in node:
+        checked = re.search(r'checked="(true|false)"', node)
+        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if checked and bounds:
+            x = (int(bounds.group(1)) + int(bounds.group(3))) // 2
+            y = (int(bounds.group(2)) + int(bounds.group(4))) // 2
+            print(f"{checked.group(1)} {x} {y}")
+        break
+PYEOF2
+}
+streak_toggle_ok=1
+find_streak_switch() { # name -> dump path with switch on screen
+  local name="$1" dump attempt
+  for attempt in 1 2 3 4 5 6 7 8; do
+    dump="$(dump_ui "$name")"
+    grep -q "switch_show_streak_settings" "$dump" 2>/dev/null && break
+    if [[ "$attempt" -le 5 ]]; then
+      adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
+    else
+      adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+    fi
+    sleep 1
+  done
+  echo "$dump"
+}
+fixture_screen "83f_streak_settings" "settings-appearance" \
+  'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
+dismiss_dialogs
+streak_dump="$(find_streak_switch "83f_streak_settings")"
+read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
+if [[ "$streak_checked" == "true" && -n "$streak_x" ]]; then
+  adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
+  sleep 1
+fi
+shot "83f_streak_off_settings"
+streak_dump="$(dump_ui "83f_streak_off_settings")"
+read -r streak_checked _ _ <<<"$(streak_switch_state "$streak_dump")"
+[[ "$streak_checked" == "false" ]] || streak_toggle_ok=0
+fixture_screen "83f_home_streak_off" "home" 'Beranda|Home' 0 notap
+streak_dump="$(dump_ui "83f_home_streak_off")"
+grep -q "streak_card" "$streak_dump" 2>/dev/null && streak_toggle_ok=0
+shot "83f_home_streak_off"
+fixture_screen "83f_streak_settings_on" "settings-appearance" \
+  'switch_show_streak_settings|Tampilkan streak|Show streak' 0 notap
+dismiss_dialogs
+streak_dump="$(find_streak_switch "83f_streak_settings_on")"
+read -r streak_checked streak_x streak_y <<<"$(streak_switch_state "$streak_dump")"
+if [[ "$streak_checked" == "false" && -n "$streak_x" ]]; then
+  adb shell input tap "$streak_x" "$streak_y" >/dev/null 2>&1 || true
+  sleep 1
+fi
+shot "83f_streak_on_settings"
+streak_dump="$(dump_ui "83f_streak_on_settings")"
+read -r streak_checked _ _ <<<"$(streak_switch_state "$streak_dump")"
+[[ "$streak_checked" == "true" ]] || streak_toggle_ok=0
+fixture_screen "83f_home_streak_on" "home" 'Beranda|Home' 0 notap
+streak_dump="$(dump_ui "83f_home_streak_on")"
+grep -q "streak_card" "$streak_dump" 2>/dev/null || streak_toggle_ok=0
+shot "83f_home_streak_on"
+if [[ "$streak_toggle_ok" == "1" ]]; then
+  record "streak-settings-toggle" PASS "off in Settings hides Beranda card, on again shows it (83f shots)"
+else
+  record "streak-settings-toggle" FAIL "streak toggle round-trip failed (see 83f shots/dumps)"
+fi
+
+# --- ganti-ganti icon aplikasi (SVG user logo-e-01..08, 2026-12-29) --
+# Tampilan shows default + E1..E8 previews; tapping E3 must enable
+# alias MainActivityIconE03 (and only it) in PackageManager, then
+# tapping default restores MainActivityDefault. App stays alive
+# (DONT_KILL_APP), no forced restart.
+fixture_screen "83e_app_icon" "settings-appearance" \
+  'settings_app_icon_card|Icon aplikasi|App icon' 0 notap
+dismiss_dialogs
+icon_xy=""
+for icon_attempt in 1 2 3 4 5 6 7 8; do
+  icon_dump="$(dump_ui "83e_app_icon")"
+  # Only tap when the tile node is (nearly) fully on screen: a
+  # clipped node at the top edge taps the label, not the tile
+  # (first run 52516218050 tapped a 43px-tall sliver).
+  icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*settings_app_icon_e03"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
+    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
+PYEOF
+)"
+  [[ -n "$icon_xy" ]] && break
+  # fixture_screen lands scrolled past the card (only E6..E8 in
+  # the dump), so E3 is ABOVE: scroll down first, then up.
+  if [[ "$icon_attempt" -le 5 ]]; then
+    adb shell input swipe 540 800 540 1600 300 >/dev/null 2>&1 || true
+  else
+    adb shell input swipe 540 1500 540 900 300 >/dev/null 2>&1 || true
+  fi
+  sleep 1
+done
+shot "83e_app_icon_picker"
+if [[ -n "$icon_xy" ]]; then
+  # shellcheck disable=SC2086
+  adb shell input tap $icon_xy >/dev/null 2>&1
+  sleep 2
+  shot "83e_app_icon_e03_selected"
+  adb shell dumpsys package "$PACKAGE" >"$OUT_DIR/logs/dumpsys-app-icon-e03.txt" 2>&1 || true
+  if python3 - "$OUT_DIR/logs/dumpsys-app-icon-e03.txt" <<'PYEOF'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r"enabledComponents:(.*?)(?:disabledComponents:|\Z)", text, re.S)
+enabled = m.group(1) if m else ""
+sys.exit(0 if "MainActivityIconE03" in enabled
+         and "MainActivityDefault" not in enabled else 1)
+PYEOF
+  then
+    record "app-icon-switch" PASS "tap E3 enabled alias MainActivityIconE03 only, app alive"
+  else
+    record "app-icon-switch" FAIL "alias E3 not the enabled launcher (see logs/dumpsys-app-icon-e03.txt)"
+  fi
+  # Restore the default icon so later checks see the stock launcher.
+  icon_xy=""
+  for icon_attempt in 1 2 3 4 5 6; do
+    icon_dump="$(dump_ui "83e_app_icon_restore")"
+    icon_xy="$(python3 - "$icon_dump" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r'resource-id="[^"]*settings_app_icon_default"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m and int(m.group(4)) - int(m.group(2)) > 200 and int(m.group(2)) > 150:
+    print(f"{(int(m.group(1))+int(m.group(3)))//2} {(int(m.group(2))+int(m.group(4)))//2}")
+PYEOF
+)"
+    [[ -n "$icon_xy" ]] && break
+    adb shell input swipe 540 900 540 1500 300 >/dev/null 2>&1 || true
+    sleep 1
+  done
+  if [[ -n "$icon_xy" ]]; then
+    # shellcheck disable=SC2086
+    adb shell input tap $icon_xy >/dev/null 2>&1
+    sleep 2
+  fi
+else
+  record "app-icon-switch" FAIL "settings_app_icon_e03 tile not found (see 83e screenshot/dump)"
+fi
 fixture_screen "83c_toggle_lyrics" "lyrics-settings" \
   'lyrics_follow|Ikuti baris aktif|Follow active line' 4 notap
 hold_switch_shot "83c_toggle_lyrics" "lyrics_follow"

@@ -90,6 +90,55 @@ object VideoManifest {
         return out.toString()
     }
 
+    /**
+     * Video-only manifest for the muted picture player: the same
+     * ranged MP4 ladder, but NO audio adaptation set. The song's
+     * audio keeps playing on its own proven path and is never
+     * swapped for a manifest whose AAC set can fail independently;
+     * the picture player is synced to the audio position instead.
+     * Null when no ranged MP4 ladder exists (caller then plays one
+     * progressive video part at the quality cap).
+     */
+    fun buildVideoOnly(stream: InnerTube.StreamInfo): String? {
+        val ladder = stream.videoRenditions
+            .filter { it.hasRanges && it.height > 0 && it.isMp4 }
+            .sortedBy { it.height }
+        if (ladder.isEmpty() || stream.durationMs <= 0L) return null
+        val durationSec = stream.durationMs / 1000.0
+        val out = StringBuilder(1024 + ladder.size * 512)
+        out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        out.append("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"")
+        out.append(" profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\"")
+        out.append(" type=\"static\"")
+        out.append(" mediaPresentationDuration=\"PT").append(durationSec).append("S\"")
+        out.append(" minBufferTime=\"PT1.500S\">\n<Period duration=\"PT")
+            .append(durationSec).append("S\">\n")
+        val videoMime = ladder.first().mimeType.ifBlank { "video/mp4" }
+        out.append("<AdaptationSet id=\"1\" contentType=\"video\" mimeType=\"")
+            .append(escape(videoMime)).append("\" segmentAlignment=\"true\"")
+            .append(" maxWidth=\"").append(ladder.maxOf { it.width }).append("\"")
+            .append(" maxHeight=\"").append(ladder.maxOf { it.height }).append("\"")
+            .append(" startWithSAP=\"1\">\n")
+        for (rendition in ladder) {
+            out.append("<Representation id=\"").append(rendition.itag).append("\"")
+                .append(" mimeType=\"")
+                .append(escape(rendition.mimeType.ifBlank { videoMime }))
+                .append("\"")
+                .append(" codecs=\"").append(escape(rendition.codecs)).append("\"")
+                .append(" bandwidth=\"").append(rendition.bitrate.coerceAtLeast(1)).append("\"")
+                .append(" width=\"").append(rendition.width).append("\"")
+                .append(" height=\"").append(rendition.height).append("\"")
+            if (rendition.fps > 0) {
+                out.append(" frameRate=\"").append(rendition.fps).append("\"")
+            }
+            out.append(">\n<BaseURL>").append(escape(rendition.url)).append("</BaseURL>\n")
+            appendSegmentBase(out, rendition)
+            out.append("</Representation>\n")
+        }
+        out.append("</AdaptationSet>\n</Period>\n</MPD>\n")
+        return out.toString()
+    }
+
     private fun appendSegmentBase(
         out: StringBuilder,
         rendition: InnerTube.AdaptiveRendition,

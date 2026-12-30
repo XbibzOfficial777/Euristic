@@ -177,10 +177,11 @@
     <string name="about_developer_title">Pengembang</string>
     <string name="about_developer_role">Pengembang Euristic</string>
     <string name="about_followers">Pengikut %1$d · Mengikuti %2$d · Repositori %3$d</string>
+    <string name="about_stat_followers">Pengikut</string>
+    <string name="about_stat_following">Mengikuti</string>
+    <string name="about_stat_repos">Repositori</string>
+    <string name="about_open_github">Buka GitHub</string>
     <string name="about_profile_offline">Profil belum bisa dimuat. Ketuk untuk membuka GitHub.</string>
-    <string name="about_repo_title">Kode sumber di GitHub</string>
-    <string name="about_license_title">Lisensi sumber terbuka</string>
-    <string name="about_license_body">Euristic adalah perangkat lunak bebas dan sumber terbuka di bawah Lisensi MIT.</string>
     <string name="about_donate_title">Donasi</string>
     <string name="about_donate_body">Dukung pengembangan lewat Sociabuzz</string>
     <string name="now_playing">Sedang diputar</string>
@@ -247,6 +248,7 @@
     <string name="streak_music_days">Hari bermusik</string>
     <string name="streak_recovery">Pemulihan</string>
     <string name="streak_show_home">Tampilkan streak di Beranda</string>
+    <string name="streak_show_home_body">Kartu api streak di Beranda. Mematikan tidak menghapus data streak.</string>
     <string name="streak_animation">Animasi streak</string>
     <string name="streak_info">Satu lagu per hari menjaga streak. Hari pemulihan menutup hari yang terlewat.</string>
     <string name="you_title">Kamu</string>
@@ -257,6 +259,11 @@
     <string name="sec_playback">Pemutaran</string>
     <string name="sec_lyrics">Lirik</string>
     <string name="sec_appearance">Tampilan</string>
+    <string name="settings_app_icon">Icon aplikasi</string>
+    <string name="settings_app_icon_body">Icon yang tampil di layar utama</string>
+    <string name="settings_app_icon_note">Sebagian launcher butuh sesaat untuk memperbarui icon.</string>
+    <string name="app_icon_default">Bawaan</string>
+    <string name="app_icon_variant">E %1$d</string>
     <string name="sec_island_widget">Dynamic Island dan widget</string>
     <string name="sec_performance">Performa</string>
     <string name="sec_general">Umum</string>
@@ -330,8 +337,10 @@
     <string name="listen_sync_waiting">Menunggu host memutar lagu</string>
     <string name="listen_host_now">Host sedang memutar: %1$s</string>
     <string name="listen_error_network">Server Titik Temu tidak terjangkau. Periksa koneksimu lalu coba lagi.</string>
-    <string name="listen_error_not_found">Ruangan itu tidak ditemukan. Periksa kodenya atau minta tautan undangan baru.</string>
-    <string name="listen_error_expired">Ruangan itu sudah kedaluwarsa. Minta host membuat ruangan baru.</string>
+    <string name="listen_error_not_found">Ruangan itu tidak ditemukan atau sudah kedaluwarsa. Kode menunggu peserta selama 10 menit tiap ruangan kosong, lalu dihapus; minta tautan undangan baru.</string>
+    <string name="listen_error_expired">Tidak ada peserta di ruangan selama 10 menit, jadi kode itu kedaluwarsa dan ruangannya dihapus dari server. Buat kode baru untuk mengundang lagi.</string>
+    <string name="listen_room_expires_in">Menunggu peserta · kode berlaku %1$s lagi</string>
+    <string name="listen_create_new_code">Buat kode baru</string>
     <string name="listen_error_full">Ruangan itu sudah penuh.</string>
     <string name="listen_error_host_left">Host keluar. Ruangan tetap terbuka bila host terhubung lagi; kamu bisa menunggu atau keluar.</string>
     <string name="listen_error_invalid">Kode atau tautan itu tidak bisa dibaca.</string>
@@ -604,6 +613,14 @@
     <string name="you_week_title">Pekan Ini</string>
     <string name="you_week_total">%1$s didengar pekan ini</string>
     <string name="you_week_empty">Belum ada apa-apa pekan ini. Batangmu akan tumbuh sambil kamu mendengar.</string>
+    <string name="you_week_detail_title">Detail Pekan Ini</string>
+    <string name="you_week_songs">Lagu</string>
+    <string name="you_week_artists">Artis</string>
+    <string name="you_week_active_days">Hari aktif</string>
+    <string name="you_week_top_songs">Lagu teratas pekan ini</string>
+    <string name="you_week_top_artists">Artis teratas pekan ini</string>
+    <string name="you_week_per_day">Per hari</string>
+    <string name="you_week_plays">%1$d kali diputar</string>
     <string name="duration_hours_minutes">%1$d jam %2$d menit</string>
     <string name="duration_minutes_only">%1$d menit</string>
     <string name="you_recap_title">Kilas Balik</string>
@@ -888,8 +905,6 @@
     <string name="lyrics_set_lockscreen_body">Tampilkan lirik saat layar terkunci.</string>
     <string name="lyrics_set_japanese_body">Bacaan furigana dan romaji untuk baris bahasa Jepang.</string>
     <string name="np_header_now">Lagu sekarang</string>
-    <string name="np_seek_forward">+%1$d detik</string>
-    <string name="np_seek_back">-%1$d detik</string>
     <string name="output_phone_speaker">Speaker ponsel</string>
     <string name="output_change_device">Ganti perangkat</string>
     <string name="output_invite_friends">Ajak teman</string>
@@ -1292,6 +1307,14 @@
     <!-- Artis diikuti / notifikasi rilis baru -->
     <string name="sec_notifications">Notifikasi</string>
     <string name="artist_follow">Ikuti</string>
+    <string name="downloading_label">Mengunduh</string>
+    <string name="delete_download_title">Hapus unduhan</string>
+    <string name="delete_download_body">Hapus unduhan "%1$s" dari ponsel ini? Mengosongkan %2$s. Lagu tetap bisa diputar online.</string>
+    <string name="entry_open_album">Buka album</string>
+    <string name="entry_open_playlist">Buka playlist</string>
+    <string name="entry_open_podcast">Buka podcast</string>
+    <string name="artist_unfollow">Berhenti ikuti</string>
+    <string name="artist_menu_play_top">Putar lagu teratas</string>
     <string name="artist_following">Diikuti</string>
     <string name="msg_artist_followed">Mengikuti %1$s. Kamu akan diberi tahu kalau ada rilis baru.</string>
     <string name="msg_artist_unfollowed">Berhenti mengikuti %1$s</string>
@@ -1339,6 +1362,6 @@
     <string name="poster_card_reset">Kembalikan</string>
     <string name="poster_card_delete">Hapus kartu</string>
     <string name="poster_rearrange">Susun ulang</string>
-    <string name="video_coming_soon">Coming Soon</string>
-    <string name="video_coming_soon_body">Pemutaran video sedang disiapkan. Audio tetap berjalan.</string>
+    <string name="video_loading_body">Pemutaran video sedang disiapkan. Audio tetap berjalan.</string>
+    <string name="video_error_body">Video tidak dapat diputar untuk lagu ini. Audio tetap berjalan.</string>
 </resources>

@@ -318,7 +318,7 @@ fun PosterShareSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141618),
+        containerColor = Color(0xFF141618).copy(alpha = 0.82f),
         modifier = Modifier.testTag("poster_share_sheet"),
     ) {
         // Cap the sheet height and keep the primary action in a sticky

@@ -117,6 +117,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
@@ -308,7 +310,13 @@ fun PosterEditorScreen(
             exportProgress = 0f
             scope.launch {
                 try {
+                    val exportStartMs = System.currentTimeMillis()
                     val bitmap = renderPosterBitmap(context, vm, snapshot)
+                    android.util.Log.i(
+                        "EuristicExport",
+                        "poster photo ${bitmap.width}x${bitmap.height} " +
+                            "renderMs=${System.currentTimeMillis() - exportStartMs}",
+                    )
                     val file = ShareRender.saveBitmap(
                         context, bitmap,
                         "euristic_poster_${System.currentTimeMillis()}.png",
@@ -499,12 +507,14 @@ fun PosterEditorScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Text(
                             card.artist,
                             color = Color.White.copy(alpha = 0.75f),
                             fontSize = 11.sp,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1037,6 +1047,29 @@ fun PosterEditorScreen(
                             }
                         }
                         PosterTool.SONGS -> {
+                            // Cards already on the poster: each can be
+                            // removed (user: bisa hapus lagu/kartu).
+                            state.cards.forEachIndexed { cardIndex, card ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(card.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        Text(
+                                            card.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    SecondaryAction(
+                                        text = stringResource(R.string.delete),
+                                        testTag = "poster_remove_" + cardIndex,
+                                    ) { edit(state.withoutCard(cardIndex)) }
+                                }
+                            }
                             val candidates = (
                                 playerQueueSongs +
                                     history.map { it.song } +
@@ -1449,7 +1482,7 @@ private fun toolLabel(tool: PosterTool): String = stringResource(
 )
 
 /**
- * Artwork for export, decoded downsampled to at most 1024px. The old path
+ * Artwork for export, decoded downsampled to at most 1600px (HD source variant requested). The old path
  * decoded every card's cover at full resolution (and kept the raw bytes),
  * which OOM-killed the export on device before anything was written.
  * A failed cover degrades to the gradient tile, never a failed export.
@@ -1459,10 +1492,11 @@ internal suspend fun loadPosterArtwork(
     vm: AppViewModel,
     state: PosterState,
 ): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+    kotlinx.coroutines.coroutineScope {
     state.cards.map { it.artworkUrl }.filter { it.isNotBlank() }.distinct()
-        .mapNotNull { url ->
-            runCatching {
-                val request = okhttp3.Request.Builder().url(url).build()
+        .map { url -> async {
+            url to runCatching {
+                val request = okhttp3.Request.Builder().url(com.app.euristic.data.RendererParser.resizeArtwork(url, 1600)).build()
                 Http.cachedClient(context, vm.settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null
@@ -1473,13 +1507,14 @@ internal suspend fun loadPosterArtwork(
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         val options = BitmapFactory.Options().apply {
                             inSampleSize = ExportPolicy.sampleSize(
-                                bounds.outWidth, bounds.outHeight, 1024,
+                                bounds.outWidth, bounds.outHeight, 1600,
                             )
                         }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     }
-            }.getOrNull()?.let { url to it }
-        }.toMap()
+            }.getOrNull()
+        } }.awaitAll().mapNotNull { (url, bitmap) -> bitmap?.let { url to it } }.toMap()
+    }
 }
 
 /** Custom photo/video background bitmap (video: frame at [atMs]). */
@@ -1619,7 +1654,7 @@ internal fun drawPosterFrame(
         val rotation = card.rotationDeg + sin(phase + index) * 1.5f
         // Cheap 3D tilt: foreshorten + skew oscillating with the float
         // phase (offline export render, no per-frame UI cost).
-        val tilt = sin(phase + index * 1.3f)
+        val tilt = 0.55f + sin(phase + index * 1.3f) * 0.7f
         canvas.save()
         canvas.translate(centerX, centerY)
         canvas.rotate(rotation)
@@ -1637,19 +1672,53 @@ internal fun drawPosterFrame(
             radius, radius, shadowPaint,
         )
         // Dark glass body + bright rim.
+        // Liquid-glass body: translucent gradient (backdrop shows through,
+        // darker at the base like submerged glass), not a flat dark panel.
+        val bodyAlpha = (105 + state.glassIntensity * 80).toInt().coerceIn(0, 235)
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(
-                (150 + state.glassIntensity * 70).toInt().coerceIn(0, 255),
-                22, 24, 28,
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(
+                    android.graphics.Color.argb(bodyAlpha, 58, 64, 74),
+                    android.graphics.Color.argb(bodyAlpha + 45, 16, 18, 22),
+                ),
+                null, android.graphics.Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRoundRect(rect, radius, radius, bodyPaint)
+        // Specular rim: bright top-left edge fading to a faint base.
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.006f
-            color = android.graphics.Color.argb(150, 255, 255, 255)
+            strokeWidth = size * 0.007f
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(
+                    android.graphics.Color.argb(235, 255, 255, 255),
+                    android.graphics.Color.argb(60, 255, 255, 255),
+                    android.graphics.Color.argb(150, 255, 255, 255),
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
         }
         canvas.drawRoundRect(rect, radius, radius, rimPaint)
+        // Static diagonal sheen so even the still photo reads as glass.
+        canvas.save()
+        canvas.clipPath(android.graphics.Path().apply {
+            addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        })
+        val sheenPaint = Paint().apply {
+            shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.left + size * 0.85f, rect.top + cardHeight * 0.7f,
+                intArrayOf(
+                    android.graphics.Color.argb(72, 255, 255, 255),
+                    android.graphics.Color.TRANSPARENT,
+                ),
+                null, android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(rect, sheenPaint)
+        canvas.restore()
         val pad = size * 0.07f
         ShareRender.drawArtwork(
             canvas, artworkByUrl[card.artworkUrl],
@@ -1660,13 +1729,15 @@ internal fun drawPosterFrame(
         val titlePaint = ShareRender.textPaint(size * 0.062f, bold = true).apply {
             color = android.graphics.Color.WHITE
         }
-        ShareRender.drawWrapped(
-            canvas, card.title, left + pad, textY, size - pad * 2, titlePaint, 1,
+        canvas.drawText(
+            ShareRender.ellipsize(card.title, titlePaint, size - pad * 2),
+            left + pad, textY, titlePaint,
         )
         textY += size * 0.085f
         val artistPaint = ShareRender.textPaint(size * 0.052f, alpha = 200)
-        ShareRender.drawWrapped(
-            canvas, card.artist, left + pad, textY, size - pad * 2, artistPaint, 1,
+        canvas.drawText(
+            ShareRender.ellipsize(card.artist, artistPaint, size - pad * 2),
+            left + pad, textY, artistPaint,
         )
         // Progress bar sweeping with the float cycle + transport glyphs,
         // like the reference mini-player cards.

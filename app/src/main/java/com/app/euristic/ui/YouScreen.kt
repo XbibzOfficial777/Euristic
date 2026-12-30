@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -214,6 +216,8 @@ fun YouScreen(
     onOpenAsk: () -> Unit = {},
     bottomPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     fixtureBlend: Boolean = false,
+    fixtureWeekDetail: Boolean = false,
+    onSongMenu: (Song) -> Unit = {},
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -253,6 +257,7 @@ fun YouScreen(
     var profile by remember { mutableStateOf(YouLocalStore.profile(context)) }
     var editingProfile by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    var showWeekDetail by rememberSaveable(fixtureWeekDetail) { mutableStateOf(fixtureWeekDetail) }
     val guessProgress = remember { YouLocalStore.guessProgress(context) }
 
     val accounts = remember(vm.secureStore) { AccountState.snapshot(vm.secureStore) }
@@ -380,6 +385,7 @@ fun YouScreen(
                 profileName = profile.name.ifBlank { connected?.accountName.orEmpty() },
                 onOpenListenTogether = onOpenListenTogether,
                 initiallyExpanded = fixtureBlend,
+                onSongMenu = onSongMenu,
             )
         }
 
@@ -568,6 +574,10 @@ fun YouScreen(
         }
 
         item(key = "week") {
+          Box(
+            Modifier.liquidStretch().glassTap { showWeekDetail = true }
+                .testTag("you_week_open"),
+          ) {
             StatCard("you_week") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.you_week_title),
@@ -596,6 +606,7 @@ fun YouScreen(
                 }
                 WeekChart(week = week, today = today, locale = locale)
             }
+          }
         }
 
         item(key = "recap") {
@@ -830,6 +841,17 @@ fun YouScreen(
     )
     }
 
+    if (showWeekDetail) {
+        androidx.activity.compose.BackHandler { showWeekDetail = false }
+        WeekDetailPage(
+            history = history, week = week, today = today, zone = zone,
+            locale = locale, bottomPadding = bottomPadding,
+            onBack = { showWeekDetail = false },
+            onSongMenu = onSongMenu,
+            onPlay = { songs, index -> vm.play(songs, index) },
+        )
+    }
+
     if (editingProfile) {
         EditProfileDialog(
             initial = profile,
@@ -844,6 +866,8 @@ fun YouScreen(
 
     if (showHelp) {
         ModalBottomSheet(
+            containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+            scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { showHelp = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("you_help_sheet"),
@@ -899,6 +923,7 @@ private fun EditProfileDialog(
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var handle by rememberSaveable { mutableStateOf(initial.handle) }
     AlertDialog(
+        containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.you_edit_profile)) },
         text = {
@@ -940,6 +965,7 @@ private fun BlendCard(
     profileName: String,
     onOpenListenTogether: () -> Unit,
     initiallyExpanded: Boolean,
+    onSongMenu: (Song) -> Unit = {},
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -1117,7 +1143,13 @@ private fun BlendCard(
                             items(blend.commonSongs, key = { it.id }) { song ->
                                 Column(
                                     Modifier.liquidStretch().width(96.dp)
-                                        .glassTap { vm.playSong(song) }
+                                        .longPressDragMenu(
+                                            longClickLabel = stringResource(
+                                                R.string.more_options,
+                                            ),
+                                            onClick = { vm.playSong(song) },
+                                            onOpenMenu = { onSongMenu(song) },
+                                        )
                                         .testTag("you_blend_song_${song.id}"),
                                 ) {
                                     Artwork(song, Modifier.size(96.dp), corner = 18)
@@ -1143,6 +1175,199 @@ private fun BlendCard(
                             Text(stringResource(R.string.you_blend_play_common))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Detail Pekan Ini (chevron verdict 2026-12-29): real weekly stats
+ * from local history -- total, songs, artists, active days, per-day
+ * rows, top songs/artists of the week. No invented numbers: history
+ * entries are last-play records, so songs rank by lifetime play
+ * count among those played this week and show their duration.
+ */
+@Composable
+private fun WeekDetailPage(
+    history: List<com.app.euristic.data.HistoryEntry>,
+    week: List<com.app.euristic.data.DayListening>,
+    today: LocalDate,
+    zone: ZoneId,
+    locale: Locale,
+    bottomPadding: PaddingValues,
+    onBack: () -> Unit,
+    onSongMenu: (Song) -> Unit,
+    onPlay: (List<Song>, Int) -> Unit,
+) {
+    val weekDates = remember(week) { week.map { it.date }.toSet() }
+    val entries = remember(history, weekDates) {
+        history.filter {
+            it.playedAt > 0L &&
+                ListeningStats.localDateTime(it.playedAt, zone).toLocalDate() in weekDates
+        }
+    }
+    val topSongs = remember(entries) {
+        entries.sortedByDescending { it.playCount }.take(10).map { it.song }
+    }
+    val topArtists = remember(entries) {
+        entries.groupBy { it.song.artist.ifBlank { "-" } }
+            .map { (artist, list) -> artist to list.size }
+            .sortedByDescending { it.second }.take(5)
+    }
+    val totalMs = week.sumOf { it.estimatedMs }
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .testTag("you_week_detail"),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassIconButton(
+                description = stringResource(R.string.back),
+                testTag = "you_week_detail_back",
+                glyph = CupertinoBackIcon,
+                size = 44.dp,
+                onClick = onBack,
+            )
+            Text(
+                stringResource(R.string.you_week_detail_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp,
+                bottom = bottomPadding.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(key = "summary") {
+                StatCard("you_week_detail_summary") {
+                    Text(
+                        stringResource(
+                            R.string.you_week_total,
+                            listeningDurationText(totalMs),
+                        ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        YouStatCell(
+                            entries.distinctBy { it.song.id }.size.toString(),
+                            stringResource(R.string.you_week_songs),
+                        )
+                        YouStatCell(
+                            entries.map { it.song.artist }.distinct().size.toString(),
+                            stringResource(R.string.you_week_artists),
+                        )
+                        YouStatCell(
+                            week.count { it.songCount > 0 }.toString(),
+                            stringResource(R.string.you_week_active_days),
+                        )
+                    }
+                    WeekChart(week = week, today = today, locale = locale)
+                }
+            }
+            item(key = "perday") {
+                StatCard("you_week_detail_days") {
+                    Text(
+                        stringResource(R.string.you_week_per_day),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    week.forEach { day ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .testTag("you_week_detail_day_${day.date}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                day.date.dayOfWeek.getDisplayName(
+                                    TextStyle.FULL, locale,
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (day.date == today) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                listeningDurationText(day.estimatedMs) +
+                                    " · " + day.songCount + " " +
+                                    stringResource(R.string.you_week_songs)
+                                        .lowercase(locale),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (topSongs.isNotEmpty()) {
+                item(key = "topsongs-title") {
+                    Text(
+                        stringResource(R.string.you_week_top_songs),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                itemsIndexed(topSongs, key = { _, song -> "week-${song.id}" }) { index, song ->
+                    SongRow(
+                        song = song,
+                        onClick = { onPlay(topSongs, index) },
+                        onMore = { onSongMenu(song) },
+                    )
+                }
+            }
+            if (topArtists.isNotEmpty()) {
+                item(key = "topartists") {
+                    StatCard("you_week_detail_artists") {
+                        Text(
+                            stringResource(R.string.you_week_top_artists),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        topArtists.forEachIndexed { index, (artist, count) ->
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(
+                                    "${index + 1}. $artist",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    count.toString() + " " +
+                                        stringResource(R.string.you_week_songs)
+                                            .lowercase(locale),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (entries.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        stringResource(R.string.you_week_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("you_week_detail_empty"),
+                    )
                 }
             }
         }

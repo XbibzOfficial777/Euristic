@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Varian icon E8 dari SVG user logo-e-08.svg (2026-12-29).
+     Bentuk persis; warna dibalik putih di latar hitam agar terbaca
+     sebagai launcher icon. Skala 0.55 = glyph di dalam safe zone
+     adaptive icon 66/108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="60" android:pivotY="60"
+        android:scaleX="0.55" android:scaleY="0.55"
+        android:translateX="-4" android:translateY="-6">
+        <path android:pathData="M40,22 L106,22 C102,32 95,38 82,38 L42,38 C31,38 25,44 22,52 C23,36 29,22 40,22 Z" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M46,51 L88,51 C85,62 79,69 68,69 L41,69 C36,69 33,73 32,80 L84,80 C81,91 74,98 62,98 L13,98 L24,62 C27,54 34,51 46,51 Z" android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

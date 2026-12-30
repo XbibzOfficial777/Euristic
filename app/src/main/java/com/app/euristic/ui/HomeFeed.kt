@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -350,11 +352,18 @@ internal fun RichHomeScreen(
     ) {
         // ---- Judul besar (logo+Euristic + Acak anchored di atas) ----
         item(key = "header") {
+            // Landscape height is scarce: compact title, no 44dp gap
+            // pushing taste tiles under the collapsing bar.
+            val wideLandscape = LocalWideLandscape.current
             Column {
-                Spacer(Modifier.height(44.dp))
+                Spacer(Modifier.height(if (wideLandscape) 52.dp else 44.dp))
                 Text(
                     stringResource(R.string.tab_home),
-                    style = MaterialTheme.typography.displayMedium,
+                    style = if (wideLandscape) {
+                        MaterialTheme.typography.headlineLarge
+                    } else {
+                        MaterialTheme.typography.displayMedium
+                    },
                     modifier = Modifier.collapsingBigTitle(collapse),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -967,11 +976,23 @@ internal fun RichHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.euristic_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp).testTag("home_brand_logo"),
-                )
+                // Logo pojok = icon aplikasi terpilih (default E user,
+                // alternatif ikut pilihan), sinkron realtime via settings.
+                val iconVariant = com.app.euristic.util.AppIcon.byId(settings.appIconId)
+                Box(
+                    Modifier.size(28.dp)
+                        .clip(RoundedRectangle(8.dp))
+                        .background(
+                            Color.Black,
+                        )
+                        .testTag("home_brand_logo"),
+                ) {
+                    Image(
+                        painter = painterResource(iconVariant.previewRes),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Text(
                     stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
@@ -1821,6 +1842,7 @@ internal fun HomeCardContextMenu(
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val followedArtists by vm.followedArtists.collectAsStateWithLifecycle()
     val reduceMotion = settings.reduceMotion
 
     fun fetchEntrySongs(entry: HomeEntry, onSongs: (List<Song>) -> Unit) {
@@ -1938,6 +1960,32 @@ internal fun HomeCardContextMenu(
                             stringResource(R.string.artist_view),
                             "home_entry_menu_artist",
                         ) { onDismiss(); openEntryFromMenu(entry) },
+                    )
+                    val following = followedArtists
+                        .any { it.browseId == entry.id }
+                    add(
+                        HomeMenuRow(
+                            if (following) {
+                                Icons.Rounded.PersonRemove
+                            } else {
+                                Icons.Rounded.PersonAdd
+                            },
+                            stringResource(
+                                if (following) R.string.artist_unfollow
+                                else R.string.artist_follow,
+                            ),
+                            "home_entry_menu_follow",
+                        ) {
+                            onDismiss()
+                            vm.toggleFollowArtistEntry(
+                                BrowseEntry(
+                                    id = entry.id, title = entry.title,
+                                    subtitle = entry.subtitle,
+                                    artworkUrl = entry.artworkUrl,
+                                    kind = entry.kind,
+                                ),
+                            )
+                        },
                     )
                 } else {
                     add(

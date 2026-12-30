@@ -776,6 +776,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (_artistState.value.browseId == browseId) {
                         _artistState.value =
                             ArtistUiState(browseId, detail = detail)
+                        // Full counts, not shelf previews: page every
+                        // section continuation in the background.
+                        detail.moreEndpoints.keys.forEach { expandArtistTab(it) }
+                        expandArtistTopSongs()
                     }
                 }
             } catch (e: Exception) {
@@ -797,16 +801,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             durationMs = durationMs, source = com.app.euristic.data.SongSource.LOCAL,
             artistId = "fixture-artist",
         )
-        val top = listOf(
-            fixtureSong("fixture-artist-1", "Lagu Populer Satu", 238_000),
-            fixtureSong("fixture-artist-2", "Lagu Populer Dua", 302_000),
-            fixtureSong("fixture-artist-3", "Lagu Populer Tiga", 169_000),
-            fixtureSong("fixture-artist-4", "Lagu Populer Empat", 223_000),
-            fixtureSong("fixture-artist-5", "Lagu Populer Lima", 266_000),
-            fixtureSong("fixture-artist-6", "Lagu Populer Enam", 201_000),
-            fixtureSong("fixture-artist-7", "Lagu Populer Tujuh", 287_000),
-            fixtureSong("fixture-artist-8", "Lagu Populer Delapan", 244_000),
-        )
+        // 24 songs: Lagu teratas fixture proves the long numbered
+        // list (real merge count is unit-tested in ArtistTopSongsTest).
+        val top = (1..24).map { n ->
+            fixtureSong(
+                "fixture-artist-$n", "Lagu Populer $n",
+                150_000L + n * 7_000L,
+            )
+        }
         _artistState.value = ArtistUiState(
             browseId = "fixture-artist",
             detail = InnerTube.ArtistDetail(
@@ -859,8 +861,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * Full Lagu teratas (shelf is only 5): merge search + discography
+     * in the background once per artist. Runs on load so Populer's
+     * arrow opens an already-growing list, never a 5-song page.
+     */
+    fun expandArtistTopSongs() {
+        val detail = _artistState.value.detail ?: return
+        if (detail.browseId.startsWith("fixture")) return
+        if (!expandedArtistTabs.add("${detail.browseId}:TOP_FULL")) return
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (appContext.isOnline()) innerTube.artistTopSongs(detail)
+                else emptyList()
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) return@launch
+            val latest = _artistState.value
+            val current = latest.detail ?: return@launch
+            if (current.browseId != detail.browseId) return@launch
+            // Keep whichever list is longer; merge logic already
+            // deduped and ordered by popularity.
+            if (songs.size >= current.topSongs.size) {
+                _artistState.value = latest.copy(
+                    detail = current.copy(topSongs = songs),
+                )
+            }
+        }
+    }
+
     /** Expand a discography tab through its shelf "more" endpoint, once. */
     fun expandArtistTab(tab: String) {
+        if (tab == "SONGS") expandArtistTopSongs()
         val state = _artistState.value
         val detail = state.detail ?: return
         val ref = detail.moreEndpoints[tab] ?: return
@@ -889,7 +920,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             artist = song.artist.ifBlank { current.name },
                             artistId = song.artistId.ifBlank { current.browseId },
                         )
-                    }).distinctBy { it.id },
+                    }).distinctBy { it.id }
+                        .distinctBy {
+                            it.title.lowercase().substringBefore("(").trim() +
+                                "|" + it.artist.lowercase()
+                        },
                 )
                 "VIDEOS" -> current.copy(
                     videos = (current.videos + page.songs).distinctBy { it.id },
@@ -1170,6 +1205,179 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showMessageRes(R.string.artist_not_found)
             } else {
                 onResolved(match.id, match.title, match.artworkUrl)
+            }
+        }
+    }
+
+    /**
+     * Resolve an artist entry (search/library/home) to a real browseId.
+     * Library-derived artists often carry no artistId; tapping them must
+     * open the artist page (user verdict 2026-12-29: tap played a song
+     * instead), so resolve by exact-name artist search, never by
+     * committing a search or playing a representative song.
+     */
+    fun resolveArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+        onResolved: (com.app.euristic.data.BrowseEntry) -> Unit,
+    ) {
+        if (entry.id.isNotBlank()) {
+            onResolved(entry)
+            return
+        }
+        val name = entry.title.trim()
+        if (name.isBlank()) {
+            showMessageRes(R.string.artist_not_found)
+            return
+        }
+        viewModelScope.launch {
+            val entries = runCatching {
+                if (appContext.isOnline()) {
+                    innerTube.searchEntries(
+                        name, InnerTube.SearchFilter.ARTISTS,
+                    )
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+            val match = entries.firstOrNull {
+                it.title.equals(name, ignoreCase = true)
+            } ?: entries.firstOrNull()
+            if (match == null) {
+                showMessageRes(R.string.artist_not_found)
+            } else {
+                onResolved(
+                    match.copy(
+                        artworkUrl = match.artworkUrl
+                            .ifBlank { entry.artworkUrl },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Putar lagu teratas / Acak from an artist entry (long-press menu). */
+    fun playArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+        shuffle: Boolean,
+        localSongs: List<Song> = emptyList(),
+    ) {
+        if (localSongs.isNotEmpty() && entry.id.isBlank()) {
+            if (shuffle) {
+                player.play(localSongs.shuffled(), 0)
+                if (!playerState.value.shuffle) player.toggleShuffle()
+            } else {
+                player.play(localSongs, 0)
+            }
+            return
+        }
+        resolveArtistEntry(entry) { resolved ->
+            viewModelScope.launch {
+                val detail = runCatching {
+                    if (appContext.isOnline()) {
+                        innerTube.artist(resolved.id)
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+                if (detail == null) {
+                    if (localSongs.isNotEmpty()) {
+                        player.play(
+                            if (shuffle) localSongs.shuffled()
+                            else localSongs,
+                            0,
+                        )
+                    } else {
+                        showMessageRes(R.string.artist_no_songs)
+                    }
+                } else {
+                    playArtist(detail, shuffle)
+                }
+            }
+        }
+    }
+
+    /** Ikuti/berhenti ikuti from an artist entry (long-press menu). */
+    fun toggleFollowArtistEntry(
+        entry: com.app.euristic.data.BrowseEntry,
+    ) {
+        resolveArtistEntry(entry) { resolved ->
+            if (library.isFollowingArtist(resolved.id)) {
+                library.unfollowArtist(resolved.id)
+                ReleaseScheduler.refreshAsync(appContext)
+                showMessageRes(R.string.msg_artist_unfollowed, resolved.title)
+                return@resolveArtistEntry
+            }
+            viewModelScope.launch {
+                // Fetch the detail so the new-release baseline is the
+                // real latest release, same as following from the page.
+                val detail = runCatching {
+                    if (appContext.isOnline()) {
+                        innerTube.artist(resolved.id)
+                    } else {
+                        null
+                    }
+                }.getOrNull() ?: InnerTube.ArtistDetail(
+                    browseId = resolved.id,
+                    name = resolved.title,
+                    artworkUrl = resolved.artworkUrl,
+                )
+                toggleFollowArtist(detail)
+            }
+        }
+    }
+
+    /** Library album row tap: resolve + open the album page, not play. */
+    fun resolveAlbumEntry(
+        album: String,
+        artist: String,
+        onResolved: (com.app.euristic.data.BrowseEntry) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val query = listOf(album, artist)
+                .filter { it.isNotBlank() }.joinToString(" ")
+            val entries = runCatching {
+                if (appContext.isOnline()) {
+                    innerTube.searchEntries(
+                        query, InnerTube.SearchFilter.ALBUMS,
+                    )
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+            val match = entries.firstOrNull {
+                it.title.equals(album, ignoreCase = true)
+            } ?: entries.firstOrNull()
+            if (match == null) {
+                showMessageRes(R.string.artist_not_found)
+            } else {
+                onResolved(match)
+            }
+        }
+    }
+
+    /** Fetch songs/episodes behind an album/playlist/podcast entry. */
+    fun fetchEntrySongs(
+        entry: com.app.euristic.data.BrowseEntry,
+        onSongs: (List<Song>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val songs = runCatching {
+                if (!appContext.isOnline()) return@runCatching emptyList()
+                when (entry.kind) {
+                    com.app.euristic.data.BrowseEntry.Kind.ALBUM ->
+                        innerTube.album(entry.id).songs
+                    com.app.euristic.data.BrowseEntry.Kind.PLAYLIST ->
+                        innerTube.playlistSongs(entry.id)
+                    com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                        innerTube.podcast(entry.id).episodes
+                    com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                        innerTube.artist(entry.id).topSongs
+                }
+            }.getOrDefault(emptyList())
+            if (songs.isEmpty()) {
+                showMessageRes(R.string.error_generic)
+            } else {
+                onSongs(songs)
             }
         }
     }

@@ -137,6 +137,7 @@ import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
 import com.app.euristic.data.formatDuration
 import com.kyant.backdrop.Backdrop
+import com.app.euristic.BuildConfig
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -157,8 +158,15 @@ import kotlin.math.sin
 
 /** Backdrop AGSL effects need API 31+ (lens refraction API 33+); below that
  *  every glass surface falls back to a translucent tint + chromatic edge. */
-val glassEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-val lensEffectsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+// SPOOF_SDK_INT is 0 in every normal build. The tinydroid CI trial
+// (-PspoofSdk=35) forces these gates open on an AOSP 11 framework to
+// measure whether the AGSL path crashes there; it is not Android 15.
+val glassEffectsSupported: Boolean
+    get() = BuildConfig.SPOOF_SDK_INT >= Build.VERSION_CODES.S ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+val lensEffectsSupported: Boolean
+    get() = BuildConfig.SPOOF_SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 /**
  * Faint chromatic fringe brush: two opposing, heavily desaturated arcs
@@ -284,6 +292,128 @@ fun Modifier.chromaticEdge(
  * RenderNode tree stack-overflows RenderThread in libhwui prepareTreeImpl.
  * Surfaces inside the recorded layer must pass `backdrop = null`.
  */
+
+/**
+ * Play<->pause shape morph (user tegas 2026-12-29: "JANGAN KAKU"):
+ * the triangle literally splits into the two pause bars (and merges
+ * back) on a bouncy spring, with a squash scale through the morph.
+ */
+@Composable
+fun PlayPauseMorphIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 320f)
+        },
+        label = "playPauseMorph",
+    )
+    Canvas(
+        modifier.graphicsLayer {
+            val squash = 1f - 0.16f * kotlin.math.sin(
+                progress.coerceIn(0f, 1f) * Math.PI.toFloat(),
+            )
+            scaleX = squash
+            scaleY = 2f - squash
+        },
+    ) {
+        val w = size.width; val h = size.height
+        fun lerp(a: Float, b: Float) = a + (b - a) * progress
+        fun poly(points: List<Pair<Float, Float>>) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(points[0].first * w, points[0].second * h)
+                points.drop(1).forEach { lineTo(it.first * w, it.second * h) }
+                close()
+            }
+            drawPath(path, tint)
+        }
+        // Left half: play flank -> left pause bar.
+        poly(listOf(
+            lerp(0.34f, 0.30f) to lerp(0.24f, 0.26f),
+            lerp(0.54f, 0.44f) to lerp(0.37f, 0.26f),
+            lerp(0.54f, 0.44f) to lerp(0.63f, 0.74f),
+            lerp(0.34f, 0.30f) to lerp(0.76f, 0.74f),
+        ))
+        // Right half: play tip -> right pause bar.
+        poly(listOf(
+            lerp(0.54f, 0.56f) to lerp(0.37f, 0.26f),
+            lerp(0.80f, 0.70f) to lerp(0.50f, 0.26f),
+            lerp(0.80f, 0.70f) to lerp(0.50f, 0.74f),
+            lerp(0.54f, 0.56f) to lerp(0.63f, 0.74f),
+        ))
+    }
+}
+
+/**
+ * Prev/next icon: triangle + bar that slides toward its direction
+ * and elastically scales whenever THIS button is pressed. [trigger]
+ * is the button's own press counter, incremented only in its own
+ * onClick (user tegas 2026-12-30: "animasi nya satu satu, bukan
+ * kalo dipencet satu tombol semuanya ikut beranimasi"). It must
+ * NEVER be keyed on the song id: a song change would lunge prev
+ * AND next together. Press stretch comes from liquidStretch.
+ */
+@Composable
+fun SkipMorphIcon(
+    next: Boolean,
+    trigger: Int,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val lunge = remember { androidx.compose.animation.core.Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(trigger) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (!reduceMotion) {
+            lunge.snapTo(1f)
+            lunge.animateTo(
+                0f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = 0.45f, stiffness = 300f,
+                ),
+            )
+        }
+    }
+    Canvas(
+        modifier.graphicsLayer {
+            val dir = if (next) 1f else -1f
+            translationX = dir * lunge.value * size.width * 0.22f
+            val scale = 1f + 0.18f * kotlin.math.abs(lunge.value)
+            scaleX = scale
+            scaleY = 2f - scale
+        },
+    ) {
+        val w = size.width; val h = size.height
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (next) {
+                moveTo(w * 0.22f, h * 0.26f)
+                lineTo(w * 0.62f, h * 0.50f)
+                lineTo(w * 0.22f, h * 0.74f)
+            } else {
+                moveTo(w * 0.78f, h * 0.26f)
+                lineTo(w * 0.38f, h * 0.50f)
+                lineTo(w * 0.78f, h * 0.74f)
+            }
+            close()
+        }
+        drawPath(path, tint)
+        val barX = if (next) w * 0.68f else w * 0.24f
+        drawRoundRect(
+            tint,
+            topLeft = androidx.compose.ui.geometry.Offset(barX, h * 0.26f),
+            size = androidx.compose.ui.geometry.Size(w * 0.09f, h * 0.48f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.045f),
+        )
+    }
+}
+
 @Composable
 fun Modifier.liquidGlass(
     backdrop: Backdrop?,
@@ -299,6 +429,7 @@ fun Modifier.liquidGlass(
     // per surface from every frame the backdrop layer re-records
     // (scroll, flame, navbar drag).
     refract: Boolean = true,
+    blurCapDp: Float = Float.MAX_VALUE,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
@@ -308,7 +439,7 @@ fun Modifier.liquidGlass(
     // no vibrancy pass and no lens refraction shader automatically
     // (see DeviceTierPolicy); capable devices keep the full glass.
     val tier = DeviceTierDetector.tier(LocalContext.current)
-    val blurPx = with(density) { DeviceTierPolicy.glassBlurDp(tier).dp.toPx() }
+    val blurPx = with(density) { minOf(DeviceTierPolicy.glassBlurDp(tier), blurCapDp).dp.toPx() }
     val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
     var result = this
@@ -325,7 +456,7 @@ fun Modifier.liquidGlass(
                     lens(lensHeightPx, lensAmountPx, depthEffect = false, chromaticAberration = chromatic)
                 }
             },
-            highlight = { Highlight.Default.copy(alpha = 0.38f) },
+            highlight = { Highlight.Default.copy(alpha = 0.55f) },
             shadow = {
                 Shadow(
                     radius = DeviceTierPolicy.chromeShadowDp(tier).dp,
@@ -699,7 +830,7 @@ fun Modifier.glassButtonSurface(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     if (backdrop != null && glassEffectsSupported) {
-        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 14f, chromatic = false, refract = false)
+        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 16f, chromatic = false, refract = true)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
     val borderColor = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
@@ -1225,8 +1356,9 @@ fun SongRow(
                         it.none { ch -> ch.isLetterOrDigit() }
                 }
                 val rest = buildString {
-                    if (albumLabel != null) append(" • $albumLabel")
+                    // Duration first: album names truncated it away.
                     if (song.durationMs > 0) append(" • ${formatDuration(song.durationMs)}")
+                    if (albumLabel != null) append(" • $albumLabel")
                 }
                 if (rest.isNotBlank()) {
                     Text(
@@ -1626,9 +1758,9 @@ fun LiquidGlassNavbar(
                 Box(
                     Modifier.fillMaxSize()
                         .liquidGlass(
-                            backdrop, shape = LensShape, lensAmountDp = 24f,
-                            chromatic = false, refract = false,
-                            tint = Color(0xFF101214).copy(alpha = 0.94f),
+                            backdrop, shape = LensShape, lensAmountDp = 26f,
+                            chromatic = false, refract = true,
+                            tint = Color(0xFF101214).copy(alpha = 0.62f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -1772,7 +1904,7 @@ fun LiquidGlassNavbar(
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 18f, chromatic = false, refract = false, tint = Color(0xFF101214).copy(alpha = 0.94f))
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 20f, chromatic = false, refract = true, tint = Color(0xFF101214).copy(alpha = 0.62f))
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
@@ -2653,7 +2785,8 @@ private fun AnimatedLikeHeartInner(
     unlikedTint: Color,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val scale = remember { Animatable(1f) }
+    val heartScaleX = remember { Animatable(1f) }
+    val heartScaleY = remember { Animatable(1f) }
     val rotation = remember { Animatable(0f) }
     val burstProgress = remember { Animatable(0f) }
     var burstActive by remember { mutableStateOf(false) }
@@ -2671,7 +2804,8 @@ private fun AnimatedLikeHeartInner(
         if (seen == liked) return@LaunchedEffect
         seen = liked
         if (reduceMotion) {
-            scale.snapTo(1f)
+            heartScaleX.snapTo(1f)
+            heartScaleY.snapTo(1f)
             rotation.snapTo(0f)
             burstActive = false
             present = liked || !hideWhenUnliked
@@ -2684,23 +2818,42 @@ private fun AnimatedLikeHeartInner(
                 if (burst) {
                     burstActive = true
                     burstProgress.snapTo(0f)
-                    burstProgress.animateTo(1f, tween(420))
+                    // Emphasized-decelerate, never linear: particles
+                    // leave fast and land soft (linear travel read
+                    // as kaku/stiff in the phone verdict).
+                    burstProgress.animateTo(
+                        1f, tween(560, easing = EuristicMotion.easing),
+                    )
                     burstActive = false
                 }
             }
             launch {
+                // Squash-stretch springs (scaleX != scaleY briefly)
+                // so the heart feels elastic, not a rigid icon
+                // zooming. Springs run on the vsync frame clock:
+                // 120Hz panels get 120fps, no fixed-rate tween.
                 if (liked) {
-                    rotation.snapTo(-4f)
-                    scale.animateTo(0.82f, tween(70))
-                    launch { rotation.animateTo(0f, spring(0.5f, 420f)) }
-                    scale.animateTo(1.18f, spring(0.55f, 520f))
-                    scale.animateTo(1f, spring(0.62f, 420f))
+                    rotation.snapTo(-7f)
+                    launch { rotation.animateTo(0f, spring(0.45f, 300f)) }
+                    launch {
+                        heartScaleY.animateTo(0.90f, tween(60))
+                        heartScaleY.animateTo(1.14f, spring(0.48f, 380f))
+                        heartScaleY.animateTo(1f, spring(0.60f, 320f))
+                    }
+                    heartScaleX.animateTo(0.76f, tween(60))
+                    heartScaleX.animateTo(1.24f, spring(0.48f, 380f))
+                    heartScaleX.animateTo(1f, spring(0.60f, 320f))
                 } else {
-                    rotation.snapTo(12f)
-                    scale.animateTo(0.70f, spring(0.72f, 650f))
-                    launch { rotation.animateTo(0f, spring(0.55f, 460f)) }
-                    scale.animateTo(1.10f, spring(0.5f, 500f))
-                    scale.animateTo(1f, spring(0.65f, 440f))
+                    rotation.snapTo(11f)
+                    launch { rotation.animateTo(0f, spring(0.5f, 340f)) }
+                    launch {
+                        heartScaleY.animateTo(0.80f, spring(0.7f, 560f))
+                        heartScaleY.animateTo(1.07f, spring(0.5f, 420f))
+                        heartScaleY.animateTo(1f, spring(0.62f, 360f))
+                    }
+                    heartScaleX.animateTo(0.66f, spring(0.7f, 560f))
+                    heartScaleX.animateTo(1.10f, spring(0.5f, 420f))
+                    heartScaleX.animateTo(1f, spring(0.62f, 360f))
                 }
             }
         }
@@ -2714,21 +2867,51 @@ private fun AnimatedLikeHeartInner(
     }
     Box(modifier.size(iconSize), contentAlignment = Alignment.Center) {
         if (burstActive) {
-            Canvas(Modifier.size(iconSize * 2.4f).testTag("like_burst")) {
+            Canvas(Modifier.size(iconSize * 2.6f).testTag("like_burst")) {
                 val p = burstProgress.value
                 if (p <= 0f || p >= 1f) return@Canvas
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val travel = if (burstOutward) p else 1f - p
-                val distance = size.minDimension * (0.16f + 0.30f * travel)
-                val alpha = if (burstOutward) 1f - p else p * (1f - p) * 3.2f
-                repeat(8) { i ->
-                    val angle = (i / 8f) * Math.PI.toFloat() * 2f + 0.4f
+                // Expanding ring under the particles (like only):
+                // one stroked circle, alpha dies with the burst.
+                if (burstOutward) {
+                    drawCircle(
+                        color = likedTint,
+                        radius = size.minDimension * (0.15f + 0.30f * p),
+                        center = center,
+                        alpha = (1f - p) * (1f - p) * 0.55f,
+                        style = Stroke(width = (1f - p) * 3f + 0.8f),
+                    )
+                }
+                repeat(10) { i ->
+                    // Deterministic per-particle stagger/spread so
+                    // the burst is organic, not a rigid ring of
+                    // identical dots moving in lockstep.
+                    val local = ((p - i * 0.022f) / 0.82f).coerceIn(0f, 1f)
+                    if (local <= 0f || local >= 1f) return@repeat
+                    val spread = 0.72f + ((i * 37) % 10) / 10f * 0.55f
+                    val travel = if (burstOutward) local else 1f - local
+                    val distance = size.minDimension *
+                        (0.13f + 0.33f * travel) * spread
+                    val angle = (i / 10f) * Math.PI.toFloat() * 2f +
+                        0.35f + ((i * 53) % 7) * 0.045f
+                    val alpha = if (burstOutward) {
+                        (1f - local) * (1f - local)
+                    } else {
+                        sin(local * Math.PI.toFloat())
+                    }
+                    // Slight gravity droop on the way out.
+                    val droop = if (burstOutward) {
+                        travel * travel * size.minDimension * 0.07f
+                    } else {
+                        0f
+                    }
                     drawCircle(
                         color = if (i % 3 == 0) Color.White else likedTint,
-                        radius = (1f - travel) * 3.6f + 1.4f,
+                        radius = ((1f - travel) * 3.4f + 1.3f) *
+                            (0.75f + ((i * 29) % 5) * 0.14f),
                         center = Offset(
                             center.x + cos(angle) * distance,
-                            center.y + sin(angle) * distance,
+                            center.y + sin(angle) * distance + droop,
                         ),
                         alpha = alpha.coerceIn(0f, 1f),
                     )
@@ -2742,8 +2925,8 @@ private fun AnimatedLikeHeartInner(
             ),
             tint = if (liked) likedTint else unlikedTint,
             modifier = Modifier.size(iconSize).graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
+                scaleX = heartScaleX.value
+                scaleY = heartScaleY.value
                 rotationZ = rotation.value
             },
         )
@@ -2783,8 +2966,12 @@ fun LikeHeartButton(
             }
         },
         modifier = (if (anchored) modifier else modifier.liquidStretch())
-            .clip(CircleShape)
-            .background(background).testTag(testTag),
+            .drawBehind {
+                if (background != Color.Transparent) {
+                    drawCircle(background, radius = size.minDimension / 2f)
+                }
+            }
+            .testTag(testTag),
     ) {
         AnimatedLikeHeart(
             liked = liked, songId = songId, iconSize = iconSize, burst = burst,
@@ -3170,7 +3357,7 @@ fun MiniPlayer(
             // container + buttons stay anchored in portrait and
             // landscape; only the content row below moves, clipped
             // by this capsule shape.
-            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 16f, chromatic = false, refract = false)
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 20f, chromatic = false, refract = true, tint = Color(0xFF101214).copy(alpha = 0.62f))
             .clip(Capsule())
             .testTag("mini_player"),
     ) {
@@ -3236,30 +3423,38 @@ fun MiniPlayer(
             if (resolving) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
-                IconButton(onClick = onToggle, modifier = Modifier.testTag("mini_player_toggle")) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = Color.White,
+                IconButton(
+                    onClick = onToggle,
+                    modifier = Modifier.liquidStretch().testTag("mini_player_toggle"),
+                ) {
+                    PlayPauseMorphIcon(
+                        isPlaying = isPlaying, tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.testTag("mini_player_next")) {
-                Icon(
-                    Icons.Rounded.FastForward,
-                    contentDescription = stringResource(R.string.next),
-                    tint = Color.White, modifier = Modifier.size(26.dp),
+            // Own press counter only: song changes must not animate
+            // this glyph (user 2026-12-30, per-button animation).
+            var nextPresses by remember { mutableIntStateOf(0) }
+            IconButton(
+                onClick = { nextPresses++; onNext() },
+                modifier = Modifier.liquidStretch().testTag("mini_player_next"),
+            ) {
+                SkipMorphIcon(
+                    next = true, trigger = nextPresses, tint = Color.White,
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
+        // Seekbar tucked neatly inside the capsule: inset from the
+        // capsule curve, clear of the bottom edge.
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 4.dp).height(2.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 7.dp).height(3.dp)
                 .clip(Capsule())
                 .background(Color.White.copy(alpha = 0.18f)),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(2.dp)
+                Modifier.fillMaxWidth().height(3.dp)
                     .graphicsLayer {
                         scaleX = progress().coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0f, 0.5f)

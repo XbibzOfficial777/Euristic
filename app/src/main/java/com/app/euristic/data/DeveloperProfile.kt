@@ -38,8 +38,6 @@ object DeveloperProfileStore {
     const val DEVELOPER_NAME = "Xbibz Official Technology ID"
     const val GITHUB_LOGIN = "XbibzOfficial777"
     const val PROFILE_URL = "https://github.com/XbibzOfficial777"
-    const val REPO_URL = "https://github.com/XbibzOfficial777/Euristic"
-    const val LICENSE_URL = "https://github.com/XbibzOfficial777/Euristic/blob/main/LICENSE"
     // Sociabuzz link from the GitHub profile's blog field
     // (gh api users/XbibzOfficial777 -> blog), verified 2026-12-28.
     const val DONATE_URL = "https://sociabuzz.com/xbibzofficial"

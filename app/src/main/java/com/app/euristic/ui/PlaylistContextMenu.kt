@@ -214,7 +214,7 @@ fun PlaylistContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
-        strongScrim = favoritesPreview,
+        strongScrim = favoritesPreview || dragAnchor != null,
     ) { placement ->
             Column(
                 placement
@@ -246,6 +246,9 @@ fun PlaylistContextMenu(
                     .testTag("playlist_context_menu"),
             ) {
                 // Header pill: collage + name/owner, tap opens the detail.
+                MenuHeaderPanel(
+                    aboveAnchor = menuAboveAnchor(),
+                    header = {
                 Row(
                     Modifier.liquidStretch().fillMaxWidth()
                         .graphicsLayer {
@@ -297,7 +300,8 @@ fun PlaylistContextMenu(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                    },
+                    panel = {
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
@@ -505,6 +509,8 @@ fun PlaylistContextMenu(
                     }
                     }
                 }
+                    },
+                )
             }
     }
 }

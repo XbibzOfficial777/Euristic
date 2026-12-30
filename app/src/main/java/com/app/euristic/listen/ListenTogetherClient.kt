@@ -54,6 +54,9 @@ sealed interface ListenStatus {
         val participants: List<RoomParticipant> = emptyList(),
         val blend: RoomBlend? = null,
         val hostState: RoomPlaybackState? = null,
+        /** Local-clock idle deadline while the room has no
+         *  participant; 0 while a guest is in / unknown. */
+        val expiresAtMs: Long = 0L,
     ) : ListenStatus
 
     data class Error(
@@ -250,6 +253,16 @@ class ListenTogetherClient(
         }
     }
 
+    /**
+     * KVM fixture only: seed a status without network so screenshots can
+     * cover waiting-countdown / joined / expired states. Never called
+     * from production UI paths.
+     */
+    fun fixtureStatus(status: ListenStatus) {
+        disconnectSocket()
+        _status.value = status
+    }
+
     /** Name the room will use when the field is left blank (profile name). */
     fun suggestedName(): String = resolveName("")
 
@@ -343,7 +356,20 @@ class ListenTogetherClient(
                         _notice.value = null
                     }
                     updateConnected {
-                        it.copy(participants = message.participants)
+                        it.copy(
+                            participants = message.participants,
+                            // Guest joined -> server sends expiresAt null
+                            // -> countdown disappears.
+                            expiresAtMs = if (message.expiresAtMs >= 0L) {
+                                RoomExpiry.localExpiresAtMs(
+                                    message.expiresAtMs,
+                                    message.serverTimeMs,
+                                    System.currentTimeMillis(),
+                                )
+                            } else {
+                                it.expiresAtMs
+                            },
+                        )
                     }
                 }
                 is ServerMessage.State -> onRemoteState(message.state, message.serverTimeMs)
@@ -353,6 +379,8 @@ class ListenTogetherClient(
                 is ServerMessage.Pong -> Unit
                 is ServerMessage.Error -> onServerError(message)
                 ServerMessage.HostLeft -> onHostLeft()
+                is ServerMessage.RoomExpired ->
+                    failTerminal(ListenErrorKind.ROOM_EXPIRED)
                 is ServerMessage.Unknown -> Unit
             }
         }
@@ -402,6 +430,10 @@ class ListenTogetherClient(
             blend = message.blend
                 ?: (_status.value as? ListenStatus.Connected)?.blend,
             hostState = message.state,
+            expiresAtMs = RoomExpiry.localExpiresAtMs(
+                message.expiresAtMs, message.serverTimeMs,
+                System.currentTimeMillis(),
+            ),
         )
         if (message.isHost) {
             lastSentState = null
@@ -466,6 +498,8 @@ class ListenTogetherClient(
     }
 
     private fun failTerminal(kind: ListenErrorKind) {
+        // Deliberately never touches the player: when a room expires
+        // the host's music keeps playing, only the session ends.
         fatalClose = true
         reconnectJob?.cancel()
         disconnectSocket()
@@ -474,10 +508,20 @@ class ListenTogetherClient(
         ) {
             clearSession()
         }
-        _status.value = ListenStatus.Error(kind, code = roomCode)
+        // An expired code can never work again: no retry, the UI offers
+        // creating a fresh code instead.
+        _status.value = ListenStatus.Error(
+            kind, code = roomCode,
+            canRetry = kind != ListenErrorKind.ROOM_EXPIRED,
+        )
     }
 
-    /** Socket dropped without intent: bounded automatic reconnect. */
+    /**
+     * Socket dropped without intent: bounded automatic reconnect.
+     * Every reconnect re-handshakes with the server, which revalidates
+     * the idle deadline; a room that expired meanwhile answers 410 and
+     * lands in the terminal ROOM_EXPIRED state instead of looping.
+     */
     private fun onSocketGone() {
         pingJob?.cancel()
         socket = null

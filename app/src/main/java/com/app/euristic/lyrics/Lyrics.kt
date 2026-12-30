@@ -211,16 +211,33 @@ object LyricsMotion {
 
     fun scaleFor(distance: Int): Float = if (distance <= 0) 1f else 0.96f
 
+    /** Active block centre sits at this fraction of the lyrics
+     *  viewport: upper-middle, where the previous line used to sit
+     *  (verdict 2026-12-29 19:12, screenshot Sal Priadi: the white
+     *  active line sat far too low, the user pointed at the grey
+     *  line above it). */
+    const val ANCHOR_FRACTION = 0.38f
+
     /**
-     * LazyList scroll offset that puts the active line's CENTRE at
-     * the viewport centre (optical centre, verdict 2026-12-29: the
-     * old fixed 36%-of-viewport top anchor left multi-line active
-     * lines sitting far too low, neighbours unbalanced). Item
-     * height includes wrapped lines + translation, so tall lines
-     * centre by their real measured size.
+     * LazyList scroll offset that puts the active block's CENTRE
+     * (wrapped lines + translation measured as one item) at
+     * [ANCHOR_FRACTION] of the viewport.
+     *
+     * Root cause of the too-low line: `scrollToItem` offsets are
+     * relative to the content-padding start, so the old centre
+     * formula landed the block a full top-padding (120dp) below
+     * centre. Item top = topPadding - offset, hence the padding
+     * term below.
      */
-    fun centerScrollOffsetPx(viewportHeightPx: Int, itemHeightPx: Int): Int =
-        -((viewportHeightPx - itemHeightPx) / 2)
+    fun anchorScrollOffsetPx(
+        viewportHeightPx: Int,
+        itemHeightPx: Int,
+        topPaddingPx: Int,
+    ): Int {
+        val desiredTopPx =
+            (viewportHeightPx * ANCHOR_FRACTION).toInt() - itemHeightPx / 2
+        return topPaddingPx - desiredTopPx
+    }
 }
 
 /** Parsers for LRC, TTML (word/line timed) and plain lyrics. Pure and unit-tested. */

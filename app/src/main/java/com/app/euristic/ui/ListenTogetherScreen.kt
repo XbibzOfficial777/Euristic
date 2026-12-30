@@ -42,6 +42,7 @@ import com.app.euristic.listen.ListenErrorKind
 import com.app.euristic.listen.ListenStatus
 import com.app.euristic.listen.ListenTogetherClient
 import com.app.euristic.listen.ListenTogetherProtocol
+import com.app.euristic.listen.RoomExpiry
 import com.app.euristic.listen.TasteProfile
 import com.app.euristic.playback.ListenTogetherPayload
 import com.app.euristic.qr.QrDecoder
@@ -49,6 +50,7 @@ import com.app.euristic.share.ListenPayload
 import com.app.euristic.share.ShareRender
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -255,7 +257,14 @@ fun ListenTogetherScreen(
                             if (current.code.isNotBlank()) {
                                 RoomCodeText(current.code)
                             }
-                            if (current.canRetry) {
+                            if (current.kind == ListenErrorKind.ROOM_EXPIRED) {
+                                PrimaryAction(
+                                    text = stringResource(R.string.listen_create_new_code),
+                                    testTag = "listen_create_new_code",
+                                ) {
+                                    client.createRoom(name.ifBlank { fallbackName })
+                                }
+                            } else if (current.canRetry) {
                                 PrimaryAction(
                                     text = stringResource(R.string.listen_retry),
                                     testTag = "listen_retry",
@@ -279,6 +288,9 @@ fun ListenTogetherScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             RoomCodeText(current.code)
+                            if (current.expiresAtMs > 0L) {
+                                RoomCountdown(current.expiresAtMs)
+                            }
                             BodyText(
                                 stringResource(
                                     if (current.isHost) {
@@ -639,4 +651,45 @@ private fun Badge(text: String) {
 private fun blendScoreText(score: Double, topScore: Double): String {
     val percent = if (topScore > 0) score / topScore * 100 else 0.0
     return percent.roundToInt().coerceIn(0, 100).toString() + "%"
+}
+
+/**
+ * Lightweight 1s countdown to the room's 10-minute hard expiry.
+ * Isolated composable: only this text recomposes each second.
+ */
+@Composable
+private fun RoomCountdown(expiresAtMs: Long) {
+    var remainingMs by remember(expiresAtMs) {
+        mutableStateOf(RoomExpiry.remainingMs(expiresAtMs, System.currentTimeMillis()))
+    }
+    // Per-second tick only while this screen is actually visible
+    // (RESUMED); recomputed from the wall clock on return, so the
+    // countdown stays in sync with the server deadline.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = lifecycleOwner.lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        resumed = lifecycleOwner.lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(expiresAtMs, resumed) {
+        if (!resumed) return@LaunchedEffect
+        while (true) {
+            remainingMs = RoomExpiry.remainingMs(expiresAtMs, System.currentTimeMillis())
+            if (remainingMs <= 0L) break
+            delay(1000L)
+        }
+    }
+    BodyText(
+        stringResource(
+            R.string.listen_room_expires_in,
+            RoomExpiry.formatRemaining(remainingMs),
+        ),
+        MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

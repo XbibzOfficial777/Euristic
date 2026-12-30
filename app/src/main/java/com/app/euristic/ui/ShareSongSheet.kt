@@ -186,6 +186,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(
+        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // Deep scrim: page text must not stay readable above the

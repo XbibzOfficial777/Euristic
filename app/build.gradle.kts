@@ -69,6 +69,7 @@ android {
                 "proguard-rules.pro",
             )
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
+            buildConfigField("int", "SPOOF_SDK_INT", "0")
         }
         debug {
             // Test builds are fast: no R8/minify/shrink/crunch (user rule
@@ -78,6 +79,13 @@ android {
             isCrunchPngs = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // CI experiment only (tinydroid Android 15+ trial): build with
+            // -PspoofSdk=35 to make the debug app lie about SDK_INT.
+            // Default 0 = off; release below hardcodes 0.
+            buildConfigField(
+                "int", "SPOOF_SDK_INT",
+                providers.gradleProperty("spoofSdk").getOrElse("0"),
+            )
         }
     }
 
@@ -225,6 +233,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.common)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
     implementation(libs.androidx.datastore)

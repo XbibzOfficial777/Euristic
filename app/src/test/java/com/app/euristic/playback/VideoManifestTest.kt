@@ -173,4 +173,33 @@ class VideoManifestTest {
         assertTrue(mpd.contains("codecs=\"mp4a.40.2\""))
         assertTrue(!mpd.contains("opus"))
     }
+
+    @Test
+    fun `video-only manifest has ladder and no audio set`() {
+        // The muted picture player must not carry an audio set: the
+        // song's audio stays on its own path, and a fragile AAC set
+        // can no longer take the picture down with it. Even an
+        // Opus-only audio answer still yields a picture manifest.
+        val mpd = VideoManifest.buildVideoOnly(
+            stream(
+                listOf(rendition(137, 1080), rendition(136, 720), rendition(134, 360)),
+                audio = rendition(251, 0, mime = "audio/webm", codecs = "opus"),
+            ),
+        )
+        assertNotNull(mpd)
+        mpd!!
+        assertTrue(mpd.contains("contentType=\"video\""))
+        assertTrue(mpd.contains("height=\"1080\""))
+        assertTrue(mpd.contains("height=\"720\""))
+        assertTrue(mpd.contains("height=\"360\""))
+        assertTrue(!mpd.contains("contentType=\"audio\""))
+        assertTrue(!mpd.contains("opus"))
+        // No ranged MP4 ladder: null, progressive part instead.
+        assertNull(VideoManifest.buildVideoOnly(stream(emptyList())))
+        assertNull(
+            VideoManifest.buildVideoOnly(
+                stream(listOf(rendition(247, 720, mime = "video/webm", codecs = "vp9"))),
+            ),
+        )
+    }
 }

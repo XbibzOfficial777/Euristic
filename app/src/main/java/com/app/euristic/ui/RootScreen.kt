@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -143,6 +147,7 @@ private sealed interface Route {
         val artworkUrl: String = "",
         // KVM fixture only: ArtistScreen seeds labelled sample data.
         val fixture: Boolean = false,
+        val initialTopSongs: Boolean = false,
     ) : Route
     data class Release(
         val candidate: com.app.euristic.releases.ReleaseCandidate,
@@ -361,6 +366,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureSettings by remember { mutableStateOf<String?>(null) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
+    var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     // True only when the song menu was opened from the Now Playing
     // titik-tiga button: the panel then grows out of that button
@@ -371,6 +377,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         if (menuSong == null) menuFromNowPlaying = false
     }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var menuArtist by remember { mutableStateOf<ArtistMenuTarget?>(null) }
+    var menuEntry by remember {
+        mutableStateOf<com.app.euristic.data.BrowseEntry?>(null)
+    }
     // Beranda entry/taste/streak long-press menu (HomeFeed.kt).
     var homeCardMenu by remember { mutableStateOf<HomeCardMenu?>(null) }
     val homeMenuBridge = remember { HomeMenuBridge() }
@@ -385,6 +395,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureFlameGallery by remember { mutableStateOf(false) }
     var fixtureIsland by rememberSaveable { mutableStateOf(false) }
     var fixtureBlend by rememberSaveable { mutableStateOf(false) }
+    var fixtureWeekDetail by rememberSaveable { mutableStateOf(false) }
     // Debug fixture only (home-rich): fully populated Beranda offline.
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
@@ -393,6 +404,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // tabs (no pager neighbours composed, no navbar glass). Portrait
     // keeps the pager + liquid navbar exactly as before.
     val wideLandscape = rememberWideLandscape()
+    val windowWidthDp = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp().value.toInt()
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     fun goTab(index: Int) {
@@ -492,7 +506,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val fixtureReleaseTitle = stringResource(R.string.release_fixture_single)
     fun fixtureSong() = Song(
         id = "euristic-fixture", title = fixtureTitle, artist = fixtureArtist,
-        album = fixtureTitle, durationMs = 214_000, source = SongSource.LOCAL,
+        // Album slot carries a view-count string exactly like the
+        // 2026-12-30 screenshot: it must render once, under the
+        // artist, and never duplicated in the NP header.
+        album = "11 jt x ditonton", durationMs = 214_000,
+        source = SongSource.LOCAL,
     )
 
     // Debug-fixture queue (KVM screenshot): one played song, the fixture song
@@ -540,12 +558,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureFlameStreak = null
                 fixtureFlameGallery = false
                 fixtureBlend = false
+                fixtureWeekDetail = false
                 fixtureHomeRich = false
                 fixtureIsland = false
                 fixtureLyrics = false
                 fixtureDiagnostics = false
                 fixtureSettings = null
                 fixtureVideo = false
+                fixtureLove = false
                 backStack = emptyList()
                 navForward = true
                 val fixtureName = request.fixture.lowercase()
@@ -555,6 +575,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // dead Make-poster verdict).
                 if (fixtureName !in setOf(
                         "nowplaying", "now-playing", "now-playing-video",
+                        "now-playing-love",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
                         "local-playback", "stream-playback", "queue",
                         "queue-edit", "queue-confirm", "queue-clear",
@@ -609,6 +630,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                     "you", "profile" -> goTab(2)
                     "blend", "titik-temu" -> { goTab(2); fixtureBlend = true }
+                    "you-week", "pekan-ini" -> { goTab(2); fixtureWeekDetail = true }
                     "recap", "kilas-balik", "stats" -> route = Route.Recap
                     "ask", "tanya" -> route = Route.Ask
                     "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
@@ -620,6 +642,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         browseId = "fixture-artist",
                         name = fixtureArtistName,
                         fixture = true,
+                    )
+                    "artist-top", "lagu-teratas" -> route = Route.Artist(
+                        browseId = "fixture-artist",
+                        name = fixtureArtistName,
+                        fixture = true,
+                        initialTopSongs = true,
                     )
                     "release-notification", "notifikasi-rilis" -> {
                         // Posts the fixture new-release notification
@@ -734,9 +762,54 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // (deep-link landing), without touching the network.
                     "listen-together-room", "dengar-bersama" ->
                         route = Route.ListenTogether(initialCode = "DENGAR12")
+                    // KVM fixtures for the 10-minute idle deadline states
+                    // (no network): waiting countdown, guest joined
+                    // (countdown gone), expired with new-code button.
+                    "listen-waiting" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Connected(
+                                code = "DENGAR12", isHost = true,
+                                participantId = "fixture-host",
+                                participants = listOf(
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-host", "Host", true,
+                                    ),
+                                ),
+                                expiresAtMs = System.currentTimeMillis() + 9 * 60_000L + 59_000L,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
+                    "listen-joined" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Connected(
+                                code = "DENGAR12", isHost = true,
+                                participantId = "fixture-host",
+                                participants = listOf(
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-host", "Host", true,
+                                    ),
+                                    com.app.euristic.listen.RoomParticipant(
+                                        "fixture-guest", "Tamu", false,
+                                    ),
+                                ),
+                                expiresAtMs = 0L,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
+                    "listen-expired" -> {
+                        vm.listenTogether.fixtureStatus(
+                            com.app.euristic.listen.ListenStatus.Error(
+                                com.app.euristic.listen.ListenErrorKind.ROOM_EXPIRED,
+                                code = "DENGAR12", canRetry = false,
+                            ),
+                        )
+                        route = Route.ListenTogether()
+                    }
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
-                    "nowplaying", "now-playing", "now-playing-video", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -746,6 +819,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixtureLyrics = request.fixture.lowercase().startsWith("lyrics")
                         fixtureVideo =
                             request.fixture.equals("now-playing-video", ignoreCase = true)
+                        fixtureLove =
+                            request.fixture.equals("now-playing-love", ignoreCase = true)
                         showNowPlaying = true
                     }
                     "local-playback" -> {
@@ -885,8 +960,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     }
                 }
             }
-            request.joinCode.isNotBlank() ->
-                navigate(Route.ListenTogether(initialCode = request.joinCode))
+            request.joinCode.isNotBlank() -> {
+                // Host tapping their own invite link while already on
+                // Dengar Bersama must not stack a second copy of the
+                // screen over the connected session.
+                if (route !is Route.ListenTogether) {
+                    navigate(Route.ListenTogether(initialCode = request.joinCode))
+                }
+            }
             request.release != null ->
                 navigate(Route.Release(request.release, request.releaseAutoplay))
             request.importLink.isNotBlank() ->
@@ -943,7 +1024,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // While the NP morph runs the tab behind it must already
             // clear the mini capsule it is merging into, otherwise the
             // revealed content jumps when the morph settles.
-            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 112.dp else 28.dp
+            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 152.dp else 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -968,6 +1049,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // hidden accent copy, lens, search circle, mini-player, island, menu)
     // each sampling the full-screen recorded layer.
     val overlayOpen = menuSong != null || menuPlaylist != null ||
+        menuArtist != null || menuEntry != null ||
         homeCardMenu != null || shareSong != null || infoSong != null ||
         showOutput || fixtureQueue != null
     // Same rule during the NP morph: mini + navbar are fading in
@@ -1041,6 +1123,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             fixtureStreak = fixtureFlameStreak,
                             fixtureHomeRich = fixtureHomeRich,
                             fixtureBlend = fixtureBlend,
+                            fixtureWeekDetail = fixtureWeekDetail,
                             homeMenuBridge = homeMenuBridge,
                             onOpenPlaylist = { navigate(Route.PlaylistDetail(it.id)) },
                             onPlaylistMenu = { menuPlaylist = it },
@@ -1062,6 +1145,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 navigate(Route.Feature(SettingsEntry.ACCOUNTS))
                             },
                             onOpenArtistSong = { song -> openArtist(song) },
+                            onArtistMenu = { menuArtist = it },
                             onNavigateEntry = { entry ->
                                 navigate(
                                     when (entry) {
@@ -1184,6 +1268,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         onOpenPlaylist = { playlist ->
                             navigate(Route.PlaylistDetail(playlist.id))
                         },
+                        onArtistMenu = { menuArtist = it },
+                        onEntryMenu = { menuEntry = it },
                         initialQuery = currentRoute.initialQuery,
                         bottomPadding = bottomPadding,
                     )
@@ -1255,6 +1341,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     initialName = currentRoute.name,
                     initialArtworkUrl = currentRoute.artworkUrl,
                     fixture = currentRoute.fixture,
+                    initialTopSongs = currentRoute.initialTopSongs,
                     onBack = { goBack() },
                     onSongMenu = { menuSong = it },
                     onOpenArtist = { entry ->
@@ -1336,7 +1423,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 Route.About -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     AboutScreen(
                         onBack = { goBack() },
-                        onOpenLicenses = { navigate(Route.Feature(SettingsEntry.LICENSES)) },
                         bottomPadding = bottomPadding,
                     )
                 }
@@ -1520,6 +1606,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixtureLyrics = fixtureLyrics,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
+                        fixtureLove = fixtureLove,
                     )
                 }
             }
@@ -1716,12 +1803,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     onOpen = { showNowPlaying = true },
                     modifier = Modifier
                         .then(miniDragUp)
+                        // Safe margins: clear nav bar + display cutout
+                        // (landscape punch-hole side), anchored
+                        // bottom-right above content, never over rail.
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.End),
+                        )
                         .navigationBarsPadding()
-                        .padding(end = 16.dp, bottom = 12.dp)
-                        // Narrower capsule: 66%/600dp covered most of
-                        // the landscape card row underneath it.
-                        .fillMaxWidth(0.52f)
-                        .widthIn(max = 480.dp),
+                        .padding(end = 20.dp, bottom = 16.dp)
+                        // Proportional clamped width (340-480dp):
+                        // phone landscape compact, tablet capped.
+                        .width(miniCapsuleWidthDp(windowWidthDp).dp),
                 )
             }
           }
@@ -1753,8 +1845,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // Ref9 proportions: capsule and navbar share the same
             // 16dp side margins (mini was 3dp wider each side) and
             // the capsule sits 7dp above the navbar (was 11dp).
+            // Tablet portrait: centered max-640dp chrome column
+            // instead of capsule/navbar stretched edge-to-edge.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             Column(
-                Modifier.fillMaxWidth()
+                Modifier.widthIn(max = portraitChromeMaxWidthDp(windowWidthDp).dp)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -1779,6 +1875,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     fixturePosition = fixtureNavbar,
                     modifier = navbarMorphAlpha,
                 )
+            }
             }
           }
         }
@@ -1844,6 +1941,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             },
             onShare = { menuSong = null; shareSong = song },
             onOpenArtist = { menuSong = null; showNowPlaying = false; openArtist(song) },
+            onOpenAlbum = {
+                menuSong = null; showNowPlaying = false
+                vm.resolveAlbumEntry(song.album, song.artist) { entry ->
+                    navigate(
+                        Route.Release(
+                            com.app.euristic.releases.ReleaseCandidate(
+                                id = entry.id, title = entry.title,
+                                artistName = song.artist,
+                                artworkUrl = entry.artworkUrl,
+                                year = entry.year,
+                            ),
+                        ),
+                    )
+                }
+            },
             onPoster = {
                 // NP overlay sits above routes: without closing it the
                 // poster editor opens invisibly (dead button verdict
@@ -1868,6 +1980,53 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             onPoster = { songs ->
                 menuPlaylist = null; showNowPlaying = false
                 navigate(Route.Poster(songs))
+            },
+        )
+    }
+    menuArtist?.let { target ->
+        ArtistContextMenu(
+            vm = vm, target = target, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuArtist = null },
+            onOpenArtist = { entry ->
+                menuArtist = null; showNowPlaying = false
+                navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
+            },
+        )
+    }
+    menuEntry?.let { entry ->
+        EntryContextMenu(
+            vm = vm, entry = entry, backdrop = backdrop,
+            reduceMotion = settings.reduceMotion,
+            onDismiss = { menuEntry = null },
+            onOpenEntry = { opened ->
+                menuEntry = null; showNowPlaying = false
+                navigate(
+                    when (opened.kind) {
+                        com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
+                            Route.Podcast(opened.id, opened.title, opened.artworkUrl)
+                        com.app.euristic.data.BrowseEntry.Kind.ARTIST ->
+                            Route.Artist(opened.id, opened.title, opened.artworkUrl)
+                        else -> Route.Release(
+                            com.app.euristic.releases.ReleaseCandidate(
+                                id = opened.id, title = opened.title,
+                                artistName = opened.subtitle
+                                    .split("•", "·").map { it.trim() }
+                                    .firstOrNull {
+                                        it.lowercase() !in setOf(
+                                            "album", "single", "ep", "playlist",
+                                        ) && !it.matches(Regex("(19|20)\\d{2}"))
+                                    }.orEmpty(),
+                                artworkUrl = opened.artworkUrl,
+                                year = opened.year,
+                            ),
+                        )
+                    },
+                )
+            },
+            onOpenArtist = { artist ->
+                menuEntry = null; showNowPlaying = false
+                navigate(Route.Artist(artist.id, artist.title, artist.artworkUrl))
             },
         )
     }
@@ -1953,7 +2112,7 @@ private fun CleanDetailNav(
             val isForward = forward || depth(targetState) > depth(initialState)
             val slide = spring(
                 dampingRatio = 0.95f,
-                stiffness = 300f,
+                stiffness = 220f,
                 visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
             )
             when {
@@ -1994,6 +2153,7 @@ private fun TabPage(
     fixtureStreak: StreakStats?,
     fixtureHomeRich: Boolean,
     fixtureBlend: Boolean,
+    fixtureWeekDetail: Boolean = false,
     homeMenuBridge: HomeMenuBridge,
     onOpenPlaylist: (Playlist) -> Unit,
     onPlaylistMenu: (Playlist) -> Unit,
@@ -2003,6 +2163,7 @@ private fun TabPage(
     onOpenSongs: (String) -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenArtistSong: (Song) -> Unit = {},
+    onArtistMenu: (ArtistMenuTarget) -> Unit = {},
     onNavigateEntry: (SettingsEntry) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecap: () -> Unit,
@@ -2034,6 +2195,7 @@ private fun TabPage(
             onOpenAccounts = onOpenAccounts,
             onOpenArtistSong = onOpenArtistSong,
             onOpenArtistEntry = onOpenBrowseEntry,
+            onArtistMenu = onArtistMenu,
         )
         else -> YouScreen(
             vm = vm,
@@ -2045,6 +2207,8 @@ private fun TabPage(
             onOpenAsk = onOpenAsk,
             bottomPadding = bottomPadding,
             fixtureBlend = fixtureBlend,
+            fixtureWeekDetail = fixtureWeekDetail,
+            onSongMenu = onSongMenu,
         )
     }
 }
@@ -2238,34 +2402,60 @@ private fun IslandLeaf(
 }
 
 /**
- * Panel surface for large sheets/menus (context menu, home card menu):
- * FLAT TINT, no backdrop blur/lens at all. The old cheapPanelGlass ran
- * blur(4dp)+lens over the whole ~332x600dp panel, re-sampled on every
- * open/close animation frame and every drag frame behind it -- the
- * single largest blur surface in the app, over a page already dimmed
- * by the overlay scrim, where the refraction was barely readable.
- * A slightly more opaque tint + specular edge (liquidGlass fallback)
- * reads the same over the scrim and costs one cached layer. Chrome
- * glass (navbar/mini-player) is already dropped while an overlay is
- * open, so an open menu now has ZERO backdrop blur surfaces.
- * [backdrop] is kept in the signature so call sites stay unchanged.
+ * Panel surface for menus: REAL frosted liquid glass (verdict
+ * 2026-12-29 23:27: "menu konteks NP tidak liquid glass, panel
+ * pekat"). Kyant0 backdrop blur + vibrancy of the content behind
+ * (artwork colours show through, blurred), translucent tint, fine
+ * highlight rim. No lens refraction pass (that is the expensive
+ * half and unreadable at panel size); blur radius follows
+ * DeviceTier. Below API 31 / no backdrop: translucent tint +
+ * specular gradient, still see-through, never opaque.
+ * Readability: tint alpha keeps menu text contrast over bright
+ * artwork while the blurred colours remain visible.
  */
 @Composable
 internal fun Modifier.cheapPanelGlass(
-    @Suppress("UNUSED_PARAMETER") backdrop: com.kyant.backdrop.Backdrop?,
+    backdrop: com.kyant.backdrop.Backdrop?,
 ): Modifier = liquidGlass(
-    backdrop = null,
+    backdrop = backdrop,
     shape = RoundedRectangle(28.dp),
-    // Fully opaque panel (was alpha 0.82): library rows/artwork
-    // stayed readable THROUGH the context-menu panel at rest and
-    // through its fade -- two screens' text stacked
-    // (double-exposure verdict video 2026-12-29, frames 9.5-13s).
-    // The specular edge/gradient still reads as glass on top.
-    tint = Color(0xFF101214),
+    tint = Color(0xFF101214).copy(alpha = 0.58f),
     chromatic = false,
+    // Large panel: lens refraction over the whole menu area was the
+    // stutter (cedat-cedut vs Auvalys). Blur+vibrancy+rim highlight
+    // still reads liquid glass; blur capped so open/close spring
+    // holds frame rate on G99-class GPUs.
+    refract = false,
+    lensAmountDp = 0f,
+    blurCapDp = 16f,
 )
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
+@Composable
+private fun HeaderLine(
+    text: String,
+    testTag: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    fontWeight: androidx.compose.ui.text.font.FontWeight,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp))
+            .contextDragTarget(testTag) { onClick() }
+            .glassTap { onClick() }
+            .padding(vertical = 3.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = style, fontWeight = fontWeight, color = color,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Icon(CupertinoChevronRightIcon, contentDescription = null,
+            tint = Color(0xFF8E9299), modifier = Modifier.size(16.dp))
+    }
+}
+
 @Composable
 fun SongContextMenu(
     vm: AppViewModel,
@@ -2275,6 +2465,7 @@ fun SongContextMenu(
     onOpenAmbient: () -> Unit,
     onShare: () -> Unit,
     onOpenArtist: () -> Unit = {},
+    onOpenAlbum: () -> Unit = {},
     onPoster: () -> Unit,
     onInfo: () -> Unit,
     backdrop: com.kyant.backdrop.Backdrop? = null,
@@ -2287,6 +2478,9 @@ fun SongContextMenu(
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDownload by rememberSaveable { mutableStateOf(false) }
+    val downloadTasks by vm.downloads.tasks.collectAsStateWithLifecycle()
+    val downloadTask = downloadTasks[song.id]
     // Derived once per library change, not nested scans per recomposition.
     val liked = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     val downloaded = remember(downloads, song.id) { downloads.any { it.id == song.id } }
@@ -2349,6 +2543,7 @@ fun SongContextMenu(
     ContextMenuOverlay(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
+        strongScrim = dragAnchor != null,
         anchorTopRight = fromNowPlaying && dragAnchor == null,
     ) { placement ->
             Column(
@@ -2375,42 +2570,54 @@ fun SongContextMenu(
                                 androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                         }
                     }
-                    .cheapPanelGlass(backdrop)
-                    .clip(RoundedRectangle(28.dp))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
                     ) { }
-                    .padding(vertical = 10.dp)
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
+                MenuHeaderPanel(
+                    aboveAnchor = menuAboveAnchor(),
+                    header = {
+                // Each header line is its own target (verdict
+                // 2026-12-29): title -> song card/info, artist ->
+                // artist page, album -> album page, chevron per line.
                 Row(
-                    Modifier.liquidStretch().fillMaxWidth()
-                        .contextDragTarget("context_header") { onInfo() }
-                        .glassTap { onInfo() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    Modifier.fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(song, Modifier.size(48.dp), corner = 12, requestPx = 192)
+                    Artwork(song, Modifier.size(52.dp)
+                        .contextDragTarget("context_header_song") { onInfo() }
+                        .glassTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(song.title, style = MaterialTheme.typography.titleMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.artist, style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB9BDC2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        HeaderLine(song.title, "context_header_song",
+                            MaterialTheme.typography.titleMedium, Color.White,
+                            androidx.compose.ui.text.font.FontWeight.SemiBold) { onInfo() }
+                        HeaderLine(song.artist, "context_header_artist",
+                            MaterialTheme.typography.bodyMedium, Color(0xFFC9CDD3),
+                            androidx.compose.ui.text.font.FontWeight.Normal) { onOpenArtist() }
                         if (song.album.isNotBlank()) {
-                            Text(song.album, style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8E9299), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            HeaderLine(song.album, "context_header_album",
+                                MaterialTheme.typography.bodyMedium, Color(0xFF9BA0A8),
+                                androidx.compose.ui.text.font.FontWeight.Normal) { onOpenAlbum() }
                         }
                     }
-                    Icon(CupertinoChevronRightIcon, contentDescription = null,
-                        tint = Color(0xFFB9BDC2), modifier = Modifier.size(20.dp))
                 }
-                ContextDivider()
+                    },
+                    panel = {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .cheapPanelGlass(backdrop)
+                        .clip(RoundedRectangle(28.dp))
+                        .padding(vertical = 10.dp),
+                ) {
                 ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                     "context_sound") { onOpenEqualizer() }
                 ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
@@ -2478,16 +2685,126 @@ fun SongContextMenu(
                         }
                     }
                 }
-                if (downloaded) {
-                    ContextRow(LucideIcons.Trash2, stringResource(R.string.menu_remove_download),
-                        "context_remove_download", destructive = true) {
-                        vm.removeDownload(song); onDismiss()
+                // Download row morphs in place (reference video
+                // 2026-12-29): Unduh -> Mengunduh (animated progress
+                // ring filling with the real percent) -> Hapus
+                // unduhan. Releasing the drag on Unduh starts the
+                // download and the menu stays open to show it.
+                val downloadState = when {
+                    downloaded -> 2
+                    downloadTask?.isActive == true -> 1
+                    else -> 0
+                }
+                Row(
+                    Modifier.liquidStretch(enabled = true).fillMaxWidth()
+                        .clip(RoundedRectangle(14.dp))
+                        .contextDragTarget("context_download") {
+                            when (downloadState) {
+                                2 -> showDeleteDownload = true
+                                1 -> vm.downloads.pause(song.id)
+                                else -> vm.download(song)
+                            }
+                        }
+                        .glassTap {
+                            when (downloadState) {
+                                2 -> showDeleteDownload = true
+                                1 -> vm.downloads.pause(song.id)
+                                else -> vm.download(song)
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag(
+                            if (downloaded) "context_remove_download"
+                            else "context_download",
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = downloadState,
+                            transitionSpec = {
+                                (androidx.compose.animation.fadeIn(
+                                    androidx.compose.animation.core.tween(180),
+                                ) + androidx.compose.animation.slideInVertically(
+                                    androidx.compose.animation.core.tween(220),
+                                ) { it / 3 }) togetherWith
+                                    androidx.compose.animation.fadeOut(
+                                        androidx.compose.animation.core.tween(140),
+                                    )
+                            },
+                            label = "downloadLabelMorph",
+                        ) { state ->
+                            Text(
+                                stringResource(
+                                    when (state) {
+                                        2 -> R.string.menu_remove_download
+                                        1 -> R.string.downloading_label
+                                        else -> R.string.download
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (state == 2) {
+                                    Color(0xFFFF453A)
+                                } else {
+                                    Color.White
+                                },
+                            )
+                        }
+                        Text(
+                            if (downloadState == 1) {
+                                stringResource(
+                                    R.string.downloading,
+                                    downloadTask?.percent ?: 0,
+                                )
+                            } else {
+                                stringResource(R.string.menu_download_sub)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF8E9299),
+                        )
                     }
-                } else {
-                    ContextRow(
-                        LucideIcons.Download, stringResource(R.string.download),
-                        "context_download", subtitle = stringResource(R.string.menu_download_sub),
-                    ) { vm.download(song); onDismiss() }
+                    when (downloadState) {
+                        2 -> Icon(
+                            LucideIcons.Trash2, contentDescription = null,
+                            tint = Color(0xFFFF453A),
+                            modifier = Modifier.size(21.dp),
+                        )
+                        1 -> {
+                            val fraction by androidx.compose.animation.core
+                                .animateFloatAsState(
+                                    targetValue = downloadTask?.fraction
+                                        ?: 0f,
+                                    animationSpec = androidx.compose
+                                        .animation.core.tween(300),
+                                    label = "downloadProgress",
+                                )
+                            Box(
+                                Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.material3
+                                    .CircularProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier.size(24.dp),
+                                        color = Color.White,
+                                        trackColor = Color.White
+                                            .copy(alpha = 0.18f),
+                                        strokeWidth = 2.5.dp,
+                                    )
+                                Icon(
+                                    LucideIcons.Download,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                        else -> Icon(
+                            LucideIcons.Download, contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
                 ContextDivider()
                 Text(
@@ -2514,7 +2831,63 @@ fun SongContextMenu(
                     "context_share") { onShare() }
                 ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
                     "context_poster") { onPoster() }
+                }
+                    },
+                )
             }
+    }
+    if (showDeleteDownload) {
+        val sizeBytes = vm.downloads.fileSizeBytes(song)
+        val sizeText = if (sizeBytes > 0) {
+            android.text.format.Formatter.formatShortFileSize(
+                androidx.compose.ui.platform.LocalContext.current,
+                sizeBytes,
+            )
+        } else {
+            "0 MB"
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteDownload = false },
+            containerColor = Color(0xFF1C2023).copy(alpha = 0.88f),
+            title = {
+                Text(
+                    stringResource(R.string.delete_download_title),
+                    color = Color.White,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.delete_download_body, song.title, sizeText,
+                    ),
+                    color = Color(0xFFB9BDC2),
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteDownload = false },
+                    modifier = Modifier.testTag("delete_download_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel), color = Color.White)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showDeleteDownload = false
+                        vm.removeDownload(song)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("delete_download_confirm"),
+                ) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = Color(0xFFFF453A),
+                    )
+                }
+            },
+            modifier = Modifier.testTag("delete_download_dialog"),
+        )
     }
 }
 
@@ -2617,7 +2990,7 @@ internal fun ContextRow(
         Modifier.liquidStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
             .glassTap(enabled = enabled) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -28,8 +28,17 @@ class InnerTube(
     private val visitorDataProvider: () -> String?,
 ) {
     private val locale: Locale get() = Locale.getDefault()
-    private val language: String get() = locale.language.ifBlank { "en" }
-    private val country: String get() = locale.country.ifBlank { "US" }
+    // AppLocale wraps Indonesian as legacy "in" for resource matching;
+    // YouTube ignores hl=in and falls back to English server strings
+    // (artist stats verdict 2026-12-29), so normalize to "id"/ID here.
+    private val language: String
+        get() = when (locale.language) {
+            "in", "id" -> "id"
+            "" -> "en"
+            else -> locale.language
+        }
+    private val country: String
+        get() = locale.country.ifBlank { if (language == "id") "ID" else "US" }
 
     @Volatile private var cachedWebVersion: String? = null
     @Volatile private var cachedWebVersionAtMs: Long = 0L
@@ -415,7 +424,12 @@ class InnerTube(
             artist = header.subtitle.ifBlank { songs.firstOrNull()?.artist.orEmpty() },
             year = header.year,
             artworkUrl = header.artworkUrl.ifBlank { songs.firstOrNull()?.artworkUrl.orEmpty() },
-            songs = songs.map { if (it.album.isBlank()) it.copy(album = header.title) else it },
+            songs = songs.map {
+                it.copy(
+                    album = it.album.ifBlank { header.title },
+                    artworkUrl = it.artworkUrl.ifBlank { header.artworkUrl },
+                )
+            },
             continuation = RendererParser.findContinuation(json),
         )
     }
@@ -534,17 +548,123 @@ class InnerTube(
         val entries: List<BrowseEntry> = emptyList(),
     )
 
-    /** Full discography list behind a shelf "more" endpoint. */
+    /**
+     * Full discography/top-songs list behind a shelf "more" endpoint,
+     * paging continuations until exhausted (verdict 2026-12-29: Raim
+     * Laode showed only a handful of songs). Same bounds as playlists;
+     * dedupe by id and normalized title (audio/video duplicates).
+     */
     suspend fun artistSection(ref: ArtistSectionRef): ArtistSectionPage {
         val body = webBody().put("browseId", ref.browseId)
             .also { if (ref.params.isNotBlank()) it.put("params", ref.params) }
-        val json = post("browse", body, clientVersion = webRemixVersion())
-        val entries = BrowseEntry.Kind.entries.flatMap { kind ->
-            RendererParser.collectEntries(json, kind)
-        }.distinctBy { it.id }
+        var json = post("browse", body, clientVersion = webRemixVersion())
+        val songs = mutableListOf<Song>()
+        val entries = mutableListOf<BrowseEntry>()
+        val seenTokens = mutableSetOf<String>()
+        var hops = 0
+        while (true) {
+            songs += RendererParser.collectSongs(json)
+            entries += BrowseEntry.Kind.entries.flatMap { kind ->
+                RendererParser.collectEntries(json, kind)
+            }
+            val continuation = RendererParser.findContinuation(json)
+            if (continuation.isNullOrBlank() || !seenTokens.add(continuation) ||
+                hops >= MAX_CONTINUATION_HOPS ||
+                (songs.size >= MAX_PLAYLIST_SONGS && entries.size >= MAX_PLAYLIST_SONGS)
+            ) break
+            hops++
+            json = runCatching {
+                post(
+                    "browse",
+                    webBody().put("continuation", continuation),
+                    clientVersion = webRemixVersion(),
+                )
+            }.getOrNull() ?: break
+        }
         return ArtistSectionPage(
-            songs = RendererParser.collectSongs(json).distinctBy { it.id },
-            entries = entries,
+            songs = songs.distinctBy { it.id }
+                .distinctBy {
+                    it.title.lowercase().substringBefore("(").trim() +
+                        "|" + it.artist.lowercase()
+                }
+                .take(MAX_PLAYLIST_SONGS),
+            entries = entries.distinctBy { it.id }
+                .distinctBy { it.title.lowercase().trim() + "|" + it.kind },
+        )
+    }
+
+    /**
+     * Full "Lagu teratas": the SONGS shelf is a fixed 5-song preview
+     * (verdict 2026-12-29 23:22, Raim Laode), so merge it with paged
+     * artist song search and every album/single track. Sources run
+     * in parallel; any one failing still returns the others. Bounded:
+     * 8 search pages, 40 releases.
+     */
+    suspend fun artistTopSongs(detail: ArtistDetail): List<Song> = coroutineScope {
+        val searchJob = async {
+            runCatching {
+                val songs = mutableListOf<Song>()
+                var page = searchPage(detail.name)
+                songs += page.items
+                var hops = 0
+                val seen = mutableSetOf<String>()
+                while (!page.continuation.isNullOrBlank() && hops < 8 &&
+                    seen.add(page.continuation.orEmpty())
+                ) {
+                    hops++
+                    page = runCatching {
+                        searchPage(detail.name, page.continuation)
+                    }.getOrNull() ?: break
+                    if (page.items.isEmpty()) break
+                    songs += page.items
+                }
+                songs
+            }.getOrDefault(emptyList())
+        }
+        val discographyJob = async {
+            runCatching {
+                // Full release list first (shelf previews are partial).
+                var releases = (detail.albums + detail.singles)
+                    .distinctBy { it.id }
+                for (tab in listOf("ALBUMS", "SINGLES")) {
+                    val ref = detail.moreEndpoints[tab] ?: continue
+                    val page = runCatching { artistSection(ref) }
+                        .getOrNull() ?: continue
+                    releases = (releases + page.entries.filter {
+                        it.kind == BrowseEntry.Kind.ALBUM
+                    }).distinctBy { it.id }
+                }
+                releases.take(40).chunked(6).flatMap { chunk ->
+                    chunk.map { entry ->
+                        async {
+                            runCatching {
+                                val detail = album(entry.id)
+                                detail.songs.map { song ->
+                                    song.copy(
+                                        artworkUrl = song.artworkUrl
+                                            .ifBlank { entry.artworkUrl }
+                                            .ifBlank { detail.artworkUrl },
+                                        album = song.album
+                                            .ifBlank { entry.title },
+                                    )
+                                }
+                            }.getOrDefault(emptyList())
+                        }
+                    }.flatMap { it.await() }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val shelfJob = async {
+            val ref = detail.moreEndpoints["SONGS"] ?: return@async emptyList()
+            runCatching { artistSection(ref).songs }.getOrDefault(emptyList())
+        }
+        ArtistTopSongsLogic.merge(
+            shelf = detail.topSongs + shelfJob.await(),
+            search = searchJob.await(),
+            discography = discographyJob.await(),
+            artistName = detail.name,
+            artistId = detail.browseId,
+            artistArtworkUrl = detail.artworkUrl,
         )
     }
 
@@ -634,6 +754,8 @@ class InnerTube(
         val indexStart: Long = -1L,
         val indexEnd: Long = -1L,
         val contentLength: Long = 0L,
+        /** Source qualityLabel, e.g. "720p60"; "" when absent. */
+        val qualityLabel: String = "",
     ) {
         val hasRanges: Boolean
             get() = initStart >= 0 && initEnd >= initStart &&
@@ -1161,6 +1283,7 @@ class InnerTube(
                 indexStart = indexStart,
                 indexEnd = indexEnd,
                 contentLength = format.optString("contentLength").toLongOrNull() ?: 0L,
+                qualityLabel = format.optString("qualityLabel"),
             )
         }
 
@@ -2356,7 +2479,7 @@ object RendererParser {
             name = name,
             artworkUrl = h?.let { thumbnail(it) }.orEmpty(),
             sections = collectSections(root),
-            topSongs = own(topSongs),
+            topSongs = own(topSongs).distinctBy { it.title.lowercase().substringBefore("(").trim() + "|" + it.artist.lowercase() },
             albums = albums,
             description = description,
             subscribersText = subscribers,

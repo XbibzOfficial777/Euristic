@@ -1,5 +1,10 @@
 package com.app.euristic.ui
 
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import android.app.Activity
 import android.view.SurfaceView
 import androidx.core.view.WindowCompat
@@ -7,6 +12,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +36,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -64,8 +74,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -128,6 +136,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -144,6 +153,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -182,6 +193,10 @@ import com.app.euristic.BuildConfig
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.VideoQuality
+import com.app.euristic.data.VideoAvailability
+import com.app.euristic.data.VideoOverlay
+import com.app.euristic.data.VideoPhase
+import com.app.euristic.data.VideoPlaybackPolicy
 import com.app.euristic.data.VideoQualityPolicy
 import com.app.euristic.data.formatDuration
 import com.app.euristic.fonts.FontCatalog
@@ -245,7 +260,11 @@ private data class NpChromeState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val isVideoEnabled: Boolean = false,
     val videoFrameRendered: Boolean = false,
+    val videoPhase: VideoPhase = VideoPhase.OFF,
+    val videoAvailability: VideoAvailability = VideoAvailability.UNKNOWN,
     val videoQuality: VideoQuality = VideoQuality.OTOMATIS,
+    val availableVideoQualities: List<VideoQualityPolicy.SourceQuality> = emptyList(),
+    val videoQualityHeight: Int = 0,
 )
 
 /**
@@ -293,6 +312,7 @@ fun NowPlayingScreen(
     onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
     fixtureVideo: Boolean = false,
+    fixtureLove: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
 ) {
     // Chrome projection: whole-state collection recomposed the entire
@@ -318,7 +338,11 @@ fun NowPlayingScreen(
                 repeatMode = player.repeatMode,
                 isVideoEnabled = player.isVideoEnabled,
                 videoFrameRendered = player.videoFrameRendered,
+                videoPhase = player.videoPhase,
+                videoAvailability = player.videoAvailability,
                 videoQuality = player.videoQuality,
+                availableVideoQualities = player.availableVideoQualities,
+                videoQualityHeight = player.videoQualityHeight,
             )
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = NpChromeState())
@@ -341,7 +365,7 @@ fun NowPlayingScreen(
     // Coming Soon banner and bounced the pill back to Audio on
     // every tap (verdict video 2026-12-29, frames 0.25-4.62s).
     // Playback itself stays honest player state underneath: audio
-    // keeps playing while the stable Video UI shows Coming Soon.
+    // keeps playing while the stable Video UI shows the latched phase overlay.
     // fixtureVideo only previews layout. See VideoQualityPolicy.
     // Latch is a MODE, not per-song: it survives track changes
     // (like the player's video intent) until the Audio tap. The
@@ -349,9 +373,25 @@ fun NowPlayingScreen(
     // previous track's rendition.
     var videoUiLatched by rememberSaveable { mutableStateOf(false) }
     var latchedVideoHeight by rememberSaveable(song.id) { mutableIntStateOf(0) }
-    val videoMode = VideoQualityPolicy.videoUiModeVisible(
+    val rawVideoMode = VideoQualityPolicy.videoUiModeVisible(
         state.isVideoEnabled, fixtureVideo, videoUiLatched,
     )
+    // Checked-unavailable song/episode: no Video button, no video
+    // surface, no error -- artwork + audio only. The latch itself
+    // survives so a later track WITH video resumes Video mode.
+    val videoMode = rawVideoMode &&
+        state.videoAvailability != VideoAvailability.UNAVAILABLE
+    val showVideoPill = VideoPlaybackPolicy.videoButtonVisible(
+        availability = state.videoAvailability,
+        isLocal = song.isLocal,
+        videoModeLatched = rawVideoMode,
+        fixture = fixtureVideo,
+    )
+    // Cek ketersediaan dulu: resolve (cached) decides whether the
+    // Video button exists for this song/episode at all.
+    LaunchedEffect(song.id) {
+        if (!fixtureVideo) vm.player.checkVideoAvailability()
+    }
     LaunchedEffect(state.isVideoEnabled) {
         if (state.isVideoEnabled) videoUiLatched = true
     }
@@ -360,7 +400,9 @@ fun NowPlayingScreen(
             state.videoHeight, latchedVideoHeight,
         )
     }
-    var videoPending by remember(song.id) { mutableStateOf(false) }
+    // No local videoPending anymore: LOADING is a controller phase,
+    // shown once per attempt (see VideoPlaybackPolicy).
+    val videoPending = state.videoPhase == VideoPhase.LOADING
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
     // One SurfaceView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
@@ -379,11 +421,6 @@ fun NowPlayingScreen(
         state.videoWidth.toFloat() / state.videoHeight.toFloat()
     } else {
         16f / 9f
-    }
-    LaunchedEffect(state.isVideoEnabled, state.error) {
-        if (state.isVideoEnabled || state.error?.contains("video") == true) {
-            videoPending = false
-        }
     }
     val upNext = state.queue.getOrNull(state.queueIndex + 1)
     val reduceMotion = LocalReduceMotion.current
@@ -566,25 +603,63 @@ fun NowPlayingScreen(
     }
     fun swipeSnapBack(velocityPxPerSec: Float = 0f) =
         swipeSettle(0f, velocityPxPerSec)
-    var seekHint by remember { mutableStateOf<Int?>(null) }
-    var seekHintKey by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(seekHintKey) {
-        if (seekHintKey != 0L) {
-            delay(700)
-            seekHint = null
+    // Double-tap artwork = love (verdict 2026-12-30): a heart pops
+    // at the tap point, then flies into the like button beside the
+    // title. Ensure-like only -- double-tap NEVER unlikes; the
+    // favorite state flips exactly when the heart lands so the
+    // button burst/spring and the flight read as one motion, and
+    // every surface stays in sync through the one favorites flow.
+    // Already liked: pop + flight replay as affirmation, no state
+    // change. Reduce-motion: like instantly, no flight. The
+    // overlay is composed only while a flight runs (zero idle
+    // cost) and its progress is read in the Canvas draw phase, so
+    // flight frames never recompose Now Playing. Animatable runs
+    // on the vsync frame clock: 120Hz panels get 120fps.
+    var npRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var artworkBounds by remember { mutableStateOf<Rect?>(null) }
+    var likeButtonCenter by remember { mutableStateOf<Offset?>(null) }
+    var loveFlight by remember { mutableStateOf<LoveFlight?>(null) }
+    val loveScope = rememberCoroutineScope()
+    // A track change mid-flight cancels it: the heart must never
+    // land (or like) on the next song.
+    LaunchedEffect(song.id) { loveFlight = null }
+    val doubleTapLove: (Offset) -> Unit = { tapInArtwork ->
+        val bounds = artworkBounds
+        if (bounds != null) {
+            val start = bounds.topLeft - npRootOrigin + tapInArtwork
+            val target = (likeButtonCenter ?: bounds.center) - npRootOrigin
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (reduceMotion) {
+                if (!vm.library.isFavorite(song.id)) {
+                    vm.library.toggleFavorite(song)
+                }
+            } else {
+                loveFlight = LoveFlight(
+                    id = System.nanoTime(), song = song,
+                    start = start, target = target,
+                )
+            }
         }
     }
-    val doubleTapSeek: (Boolean) -> Unit = { forward ->
-        val delta = if (forward) 5_000L else -5_000L
-        val now = vm.playerState.value
-        val duration = now.durationMs.takeIf { it > 0 }
-            ?: now.streamDurationMs.takeIf { it > 0 } ?: song.durationMs
-        vm.player.seekTo((now.positionMs + delta).coerceIn(0L, duration.coerceAtLeast(0L)))
-        seekHint = if (forward) 5 else -5
-        seekHintKey = System.currentTimeMillis()
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    val currentDoubleTapLove by rememberUpdatedState(doubleTapLove)
+    // Debug fixture (tinydroid): adb cannot inject a double-tap
+    // inside the 300ms window reliably, so the fixture fires the
+    // exact same doubleTapLove path at the artwork centre for the
+    // frame-sequence proof. Never set outside fixture deep links.
+    LaunchedEffect(fixtureLove, song.id) {
+        if (fixtureLove) {
+            var waited = 0
+            while (artworkBounds == null && waited < 40) {
+                delay(50); waited++
+            }
+            delay(500)
+            artworkBounds?.let { bounds ->
+                currentDoubleTapLove(
+                    Offset(bounds.width / 2f, bounds.height / 2f),
+                )
+            }
+        }
     }
-    val currentDoubleTapSeek by rememberUpdatedState(doubleTapSeek)
     // Inline video-unavailable notice: replaces the Audio/Video pill
     // itself for ~2.6s instead of a global toast floating over the
     // lyrics. While it shows, the pill (and its tap target) is gone, so
@@ -607,7 +682,11 @@ fun NowPlayingScreen(
 
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("now_playing")) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onGloballyPositioned { npRootOrigin = it.boundsInRoot().topLeft }
+            .testTag("now_playing"),
+    ) {
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(swipeBlendedTint().copy(alpha = 0.55f))
@@ -740,24 +819,20 @@ fun NowPlayingScreen(
                 Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
-            // Flexible width + ellipsis: a long queue source/album title
-            // must shrink, never slide under the actions pill (screenshot
-            // verdict: header title covered by the pill).
-            Column(Modifier.weight(1f).padding(start = 2.dp, end = 10.dp)) {
-                Text(
-                    stringResource(R.string.np_header_now),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.75f),
-                )
-                Text(
-                    state.queueSource.ifBlank {
-                        song.album.ifBlank { stringResource(R.string.queue_source_yours) }
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            // Header is ONLY "Lagu sekarang" (verdict 2026-12-30):
+            // the old second line (queue source / album) duplicated
+            // the view count already shown under the artist
+            // ("11 jt x ditonton" twice on one screen).
+            Text(
+                stringResource(R.string.np_header_now),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = Color.White, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+                    .padding(start = 2.dp, end = 10.dp)
+                    .testTag("np_header"),
+            )
             // Output / share / menu glass capsule: three distinct
             // outline glyphs (cast arcs, share box+arrow, ellipsis) at
             // one size -- the old filled cast next to the share box read
@@ -831,6 +906,21 @@ fun NowPlayingScreen(
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Stable artwork base: never alternates with the
+                    // surface (flicker verdict). Video crossfades in
+                    // over it once a frame rendered; Coming Soon
+                    // crossfades over it only when settled unavailable.
+                    Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                    val videoAlpha by animateFloatAsState(
+                        targetValue = if (state.isVideoEnabled &&
+                            state.videoFrameRendered
+                        ) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            if (reduceMotion) 0 else 320,
+                            easing = EuristicMotion.easing,
+                        ),
+                        label = "videoCrossfade",
+                    )
                     if (state.isVideoEnabled) {
                         BoxWithConstraints(
                             Modifier.fillMaxSize(),
@@ -852,6 +942,10 @@ fun NowPlayingScreen(
                                         vm.player.attachVideoSurface(surface)
                                         surface
                                     },
+                                    // SurfaceView opaque: alpha/clip on
+                                    // it is unreliable (black hole /
+                                    // flicker). Crossfade happens on
+                                    // the artwork overlay above instead.
                                     modifier = surfaceModifier,
                                     // Re-attach on recompose: leaving
                                     // fullscreen moves this same surface
@@ -863,16 +957,20 @@ fun NowPlayingScreen(
                                 )
                             }
                         }
-                      } else {
-                        // Debug fixture layout preview only; real playback
-                        // never fakes video with artwork.
-                        Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                      }
+                    if (videoAlpha < 0.99f) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .graphicsLayer { alpha = 1f - videoAlpha },
+                        ) {
+                            Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                        }
                     }
                     Badge(
                         stringResource(R.string.np_video_badge),
                         Modifier.align(Alignment.TopStart).padding(14.dp),
                     )
-                    if (videoMode) {
+                    if (videoMode && state.videoPhase == VideoPhase.PLAYING) {
                         IconButton(
                             onClick = { videoFullscreen = true },
                             modifier = Modifier.align(Alignment.BottomEnd)
@@ -890,48 +988,95 @@ fun NowPlayingScreen(
                             )
                         }
                     }
-                    // Spinner only for real waiting: resolving the
-                    // switch, genuine buffering, or no frame has
-                    // reached the surface yet (bounded by the
-                    // first-frame watchdog fallback). Once a frame
-                    // rendered and playback is READY, no spinner
-                    // ever overlays the picture.
-                    if (state.resolving || videoPending || state.buffering ||
-                        (state.isVideoEnabled && !state.videoFrameRendered)
-                    ) {
-                        CircularProgressIndicator(color = Color.White)
+                    // ONE overlay, driven by the controller's video
+                    // phase alone (VideoPlaybackPolicy.overlay):
+                    // LOADING once per attempt (spinner + text on a
+                    // solid scrim, no Lottie), ERROR only on a real
+                    // latched failure (user Lottie + clear text +
+                    // Coba lagi), nothing over PLAYING. Resolving /
+                    // buffering blips underneath never toggle it --
+                    // deriving it from those booleans was the flicker
+                    // tumpang tindih artwork the user reported.
+                    // Crossfade between overlay states only (220ms
+                    // fade, no scale/layout animation): smooth on
+                    // the frame clock, zero work while PLAYING/idle.
+                    AnimatedContent(
+                        targetState = VideoPlaybackPolicy.overlay(state.videoPhase),
+                        transitionSpec = {
+                            val enter = fadeIn(
+                                androidx.compose.animation.core.tween(
+                                    if (reduceMotion) 0 else 220,
+                                    easing = EuristicMotion.easing,
+                                ),
+                            )
+                            val exit = fadeOut(
+                                androidx.compose.animation.core.tween(
+                                    if (reduceMotion) 0 else 160,
+                                    easing = EuristicMotion.easing,
+                                ),
+                            )
+                            enter togetherWith exit
+                        },
+                        label = "videoOverlay",
+                    ) { overlayState ->
+                    when (overlayState) {
+                        VideoOverlay.LOADING -> Column(
+                            Modifier.fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.88f))
+                                .testTag("np_video_loading"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(color = Color.White)
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                stringResource(R.string.video_loading_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                        }
+                        VideoOverlay.ERROR -> Column(
+                            Modifier.fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.88f))
+                                .testTag("np_video_error"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            VideoErrorLottie(
+                                Modifier.fillMaxWidth()
+                                    .widthIn(max = 420.dp)
+                                    .padding(horizontal = 10.dp)
+                                    .aspectRatio(1120f / 960f)
+                                    .testTag("np_video_error_lottie"),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                stringResource(R.string.video_error_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Row(
+                                Modifier.clip(Capsule())
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .glassTap { vm.player.retryVideo() }
+                                    .padding(horizontal = 20.dp, vertical = 11.dp)
+                                    .testTag("np_video_retry"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.retry),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        VideoOverlay.NONE -> Unit
                     }
-                    // Video does not work on the user's phone yet
-                    // (verdict 2026-12-29): Coming Soon over the video
-                    // area instead of a confusing black screen. Audio
-                    // keeps playing; vector slot ic_coming_soon is
-                    // replaced by the user's own file when it arrives.
-                    Column(
-                        Modifier.fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .testTag("np_video_coming_soon"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        // Near-full width (was 18dp inset on an
-                        // already-inset column: the banner read
-                        // narrow), capped so landscape/tablet does
-                        // not stretch the 900x260 vector huge.
-                        ComingSoonBanner(
-                            Modifier.fillMaxWidth()
-                                .widthIn(max = 560.dp)
-                                .padding(horizontal = 10.dp)
-                                .aspectRatio(900f / 260f)
-                                .testTag("np_video_coming_soon_banner"),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            stringResource(R.string.video_coming_soon_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
                     }
                 }
                 else -> Box(
@@ -1205,41 +1350,62 @@ fun NowPlayingScreen(
                             }
                         },
                 ) {
-                    Row(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier.weight(1f).fillMaxSize()
-                                .testTag("np_seek_back_zone")
-                                .pointerInput(song.id) {
-                                    detectTapGestures(
-                                        onDoubleTap = { currentDoubleTapSeek(false) },
-                                    )
-                                },
-                        )
-                        Box(
-                            Modifier.weight(1f).fillMaxSize()
-                                .testTag("np_seek_forward_zone")
-                                .pointerInput(song.id) {
-                                    detectTapGestures(
-                                        onDoubleTap = { currentDoubleTapSeek(true) },
-                                    )
-                                },
-                        )
-                    }
-                    seekHint?.let { hint ->
-                        SeekHint(
-                            seconds = hint,
-                            hintKey = seekHintKey,
-                            modifier = Modifier.align(
-                                if (hint > 0) Alignment.CenterEnd else Alignment.CenterStart,
-                            ).padding(horizontal = 28.dp),
-                        )
-                    }
+                    // Double-tap anywhere on the artwork = love.
+                    // The swipe handler above observes in Initial
+                    // and consumes horizontal drags, so a swipe
+                    // never also fires this; a still double-tap
+                    // reaches here untouched.
+                    Box(
+                        Modifier.fillMaxSize()
+                            .testTag("np_artwork_double_tap")
+                            .onGloballyPositioned {
+                                artworkBounds = it.boundsInRoot()
+                            }
+                            .pointerInput(song.id) {
+                                detectTapGestures(
+                                    onDoubleTap = { offset ->
+                                        currentDoubleTapLove(offset)
+                                    },
+                                )
+                            },
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        if (!song.isLocal || fixtureVideo || videoMode) {
+        // Video button exists only for songs/episodes checked to
+        // have playable video; it fades/expands in once the check
+        // lands instead of popping or erroring.
+        AnimatedVisibility(
+            visible = showVideoPill,
+            enter = fadeIn(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 220,
+                    easing = EuristicMotion.easing,
+                ),
+            ) + expandVertically(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 220,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+            exit = fadeOut(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 160,
+                    easing = EuristicMotion.easing,
+                ),
+            ) + shrinkVertically(
+                androidx.compose.animation.core.tween(
+                    if (reduceMotion) 0 else 160,
+                    easing = EuristicMotion.easing,
+                ),
+            ),
+        ) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (videoNotice) {
             Row(
                 Modifier.clip(Capsule())
@@ -1279,7 +1445,6 @@ fun NowPlayingScreen(
                     // Video UI latch; also drop the stale video error
                     // so its banner does not linger in Audio mode.
                     videoUiLatched = false
-                    videoPending = false
                     if (state.error?.contains("video") == true) {
                         vm.player.clearError()
                     }
@@ -1294,14 +1459,15 @@ fun NowPlayingScreen(
                     if (song.isLocal && !fixtureVideo) {
                         videoNotice = true
                     } else {
-                        // Latch first, in the same tap: chip + banner
+                        // Latch first, in the same tap: chip + overlay
                         // appear once and stay, whatever the player
                         // resolve/fallback does underneath. Tapping
                         // again while latched retries the real video
                         // path without the UI collapsing.
                         videoUiLatched = true
                         if (!state.isVideoEnabled) {
-                            videoPending = true
+                            // Also the retry path from the latched
+                            // error: a user tap always may retry.
                             vm.player.setVideoEnabled(true)
                         }
                     }
@@ -1314,14 +1480,17 @@ fun NowPlayingScreen(
             // service — no restart, position/speed untouched. The
             // label shows the rendition actually playing under
             // OTOMATIS so the adaptation is visible, not claimed.
-            if (VideoQualityPolicy.qualityChipVisible(videoMode, videoPending)) {
+            if (VideoQualityPolicy.qualityChipVisible(videoMode || videoUiLatched, videoPending)) {
                 Spacer(Modifier.width(8.dp))
                 var qualityMenuOpen by remember(song.id) { mutableStateOf(false) }
                 val quality = state.videoQuality
-                val qualityLabel = if (quality.isAuto) {
-                    stringResource(R.string.pb_quality_auto)
-                } else {
-                    quality.label
+                val qualityLabel = when {
+                    state.videoQualityHeight > 0 ->
+                        state.availableVideoQualities
+                            .firstOrNull { it.height == state.videoQualityHeight }
+                            ?.label ?: "${state.videoQualityHeight}p"
+                    quality.isAuto -> stringResource(R.string.pb_quality_auto)
+                    else -> quality.label
                 }
                 // Latched height: fallback resets the player's
                 // videoHeight to 0, which flipped the label
@@ -1354,34 +1523,51 @@ fun NowPlayingScreen(
                     DropdownMenu(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
-                        VideoQuality.entries.forEach { option ->
+                        // Otomatis (ABR adaptif jaringan) + daftar
+                        // resolusi NYATA dari format source lagu/
+                        // episode ini (user 2026-12-30) — bukan enum
+                        // tebakan. Belum ter-resolve = hanya Otomatis.
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.pb_quality_auto))
+                                    Text(
+                                        stringResource(R.string.video_quality_auto_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (state.videoQualityHeight == 0 && quality.isAuto) {
+                                        Icons.Rounded.CheckCircle
+                                    } else {
+                                        Icons.Rounded.RadioButtonUnchecked
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                qualityMenuOpen = false
+                                vm.updateSettings {
+                                    it.copy(
+                                        videoQuality = VideoQuality.OTOMATIS,
+                                        videoQualityHeight = 0,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("np_video_quality_OTOMATIS"),
+                        )
+                        state.availableVideoQualities.forEach { option ->
                             DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(
-                                            if (option.isAuto) {
-                                                stringResource(R.string.pb_quality_auto)
-                                            } else {
-                                                option.label
-                                            },
-                                        )
-                                        if (option.isAuto) {
-                                            Text(
-                                                stringResource(
-                                                    R.string.video_quality_auto_body,
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme
-                                                    .onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                },
+                                text = { Text(option.label) },
                                 leadingIcon = {
                                     Icon(
-                                        if (option == quality) {
+                                        if (state.videoQualityHeight == option.height) {
                                             Icons.Rounded.CheckCircle
                                         } else {
                                             Icons.Rounded.RadioButtonUnchecked
@@ -1391,10 +1577,12 @@ fun NowPlayingScreen(
                                 },
                                 onClick = {
                                     qualityMenuOpen = false
-                                    vm.updateSettings { it.copy(videoQuality = option) }
+                                    vm.updateSettings {
+                                        it.copy(videoQualityHeight = option.height)
+                                    }
                                 },
                                 modifier = Modifier.testTag(
-                                    "np_video_quality_$option",
+                                    "np_video_quality_${option.height}p",
                                 ),
                             )
                         }
@@ -1404,6 +1592,7 @@ fun NowPlayingScreen(
             }
             }
             Spacer(Modifier.height(12.dp))
+        }
         }
         if (state.videoNotice == "video_metered_lowres" && videoMode) {
             Text(
@@ -1550,7 +1739,9 @@ fun NowPlayingScreen(
                 liked = favorites.any { it.id == song.id },
                 songId = song.id,
                 onToggle = { vm.library.toggleFavorite(song) },
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(48.dp).onGloballyPositioned {
+                    likeButtonCenter = it.boundsInRoot().center
+                },
                 iconSize = 30.dp,
                 burst = true,
                 testTag = "np_like",
@@ -1558,10 +1749,9 @@ fun NowPlayingScreen(
             )
         }
 
-        // While the Video UI is latched, the Coming Soon banner is
-        // the explanation; the red video-unavailable banner under
-        // the title was the same message flashing on every fallback
-        // (and pushing the layout). Metered keeps its own reason.
+        // Video failure is explained by the latched error overlay
+        // on the video area itself; a second red banner under the
+        // title would duplicate it and push the layout.
         val visibleError = state.error?.takeUnless {
             it == "video_unavailable" && videoMode
         }
@@ -1643,9 +1833,16 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(26.dp),
                 )
             }
-            IconButton(onClick = { vm.player.previous() }, modifier = Modifier.liquidStretch().testTag("np_previous")) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.previous),
-                    tint = Color.White, modifier = Modifier.size(40.dp))
+            // Per-button press counters: only the pressed glyph
+            // lunges, never its neighbours (user 2026-12-30).
+            var prevPresses by remember { mutableIntStateOf(0) }
+            var nextPresses by remember { mutableIntStateOf(0) }
+            IconButton(
+                onClick = { prevPresses++; vm.player.previous() },
+                modifier = Modifier.liquidStretch().testTag("np_previous"),
+            ) {
+                SkipMorphIcon(next = false, trigger = prevPresses, tint = Color.White,
+                    modifier = Modifier.size(40.dp))
             }
             Surface(
                 shape = CircleShape, color = Color.Transparent,
@@ -1653,48 +1850,25 @@ fun NowPlayingScreen(
                     .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    AnimatedContent(
-                        targetState = when {
-                            state.resolving -> "loading"
-                            state.isPlaying -> "pause"
-                            else -> "play"
-                        },
-                        transitionSpec = {
-                            (fadeIn(tween(if (reduceMotion) 0 else 160)) +
-                                scaleIn(
-                                    animationSpec = if (reduceMotion) tween(0)
-                                        else spring(0.55f, 460f),
-                                    initialScale = if (reduceMotion) 1f else 0.55f,
-                                )) togetherWith
-                                (fadeOut(tween(if (reduceMotion) 0 else 120)) +
-                                    scaleOut(
-                                        animationSpec = tween(if (reduceMotion) 0 else 140),
-                                        targetScale = if (reduceMotion) 1f else 0.55f,
-                                    ))
-                        },
-                        label = "npPlayPauseMorph",
-                    ) { mode ->
-                        when (mode) {
-                            "loading" -> CircularProgressIndicator(
-                                color = Color.White, modifier = Modifier.size(32.dp),
-                            )
-                            "pause" -> Icon(
-                                Icons.Rounded.Pause,
-                                contentDescription = stringResource(R.string.pause),
-                                tint = Color.White, modifier = Modifier.size(54.dp),
-                            )
-                            else -> Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.play),
-                                tint = Color.White, modifier = Modifier.size(54.dp),
-                            )
-                        }
+                    if (state.resolving) {
+                        CircularProgressIndicator(
+                            color = Color.White, modifier = Modifier.size(32.dp),
+                        )
+                    } else {
+                        PlayPauseMorphIcon(
+                            isPlaying = state.isPlaying,
+                            tint = Color.White,
+                            modifier = Modifier.size(54.dp),
+                        )
                     }
                 }
             }
-            IconButton(onClick = { vm.player.next() }, modifier = Modifier.liquidStretch().testTag("np_next")) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next),
-                    tint = Color.White, modifier = Modifier.size(40.dp))
+            IconButton(
+                onClick = { nextPresses++; vm.player.next() },
+                modifier = Modifier.liquidStretch().testTag("np_next"),
+            ) {
+                SkipMorphIcon(next = true, trigger = nextPresses, tint = Color.White,
+                    modifier = Modifier.size(40.dp))
             }
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
                 Icon(
@@ -1758,8 +1932,10 @@ fun NowPlayingScreen(
                         .background(if (state.shuffle) Color.White else Color.Transparent)
                         .testTag("np_shuffle"),
                 ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle),
-                        tint = if (state.shuffle) Color.Black else Color.White.copy(alpha = 0.75f))
+                    AnimatedShuffleIcon(
+                        state.shuffle,
+                        if (state.shuffle) Color.Black else Color.White.copy(alpha = 0.75f),
+                    )
                 }
                 IconButton(
                     onClick = { vm.player.cycleRepeat() },
@@ -1770,16 +1946,48 @@ fun NowPlayingScreen(
                         )
                         .testTag("np_repeat"),
                 ) {
-                    Icon(
-                        if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = stringResource(R.string.repeat),
-                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.Black
-                            else Color.White.copy(alpha = 0.75f),
+                    AnimatedRepeatIcon(
+                        state.repeatMode,
+                        if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.Black
+                        else Color.White.copy(alpha = 0.75f),
                     )
                 }
             }
         }
     }
+        loveFlight?.let { flight ->
+            NpLoveFlightOverlay(
+                flight = flight,
+                onArrive = {
+                    // Land = like, exactly once, only if this song
+                    // is still current and not already liked (the
+                    // button may have been tapped mid-flight).
+                    fun ensureLiked() {
+                        if (vm.playerState.value.current?.id ==
+                            flight.song.id &&
+                            !vm.library.isFavorite(flight.song.id)
+                        ) {
+                            vm.library.toggleFavorite(flight.song)
+                        }
+                    }
+                    ensureLiked()
+                    // The 350ms anti-double-toggle gate can reject
+                    // the landing toggle if the user unliked via
+                    // the button a split second before the
+                    // double-tap; one delayed retry keeps the
+                    // landed heart and the state in sync.
+                    if (!vm.library.isFavorite(flight.song.id)) {
+                        loveScope.launch {
+                            delay(420)
+                            ensureLiked()
+                        }
+                    }
+                },
+                onDone = {
+                    if (loveFlight?.id == flight.id) loveFlight = null
+                },
+            )
+        }
 
     }
     }
@@ -1874,44 +2082,6 @@ fun NowPlayingScreen(
     }
 }
 
-
-/** "+5 detik" / "-5 detik" pill shown after a double-tap seek. */
-@Composable
-private fun SeekHint(seconds: Int, hintKey: Long, modifier: Modifier = Modifier) {
-    val reduceMotion = LocalReduceMotion.current
-    var shown by remember(hintKey) { mutableStateOf(reduceMotion) }
-    LaunchedEffect(hintKey) { shown = true }
-    val scale by animateFloatAsState(
-        targetValue = if (shown) 1f else 0.7f,
-        animationSpec = if (reduceMotion) tween(0) else spring(0.55f, 460f),
-        label = "npSeekHintScale",
-    )
-    Row(
-        modifier.scale(scale)
-            .clip(Capsule())
-            .background(Color.Black.copy(alpha = 0.55f))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("np_seek_hint"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (seconds > 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            stringResource(
-                if (seconds > 0) R.string.np_seek_forward else R.string.np_seek_back,
-                kotlin.math.abs(seconds),
-            ),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-        )
-    }
-}
 
 /** One segment of the Audio/Video pill (icon + label, white when active). */
 @Composable
@@ -2832,7 +3002,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         softWrap = false,
                     )
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
                         onClick = {}, enabled = false,
@@ -2961,76 +3131,199 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 val draggedState = listState.interactionSource
                     .collectIsDraggedAsState()
                 var manualScroll by remember(song?.id) { mutableStateOf(false) }
+                // True while the idle-return glide runs: the follow
+                // effect must not start a competing scroll mutation
+                // when the active line changes mid-return (competing
+                // scrollBy mutations cancel each other and the list
+                // never moves -- KVM frames manual==settled).
+                var returning by remember(song?.id) { mutableStateOf(false) }
+                // True while OUR scroll (follow/return/initial) runs,
+                // so manual arming below can tell finger scrolls
+                // apart from programmatic ones.
+                var programmaticScroll by remember(song?.id) {
+                    mutableStateOf(false)
+                }
                 val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
                     snapshotFlow { draggedState.value }.collect { dragged ->
                         if (dragged) manualScroll = true
                     }
                 }
-                suspend fun scrollToActiveLine(animated: Boolean) {
+                // Drag interactions alone did not arm the idle
+                // return in KVM (manual frame == settled frame,
+                // list never came back): also arm from real scroll
+                // movement that is not ours.
+                var lastMovementMs by remember(song?.id) {
+                    mutableLongStateOf(0L)
+                }
+                LaunchedEffect(listState) {
+                    var lastPosition = -1
+                    snapshotFlow {
+                        listState.firstVisibleItemIndex * 100_000 +
+                            listState.firstVisibleItemScrollOffset
+                    }.collect { position ->
+                        if (lastPosition >= 0 && position != lastPosition) {
+                            lastMovementMs = System.currentTimeMillis()
+                            if (!programmaticScroll && !returning) {
+                                manualScroll = true
+                            }
+                        }
+                        lastPosition = position
+                    }
+                }
+                val lyricsDensity = LocalDensity.current
+                suspend fun scrollToActiveLine(
+                    animated: Boolean,
+                    gentleReturn: Boolean = false,
+                ) {
                     val target = activeIndex
                     if (target < 0) return
                     // First frame after opening, the viewport may not
-                    // be measured yet; wait a frame so the centre
+                    // be measured yet; wait a frame so the anchor
                     // offset is real instead of pinning to the top.
                     if (listState.layoutInfo.viewportSize.height <= 0) {
                         withFrameMillis { }
                     }
                     val viewport = listState.layoutInfo.viewportSize.height
                     if (viewport <= 0) return
-                    // Optical centre by the line's REAL measured
-                    // height (wrapped + translation included). The
-                    // old fixed 36% top anchor left tall active
-                    // lines far too low (verdict 2026-12-29).
+                    // Active block centre at the upper-middle anchor
+                    // by its REAL measured height (wrapped +
+                    // translation as one item), top content padding
+                    // accounted for (verdict 2026-12-29 19:12: the
+                    // white line sat a full 120dp too low).
+                    val topPaddingPx = with(lyricsDensity) { 120.dp.roundToPx() }
                     fun measuredOffset(): Int? =
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
                             ?.let {
-                                LyricsMotion.centerScrollOffsetPx(viewport, it.size)
+                                LyricsMotion.anchorScrollOffsetPx(
+                                    viewport, it.size, topPaddingPx,
+                                )
                             }
-                    var offset = measuredOffset()
-                    if (offset == null) {
-                        // Not composed yet (opening / far jump):
-                        // land near centre first, measure, then
-                        // correct exactly on the next frame.
-                        listState.scrollToItem(target, -(viewport / 2))
-                        withFrameMillis { }
-                        offset = measuredOffset() ?: -(viewport / 2)
-                        listState.scrollToItem(target, offset)
-                        return
+                    // Far target not composed yet: estimate its
+                    // height from visible neighbours and still GLIDE
+                    // there -- the old code instant-jumped first,
+                    // which is the harsh snap the user rejected for
+                    // the idle return (2026-12-29 19:12).
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val estimatedHeight = if (visible.isEmpty()) {
+                        viewport / 4
+                    } else {
+                        visible.sumOf { it.size } / visible.size
                     }
+                    val offset = measuredOffset() ?: LyricsMotion
+                        .anchorScrollOffsetPx(viewport, estimatedHeight, topPaddingPx)
+                    programmaticScroll = true
                     if (animated && !reduceMotion) {
-                        listState.animateScrollToItem(target, offset)
+                        // Manual per-frame glide (animateScrollToItem
+                        // takes no spec here): idle return gets a
+                        // long soft landing, never a snap; line-to-
+                        // line follow a shorter glide. A fresh drag
+                        // interrupts it instead of fighting.
+                        suspend fun glideBy(deltaPx: Float, durationMs: Int) {
+                            if (kotlin.math.abs(deltaPx) < 1f) return
+                            var applied = 0f
+                            val startMs = withFrameMillis { it }
+                            while (true) {
+                                val nowMs = withFrameMillis { it }
+                                if (draggedState.value) return
+                                val fraction = ((nowMs - startMs).toFloat() /
+                                    durationMs).coerceIn(0f, 1f)
+                                val eased = EuristicMotion.easing
+                                    .transform(fraction)
+                                val current = deltaPx * eased
+                                listState.scroll(MutatePriority.PreventUserInput) {
+                                    scrollBy(current - applied)
+                                }
+                                applied = current
+                                if (fraction >= 1f) return
+                            }
+                        }
+                        fun desiredTopPx(heightPx: Int): Float =
+                            viewport * LyricsMotion.ANCHOR_FRACTION -
+                                heightPx / 2f
+                        val spacingPx = with(lyricsDensity) {
+                            spacing.dp.toPx()
+                        }
+                        val targetItem = visible.firstOrNull {
+                            it.index == target
+                        }
+                        val firstItem = visible.firstOrNull()
+                        val delta = when {
+                            targetItem != null ->
+                                targetItem.offset - desiredTopPx(targetItem.size)
+                            firstItem != null -> {
+                                val estimatedTop = firstItem.offset +
+                                    (target - firstItem.index) *
+                                    (estimatedHeight + spacingPx)
+                                estimatedTop - desiredTopPx(estimatedHeight)
+                            }
+                            else -> 0f
+                        }
+                        glideBy(delta, if (gentleReturn) 950 else 550)
+                        // Estimate/offset semantics may leave a
+                        // residual; settle it gently by measurement.
+                        val settled = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == target }
+                        if (settled != null && !draggedState.value) {
+                            glideBy(
+                                settled.offset - desiredTopPx(settled.size),
+                                280,
+                            )
+                        }
                     } else {
                         listState.scrollToItem(target, offset)
+                        withFrameMillis { }
+                        measuredOffset()?.let { listState.scrollToItem(target, it) }
                     }
+                    programmaticScroll = false
                 }
-                // Idle return (verdict 2026-12-28): after a manual
-                // scroll, 2s with NO movement (no drag, no fling)
-                // glides back to the synced line. Any movement
-                // restarts the 2s; the return never fights a gesture
-                // because it only starts once fully settled + idle.
-                LaunchedEffect(manualScroll, settings.lyricsFollow) {
-                    if (!manualScroll || !settings.lyricsFollow) {
-                        return@LaunchedEffect
-                    }
+                // Idle return watchdog (verdicts 2026-12-28 +
+                // 2026-12-29 19:12): list settled 2s with the active
+                // line off-anchor glides back gently (950ms soft
+                // landing, never a snap). Arming from drag/manual
+                // flags proved unreliable in KVM (manual frame ==
+                // settled frame, list never came back), so this
+                // keys only off real movement + measured position.
+                LaunchedEffect(settings.lyricsFollow) {
+                    if (!settings.lyricsFollow) return@LaunchedEffect
                     while (true) {
-                        snapshotFlow {
-                            draggedState.value || listState.isScrollInProgress
-                        }.first { !it }
-                        delay(2_000)
-                        if (!draggedState.value &&
-                            !listState.isScrollInProgress
+                        delay(400)
+                        if (draggedState.value || programmaticScroll ||
+                            returning || activeIndex < 0
                         ) {
-                            break
+                            continue
+                        }
+                        val idleMs = System.currentTimeMillis() -
+                            lastMovementMs
+                        if (lastMovementMs == 0L || idleMs < 2_000) continue
+                        val viewport =
+                            listState.layoutInfo.viewportSize.height
+                        if (viewport <= 0) continue
+                        val item = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == activeIndex }
+                            ?: continue
+                        val desiredTop = viewport *
+                            LyricsMotion.ANCHOR_FRACTION - item.size / 2f
+                        val offAnchorPx = kotlin.math.abs(
+                            item.offset - desiredTop,
+                        )
+                        val thresholdPx = with(lyricsDensity) {
+                            24.dp.toPx()
+                        }
+                        if (offAnchorPx <= thresholdPx) continue
+                        returning = true
+                        manualScroll = false
+                        try {
+                            scrollToActiveLine(
+                                animated = true,
+                                gentleReturn = true,
+                            )
+                        } finally {
+                            returning = false
+                            lastMovementMs = System.currentTimeMillis()
                         }
                     }
-                    // Clear manual first, scroll on a separate scope:
-                    // flipping the effect key would otherwise cancel
-                    // this coroutine mid-animation. A fresh drag
-                    // during the return re-arms manual + idle return.
-                    manualScroll = false
-                    lyricsScope.launch { scrollToActiveLine(animated = true) }
                 }
                 // Opening lyrics (or a new song/result) jumps straight
                 // to the current line instead of animating through
@@ -3039,7 +3332,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 var didInitialScroll by remember(result) { mutableStateOf(false) }
                 LaunchedEffect(activeIndex, settings.lyricsFollow) {
                     if (!settings.lyricsFollow || activeIndex < 0 ||
-                        manualScroll || draggedState.value
+                        manualScroll || returning || draggedState.value
                     ) {
                         return@LaunchedEffect
                     }
@@ -3484,6 +3777,9 @@ fun QueueSheet(
                         label = stringResource(R.string.shuffle),
                         active = state.shuffle,
                         modifier = Modifier.weight(1f).testTag("queue_shuffle"),
+                        animatedIcon = { tint ->
+                            AnimatedShuffleIcon(state.shuffle, tint)
+                        },
                     ) { vm.player.toggleShuffle() }
                     QueueModeButton(
                         icon = if (state.repeatMode == Player.REPEAT_MODE_ONE)
@@ -3491,6 +3787,9 @@ fun QueueSheet(
                         label = stringResource(R.string.repeat),
                         active = state.repeatMode != Player.REPEAT_MODE_OFF,
                         modifier = Modifier.weight(1f).testTag("queue_repeat"),
+                        animatedIcon = { tint ->
+                            AnimatedRepeatIcon(state.repeatMode, tint)
+                        },
                     ) { vm.player.cycleRepeat() }
                 }
 
@@ -3509,7 +3808,7 @@ fun QueueSheet(
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
                                     onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
@@ -3699,7 +3998,7 @@ fun QueueSheet(
                             enabled = selectedSongs.isNotEmpty(),
                             modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },
@@ -3775,12 +4074,126 @@ fun QueueSheet(
     }
 }
 
+
+/**
+ * Animated shuffle icon (verdict 2026-12-29): the two crossing
+ * arrows visibly swap lanes when toggled -- endpoints morph through
+ * the crossing with a spring, arrowheads follow. Active state is
+ * the white capsule + dark glyph at the call site.
+ */
+@Composable
+private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val progress by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.tween(0)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 260f)
+        },
+        label = "shuffleCross",
+    )
+    Canvas(modifier.size(24.dp)) {
+        val w = size.width; val h = size.height
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = w * 0.09f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+        // Lane endpoints swap with progress: top-left arrow ends
+        // bottom-right when active, top-right when inactive.
+        val topY = h * 0.30f; val bottomY = h * 0.70f
+        val endAY = topY + (bottomY - topY) * progress
+        val endBY = bottomY - (bottomY - topY) * progress
+        fun arrow(startY: Float, endY: Float) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.08f, startY)
+                cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
+            }
+            drawPath(path, tint, style = stroke)
+            // Arrowhead at the moving endpoint.
+            val ah = w * 0.16f
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.82f - ah, endY - ah * 0.72f),
+                androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.82f - ah, endY + ah * 0.72f),
+                androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        arrow(topY, endAY)
+        arrow(bottomY, endBY)
+    }
+}
+
+/**
+ * Animated repeat icon: spins a full turn on every mode change,
+ * "1" badge fades/scales in for repeat-one.
+ */
+@Composable
+private fun AnimatedRepeatIcon(mode: Int, tint: Color, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val rotation = remember { Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(mode) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (!reduceMotion) {
+            rotation.animateTo(
+                rotation.value + 360f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = 0.82f, stiffness = 180f,
+                ),
+            )
+        }
+    }
+    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(24.dp).graphicsLayer { rotationZ = rotation.value },
+        ) {
+            val w = size.width; val h = size.height
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = w * 0.09f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            val inset = w * 0.16f
+            // Two arcs chasing each other.
+            drawArc(tint, startAngle = -30f, sweepAngle = 130f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2, h - inset * 2),
+                style = stroke)
+            drawArc(tint, startAngle = 150f, sweepAngle = 130f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2, h - inset * 2),
+                style = stroke)
+            // Arrowheads at arc ends (right-top and left-bottom).
+            val ah = w * 0.17f
+            drawLine(tint, androidx.compose.ui.geometry.Offset(w - inset - ah, inset + ah * 0.2f),
+                androidx.compose.ui.geometry.Offset(w - inset + ah * 0.25f, inset - ah * 0.35f),
+                stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(tint, androidx.compose.ui.geometry.Offset(inset + ah, h - inset - ah * 0.2f),
+                androidx.compose.ui.geometry.Offset(inset - ah * 0.25f, h - inset + ah * 0.35f),
+                stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        if (mode == Player.REPEAT_MODE_ONE) {
+            Text(
+                "1",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                modifier = Modifier.testTag("repeat_one_badge"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun QueueModeButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    animatedIcon: @Composable (Color) -> Unit = { tint ->
+        Icon(icon, contentDescription = label, tint = tint)
+    },
     onClick: () -> Unit,
 ) {
     Surface(
@@ -3793,10 +4206,7 @@ private fun QueueModeButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                icon, contentDescription = label,
-                tint = if (active) Color.Black else Color.White,
-            )
+            animatedIcon(if (active) Color.Black else Color.White)
             Spacer(Modifier.width(10.dp))
             Text(
                 label, style = MaterialTheme.typography.titleMedium,
@@ -4085,6 +4495,32 @@ internal fun AnimatedTrashIcon(
 }
 
 /**
+ * Lottie user (res/raw/video_error.json, 60fps) untuk state video
+ * error saja. Komposisi hanya dibuat saat error tampil, jalur video
+ * asli tidak disentuh.
+ */
+@Composable
+internal fun VideoErrorLottie(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(
+            com.app.euristic.R.raw.video_error,
+        ),
+    )
+    val progress by animateLottieCompositionAsState(
+        composition = composition,
+        iterations = if (reduceMotion) 1 else
+            LottieConstants.IterateForever,
+        isPlaying = !reduceMotion,
+    )
+    LottieAnimation(
+        composition = composition,
+        progress = { progress },
+        modifier = modifier,
+    )
+}
+
+/**
  * User's Coming Soon SVG (900x260) recreated natively in Canvas:
  * matte frame, corner brackets, status ping, hazard stripes marquee,
  * hero text with sheen, hopping square dots, dual-color rail sweep.
@@ -4294,3 +4730,256 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
     }
 }
 
+/** One double-tap love flight: pop at [start], land on [target]. */
+private data class LoveFlight(
+    val id: Long,
+    val song: Song,
+    val start: Offset,
+    val target: Offset,
+)
+
+/** Pose of the flying heart at progress [t] (0..1). Pure/testable. */
+internal data class LoveFlightPose(
+    val center: Offset,
+    val scale: Float,
+    val alpha: Float,
+    val rotationDeg: Float,
+    val burstProgress: Float,
+    val ringProgress: Float,
+)
+
+internal const val LOVE_POP_END = 0.30f
+internal const val LOVE_LAND_AT = 0.88f
+
+internal fun loveEaseOutBack(p: Float, strength: Float = 1.9f): Float {
+    val q = p.coerceIn(0f, 1f) - 1f
+    return 1f + (strength + 1f) * q * q * q + strength * q * q
+}
+
+internal fun loveQuadBezier(
+    start: Offset,
+    control: Offset,
+    end: Offset,
+    p: Float,
+): Offset {
+    val q = 1f - p
+    return Offset(
+        q * q * start.x + 2f * q * p * control.x + p * p * end.x,
+        q * q * start.y + 2f * q * p * control.y + p * p * end.y,
+    )
+}
+
+/** Arc control point: bowed up and sideways off the straight line. */
+internal fun loveFlightControl(start: Offset, target: Offset): Offset {
+    val mid = Offset((start.x + target.x) / 2f, (start.y + target.y) / 2f)
+    val dx = target.x - start.x
+    val dy = target.y - start.y
+    val distance = kotlin.math.hypot(dx, dy)
+    return Offset(
+        mid.x - dy * 0.16f,
+        mid.y + dx * 0.16f - distance * 0.14f,
+    )
+}
+
+internal fun loveFlightPose(
+    t: Float,
+    start: Offset,
+    target: Offset,
+): LoveFlightPose {
+    val time = t.coerceIn(0f, 1f)
+    return when {
+        time < LOVE_POP_END -> {
+            // Pop at the tap point: elastic overshoot, slight
+            // counter-tilt unwinding, gentle rise, particle burst.
+            val p = time / LOVE_POP_END
+            LoveFlightPose(
+                center = Offset(start.x, start.y - 14f * p),
+                scale = loveEaseOutBack(p),
+                alpha = (p * 3f).coerceIn(0f, 1f),
+                rotationDeg = -10f * (1f - p),
+                burstProgress = p,
+                ringProgress = 0f,
+            )
+        }
+        time < LOVE_LAND_AT -> {
+            // Flight along the arc into the like button, shrinking
+            // to button-icon size and merging (alpha) at the end.
+            val p = (time - LOVE_POP_END) / (LOVE_LAND_AT - LOVE_POP_END)
+            val popTop = Offset(start.x, start.y - 14f)
+            val center = loveQuadBezier(
+                popTop, loveFlightControl(popTop, target), target, p,
+            )
+            val merge = ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+            val tilt = ((target.x - start.x) * 0.02f)
+                .coerceIn(-14f, 14f) *
+                kotlin.math.sin(p * Math.PI.toFloat())
+            LoveFlightPose(
+                center = center,
+                scale = 1f - 0.64f * (p + kotlin.math.sqrt(p)) / 2f,
+                alpha = 1f - merge * merge * 0.92f,
+                rotationDeg = tilt,
+                burstProgress = 1f,
+                ringProgress = 0f,
+            )
+        }
+        else -> {
+            // Landed: heart gone (button heart takes over with its
+            // own burst), ring pulse expands from the button.
+            val p = (time - LOVE_LAND_AT) / (1f - LOVE_LAND_AT)
+            LoveFlightPose(
+                center = target,
+                scale = 0.36f,
+                alpha = 0f,
+                rotationDeg = 0f,
+                burstProgress = 1f,
+                ringProgress = p,
+            )
+        }
+    }
+}
+
+/**
+ * Double-tap love overlay (original implementation). One Canvas,
+ * progress read only in the draw phase; composed only while a
+ * flight runs. Timeline: pop 280ms -> flight 540ms -> ring 240ms,
+ * each segment emphasized-eased (never linear = never kaku), all
+ * on the vsync frame clock so 120Hz panels animate at 120fps.
+ */
+@Composable
+private fun NpLoveFlightOverlay(
+    flight: LoveFlight,
+    onArrive: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val progress = remember(flight.id) { Animatable(0f) }
+    val currentOnArrive by rememberUpdatedState(onArrive)
+    val currentOnDone by rememberUpdatedState(onDone)
+    LaunchedEffect(flight.id) {
+        progress.animateTo(
+            LOVE_POP_END,
+            tween(280, easing = EuristicMotion.easing),
+        )
+        progress.animateTo(
+            LOVE_LAND_AT,
+            tween(
+                540,
+                easing = androidx.compose.animation.core
+                    .CubicBezierEasing(0.45f, 0f, 0.15f, 1f),
+            ),
+        )
+        currentOnArrive()
+        progress.animateTo(1f, tween(240, easing = EuristicMotion.easing))
+        currentOnDone()
+    }
+    Canvas(
+        Modifier.fillMaxSize().testTag("np_love_flight"),
+    ) {
+        val t = progress.value
+        val pose = loveFlightPose(t, flight.start, flight.target)
+        val heartPx = 84.dp.toPx()
+        val red = Color(0xFFFF453A)
+        // Pop particle burst around the tap point.
+        if (pose.burstProgress in 0.01f..0.99f) {
+            val bp = pose.burstProgress
+            repeat(10) { i ->
+                val angle = (i / 10f) * Math.PI.toFloat() * 2f + 0.3f
+                val spread = 0.75f + ((i * 37) % 10) / 10f * 0.5f
+                val dist = (16f + 52f * bp) * spread * density
+                drawCircle(
+                    color = if (i % 3 == 0) Color.White else red,
+                    radius = ((1f - bp) * 3.2f + 1.1f) * density,
+                    center = Offset(
+                        flight.start.x +
+                            kotlin.math.cos(angle) * dist,
+                        flight.start.y - 14f * bp +
+                            kotlin.math.sin(angle) * dist,
+                    ),
+                    alpha = (1f - bp) * (1f - bp),
+                )
+            }
+        }
+        // Fading trail hearts sampled behind the flight path.
+        if (t > LOVE_POP_END && t < LOVE_LAND_AT) {
+            for (k in 3 downTo 1) {
+                val trail = loveFlightPose(
+                    t - k * 0.035f, flight.start, flight.target,
+                )
+                drawLoveHeart(
+                    center = trail.center,
+                    sizePx = heartPx * trail.scale * 0.72f,
+                    rotationDeg = trail.rotationDeg,
+                    color = red,
+                    alpha = 0.16f / k,
+                )
+            }
+        }
+        // Arrival ring pulse on the like button.
+        if (pose.ringProgress > 0f) {
+            val rp = pose.ringProgress
+            drawCircle(
+                color = red,
+                radius = (15f + 30f * rp) * density,
+                center = flight.target,
+                alpha = (1f - rp) * (1f - rp) * 0.65f,
+                style = Stroke(width = ((1f - rp) * 2.6f + 0.6f) * density),
+            )
+        }
+        if (pose.alpha > 0f && pose.scale > 0f) {
+            // Soft drop shadow first (one extra path, flight only).
+            drawLoveHeart(
+                center = Offset(pose.center.x, pose.center.y + 5f * density),
+                sizePx = heartPx * pose.scale,
+                rotationDeg = pose.rotationDeg,
+                color = Color.Black,
+                alpha = pose.alpha * 0.28f,
+            )
+            drawLoveHeart(
+                center = pose.center,
+                sizePx = heartPx * pose.scale,
+                rotationDeg = pose.rotationDeg,
+                color = red,
+                alpha = pose.alpha,
+                strokeColor = Color.White,
+                strokeAlpha = pose.alpha * 0.35f,
+            )
+        }
+    }
+}
+
+/** Original heart path in a unit box, drawn scaled/rotated. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
+    center: Offset,
+    sizePx: Float,
+    rotationDeg: Float,
+    color: Color,
+    alpha: Float,
+    strokeColor: Color? = null,
+    strokeAlpha: Float = 0f,
+) {
+    if (alpha <= 0f || sizePx <= 0f) return
+    val path = Path().apply {
+        moveTo(0f, 0.42f)
+        cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
+        cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
+        cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
+        cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
+        close()
+    }
+    withTransform({
+        translate(center.x, center.y)
+        // Pivot MUST be origin: DrawTransform defaults rotate/scale
+        // pivot to the canvas centre, which flung the unit heart
+        // off-screen (tinydroid frame proof: particles + ring
+        // visible, heart missing).
+        rotate(rotationDeg, pivot = Offset.Zero)
+        scale(sizePx, sizePx, pivot = Offset.Zero)
+    }) {
+        drawPath(path, color, alpha = alpha)
+        if (strokeColor != null && strokeAlpha > 0f) {
+            drawPath(
+                path, strokeColor, alpha = strokeAlpha,
+                style = Stroke(width = 0.028f),
+            )
+        }
+    }
+}
