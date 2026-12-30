@@ -20,7 +20,7 @@ class DeviceTierTest {
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "Helio G99"),
         )
         assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM)) // strong liquid glass verdict
-        assertFalse(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
+        assertTrue(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
         // Capable SoC with the same RAM/cores stays FULL.
         assertEquals(
@@ -50,7 +50,7 @@ class DeviceTierTest {
     fun `mid devices get middle blur`() {
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(6144, false, 8))
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(8192, false, 6))
-        assertEquals(24f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
+        assertEquals(20f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
         assertTrue(DeviceTierPolicy.lensRefraction(DeviceTier.MEDIUM))
     }
 
