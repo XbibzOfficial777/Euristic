@@ -361,6 +361,17 @@ done
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
+# Menu lagu yang sedang diputar (verdict 2026-12-30): trio antrean
+# (Putar setelah ini/Selipkan/Tambah di akhir) TIDAK boleh tampil,
+# Atur suara/Mode ambient tetap ada.
+fixture_screen 37c_song_context_current song-context-current 'song_context_menu|context_sound|Atur suara'
+current_dump="$(dump_ui 37c_song_context_current)"
+if grep -q 'context_sound' "$current_dump" 2>/dev/null \
+    && ! grep -qE 'context_play_after|context_insert_queue|context_add_end' "$current_dump" 2>/dev/null; then
+  record "song-context-current" PASS "trio antrean hilang, atur suara ada"
+else
+  record "song-context-current" FAIL "trio antrean masih tampil / atur suara hilang"
+fi
 fixture_screen 37b_you_week you-week 'you_week_detail|Detail Pekan Ini|This Week in Detail'
 fixture_screen 38_artist artist 'artist_screen|artist_hero|Artis Contoh|Sample Artist|artist_play'
 fixture_screen 38b_artist_top artist-top 'artist_top_songs|artist_top_count|24 lagu|24 songs|Lagu teratas|Top songs'

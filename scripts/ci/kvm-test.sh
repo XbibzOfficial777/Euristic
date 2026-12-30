@@ -1683,8 +1683,10 @@ PYEOF
   # (chorus/info rows were removed; header chevron opens song info).
   context_dump="$(dump_ui "${tag}_63_song_context")"
   context_missing=""
+  # Queue trio only for a song that is not playing (verdict
+  # 2026-12-30), so it is not a required row here.
   for context_tag in context_header context_sound context_ambient \
-      context_play_after context_insert_queue context_add_end context_similar \
+      context_similar \
       context_artist context_add_playlist context_in_liked context_in_library \
       context_share context_poster; do
     grep -q "$context_tag" "$context_dump" 2>/dev/null \

@@ -871,6 +871,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         route = Route.Main
                         menuSong = vm.playerState.value.current ?: fixtureSong()
                     }
+                    "song-context-current" -> {
+                        // Menu of the song that is playing (verdict
+                        // 2026-12-30): queue trio must be absent,
+                        // sound/ambient present.
+                        route = Route.Main
+                        val fixture = fixtureSong()
+                        vm.play(listOf(fixture), 0)
+                        menuFromNowPlaying = true
+                        menuSong = fixture
+                    }
                     "playlist-context", "playlist-menu" -> {
                         // Seeded + pinned fixture playlist so the menu
                         // screenshot shows collage header and both
@@ -2461,6 +2471,24 @@ private fun HeaderLine(
     }
 }
 
+/**
+ * Which rows make sense for a song menu (verdict 2026-12-30: the
+ * playing song's menu offered "Putar setelah ini" for itself).
+ * Queue actions only for a song that is not already playing;
+ * sound/ambient are global playback settings, shown only for the
+ * playing song or when opened from Now Playing.
+ */
+internal object SongMenuPolicy {
+    fun showQueueActions(songId: String, currentId: String?): Boolean =
+        songId != currentId
+
+    fun showPlaybackRows(
+        songId: String,
+        currentId: String?,
+        fromNowPlaying: Boolean,
+    ): Boolean = fromNowPlaying || songId == currentId
+}
+
 @Composable
 fun SongContextMenu(
     vm: AppViewModel,
@@ -2482,6 +2510,13 @@ fun SongContextMenu(
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val downloads by vm.library.downloads.collectAsStateWithLifecycle()
     val playlists by vm.library.playlists.collectAsStateWithLifecycle()
+    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val showQueueActions = SongMenuPolicy.showQueueActions(
+        song.id, playerState.current?.id,
+    )
+    val showPlaybackRows = SongMenuPolicy.showPlaybackRows(
+        song.id, playerState.current?.id, fromNowPlaying,
+    )
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
     var showDeleteDownload by rememberSaveable { mutableStateOf(false) }
     val downloadTasks by vm.downloads.tasks.collectAsStateWithLifecycle()
@@ -2623,12 +2658,16 @@ fun SongContextMenu(
                         .clip(RoundedRectangle(28.dp))
                         .padding(vertical = 10.dp),
                 ) {
-                ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
-                    "context_sound") { onOpenEqualizer() }
-                ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
-                    "context_ambient") { onOpenAmbient() }
-                ContextDivider()
-                // Three quick queue actions side by side.
+                if (showPlaybackRows) {
+                    ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
+                        "context_sound") { onOpenEqualizer() }
+                    ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_ambient),
+                        "context_ambient") { onOpenAmbient() }
+                    ContextDivider()
+                }
+                // Three quick queue actions side by side — never for
+                // the song that is already playing.
+                if (showQueueActions) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2647,6 +2686,7 @@ fun SongContextMenu(
                     ) { vm.addSongsToQueueEnd(listOf(song)); onDismiss() }
                 }
                 ContextDivider()
+                }
                 // Song radio / artist page do not apply to a podcast
                 // episode; unduh + antre below still do.
                 if (!song.isPodcastEpisode) {
