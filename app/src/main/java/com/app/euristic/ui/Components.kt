@@ -208,15 +208,15 @@ private fun fringeBrush(
 private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     drawContent()
     val p = press().coerceIn(0f, 1f)
-    val rimWidth = (0.9f + 1.1f * p).dp.toPx()
+    val rimWidth = (0.8f + 0.5f * p).dp.toPx()
     val inset = rimWidth / 2f
     val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
     val radius = rimSize.minDimension / 2f
     drawRoundRect(
         brush = fringeBrush(
             center = Offset(size.width / 2f, size.height / 2f),
-            alpha = 0.05f + 0.40f * p,
-            strength = 0.18f + 0.58f * p,
+            alpha = 0.04f + 0.13f * p,
+            strength = 0.14f + 0.22f * p,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
@@ -225,7 +225,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     )
     val hairInset = rimWidth + 0.8.dp.toPx()
     drawRoundRect(
-        color = Color.White.copy(alpha = 0.12f + 0.22f * p),
+        color = Color.White.copy(alpha = 0.10f + 0.14f * p),
         topLeft = Offset(hairInset, hairInset),
         size = Size(size.width - hairInset * 2f, size.height - hairInset * 2f),
         cornerRadius = CornerRadius(radius, radius),
@@ -234,23 +234,23 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     // Specular highlight sweeping the top edge, faint refraction at bottom.
     drawRoundRect(
         brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.45f + 0.40f * p), Color.Transparent),
+            listOf(Color.White.copy(alpha = 0.32f + 0.24f * p), Color.Transparent),
             startY = 0f, endY = size.height * 0.5f,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
         cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = (1.4f + 0.8f * p).dp.toPx()),
+        style = Stroke(width = (1.1f + 0.4f * p).dp.toPx()),
     )
     drawRoundRect(
         brush = Brush.verticalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.18f + 0.26f * p)),
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.12f + 0.14f * p)),
             startY = size.height * 0.55f, endY = size.height,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
         cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = (1.2f + 0.8f * p).dp.toPx()),
+        style = Stroke(width = (1.0f + 0.4f * p).dp.toPx()),
     )
 }
 
@@ -1448,11 +1448,12 @@ enum class Tab(val labelRes: Int, val icon: ImageVector, val testTag: String, va
  * translucent capsule (61dp) whose tint follows the page behind it, a
  * rest lens pill as wide as its tab and inset ~3dp top/bottom inside
  * the bar holding a FILLED white icon + label, and a separate circular
- * glass search button. Pressing grows the lens to ~1.27x wide and
- * ~1.46x tall (protruding ~11dp above and below the bar, past the bar
- * ends on the edge tabs), turns it clear glass with a thick specular
- * rim and saturated chromatic arcs, and magnifies the filled icon +
- * label beneath it ~1.32x; dragging tracks the finger 1:1 with
+ * glass search button. Pressing grows the lens to ~1.13x wide and
+ * ~1.20x tall (protruding ~6dp above and below the bar), turns it
+ * clear glass with a thin specular rim and a faint chromatic edge,
+ * and magnifies the filled icon + label beneath it only ~1.10x
+ * (side-by-side verdict 2026-12-31: giant icon / oval ring / double
+ * label was wrong); dragging tracks the finger 1:1 with
  * rubber-band overshoot past the end tabs, release springs/snap.
  *
  * [pagerPosition] reads currentPage + pageOffsetFraction from the
@@ -1564,11 +1565,11 @@ fun LiquidGlassNavbar(
                         val near = (1f - distance).coerceIn(0f, 1f)
                         if (accent) {
                             // The copy the lens refracts: filled glyph
-                            // already ~1.08x at rest, ~1.32x while the
+                            // already ~1.02x at rest, ~1.10x while the
                             // lens is pressed/dragged (reference press
                             // frames), centred on its tab so the moving
                             // lens warps it at the rim mid-drag.
-                            val scale = 1f + near * (0.08f + 0.24f * press.value)
+                            val scale = 1f + near * (0.02f + 0.08f * press.value)
                             scaleX = scale
                             scaleY = scale
                             translationY = -1.dp.toPx() * near * press.value
@@ -1576,11 +1577,11 @@ fun LiquidGlassNavbar(
                             // Base glyph fades out under the lens so the
                             // clear lens shows ONE magnified glyph, not
                             // the gray outline doubled beneath it.
-                            alpha = 1f - 0.88f * near
+                            alpha = 1f - near
                         } else {
                             // No-backdrop fallback: this row is the only
                             // copy, so it magnifies under the pill.
-                            val scale = 1f + near * (0.04f + 0.14f * press.value)
+                            val scale = 1f + near * (0.02f + 0.08f * press.value)
                             scaleX = scale
                             scaleY = scale
                         }
@@ -1895,15 +1896,15 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
-                                            11.dp.toPx() * eff,
-                                            13.dp.toPx() * eff,
+                                            7.dp.toPx() * eff,
+                                            8.dp.toPx() * eff,
                                             depthEffect = false,
                                             chromaticAberration = true,
                                         )
                                     }
                                 },
                                 highlight = {
-                                    Highlight.Default.copy(alpha = 0.30f + 0.35f * press.value)
+                                    Highlight.Default.copy(alpha = 0.22f + 0.20f * press.value)
                                 },
                                 shadow = {
                                     Shadow(
@@ -1934,8 +1935,8 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens else lens
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
-                                    scaleX = (1f + 0.27f * p) * (1f + squash * 0.5f)
-                                    scaleY = (1f + 0.46f * p) * (1f - squash * 0.3f)
+                                    scaleX = (1f + 0.13f * p) * (1f + squash * 0.5f)
+                                    scaleY = (1f + 0.20f * p) * (1f - squash * 0.3f)
                                 },
                                 onDrawSurface = {
                                     // Clear glass: barely-there wash, less
@@ -1960,8 +1961,8 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens else lens
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
-                                scaleX = (1f + 0.27f * press.value) * (1f + squash * 0.5f)
-                                scaleY = (1f + 0.46f * press.value) *
+                                scaleX = (1f + 0.13f * press.value) * (1f + squash * 0.5f)
+                                scaleY = (1f + 0.20f * press.value) *
                                     (1f - squash * 0.3f)
                             }
                             .shadow(12.dp, LensShape)
