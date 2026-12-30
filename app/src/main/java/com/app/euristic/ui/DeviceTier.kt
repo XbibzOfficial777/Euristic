@@ -85,6 +85,26 @@ object DeviceTierPolicy {
         DeviceTier.FULL -> 32f
     }
 
+    /**
+     * 60Hz panels have a 16.7ms frame budget but half the motion
+     * samples of 120Hz, so every dropped frame reads twice as
+     * rough. Weak/mid GPUs on 60Hz therefore spend less per frame
+     * on backdrop blur (still submerged-looking at pill size) so
+     * scroll/animation frames actually land every vsync -- the
+     * closest a 60Hz panel gets to the 120Hz feel. FULL keeps the
+     * full blur at any refresh rate.
+     */
+    fun glassBlurDp(tier: DeviceTier, refreshHz: Float): Float =
+        if (refreshHz in 1f..61f) {
+            when (tier) {
+                DeviceTier.LOW -> 10f
+                DeviceTier.MEDIUM -> 16f
+                DeviceTier.FULL -> 32f
+            }
+        } else {
+            glassBlurDp(tier)
+        }
+
     /** Vibrancy is a second colour pass over the blurred backdrop:
      *  FULL only. On MEDIUM (G99 class) it cost one extra full-surface
      *  pass on each of navbar bar / search / mini-player per frame the
@@ -193,6 +213,15 @@ object DeviceTierPolicy {
         DeviceTier.MEDIUM -> 16L
         DeviceTier.FULL -> 0L
     }
+
+    /** Never update karaoke position faster than the panel can
+     *  show it: FULL on 60Hz caps at one update per frame. */
+    fun positionFrameMs(tier: DeviceTier, refreshHz: Float): Long =
+        if (refreshHz in 1f..61f && tier == DeviceTier.FULL) {
+            16L
+        } else {
+            positionFrameMs(tier)
+        }
 }
 
 object DeviceTierDetector {

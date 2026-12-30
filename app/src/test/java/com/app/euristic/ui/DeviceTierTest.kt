@@ -99,4 +99,14 @@ class DeviceTierTest {
         // Unknown refresh falls back to the tier base.
         assertEquals(42L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
     }
+
+    @Test
+    fun `60hz frame budget trims blur on weak tiers only`() {
+        assertEquals(16f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 60f))
+        assertEquals(10f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW, 60f))
+        assertEquals(32f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL, 60f))
+        assertEquals(20f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 120f))
+        assertEquals(16L, DeviceTierPolicy.positionFrameMs(DeviceTier.FULL, 60f))
+        assertEquals(0L, DeviceTierPolicy.positionFrameMs(DeviceTier.FULL, 120f))
+    }
 }

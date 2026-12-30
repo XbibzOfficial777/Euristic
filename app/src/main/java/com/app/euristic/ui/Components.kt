@@ -439,7 +439,14 @@ fun Modifier.liquidGlass(
     // no vibrancy pass and no lens refraction shader automatically
     // (see DeviceTierPolicy); capable devices keep the full glass.
     val tier = DeviceTierDetector.tier(LocalContext.current)
-    val blurPx = with(density) { minOf(DeviceTierPolicy.glassBlurDp(tier), blurCapDp).dp.toPx() }
+    val blurPx = with(density) {
+        minOf(
+            DeviceTierPolicy.glassBlurDp(
+                tier, DeviceTierDetector.refreshHz(LocalContext.current),
+            ),
+            blurCapDp,
+        ).dp.toPx()
+    }
     val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }
     // Cached across draws: allocating a gradient brush + highlight
