@@ -1,7 +1,7 @@
 package com.app.euristic.ui
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,7 +73,7 @@ fun IntegrityWarningScreen() {
                             context.startActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse(Integrity.officialSite),
+                                    Integrity.officialSite.toUri(),
                                 ),
                             )
                         }
