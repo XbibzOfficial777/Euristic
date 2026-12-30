@@ -372,6 +372,7 @@ if grep -q 'context_sound' "$current_dump" 2>/dev/null \
 else
   record "song-context-current" FAIL "trio antrean masih tampil / atur suara hilang"
 fi
+fixture_screen 37d_integrity_warning integrity-warning 'integrity_warning|Peringatan|Warning|integrity_official_site'
 fixture_screen 37b_you_week you-week 'you_week_detail|Detail Pekan Ini|This Week in Detail'
 fixture_screen 38_artist artist 'artist_screen|artist_hero|Artis Contoh|Sample Artist|artist_play'
 fixture_screen 38b_artist_top artist-top 'artist_top_songs|artist_top_count|24 lagu|24 songs|Lagu teratas|Top songs'

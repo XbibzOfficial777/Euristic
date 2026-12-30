@@ -1364,4 +1364,7 @@
     <string name="poster_rearrange">重新排列</string>
     <string name="video_loading_body">正在准备视频播放，音频继续播放。</string>
     <string name="video_error_body">此歌曲的视频无法播放，音频继续播放。</string>
+    <string name="integrity_title">警告</string>
+    <string name="integrity_body">此 Euristic 不是官方版本或已被修改，无法运行。请从官方安装网站下载官方版本。</string>
+    <string name="integrity_button">打开官方网站</string>
 </resources>

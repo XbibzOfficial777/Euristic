@@ -1380,4 +1380,7 @@
     <string name="poster_rearrange">Rearrange</string>
     <string name="video_loading_body">Preparing video playback. Audio keeps playing.</string>
     <string name="video_error_body">Video could not be played for this song. Audio keeps playing.</string>
+    <string name="integrity_title">Warning</string>
+    <string name="integrity_body">This copy of Euristic is not official or has been modified, so it cannot run. Download the official version from the install website.</string>
+    <string name="integrity_button">Open official website</string>
 </resources>

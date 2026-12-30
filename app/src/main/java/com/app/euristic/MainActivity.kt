@@ -184,7 +184,22 @@ class MainActivity : ComponentActivity() {
         // before setContent put a system dialog on top of the intro and
         // delayed the first frame on a fresh install.
         window.decorView.postDelayed(permissionRunnable, 2_400L)
+        // Anti-modification gate: a repackaged/modified release
+        // build never composes the app UI (debug previews are
+        // allowlisted inside Integrity). The debug fixture forces
+        // the warning screen so it can be screenshot-tested.
+        val integrityBlocked =
+            com.app.euristic.util.Integrity.verdict(this) ==
+                com.app.euristic.util.IntegrityPolicy.Verdict.BLOCKED ||
+                (BuildConfig.DEBUG &&
+                    rootIntent?.fixture == "integrity-warning")
         setContent {
+            if (integrityBlocked) {
+                EuristicTheme {
+                    com.app.euristic.ui.IntegrityWarningScreen()
+                }
+                return@setContent
+            }
             val vm: AppViewModel = viewModel()
             EuristicRoot(
                 vm = vm,

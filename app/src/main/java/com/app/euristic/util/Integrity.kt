@@ -1,0 +1,118 @@
+package com.app.euristic.util
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import com.app.euristic.BuildConfig
+import java.security.MessageDigest
+
+/**
+ * Anti-modification / anti-repackage gate (2026-12-30).
+ *
+ * Honest limit: on Android nothing client-side is 100% impossible to
+ * bypass — a determined modder can patch checks out. The target is
+ * that a repackaged/modified build fails to run and is detected:
+ * official signing certificate + package name + non-debuggable
+ * release, checked before any app UI is composed, with sensitive
+ * constants XOR-obfuscated so they are not plain strings to grep
+ * and swap. Debug/preview builds are allowlisted by BuildConfig
+ * (their signing key is a throwaway CI debug key), so previews
+ * never block. Installer source is recorded but never blocks:
+ * official distribution is sideload from the install website.
+ */
+object IntegrityPolicy {
+    enum class Verdict { OK, BLOCKED }
+
+    fun evaluate(
+        isDebugBuild: Boolean,
+        packageName: String,
+        certSha256: Collection<String>,
+        debuggableFlag: Boolean,
+        officialPackage: String,
+        officialCertSha256: String,
+    ): Verdict {
+        if (isDebugBuild) return Verdict.OK
+        if (packageName != officialPackage) return Verdict.BLOCKED
+        if (debuggableFlag) return Verdict.BLOCKED
+        val normalized = certSha256.map { it.lowercase().replace(":", "") }
+        if (officialCertSha256.lowercase() !in normalized) {
+            return Verdict.BLOCKED
+        }
+        return Verdict.OK
+    }
+}
+
+object Integrity {
+    // XOR-obfuscated constants (key 0x5A): official cert SHA-256,
+    // official package, official install site. Not plain strings.
+    private val certBytes = intArrayOf(
+        111, 99, 98, 60, 108, 60, 98, 60, 57, 59, 98, 59, 107, 105, 56, 111,
+        111, 62, 111, 108, 62, 59, 107, 56, 57, 63, 60, 105, 109, 108, 105,
+        99, 105, 60, 98, 98, 104, 59, 104, 109, 60, 56, 60, 104, 60, 59,
+        111, 98, 104, 63, 62, 99, 63, 60, 56, 110, 107, 60, 111, 99, 59, 56,
+        111, 57,
+    )
+    private val packageBytes = intArrayOf(
+        57, 53, 55, 116, 59, 42, 42, 116, 63, 47, 40, 51, 41, 46, 51, 57,
+    )
+    private val siteBytes = intArrayOf(
+        50, 46, 46, 42, 41, 96, 117, 117, 63, 47, 40, 51, 41, 46, 51, 57,
+        116, 34, 56, 51, 56, 32, 41, 47, 56, 62, 53, 116, 45, 63, 56, 116,
+        51, 62,
+    )
+
+    private fun decode(bytes: IntArray): String =
+        String(ByteArray(bytes.size) { (bytes[it] xor 0x5A).toByte() }, Charsets.UTF_8)
+
+    val officialSite: String get() = decode(siteBytes)
+
+    /** Installer package that installed us, if known (never blocks). */
+    fun installer(context: Context): String? = runCatching {
+        if (Build.VERSION.SDK_INT >= 30) {
+            context.packageManager
+                .getInstallSourceInfo(context.packageName)
+                .installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager
+                .getInstallerPackageName(context.packageName)
+        }
+    }.getOrNull()
+
+    private fun signingCerts(context: Context): List<String> = runCatching {
+        val pm = context.packageManager
+        val signatures = if (Build.VERSION.SDK_INT >= 28) {
+            val info = pm.getPackageInfo(
+                context.packageName, PackageManager.GET_SIGNING_CERTIFICATES,
+            )
+            val signing = info.signingInfo ?: return@runCatching emptyList()
+            if (signing.hasMultipleSigners()) {
+                signing.apkContentsSigners.toList()
+            } else {
+                signing.signingCertificateHistory.toList()
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(
+                context.packageName, PackageManager.GET_SIGNATURES,
+            ).signatures?.toList() ?: emptyList()
+        }
+        signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
+    }.getOrDefault(emptyList())
+
+    fun verdict(context: Context): IntegrityPolicy.Verdict =
+        IntegrityPolicy.evaluate(
+            isDebugBuild = BuildConfig.DEBUG,
+            packageName = context.packageName,
+            certSha256 = signingCerts(context),
+            debuggableFlag =
+                context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
+            officialPackage = decode(packageBytes),
+            officialCertSha256 = decode(certBytes),
+        )
+}
