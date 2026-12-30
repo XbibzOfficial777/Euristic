@@ -54,7 +54,8 @@ enum class MusicService(
     ),
     SPOTIFY(
         displayName = "Spotify",
-        // Accounts root, NOT /login?continue=open.spotify.com: the
+        // Direct login form (user order 2026-12-30), NOT
+        // /login?continue=open.spotify.com: the
         // continue target is the heavy web-player shell, which renders
         // as an empty black page inside a WebView (and a half-finished
         // session cookie in the profile redirects straight into it,
@@ -63,7 +64,7 @@ enum class MusicService(
         // sp_dc is set on accounts.spotify.com and capture sees it.
         // This is also the entry point Spotube's working Android
         // Spotify login uses.
-        loginUrl = "https://accounts.spotify.com/",
+        loginUrl = "https://accounts.spotify.com/en/login",
         cookieUrls = listOf("https://open.spotify.com", "https://accounts.spotify.com"),
         allowedHosts = setOf(
             "open.spotify.com", "accounts.spotify.com", "www.spotify.com",
