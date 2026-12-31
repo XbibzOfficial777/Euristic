@@ -2481,23 +2481,26 @@ private fun IslandLeaf(
  * artwork while the blurred colours remain visible.
  */
 @Composable
-internal fun Modifier.cheapPanelGlass(): Modifier = liquidGlass(
-    // Tint-only panel (reference 2027-01-01): the overlay already
-    // blurred the whole background once, so the panel/header need
-    // NO backdrop pass of their own -- dark translucent glass over
-    // blurred artwork colour, hairline rim, large radius. This is
-    // how the reference look stays cheap: one blur total.
-    backdrop = null,
-    shape = RoundedRectangle(30.dp),
-    tint = Color(0xFF14161A).copy(alpha = 0.52f),
-    chromatic = false,
-    refract = false,
-    lensAmountDp = 0f,
-).border(
-    width = 0.7.dp,
-    color = Color.White.copy(alpha = 0.14f),
-    shape = RoundedRectangle(30.dp),
-)
+internal fun Modifier.cheapPanelGlass(): Modifier {
+    val tier = DeviceTierDetector.tier(androidx.compose.ui.platform.LocalContext.current)
+    val panelAlpha = if (tier == DeviceTier.FULL) 0.68f else 0.88f
+    val panelShape = remember { RoundedRectangle(26.dp) }
+    return liquidGlass(
+        // Lightweight glass panel matching Auvalys menus: no backdrop
+        // blur pass of its own, crisp hairline rim, higher contrast
+        // tint on LOW/MEDIUM where the full-screen overlay blur is off.
+        backdrop = null,
+        shape = panelShape,
+        tint = Color(0xFF191B20).copy(alpha = panelAlpha),
+        chromatic = false,
+        refract = false,
+        lensAmountDp = 0f,
+    ).border(
+        width = 0.8.dp,
+        color = Color.White.copy(alpha = 0.16f),
+        shape = panelShape,
+    )
+}
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
 @Composable

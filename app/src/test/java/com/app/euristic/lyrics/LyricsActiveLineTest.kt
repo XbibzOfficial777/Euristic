@@ -42,17 +42,17 @@ class LyricsActiveLineTest {
         // Verdict 2026-12-29 19:12: active line far too low.
         // scrollToItem offsets are relative to the content-padding
         // start, so item top = topPadding - offset. Anchor centre
-        // = 20% of a 1000px viewport = 200px (reference 2027-01-01:
+        // = 24% of a 1000px viewport = 240px (reference 2027-01-01:
         // active line syncs near the TOP, not middle/bottom).
-        // h=100: top 150, offset = 312 - 150 = 162 (312 = 120dp
+        // h=100: top 190, offset = 250 - 190 = 60 (250 = 96dp
         // at density 2.6, the user's Redmi class).
-        assertEquals(162, LyricsMotion.anchorScrollOffsetPx(1000, 100, 312))
-        // h=300 (multi-line + translation block): top 50.
-        assertEquals(262, LyricsMotion.anchorScrollOffsetPx(1000, 300, 312))
-        // h=600: top -100.
-        assertEquals(412, LyricsMotion.anchorScrollOffsetPx(1000, 600, 312))
+        assertEquals(60, LyricsMotion.anchorScrollOffsetPx(1000, 100, 250))
+        // h=300 (multi-line + translation block): top 90.
+        assertEquals(160, LyricsMotion.anchorScrollOffsetPx(1000, 300, 250))
+        // h=600: top -60.
+        assertEquals(310, LyricsMotion.anchorScrollOffsetPx(1000, 600, 250))
         // No padding: offset is just -desiredTop.
-        assertEquals(-150, LyricsMotion.anchorScrollOffsetPx(1000, 100, 0))
+        assertEquals(-190, LyricsMotion.anchorScrollOffsetPx(1000, 100, 0))
     }
 
     @Test

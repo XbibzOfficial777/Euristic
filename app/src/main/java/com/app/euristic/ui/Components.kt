@@ -2122,11 +2122,12 @@ fun LiquidGlassNavbar(
                                     scaleY = (1f + 0.44f * p) * (1f - squash * 0.3f)
                                 },
                                 onDrawSurface = {
-                                    // Clear glass: barely-there wash, less
-                                    // while pressed (reference interior is
-                                    // see-through, definition is the rim).
+                                    // Clear convex glass sheen: slightly
+                                    // brighter while pressed so the lens
+                                    // lifts visually above the bar with
+                                    // zero extra blur or allocation.
                                     val p = press.value
-                                    drawRect(Color.White.copy(alpha = 0.06f - 0.03f * p))
+                                    drawRect(Color.White.copy(alpha = 0.08f + 0.06f * p))
                                 },
                             )
                             .lensRim { press.value }

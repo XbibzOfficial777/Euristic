@@ -216,7 +216,7 @@ object LyricsMotion {
      *  (verdict 2026-12-29 19:12, screenshot Sal Priadi: the white
      *  active line sat far too low, the user pointed at the grey
      *  line above it). */
-    const val ANCHOR_FRACTION = 0.20f
+    const val ANCHOR_FRACTION = 0.24f
 
     /**
      * LazyList scroll offset that puts the active block's CENTRE

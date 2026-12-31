@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -610,19 +611,23 @@ fun ContextMenuOverlay(
             .onSizeChanged { windowSize = it }
             .semantics { dialog() },
     ) {
-        // Blurred artwork-colour background (reference), or the
-        // old deep scrim when no backdrop is available.
-        if (backdrop != null) {
+        // Lightweight tier-gated overlay background:
+        // FULL uses a single capped 16dp static backdrop blur; LOW/MEDIUM
+        // skip the full-screen GPU blur pass completely and use a crisp
+        // frosted dark scrim so menus open smoothly with zero jank.
+        val tier = DeviceTierDetector.tier(LocalContext.current)
+        val useBackdropBlur = backdrop != null && tier == DeviceTier.FULL
+        if (useBackdropBlur) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = scrimAlpha() }
                     .liquidGlass(
                         backdrop = backdrop,
                         shape = RectangleShape,
-                        tint = Color.Black.copy(alpha = 0.42f),
+                        tint = Color.Black.copy(alpha = 0.48f),
                         chromatic = false,
                         refract = false,
-                        blurDpOverride = 36f,
+                        blurDpOverride = 16f,
                     )
                     .clickable(
                         interactionSource = remember {
@@ -636,8 +641,8 @@ fun ContextMenuOverlay(
                 Modifier.fillMaxSize()
                     .drawBehind {
                         drawRect(
-                            Color.Black.copy(
-                                alpha = (if (strongScrim) 0.68f else 0.55f) *
+                            Color(0xFF0A0B0E).copy(
+                                alpha = (if (strongScrim) 0.78f else 0.66f) *
                                     scrimAlpha(),
                             ),
                         )

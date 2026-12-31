@@ -3271,7 +3271,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // translation as one item), top content padding
                     // accounted for (verdict 2026-12-29 19:12: the
                     // white line sat a full 120dp too low).
-                    val topPaddingPx = with(lyricsDensity) { 120.dp.roundToPx() }
+                    val topPaddingPx = with(lyricsDensity) { 96.dp.roundToPx() }
                     fun measuredOffset(): Int? =
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
@@ -3319,9 +3319,10 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 if (fraction >= 1f) return
                             }
                         }
+                        val minTopRoomPx = with(lyricsDensity) { 12.dp.toPx() }
                         fun desiredTopPx(heightPx: Int): Float =
-                            viewport * LyricsMotion.ANCHOR_FRACTION -
-                                heightPx / 2f
+                            (viewport * LyricsMotion.ANCHOR_FRACTION - heightPx / 2f)
+                                .coerceAtLeast(minTopRoomPx)
                         val spacingPx = with(lyricsDensity) {
                             spacing.dp.toPx()
                         }
@@ -3341,15 +3342,16 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             else -> 0f
                         }
                         glideBy(delta, if (gentleReturn) 950 else 550)
-                        // Estimate/offset semantics may leave a
-                        // residual; settle it gently by measurement.
+                        // Settle only if a noticeable residual remains
+                        // (avoids a jittery double-glide on every line change).
                         val settled = listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
                         if (settled != null && !draggedState.value) {
-                            glideBy(
-                                settled.offset - desiredTopPx(settled.size),
-                                280,
-                            )
+                            val residual = settled.offset - desiredTopPx(settled.size)
+                            val settleThreshold = with(lyricsDensity) { 16.dp.toPx() }
+                            if (kotlin.math.abs(residual) > settleThreshold) {
+                                glideBy(residual, 240)
+                            }
                         }
                     } else {
                         listState.scrollToItem(target, offset)
@@ -3439,7 +3441,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 120.dp, bottom = 220.dp),
+                    contentPadding = PaddingValues(top = 96.dp, bottom = 220.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing.dp),
                 ) {
                     itemsIndexed(
