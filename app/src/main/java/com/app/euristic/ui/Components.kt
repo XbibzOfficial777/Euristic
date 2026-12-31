@@ -187,12 +187,16 @@ private fun fringeBrush(
     val warmBase = if (tint != null && tint != Color.Unspecified) tint else Color(0xFFFF6482)
     val warm = lerp(Color.White, warmBase, strength + 0.02f).copy(alpha = alpha)
     val clear = Color.White.copy(alpha = alpha * 0.30f)
+    // Sweep angle 0 = east, clockwise: strong arcs land on the
+    // SOUTH (0.25) and NORTH (0.75) rim -- the reference lens splits
+    // light at its top/bottom edges, sides stay clear. The old
+    // east/west arcs read as a coloured ring around the oval.
     return Brush.sweepGradient(
-        0f to cool,
-        0.25f to clear,
-        0.5f to warm,
-        0.75f to clear,
-        1f to cool,
+        0f to clear,
+        0.25f to warm,
+        0.5f to clear,
+        0.75f to cool,
+        1f to clear,
         center = center,
     )
 }
@@ -208,15 +212,15 @@ private fun fringeBrush(
 private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
     drawContent()
     val p = press().coerceIn(0f, 1f)
-    val rimWidth = (0.8f + 0.5f * p).dp.toPx()
+    val rimWidth = (0.8f + 0.9f * p).dp.toPx()
     val inset = rimWidth / 2f
     val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
     val radius = rimSize.minDimension / 2f
     drawRoundRect(
         brush = fringeBrush(
             center = Offset(size.width / 2f, size.height / 2f),
-            alpha = 0.04f + 0.13f * p,
-            strength = 0.14f + 0.22f * p,
+            alpha = 0.05f + 0.30f * p,
+            strength = 0.16f + 0.34f * p,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
@@ -1828,7 +1832,7 @@ fun LiquidGlassNavbar(
                         .liquidGlass(
                             backdrop, shape = LensShape, lensAmountDp = 26f,
                             chromatic = true, refract = true,
-                            tint = Color(0xFF101214).copy(alpha = 0.50f),
+                            tint = Color(0xFF101214).copy(alpha = 0.80f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -1851,10 +1855,22 @@ fun LiquidGlassNavbar(
                             .clearAndSetSemantics { }
                             .layerBackdrop(tabsBackdrop)
                             .clip(LensShape)
-                            .background(Color.White.copy(alpha = 0.05f))
+                            // Dark frosted fill: the lens samples ONLY
+                            // this layer, so this fill IS the lens
+                            // interior. Near-transparent (old 0.05)
+                            // let page text behind the protruding
+                            // lens read straight through it as messy
+                            // fragments; the reference interior is
+                            // clear DARK glass with the glyph sharp
+                            // inside and light splitting at the rim.
+                            .background(Color(0xFF14171A).copy(alpha = 0.62f))
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                                    listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.10f),
+                                    ),
                                 ),
                             ),
                     ) {
@@ -1896,8 +1912,8 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
-                                            7.dp.toPx() * eff,
-                                            8.dp.toPx() * eff,
+                                            14.dp.toPx() * eff,
+                                            16.dp.toPx() * eff,
                                             depthEffect = false,
                                             chromaticAberration = true,
                                         )
@@ -1981,7 +1997,7 @@ fun LiquidGlassNavbar(
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 20f, chromatic = true, refract = true, tint = Color(0xFF101214).copy(alpha = 0.50f))
+                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 20f, chromatic = true, refract = true, tint = Color(0xFF101214).copy(alpha = 0.80f))
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
