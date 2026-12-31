@@ -629,7 +629,7 @@ internal fun RichHomeScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(inputs.playlists, key = { it.id }) { playlist ->
+                        items(inputs.playlists, key = { it.id }, contentType = { "home_playlist" }) { playlist ->
                             val owner = when {
                                 playlistOriginSource(playlist.origin) != null &&
                                     accountName.isNotBlank() -> accountName
@@ -705,7 +705,7 @@ internal fun RichHomeScreen(
                     feed.racikan.isNotEmpty() -> LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(feed.racikan, key = { it.id }) { entry ->
+                        items(feed.racikan, key = { it.id }, contentType = { "home_entry" }) { entry ->
                             HomeEntryCard(
                                 entry = entry,
                                 width = 160.dp,
@@ -756,6 +756,7 @@ internal fun RichHomeScreen(
             itemsIndexed(
                 feed.youtubeSections,
                 key = { index, section -> "yt-$index-${section.title}" },
+                contentType = { _, _ -> "home_yt_section" },
             ) { _, section ->
                 Column(Modifier.testTag("home_youtube_section")) {
                     Row(
@@ -786,7 +787,7 @@ internal fun RichHomeScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(section.songs, key = { _, song -> song.id }) { index, song ->
+                        itemsIndexed(section.songs, key = { _, song -> song.id }, contentType = { _, _ -> "song_card" }) { index, song ->
                             SongCard(
                                 song,
                                 isCurrent = currentSongId == song.id,
@@ -816,7 +817,7 @@ internal fun RichHomeScreen(
                     feed.stations.isNotEmpty() -> LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(feed.stations, key = { it.id }) { entry ->
+                        items(feed.stations, key = { it.id }, contentType = { "home_station" }) { entry ->
                             Column(
                                 Modifier.liquidStretch().width(300.dp)
                                     .clip(RoundedRectangle(16.dp))
@@ -885,7 +886,7 @@ internal fun RichHomeScreen(
                     feed.cover.isNotEmpty() -> LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        itemsIndexed(feed.cover, key = { _, song -> song.id }) { index, song ->
+                        itemsIndexed(feed.cover, key = { _, song -> song.id }, contentType = { _, _ -> "song_card" }) { index, song ->
                             SongCard(
                                 song,
                                 isCurrent = currentSongId == song.id,
@@ -914,7 +915,7 @@ internal fun RichHomeScreen(
                     feed.albums.isNotEmpty() -> LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(feed.albums, key = { it.id }) { entry ->
+                        items(feed.albums, key = { it.id }, contentType = { "home_entry" }) { entry ->
                             HomeEntryCard(
                                 entry = entry,
                                 width = 160.dp,
@@ -945,7 +946,7 @@ internal fun RichHomeScreen(
                     Spacer(Modifier.height(10.dp))
                     if (feed.similar.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(feed.similar, key = { it.id }) { entry ->
+                            items(feed.similar, key = { it.id }, contentType = { "home_entry" }) { entry ->
                                 HomeEntryCard(
                                     entry = entry,
                                     width = 148.dp,
@@ -1113,10 +1114,20 @@ private fun HomeArtwork(
     requestPx: Int = 192,
 ) {
     val context = LocalContext.current
+    // Placeholder painter, not a background fill: the surfaceVariant
+    // rect was drawn under every loaded cover on every scroll frame
+    // (same fix Artwork already had; Home tiles are the densest).
+    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
+    val placeholder = remember(placeholderColor) {
+        androidx.compose.ui.graphics.painter.ColorPainter(placeholderColor)
+    }
     Box(
         modifier = modifier
             .clip(RoundedRectangle(corner.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(
+                if (url.isBlank()) Modifier.background(placeholderColor)
+                else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (url.isNotBlank()) {
@@ -1127,6 +1138,8 @@ private fun HomeArtwork(
                         .size(requestPx, requestPx)
                         .build()
                 },
+                placeholder = placeholder,
+                error = placeholder,
                 contentDescription = title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

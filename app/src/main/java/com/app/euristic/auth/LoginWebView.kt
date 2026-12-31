@@ -8,13 +8,18 @@ import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Build
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.UserAgentMetadata
@@ -149,6 +154,22 @@ object AccountSessions {
      * login error state offers it as "hapus sesi tersimpan".
      */
     fun clearWebViewCookies(context: Context, service: MusicService) {
+        // Web storage too, not just cookies: a poisoned localStorage /
+        // IndexedDB (half-finished consent or session state from an
+        // older build) survives cookie clearing and can keep the
+        // login form blank on every retry — the device has that
+        // history, a fresh emulator profile does not. Profile jar
+        // plus the default jar, same reasoning as allCookieManagers;
+        // other services' session *cookies* are untouched, only
+        // storage their login pages rebuild on next open.
+        val _ = runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                androidx.webkit.ProfileStore.getInstance()
+                    .getOrCreateProfile("euristic_" + service.name.lowercase())
+                    .webStorage.deleteAllData()
+            }
+            WebStorage.getInstance().deleteAllData()
+        }
         allCookieManagers(context, service).forEach { manager ->
             val _ = runCatching {
                 service.cookieUrls.forEach { url ->
@@ -317,12 +338,73 @@ internal fun chromeDesktopUserAgent(defaultUserAgent: String?): String {
         "Chrome/$chromeVersion Safari/537.36"
 }
 
-internal fun loginUserAgent(service: MusicService, defaultUserAgent: String?): String =
-    if (service == MusicService.SPOTIFY) {
+/**
+ * [fallback] is the second rendering path, used automatically when
+ * the primary config stays blank on a real device (the emulator
+ * renders the form, the phone does not — provider version, GPU
+ * paint path, Widevine and saved profile state all differ, and
+ * which one bites is not knowable from here). Spotify falls back
+ * from the desktop UA to a standard mobile Chrome UA; the other
+ * services keep their mobile UA (a desktop UA makes Google reject
+ * the sign-in) and only change the paint path (software layer).
+ */
+internal fun loginUserAgent(
+    service: MusicService,
+    defaultUserAgent: String?,
+    fallback: Boolean = false,
+): String =
+    if (service == MusicService.SPOTIFY && !fallback) {
         chromeDesktopUserAgent(defaultUserAgent)
     } else {
         chromeMobileUserAgent(defaultUserAgent)
     }
+
+/** Desktop UA (and Windows client hints) only on Spotify's primary path. */
+internal fun loginUsesDesktopUa(service: MusicService, fallback: Boolean): Boolean =
+    service == MusicService.SPOTIFY && !fallback
+
+/**
+ * Paint path per attempt: primary leaves the layer type alone
+ * (hardware-accelerated compositor); fallback forces software
+ * rendering, the standard workaround for WebViews that commit a
+ * black frame on OEM GPU stacks (HyperOS/Mali included) while the
+ * DOM underneath is fine.
+ */
+internal fun loginLayerType(fallback: Boolean): Int =
+    if (fallback) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE
+
+/**
+ * Resources a login page may be granted. Spotify's page probes
+ * Widevine/EME (protected media) while bootstrapping; with no
+ * onPermissionRequest override the request is denied and the
+ * bootstrap can stall on an empty black page — on a real device
+ * with a Widevine CDM, while an emulator without one takes the
+ * fast-fail path and renders the form. Grant protected-media only,
+ * only on the service's own registrable domain (derived from its
+ * cookie URLs, so identity-provider/captcha hosts get nothing);
+ * camera/mic/MIDI and every other resource stay denied.
+ */
+internal fun grantedLoginResources(
+    service: MusicService,
+    scheme: String?,
+    host: String?,
+    resources: Array<String>,
+): List<String> {
+    if (scheme != "https") return emptyList()
+    val normalized = host?.lowercase().orEmpty()
+    val ownDomain = service.cookieUrls.any { url ->
+        // String parsing, not Uri: this stays JVM-unit-testable.
+        val parent = url.substringAfter("://").substringBefore("/")
+            .split(".").takeLast(2).joinToString(".")
+        parent.isNotBlank() &&
+            (normalized == parent || normalized.endsWith(".$parent"))
+    }
+    return if (ownDomain) {
+        resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+    } else {
+        emptyList()
+    }
+}
 
 /**
  * Set-Cookie expiry variants for [name] on [host]: host-only, the host
@@ -339,7 +421,8 @@ internal fun cookieExpiryHeaders(name: String, host: String): List<String> {
 
 /** Why a login page failed, for a visible Indonesian diagnostic. */
 enum class LoginErrorKind {
-    NETWORK, HOST_LOOKUP, TIMEOUT, SSL, HTTP, BLOCKED, RENDERER_GONE, BLANK_PAGE, UNKNOWN,
+    NETWORK, HOST_LOOKUP, TIMEOUT, SSL, HTTP, BLOCKED, RENDERER_GONE, BLANK_PAGE,
+    REDIRECT_LOOP, UNKNOWN,
 }
 
 /** [code] is the WebView/HTTP error code, [host] the failing host only. */
@@ -405,18 +488,26 @@ internal fun parseLoginProbeScore(raw: String?): Int =
 /** -1 means the probe itself failed; never punish the page for that. */
 internal fun isLoginPageBlank(score: Int): Boolean = score in 0..20
 
-enum class LoginBlankAction { WAIT, RELOAD, FAIL }
+enum class LoginBlankAction { WAIT, RELOAD, FALLBACK, FAIL }
 
 /**
  * [emptyProbes] consecutive blank probes (1s apart, after a grace
- * delay): reload once bypassing cache, then give up into the visible
- * error + retry state instead of black forever.
+ * delay): reload once bypassing cache, then switch once to the
+ * fallback rendering path ([loginUserAgent]/[loginLayerType]) in a
+ * fresh WebView, and only then give up into the visible error +
+ * retry state instead of black forever. Retrying the identical
+ * config reproduced the identical blank page on the phone.
  */
-internal fun loginBlankAction(emptyProbes: Int, alreadyReloaded: Boolean): LoginBlankAction =
+internal fun loginBlankAction(
+    emptyProbes: Int,
+    alreadyReloaded: Boolean,
+    alreadyFallback: Boolean = false,
+): LoginBlankAction =
     when {
         emptyProbes < 5 -> LoginBlankAction.WAIT
         !alreadyReloaded -> LoginBlankAction.RELOAD
         emptyProbes < 13 -> LoginBlankAction.WAIT
+        !alreadyFallback -> LoginBlankAction.FALLBACK
         else -> LoginBlankAction.FAIL
     }
 
@@ -500,6 +591,7 @@ private fun applyChromeClientHints(webView: WebView, chromeVersion: String, desk
 fun createLoginWebView(
     context: Context,
     service: MusicService,
+    fallbackConfig: Boolean = false,
     onPageFinished: (String) -> Unit,
     onBlockedNavigation: (String) -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
@@ -549,15 +641,38 @@ fun createLoginWebView(
         builtInZoomControls = false
         displayZoomControls = false
         setGeolocationEnabled(false)
-        offscreenPreRaster = true
-        userAgentString = loginUserAgent(service, userAgentString)
+        // Pre-raster only on the primary path; the fallback exists
+        // for paint-path failures, so it changes that variable too.
+        offscreenPreRaster = !fallbackConfig
+        @Suppress("DEPRECATION") // form-data persistence off: credentials never stored
+        saveFormData = false
+        userAgentString = loginUserAgent(service, userAgentString, fallbackConfig)
+    }
+    webView.setLayerType(loginLayerType(fallbackConfig), null)
+    // Foreground login dialog: keep the renderer important so an
+    // aggressive OEM memory manager does not kill it mid-form
+    // (waived as soon as the view is not visible).
+    val _ = runCatching {
+        webView.setRendererPriorityPolicy(
+            WebView.RENDERER_PRIORITY_IMPORTANT, true,
+        )
     }
     // Login pages paint their own background; never algorithmically
     // darken them (a light form darkened to near-black reads as blank),
     // and start from white instead of a black flash before first paint.
+    // Older WebView providers lack ALGORITHMIC_DARKENING; fall back to
+    // the legacy force-dark switch so the guarantee holds there too
+    // (an outdated HyperOS WebView provider is exactly that case).
     if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
         val _ = runCatching {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
+        }
+    } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+        val _ = runCatching {
+            @Suppress("DEPRECATION")
+            WebSettingsCompat.setForceDark(
+                webView.settings, WebSettingsCompat.FORCE_DARK_OFF,
+            )
         }
     }
     webView.setBackgroundColor(android.graphics.Color.WHITE)
@@ -565,7 +680,8 @@ fun createLoginWebView(
         .find(webView.settings.userAgentString.orEmpty())?.groupValues?.get(1)
         ?: "120.0.0.0"
     applyChromeClientHints(
-        webView, chromeVersion, desktop = service == MusicService.SPOTIFY,
+        webView, chromeVersion,
+        desktop = loginUsesDesktopUa(service, fallbackConfig),
     )
     // Accept on BOTH jars (profile + default): if setProfile failed
     // above, the page writes to the default jar and capture reads
@@ -575,13 +691,28 @@ fun createLoginWebView(
         cookies.setAcceptCookie(true)
         cookies.setAcceptThirdPartyCookies(webView, true)
     }
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-        val applied = runCatching { WebViewCompat.getProfile(webView) }.getOrNull()
-        android.util.Log.i(
-            "EuristicLogin",
-            "service=${service.name} profile=${applied ?: "default-fallback"}",
-        )
+    // Provider package + version is the first thing that differs
+    // between an emulator that renders the form and a phone that
+    // does not; log it (and the attempt config) so a device log
+    // names the actual WebView instead of guessing.
+    val provider = runCatching {
+        WebViewCompat.getCurrentWebViewPackage(context)
+    }.getOrNull()
+    val appliedProfile = if (
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    ) {
+        runCatching { WebViewCompat.getProfile(webView) }.getOrNull()
+    } else {
+        null
     }
+    android.util.Log.i(
+        "EuristicLogin",
+        "service=${service.name} fallback=$fallbackConfig " +
+            "profile=${appliedProfile ?: "default-fallback"} " +
+            "provider=${provider?.packageName ?: "?"} " +
+            "providerVersion=${provider?.versionName ?: "?"} " +
+            "chrome=$chromeVersion",
+    )
     webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
@@ -621,6 +752,55 @@ fun createLoginWebView(
             AccountSessions.allCookieManagers(view.context, service)
                 .forEach { manager -> val _ = runCatching { manager.flush() } }
             onPageFinished(url)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            // First paint committed (host only): separates "DOM
+            // never built" from "painted but black" in a device log.
+            android.util.Log.i(
+                "EuristicLogin",
+                "service=${service.name} commitVisible " +
+                    "host=${runCatching { url.toUri().host.orEmpty() }.getOrDefault("")}",
+            )
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onTooManyRedirects(
+            view: WebView,
+            cancelMsg: Message?,
+            continueMsg: Message?,
+        ) {
+            // Default cancels silently and leaves a blank page; a
+            // redirect loop (poisoned half-session bouncing between
+            // accounts and the player) is a visible diagnostic.
+            cancelMsg?.sendToTarget()
+            onLoadError(
+                LoginLoadError(
+                    LoginErrorKind.REDIRECT_LOOP,
+                    host = runCatching { view.url?.toUri()?.host.orEmpty() }
+                        .getOrDefault(""),
+                ),
+            )
+        }
+
+        @androidx.annotation.RequiresApi(27)
+        override fun onSafeBrowsingHit(
+            view: WebView,
+            request: WebResourceRequest,
+            threatType: Int,
+            callback: SafeBrowsingResponse,
+        ) {
+            // Explicit interstitial (never silently proceed, never
+            // silently blank): safe browsing is on, so its warning
+            // page must actually be shown.
+            android.util.Log.w(
+                "EuristicLogin",
+                "service=${service.name} safeBrowsing threat=$threatType " +
+                    "host=${request.url.host.orEmpty()}",
+            )
+            // onSafeBrowsingHit itself is API 27+, so this is never
+            // invoked on API 26.
+            callback.showInterstitial(true)
         }
 
         override fun onReceivedError(
@@ -693,6 +873,47 @@ fun createLoginWebView(
             onProgress(newProgress)
         }
 
+        override fun onPermissionRequest(request: PermissionRequest) {
+            // See grantedLoginResources: Spotify probes Widevine
+            // while bootstrapping and a denied/absent answer can
+            // stall it on black. Grant protected-media to the
+            // service's own https hosts only; deny everything else
+            // explicitly so no request is left hanging.
+            val granted = grantedLoginResources(
+                service, request.origin.scheme, request.origin.host,
+                request.resources,
+            )
+            android.util.Log.i(
+                "EuristicLogin",
+                "service=${service.name} permission " +
+                    "host=${request.origin.host.orEmpty()} " +
+                    "requested=${request.resources.joinToString(",")} " +
+                    "granted=${granted.joinToString(",")}",
+            )
+            if (granted.isNotEmpty()) {
+                request.grant(granted.toTypedArray())
+            } else {
+                request.deny()
+            }
+        }
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+            // Errors only, source host only — never the message body
+            // (it can carry page/auth details). A script that dies
+            // before paint is otherwise indistinguishable from a
+            // paint failure in a device log.
+            if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                android.util.Log.w(
+                    "EuristicLogin",
+                    "service=${service.name} consoleError host=" +
+                        runCatching {
+                            consoleMessage.sourceId().toUri().host.orEmpty()
+                        }.getOrDefault(""),
+                )
+            }
+            return true
+        }
+
         override fun onCreateWindow(
             view: WebView,
             isDialog: Boolean,
@@ -706,6 +927,7 @@ fun createLoginWebView(
             val child = createLoginWebView(
                 context = view.context,
                 service = service,
+                fallbackConfig = fallbackConfig,
                 onPageFinished = onPageFinished,
                 onBlockedNavigation = onBlockedNavigation,
                 onRenderProcessGone = onCloseChildWindow,

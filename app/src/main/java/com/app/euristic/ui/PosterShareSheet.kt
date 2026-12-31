@@ -319,8 +319,10 @@ fun PosterShareSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF141618).copy(alpha = 0.82f),
+        shape = GlassSheetShape,
         modifier = Modifier.testTag("poster_share_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         // Cap the sheet height and keep the primary action in a sticky
         // footer. Without the cap the tall Video tab measures taller
         // than the screen: the scroll viewport becomes the full content

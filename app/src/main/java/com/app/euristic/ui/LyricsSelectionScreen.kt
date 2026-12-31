@@ -147,14 +147,15 @@ fun LyricsSelectionScreen(
         mode != null && song != null && selectedLines.isNotEmpty() -> "editor"
         else -> "select"
     }
-    val predictiveBack = predictiveBackModifier(enabled = shownSurface != "select") {
-        if (fontPickerOpen) fontPickerOpen = false else editorMode = null
-    }
     AnimatedDetailNav(
         targetState = shownSurface,
         depth = { if (it == "select") 0 else 1 },
         forward = shownSurface != "select",
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = shownSurface != "select",
+        onPredictiveBack = {
+            if (fontPickerOpen) fontPickerOpen = false else editorMode = null
+        },
         label = "lyricsSelectionNav",
     ) { surface ->
     when (surface) {
@@ -326,12 +327,14 @@ fun LyricsSelectionScreen(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
         ModalBottomSheet(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+            containerColor = glassSheetContainerColor(),
+            shape = GlassSheetShape,
             scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { sendSheetOpen = false },
             sheetState = sheetState,
             modifier = Modifier.testTag("lyrics_send_sheet"),
         ) {
+            GlassWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -222,7 +222,7 @@ private fun PodcastContent(
                 SectionTitle(stringResource(R.string.podcast_episodes_section))
             }
         }
-        itemsIndexed(detail.episodes, key = { _, episode -> episode.id }) { index, episode ->
+        itemsIndexed(detail.episodes, key = { _, episode -> episode.id }, contentType = { _, _ -> "episode_row" }) { index, episode ->
             EpisodeRow(
                 episode = episode,
                 isCurrent = currentSongId == episode.id,

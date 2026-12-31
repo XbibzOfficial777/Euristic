@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.poko)
 }
 
-val appVersionName = "1.1.6"
-val appVersionCode = 116
+val appVersionName = "1.1.7"
+val appVersionCode = 117
 
 android {
     namespace = "com.app.euristic"
@@ -215,6 +215,19 @@ android {
     }
 }
 
+// Compose compiler stability reports (developer.android.com
+// "Diagnose stability issues"): opt-in via -PcomposeReports so
+// normal CI/device builds pay nothing. Output:
+// app/build/compose_compiler/*-{classes,composables}.txt — check
+// skippable/restartable there instead of sprinkling @Immutable
+// (strong skipping already identity-compares unstable params).
+composeCompiler {
+    if (providers.gradleProperty("composeReports").isPresent) {
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    }
+}
+
 // Room 3 schema export (checked in under app/schemas).
 room3 {
     schemaDirectory("$projectDir/schemas")
@@ -266,9 +279,12 @@ dependencies {
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.splashscreen)
-    // Installs the manual baseline profile (src/main/baseline-prof.txt)
-    // on sideloaded/GitHub installs, where Play does not deliver it;
-    // without it the profile only applies via Play/install-dm.
+    // Installs the manual baseline profile
+    // (src/main/baselineProfiles/baseline-prof.txt; the sibling
+    // startup-prof.txt is consumed by R8 at build time for DEX
+    // layout, HSPL rules only) on sideloaded/GitHub installs,
+    // where Play does not deliver it; without it the profile only
+    // applies via Play/install-dm.
     implementation(libs.androidx.profileinstaller)
     // Auto-updater periodic background check (network-constrained).
     implementation(libs.androidx.work.runtime.ktx)

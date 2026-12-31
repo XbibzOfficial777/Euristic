@@ -492,9 +492,11 @@ fun <T> GlassChoiceSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+        containerColor = glassSheetContainerColor(),
+        shape = GlassSheetShape,
         modifier = Modifier.testTag(testTag),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)

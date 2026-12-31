@@ -12,10 +12,9 @@ class FeedbackSyncPolicyTest {
         assertFalse(FeedbackSyncPolicy.isGone(500))
     }
 
-    @Test fun firebaseNodeRemovalMeansDeleted() {
-        assertTrue(FeedbackSyncPolicy.isFirebaseDeleted("/", true))
-        assertTrue(FeedbackSyncPolicy.isFirebaseDeleted(null, true))
-        assertFalse(FeedbackSyncPolicy.isFirebaseDeleted("/", false))
-        assertFalse(FeedbackSyncPolicy.isFirebaseDeleted("/messages", true))
+    @Test fun serverDeletedEventMeansDeleted() {
+        assertTrue(FeedbackSyncPolicy.isDeletedEvent("deleted"))
+        assertFalse(FeedbackSyncPolicy.isDeletedEvent("thread"))
+        assertFalse(FeedbackSyncPolicy.isDeletedEvent(null))
     }
 }

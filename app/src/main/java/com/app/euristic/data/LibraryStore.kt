@@ -91,6 +91,30 @@ class LibraryStore private constructor(context: Context) {
     private val _favorites = MutableStateFlow<List<Song>>(emptyList())
     val favorites: StateFlow<List<Song>> = _favorites.asStateFlow()
 
+    // Songs explicitly saved to Pustaka (song menu "Ada di ✓ Pustaka").
+    // Own collection ("library" rows in the same Room table as
+    // favorites/downloads), so the toggle is real and survives
+    // restarts; see LibraryCollection.kt for the rules.
+    private val _librarySongs = MutableStateFlow<List<Song>>(emptyList())
+    val librarySongs: StateFlow<List<Song>> = _librarySongs.asStateFlow()
+
+    /**
+     * Toggle [song] in the saved-to-Pustaka collection, returning the
+     * resulting saved state so the menu can message the outcome.
+     */
+    fun toggleLibrarySong(song: Song): Boolean {
+        val result = synchronized(lock) {
+            toggleLibrarySongs(_librarySongs.value, song).also { toggle ->
+                _librarySongs.value = toggle.songs
+                if (toggle.saved) {
+                    markAddedLocked(song.id, System.currentTimeMillis())
+                }
+            }
+        }
+        save()
+        return result.saved
+    }
+
     private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
     val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
 
@@ -222,6 +246,7 @@ class LibraryStore private constructor(context: Context) {
                 if (generation.get() != startGeneration) return@runCatching
                 _playlists.value = pinnedOrder(root.optJSONArray("playlists").toPlaylists())
                 _favorites.value = root.optJSONArray("favorites").toSongs()
+                _librarySongs.value = root.optJSONArray("library").toSongs()
                 _downloads.value = root.optJSONArray("downloads").toSongs()
                 val hist = root.optJSONArray("history") ?: JSONArray()
                 _history.value = (0 until hist.length())
@@ -277,6 +302,7 @@ class LibraryStore private constructor(context: Context) {
             fun collectionSongs(rows: List<SongCollectionEntity>): List<Song> =
                 rows.mapNotNull { songs[it.songId] }
             val loadedFavorites = collectionSongs(dao.collection("favorites"))
+            val loadedLibrary = collectionSongs(dao.collection("library"))
             val loadedDownloads = collectionSongs(dao.collection("downloads"))
             val loadedHistory = dao.allHistory().mapNotNull { entity ->
                 songs[entity.songId]?.let { HistoryEntry(it, entity.playedAt, entity.playCount) }
@@ -293,6 +319,7 @@ class LibraryStore private constructor(context: Context) {
                 if (generation.get() == startGeneration) {
                     _playlists.value = pinnedOrder(loadedPlaylists)
                     _favorites.value = loadedFavorites
+                    _librarySongs.value = loadedLibrary
                     _downloads.value = loadedDownloads
                     _history.value = loadedHistory
                     statsById.clear()
@@ -313,6 +340,7 @@ class LibraryStore private constructor(context: Context) {
     private data class Snapshot(
         val playlists: List<Playlist>,
         val favorites: List<Song>,
+        val librarySongs: List<Song>,
         val downloads: List<Song>,
         val history: List<HistoryEntry>,
         val stats: List<SongStats>,
@@ -323,6 +351,7 @@ class LibraryStore private constructor(context: Context) {
         Snapshot(
             playlists = _playlists.value,
             favorites = _favorites.value,
+            librarySongs = _librarySongs.value,
             downloads = _downloads.value,
             history = _history.value,
             stats = statsById.values.toList(),
@@ -350,6 +379,7 @@ class LibraryStore private constructor(context: Context) {
             playlist.songs.forEach { songsById.putIfAbsent(it.id, it) }
         }
         snap.favorites.forEach { songsById.putIfAbsent(it.id, it) }
+        snap.librarySongs.forEach { songsById.putIfAbsent(it.id, it) }
         snap.downloads.forEach { songsById.putIfAbsent(it.id, it) }
         snap.history.forEach { songsById.putIfAbsent(it.song.id, it.song) }
         dao.upsertSongs(songsById.values.map { SongEntity.from(it) })
@@ -381,6 +411,12 @@ class LibraryStore private constructor(context: Context) {
         dao.upsertCollection(
             snap.favorites.mapIndexed { index, song ->
                 SongCollectionEntity("favorites", song.id, index)
+            },
+        )
+        dao.clearCollection("library")
+        dao.upsertCollection(
+            snap.librarySongs.mapIndexed { index, song ->
+                SongCollectionEntity("library", song.id, index)
             },
         )
         dao.clearCollection("downloads")
@@ -793,6 +829,7 @@ class LibraryStore private constructor(context: Context) {
             .put("app", "Euristic").put("version", 3).put("exportedAt", exportedAt)
             .put("playlists", JSONArray().also { a -> snap.playlists.forEach { a.put(it.toJson()) } })
             .put("favorites", JSONArray().also { a -> snap.favorites.forEach { a.put(it.toJson()) } })
+            .put("library", JSONArray().also { a -> snap.librarySongs.forEach { a.put(it.toJson()) } })
             .put("downloads", JSONArray().also { a -> snap.downloads.forEach { a.put(it.toJson()) } })
             .put("history", JSONArray().also { a -> snap.history.forEach { a.put(it.toJson()) } })
             .put("stats", JSONArray().also { a -> snap.stats.forEach { a.put(it.toJson()) } })
@@ -841,6 +878,9 @@ class LibraryStore private constructor(context: Context) {
             applyBackup(
                 playlists = root.optJSONArray("playlists").toPlaylists(),
                 favorites = root.optJSONArray("favorites").toSongs(),
+                // Absent in pre-library-collection backups: merge of
+                // nothing, existing saved songs are kept.
+                librarySongs = root.optJSONArray("library").toSongs(),
                 downloads = root.optJSONArray("downloads").toSongs(),
                 history = (0 until hist.length())
                     .mapNotNull { hist.optJSONObject(it)?.let(HistoryEntry::fromJson) },
@@ -933,6 +973,9 @@ class LibraryStore private constructor(context: Context) {
         history: List<HistoryEntry>,
         stats: List<SongStats>,
         streak: StreakState?,
+        // Proto/serialization backups have no library field yet; the
+        // default keeps the merge from wiping saved songs.
+        librarySongs: List<Song> = emptyList(),
     ) {
         synchronized(lock) {
             // Identified imports merge by (source, sourcePlaylistId) so a
@@ -976,6 +1019,7 @@ class LibraryStore private constructor(context: Context) {
             }
             _playlists.value = pinnedOrder(merged)
             _favorites.value = (favorites + _favorites.value).distinctBy { it.id }
+            _librarySongs.value = mergeLibrarySongs(librarySongs, _librarySongs.value)
             _downloads.value = (downloads + _downloads.value).distinctBy { it.id }
             _history.value = (history + _history.value).distinctBy { it.song.id }.take(500)
             stats.forEach { incoming ->

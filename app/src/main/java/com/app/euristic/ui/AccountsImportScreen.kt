@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,13 +43,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.app.euristic.R
 import com.app.euristic.auth.AccountSessions
@@ -222,6 +222,7 @@ internal fun loginErrorMessageRes(kind: LoginErrorKind): Int = when (kind) {
     LoginErrorKind.BLOCKED -> R.string.login_error_blocked
     LoginErrorKind.RENDERER_GONE -> R.string.login_error_renderer
     LoginErrorKind.BLANK_PAGE -> R.string.login_error_blank
+    LoginErrorKind.REDIRECT_LOOP -> R.string.login_error_redirect
     LoginErrorKind.UNKNOWN -> R.string.login_load_failed
 }
 
@@ -359,9 +360,9 @@ fun AccountsImportScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val syncStates by vm.syncStates.collectAsState()
-    val connectedSources by vm.connectedSources.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val syncStates by vm.syncStates.collectAsStateWithLifecycle()
+    val connectedSources by vm.connectedSources.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var loginService by remember(initialLogin) {
         mutableStateOf(
@@ -526,14 +527,13 @@ fun AccountsImportScreen(
     }
 
     // QR scanner push/pop animated; camera leaves composition on exit.
-    val predictiveBack = predictiveBackModifier(enabled = scanning) {
-        scanning = false
-    }
     AnimatedDetailNav(
         targetState = scanning,
         depth = { if (it) 1 else 0 },
         forward = scanning,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = scanning,
+        onPredictiveBack = { scanning = false },
         label = "importQrNav",
     ) { shownScanning ->
     if (shownScanning) {
@@ -1020,11 +1020,10 @@ private fun DisconnectDialog(
     onConfirm: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        GlassWindowEffect()
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF1C2023))
-                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 420.dp)
+                .glassDialogSurface()
                 .padding(22.dp)
                 .testTag("account_disconnect_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1051,7 +1050,7 @@ private fun DisconnectDialog(
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Text(
@@ -1059,7 +1058,7 @@ private fun DisconnectDialog(
                     R.string.account_disconnect_body, service.displayName,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.75f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
             )
             Row(
                 Modifier.fillMaxWidth(),
@@ -1067,11 +1066,11 @@ private fun DisconnectDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         .testTag("account_disconnect_cancel"),
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(
@@ -1130,11 +1129,10 @@ private fun ManualMatchDialog(
     LaunchedEffect(track) { runSearch() }
 
     Dialog(onDismissRequest = onDismiss) {
+        GlassWindowEffect()
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF1C2023))
-                .border(0.7.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().widthIn(max = 420.dp)
+                .glassDialogSurface()
                 .padding(22.dp)
                 .testTag("import_manual_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1143,12 +1141,12 @@ private fun ManualMatchDialog(
                 stringResource(R.string.import_manual_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 track.title + " — " + track.artist,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1164,15 +1162,6 @@ private fun ManualMatchDialog(
                 },
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    cursorColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
-                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
-                ),
                 modifier = Modifier.fillMaxWidth().testTag("import_manual_query"),
             )
             Row(
@@ -1181,11 +1170,11 @@ private fun ManualMatchDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         .testTag("import_manual_cancel"),
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(
@@ -1200,12 +1189,10 @@ private fun ManualMatchDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(
-                        Modifier.size(18.dp), color = Color.White,
-                    )
+                    CircularProgressIndicator(Modifier.size(18.dp))
                     Text(
                         stringResource(R.string.import_searching),
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1217,7 +1204,7 @@ private fun ManualMatchDialog(
                 )
                 searched && results.isEmpty() -> Text(
                     stringResource(R.string.search_no_results, query.trim()),
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("import_manual_empty"),
                 )
@@ -1263,8 +1250,7 @@ private fun ManualMatchDialog(
                                 Text(
                                     song.title,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = Color.White,
-                                    maxLines = 1,
+                                                                        maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -1381,6 +1367,12 @@ private fun LoginDialog(
     // first load); retrying on the same view reproduced blank pages
     // from a dead renderer or poisoned cache/profile state.
     var webViewGeneration by remember { mutableIntStateOf(0) }
+    // Second rendering path (mobile UA for Spotify + software
+    // layer), switched on automatically when the primary config
+    // stays blank, or by the header retry button when the DOM is
+    // fine but the paint is black (the probe cannot see that).
+    // Manual retry keeps it: it was reached because primary failed.
+    var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
     var captured by remember { mutableStateOf(false) }
 
@@ -1432,6 +1424,24 @@ private fun LoginDialog(
         webViewGeneration++
     }
 
+    /** Blank on the primary config: rebuild on the fallback path. */
+    fun switchToFallbackConfig() {
+        android.util.Log.w(
+            "EuristicLogin",
+            "service=${service.name} switching to fallback config " +
+                "host=$currentHost",
+        )
+        useFallbackConfig = true
+        loadError = null
+        loading = true
+        firstPageFinished = false
+        contentConfirmed = false
+        childContentConfirmed = false
+        progress = 0
+        childWebView = null
+        webViewGeneration++
+    }
+
     // SPA session poll: only after the first real page, so a stale
     // cookie left in the profile cannot auto-close the dialog
     // before the user gets a chance to sign in again (the snapshot
@@ -1473,6 +1483,7 @@ private fun LoginDialog(
         var emptyProbes = 0
         var alreadyReloaded = false
         var probeFailures = 0
+        var nullProbes = 0
         var probedView: WebView? = null
         var probeScore: Int? = null
         while (true) {
@@ -1484,6 +1495,7 @@ private fun LoginDialog(
                 emptyProbes = 0
                 alreadyReloaded = false
                 probeFailures = 0
+                nullProbes = 0
             }
             probeScore = null
             val _ = runCatching {
@@ -1494,7 +1506,17 @@ private fun LoginDialog(
             delay(1_000)
             // The front window changed mid-probe; re-target.
             if ((childWebView ?: webView) !== view) continue
-            val score = probeScore ?: continue
+            // A probe callback that never returns (hung renderer /
+            // JS context) used to loop here forever behind the
+            // loading overlay: no reload, no fallback, no error.
+            // Five silent probes count as a blank episode instead.
+            if (probeScore == null) {
+                nullProbes++
+                if (nullProbes < 5) continue
+            } else {
+                nullProbes = 0
+            }
+            val score = probeScore ?: 0
             if (score < 0) {
                 // Probe itself failed (JS error): never punish the
                 // page, and never trap the user behind the loading
@@ -1510,12 +1532,36 @@ private fun LoginDialog(
             if (!isLoginPageBlank(score)) {
                 emptyProbes = 0
                 alreadyReloaded = false
-                if (child != null) childContentConfirmed = true
-                else contentConfirmed = true
+                if (child != null) {
+                    if (!childContentConfirmed) {
+                        android.util.Log.i(
+                            "EuristicLogin",
+                            "service=${service.name} content confirmed " +
+                                "host=$currentHost score=$score child=true",
+                        )
+                    }
+                    childContentConfirmed = true
+                } else {
+                    if (!contentConfirmed) {
+                        android.util.Log.i(
+                            "EuristicLogin",
+                            "service=${service.name} content confirmed " +
+                                "host=$currentHost score=$score",
+                        )
+                    }
+                    contentConfirmed = true
+                }
                 continue
             }
             emptyProbes++
-            when (loginBlankAction(emptyProbes, alreadyReloaded)) {
+            when (
+                loginBlankAction(
+                    emptyProbes, alreadyReloaded,
+                    // A blank popup closes (FAIL branch); only the
+                    // main window escalates to the fallback config.
+                    alreadyFallback = useFallbackConfig || child != null,
+                )
+            ) {
                 LoginBlankAction.WAIT -> Unit
                 LoginBlankAction.RELOAD -> {
                     alreadyReloaded = true
@@ -1535,6 +1581,15 @@ private fun LoginDialog(
                     )
                     // Give the reload time to paint before counting again.
                     delay(3_000)
+                }
+                LoginBlankAction.FALLBACK -> {
+                    // Primary config blank even after a cache-free
+                    // reload: rebuild on the fallback rendering
+                    // path instead of erroring on the same config
+                    // that just failed twice. This effect restarts
+                    // via webViewGeneration/firstPageFinished.
+                    switchToFallbackConfig()
+                    break
                 }
                 LoginBlankAction.FAIL -> {
                     if (child != null) {
@@ -1618,6 +1673,22 @@ private fun LoginDialog(
                         )
                         Spacer(Modifier.size(10.dp))
                     }
+                    // Escape hatch for a page the probe cannot
+                    // judge (DOM fine, paint black): first tap
+                    // switches to the fallback rendering path,
+                    // later taps rebuild it fresh.
+                    IconButton(
+                        onClick = {
+                            if (useFallbackConfig) retry()
+                            else switchToFallbackConfig()
+                        },
+                        modifier = Modifier.testTag("login_reload"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.retry),
+                        )
+                    }
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("login_close"),
@@ -1650,6 +1721,7 @@ private fun LoginDialog(
                             createLoginWebView(
                                 context = ctx,
                                 service = service,
+                                fallbackConfig = useFallbackConfig,
                                 onPageStarted = { url ->
                                     if (!url.startsWith("about:")) {
                                         loading = true

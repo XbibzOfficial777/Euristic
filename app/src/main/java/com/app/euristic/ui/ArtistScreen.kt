@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -129,7 +128,6 @@ fun ArtistScreen(
     var showTopSongs by rememberSaveable(browseId) {
         mutableStateOf(initialTopSongs)
     }
-    BackHandler(enabled = showTopSongs) { showTopSongs = false }
     Box(Modifier.fillMaxSize().testTag("artist_screen")) {
       // Opaque slide between artist <-> Lagu teratas: instant swap +
       // item fades read as double-exposure (verdict 2026-12-29).
@@ -137,6 +135,8 @@ fun ArtistScreen(
         targetState = showTopSongs && detail != null,
         depth = { if (it) 1 else 0 },
         label = "artistTopSongsNav",
+        predictiveBackEnabled = showTopSongs,
+        onPredictiveBack = { showTopSongs = false },
       ) { topSongsOpen ->
         when {
             detail != null && topSongsOpen -> ArtistTopSongsPage(
@@ -267,7 +267,7 @@ private fun ArtistTopBar(
                 size = 44.dp,
                 onClick = { menuOpen = true },
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                 if (detail != null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.artist_similar)) },
@@ -843,7 +843,7 @@ private fun ArtistContent(
                 }
             }
             val shown = detail.topSongs.take(5)
-            itemsIndexed(shown, key = { _, song -> "popular-${song.id}" }) { index, song ->
+            itemsIndexed(shown, key = { _, song -> "popular-${song.id}" }, contentType = { _, _ -> "artist_song" }) { index, song ->
                 Row(
                     Modifier.fillMaxWidth().liquidStretch()
                         .clip(RoundedRectangle(16.dp))
@@ -981,7 +981,7 @@ private fun ArtistContent(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.testTag("artist_related"),
                 ) {
-                    items(detail.relatedArtists, key = { it.id }) { artist ->
+                    items(detail.relatedArtists, key = { it.id }, contentType = { "artist_card" }) { artist ->
                         Column(
                             Modifier.width(148.dp).liquidStretch()
                                 .clip(RoundedRectangle(18.dp))
@@ -1117,6 +1117,7 @@ private fun ArtistTopSongsPage(
             itemsIndexed(
                 detail.topSongs,
                 key = { _, song -> "top-${song.id}" },
+                contentType = { _, _ -> "artist_song" },
             ) { index, song ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Rank number (verdict: tanpa nomor/durasi, kosong
@@ -1242,7 +1243,7 @@ private fun EntryCardRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(entries, key = { it.id }) { entry ->
+        items(entries, key = { it.id }, contentType = { "entry_card" }) { entry ->
             Column(
                 Modifier.width(148.dp).liquidStretch()
                     .clip(RoundedRectangle(18.dp))
@@ -1312,8 +1313,11 @@ private fun SongCardRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(songs, key = { it.id }) { song ->
-            val index = songs.indexOf(song)
+        itemsIndexed(
+            songs,
+            key = { _, song -> song.id },
+            contentType = { _, _ -> "song_card" },
+        ) { index, song ->
             Column(
                 Modifier.width(168.dp).liquidStretch()
                     .clip(RoundedRectangle(18.dp))

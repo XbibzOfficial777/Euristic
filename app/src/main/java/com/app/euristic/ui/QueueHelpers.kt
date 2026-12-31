@@ -13,7 +13,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.Song
 
@@ -34,6 +34,17 @@ import com.app.euristic.data.Song
  * - [QueueSwipeLike] wraps a row; swipe toggles favorite in LibraryStore so
  *   the heart state stays in sync everywhere.
  */
+/** Drag math for the Up-next bar / queue sheet (1:1 finger tracking). */
+internal fun queueDragProgress(current: Float, dragDeltaY: Float, travelPx: Float): Float =
+    if (travelPx <= 0f) current else (current - dragDeltaY / travelPx).coerceIn(0f, 1f)
+
+/** Release decision: fling wins, otherwise past 35% open stays open. */
+internal fun queueDragSettlesOpen(progress: Float, velocityY: Float): Boolean = when {
+    velocityY < -900f -> true
+    velocityY > 900f -> false
+    else -> progress > 0.35f
+}
+
 object QueueBulkActions {
     fun addToPlaylist(vm: AppViewModel, name: String, songs: List<Song>) {
         vm.library.createPlaylist(name, songs.distinctBy { it.id }, origin = "queue")
@@ -53,7 +64,7 @@ fun QueueSwipeLike(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val favorites by vm.library.favorites.collectAsState()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     val liked = favorites.any { it.id == song.id }
     val state = rememberSwipeToDismissBoxState()
     val haptics = LocalHapticFeedback.current

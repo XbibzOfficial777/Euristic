@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import EuristicLogo from "./EuristicLogo";
+import HolidaySky, { HolidayGreeting } from "./HolidaySky";
 import {
   ABI_ORDER,
   detectAbi,
@@ -1050,6 +1051,9 @@ export default function App() {
         style={{ opacity: isEffectiveDark ? 1 : nightBlend }}
       />
 
+      {/* Suasana Natal & Tahun Baru (musiman, canvas ringan) */}
+      <HolidaySky />
+
       {/* Fixed Clock / Track Progress Ruler */}
       <aside
         aria-hidden="true"
@@ -1232,6 +1236,7 @@ export default function App() {
         {/* SECTION 2 — HERO */}
         <section className="relative pt-[108px] sm:pt-[132px] pb-16 sm:pb-24 px-5 overflow-hidden">
           <div className="mx-auto max-w-[920px] text-center relative z-10">
+            <HolidayGreeting />
             <h1
               className="hero-stagger hs-1 font-display text-[clamp(2.55rem,6.5vw,4rem)]"
               style={{ color: "var(--ink)" }}

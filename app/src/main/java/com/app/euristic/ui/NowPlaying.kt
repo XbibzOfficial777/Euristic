@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -120,6 +121,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -187,7 +189,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.app.euristic.BuildConfig
 import com.app.euristic.R
@@ -354,6 +355,30 @@ fun NowPlayingScreen(
         mutableStateOf(fixtureLyrics)
     }
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    // Up-next bar drags the queue sheet 1:1 (user 2026-12-31):
+    // swipe up on the bar opens, swipe down on the sheet closes.
+    val queueProgress = remember { Animatable(0f) }
+    val queueScope = rememberCoroutineScope()
+    val queueDensity = LocalDensity.current
+    fun settleQueue(open: Boolean) {
+        queueScope.launch {
+            if (open) showQueue = true
+            queueProgress.animateTo(
+                if (open) 1f else 0f,
+                spring(dampingRatio = 0.86f, stiffness = 320f),
+            )
+            if (!open) showQueue = false
+        }
+    }
+    fun dragQueueBy(deltaY: Float) {
+        val travel = with(queueDensity) { 520.dp.toPx() }
+        queueScope.launch {
+            showQueue = true
+            queueProgress.snapTo(
+                queueDragProgress(queueProgress.value, deltaY, travel),
+            )
+        }
+    }
     LaunchedEffect(showLyrics) { onLyricsOpenChanged(showLyrics) }
     DisposableEffect(Unit) { onDispose { onLyricsOpenChanged(false) } }
     // Video UI mode latches on the user's Video tap (or real video
@@ -1524,7 +1549,9 @@ fun NowPlayingScreen(
                     DropdownMenu(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
-                        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+                        shape = GlassMenuShape,
+                        border = glassMenuBorder(),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
                         // Otomatis (ABR adaptif jaringan) + daftar
@@ -1886,7 +1913,33 @@ fun NowPlayingScreen(
                 Modifier.liquidStretch().fillMaxWidth()
                     .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = null)
                     .clip(RoundedRectangle(24.dp))
-                    .glassTap { showQueue = true }
+                    .pointerInput(Unit) {
+                        var velocityY = 0f
+                        var lastTime = 0L
+                        detectVerticalDragGestures(
+                            onDragStart = { showQueue = true; velocityY = 0f },
+                            onDragEnd = {
+                                settleQueue(
+                                    queueDragSettlesOpen(
+                                        queueProgress.value, velocityY,
+                                    ),
+                                )
+                            },
+                            onDragCancel = {
+                                settleQueue(queueProgress.value > 0.35f)
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            val now = change.uptimeMillis
+                            if (lastTime > 0L && now > lastTime) {
+                                velocityY = dragAmount /
+                                    ((now - lastTime) / 1000f)
+                            }
+                            lastTime = now
+                            dragQueueBy(dragAmount)
+                        }
+                    }
+                    .glassTap { settleQueue(true) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .testTag("np_up_next"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2083,11 +2136,15 @@ fun NowPlayingScreen(
     if (showQueue) {
         QueueSheet(
             vm = vm, backdrop = backdrop,
-            onDismiss = { showQueue = false },
+            progress = queueProgress.value,
+            onDragDelta = { dragQueueBy(it) },
+            onDragEnd = { velocityY ->
+                settleQueue(
+                    queueDragSettlesOpen(queueProgress.value, velocityY),
+                )
+            },
+            onDismiss = { settleQueue(false) },
             onOpenAmbient = { showQueue = false; onOpenAmbient() },
-            // The context menu is an in-window overlay (long-press-drag,
-            // ContextDrag.kt); it would sit behind this sheet's dialog
-            // window, so the sheet closes first.
             onSongMenu = { song -> showQueue = false; onSongMenu(song) },
             onOpenArtist = { song -> showQueue = false; onOpenArtist(song) },
         )
@@ -3014,7 +3071,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         softWrap = false,
                     )
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
                         onClick = {}, enabled = false,
@@ -3618,6 +3675,9 @@ private fun KaraokeLine(
 fun QueueSheet(
     vm: AppViewModel,
     backdrop: Backdrop? = null,
+    progress: Float = 1f,
+    onDragDelta: (Float) -> Unit = {},
+    onDragEnd: (Float) -> Unit = {},
     onDismiss: () -> Unit,
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
@@ -3692,24 +3752,69 @@ fun QueueSheet(
         label = "queueSheetTint",
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        containerColor = sheetTint,
-        contentColor = Color.White,
-        // Opaque sheet + deep scrim: the NP text behind must not
-        // stay readable through/above the sheet (double-exposure).
-        scrimColor = Color.Black.copy(alpha = 0.62f),
-        dragHandle = null,
-        modifier = Modifier.testTag("queue_sheet"),
-    ) {
-        Box(Modifier.fillMaxHeight(0.97f)) {
+    // Custom sheet (not ModalBottomSheet) so the Up-next bar drag
+    // drives it 1:1: progress 0 = below screen, 1 = fully open.
+    // Opaque sheet + deep scrim: NP text behind must not stay
+    // readable through/above the sheet (double-exposure).
+    BackHandler { onDismiss() }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("queue_sheet")) {
+        val sheetHeightPx = with(LocalDensity.current) {
+            (maxHeight * 0.97f).toPx()
+        }
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.62f * progress))
+                .clickable { onDismiss() },
+        )
+        Surface(
+            color = sheetTint,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.97f)
+                .offset {
+                    IntOffset(0, ((1f - progress) * sheetHeightPx).roundToInt())
+                },
+        ) {
+        Box(Modifier.fillMaxSize()) {
+            // Drag handle: swipe down closes, following the finger.
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .pointerInput(Unit) {
+                        var velocityY = 0f
+                        var lastTime = 0L
+                        detectVerticalDragGestures(
+                            onDragEnd = { onDragEnd(velocityY) },
+                            onDragCancel = { onDragEnd(0f) },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            val now = change.uptimeMillis
+                            if (lastTime > 0L && now > lastTime) {
+                                velocityY = dragAmount /
+                                    ((now - lastTime) / 1000f)
+                            }
+                            lastTime = now
+                            onDragDelta(dragAmount)
+                        }
+                    }
+                    .testTag("queue_drag_handle"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(width = 44.dp, height = 5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.35f)),
+                )
+            }
             Column(
                 Modifier.fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 18.dp),
+                    .padding(top = 34.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -3820,7 +3925,7 @@ fun QueueSheet(
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
                                     onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
@@ -3877,7 +3982,7 @@ fun QueueSheet(
                                 }
                             }
                             if (playedExpanded) {
-                                itemsIndexed(played, key = { i, s -> "played-$i-${s.id}" }) { i, song ->
+                                itemsIndexed(played, key = { i, s -> "played-$i-${s.id}" }, contentType = { _, _ -> "queue_row" }) { i, song ->
                                     QueueRow(
                                         modifier = detailAnimateItem(reduceMotion),
                                         vm = vm, song = song, index = i,
@@ -3935,7 +4040,7 @@ fun QueueSheet(
                                 }
                             }
                         }
-                        itemsIndexed(upcoming, key = { i, s -> "next-${currentIndex + 1 + i}-${s.id}" }) { i, song ->
+                        itemsIndexed(upcoming, key = { i, s -> "next-${currentIndex + 1 + i}-${s.id}" }, contentType = { _, _ -> "queue_row" }) { i, song ->
                             val index = currentIndex + 1 + i
                             val startAt = timeFormat.format(Date(System.currentTimeMillis() + offsets[i]))
                             QueueRow(
@@ -4010,7 +4115,7 @@ fun QueueSheet(
                             enabled = selectedSongs.isNotEmpty(),
                             modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.82f)) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },
@@ -4027,17 +4132,20 @@ fun QueueSheet(
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 196.dp).testTag("queue_snackbar"))
         }
+        }
     }
 
     if (showClearConfirm) {
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
             containerColor = sheetTint,
+            shape = GlassSheetShape,
             contentColor = Color.White,
             scrimColor = Color.Black.copy(alpha = 0.62f),
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
+            GlassWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

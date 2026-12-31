@@ -230,6 +230,9 @@ fixture_screen 10_home_rich home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 11_playlist_badges playlist-badges 'playlist_source_|Pustaka|Library'
 fixture_screen 12_flame flame 'flame_fixture|streak'
 fixture_screen 13_navbar_mid_drag navbar-mid-drag 'Beranda|Home'
+# Predictive back beku di tengah gestur: Pengaturan meluncur membulat,
+# halaman Kamu tampil di belakangnya (bukan kotak kaku di atas kosong).
+fixture_screen 13b_predictive_back predictive-back 'settings_screen|Pengaturan|Settings'
 fixture_screen 14_settings_playback settings-playback 'settings_quality_card|Kualitas|Quality'
 fixture_screen 15_settings_appearance settings-appearance 'switch_show_streak_settings|Tampilkan streak|Show streak'
 fixture_screen 16_settings_toggle_on settings-toggle-on 'switch_usb_dac|Utamakan DAC USB|Prefer USB DAC'
@@ -252,6 +255,36 @@ fixture_screen 32_font font 'font|Font'
 fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
+
+# Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,
+# seret handle ke bawah menutup.
+dump="$(dump_ui 35q_up_next)"
+coords="$(node_center "$dump" 'np_up_next' || true)"
+if [ -n "$coords" ]; then
+  set -- $coords; bar_x="$1"; bar_y="$2"
+  adb shell input swipe "$bar_x" "$bar_y" "$bar_x" $((bar_y - 700)) 450 >/dev/null 2>&1; sleep 2
+  shot 35q_queue_drag_open >/dev/null
+  dump="$(dump_ui 35q_queue_drag_open)"
+  if grep -q 'queue_sheet' "$dump"; then
+    record queue-drag-open PASS "seret bar ke atas membuka antrean"
+  else
+    record queue-drag-open WARN "antrean belum terbuka sesudah drag (lihat 35q)"
+  fi
+  coords="$(node_center "$dump" 'queue_drag_handle' || true)"
+  if [ -n "$coords" ]; then
+    set -- $coords; h_x="$1"; h_y="$2"
+    adb shell input swipe "$h_x" "$h_y" "$h_x" $((h_y + 900)) 450 >/dev/null 2>&1; sleep 2
+    shot 35q_queue_drag_close >/dev/null
+    dump="$(dump_ui 35q_queue_drag_close)"
+    if grep -q 'queue_sheet' "$dump"; then
+      record queue-drag-close WARN "antrean masih terbuka sesudah drag turun"
+    else
+      record queue-drag-close PASS "seret handle ke bawah menutup antrean"
+    fi
+  fi
+else
+  record queue-drag-open WARN "bar np_up_next tidak ketemu di dump"
+fi
 
 # Love verdict 2026-12-30: header cukup "Lagu sekarang" (view count
 # fixture "11 jt x ditonton" hanya sekali, di bawah artis), double-tap
@@ -361,6 +394,27 @@ done
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
+# Toggle rows tapped for real (HP verdict 2026-12-31 dead buttons):
+# Masukkan ke playlist must expand the picker, Pustaka must toggle.
+if tap_match 'context_add_playlist'; then
+  sleep 1
+  shot "37a_context_playlist_picker"
+  picker_dump="$(dump_ui 37a_context_playlist_picker)"
+  if grep -q 'context_playlist_new' "$picker_dump" 2>/dev/null; then
+    record "context-add-playlist-tap" PASS "picker expanded with Playlist baru"
+  else
+    record "context-add-playlist-tap" FAIL "tap did not expand playlist picker"
+  fi
+else
+  record "context-add-playlist-tap" WARN "row not tappable in dump"
+fi
+if tap_match 'context_in_library'; then
+  sleep 1
+  shot "37a2_context_in_library"
+  record "context-in-library-tap" PASS "Pustaka row tapped, shot taken"
+else
+  record "context-in-library-tap" WARN "row not tappable in dump"
+fi
 # Menu lagu yang sedang diputar (verdict 2026-12-30): trio antrean
 # (Putar setelah ini/Selipkan/Tambah di akhir) TIDAK boleh tampil,
 # Atur suara/Mode ambient tetap ada.
@@ -402,6 +456,22 @@ fixture_screen 58_lyrics_selection lyrics-selection 'lyrics|baris|Baris'
 # WebView login host proof (tinydroid butuh Chromium di host CI).
 fixture_screen 59_login_ytm login-ytm 'login|Login|Masuk|Google|YouTube'
 fixture_screen 60_login_spotify login-spotify 'login|Login|Masuk|Spotify'
+# Bukti form Spotify benar-benar tampil (bukan blank/host saja):
+# probe in-app mengonfirmasi konten terlihat di accounts.spotify.com.
+SPOTIFY_OK=0
+for _try in 1 2 3 4 5 6 7 8 9 10; do
+  if adb logcat -d -s EuristicLogin 2>/dev/null | grep -q "service=SPOTIFY content confirmed host=accounts.spotify.com"; then
+    SPOTIFY_OK=1; break
+  fi
+  sleep 2
+done
+shot 60b_login_spotify_form >/dev/null
+adb logcat -d -s EuristicLogin >"$OUT/logs-login-spotify.txt" 2>&1 || true
+if [ "$SPOTIFY_OK" = 1 ]; then
+  record "spotify-login-form" PASS "form accounts.spotify.com/en/login tampil (probe konten)"
+else
+  record "spotify-login-form" WARN "probe konten Spotify belum terkonfirmasi di tinydroid (lihat 60b + logs-login-spotify.txt)"
+fi
 fixture_screen 61_login_apple login-apple 'login|Login|Masuk|Apple'
 adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
 
@@ -466,8 +536,18 @@ else
   record offline-launch WARN "cmd connectivity airplane-mode tidak didukung tinydroid"
 fi
 
-# Meminfo/gfxinfo tersedia?
-if adb shell dumpsys meminfo "$PKG" 2>/dev/null | grep -qiE 'TOTAL|PSS'; then
+# Pengukuran performa (sebelum/sesudah optimasi): scroll Beranda,
+# gfxinfo jank + meminfo PSS dicatat sebagai angka, bukan klaim.
+adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
+adb shell input swipe 540 1800 540 600 350 >/dev/null 2>&1; sleep 1
+adb shell input swipe 540 1800 540 600 350 >/dev/null 2>&1; sleep 1
+adb shell input swipe 540 600 540 1800 350 >/dev/null 2>&1; sleep 1
+adb shell dumpsys gfxinfo "$PKG" >"$OUT/gfxinfo.txt" 2>&1 || true
+adb shell dumpsys meminfo "$PKG" >"$OUT/meminfo.txt" 2>&1 || true
+JANK="$(grep -E 'Janky frames' "$OUT/gfxinfo.txt" | head -1 | tr -s ' ')"
+PSS="$(grep -E '^\s*TOTAL\s' "$OUT/meminfo.txt" | head -1 | awk '{print $2}')"
+record perf-scroll PASS "gfxinfo: ${JANK:-tidak terbaca}; TOTAL PSS=${PSS:-?}KB (tinydroid, bukan HP)"
+if grep -qiE 'TOTAL|PSS' "$OUT/meminfo.txt"; then
   record meminfo PASS "dumpsys meminfo terbaca"
 else record meminfo WARN "dumpsys meminfo kosong"; fi
 

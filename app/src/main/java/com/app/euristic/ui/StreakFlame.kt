@@ -424,6 +424,9 @@ fun StreakFlame(
             DeviceTierDetector.tier(
                 androidx.compose.ui.platform.LocalContext.current,
             ),
+            DeviceTierDetector.refreshHz(
+                androidx.compose.ui.platform.LocalContext.current,
+            ),
         )
     } else {
         frameIntervalMs
@@ -885,7 +888,7 @@ internal fun StreakFlameFixtureScreen() {
         contentPadding = PaddingValues(bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        items(rows) { (days, state, tag) ->
+        items(rows, key = { it.third }, contentType = { "streak_fixture_row" }) { (days, state, tag) ->
             val level = StreakLevel.forStreak(days)
             Row(
                 modifier = Modifier.fillMaxWidth().testTag(tag),

@@ -47,9 +47,8 @@ class FeedbackGoneException : Exception("feedback_gone")
 /** Pure sync policy: only a definitive 404 removes a local ticket. */
 object FeedbackSyncPolicy {
     fun isGone(httpCode: Int): Boolean = httpCode == 404
-    /** Firebase SSE payload: node deleted when data is null at root. */
-    fun isFirebaseDeleted(path: String?, dataIsNull: Boolean): Boolean =
-        dataIsNull && (path == null || path == "/")
+    /** Server stream event: ticket deleted by the developer. */
+    fun isDeletedEvent(type: String?): Boolean = type == "deleted"
 }
 
 object FeedbackStore {
@@ -206,54 +205,67 @@ object FeedbackClient {
     }
 
     /**
-     * Realtime ticket stream from Firebase RTDB (asia-southeast1):
-     * Server-Sent Events on the mirrored ticket node. Emits the
-     * thread on every change; returns when the stream ends so the
-     * caller can fall back to polling.
+     * Realtime ticket stream from the Euristic server itself
+     * (FeedbackInbox Durable Object WebSocket, token-authorized;
+     * no Firebase). Emits the thread on every change and returns
+     * when the socket closes so the caller can fall back to
+     * polling. Ping every 25s keeps the socket alive.
      */
     suspend fun streamThread(
         ref: FeedbackThreadRef,
         onThread: (FeedbackThread) -> Unit,
         onDeleted: () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
-        val _ = runCatching {
-            val request = Request.Builder()
-                .url(
-                    "https://xbibz-tools-default-rtdb.asia-southeast1" +
-                        ".firebasedatabase.app/euristicTickets/${ref.id}.json",
-                )
-                .header("Accept", "text/event-stream")
-                .get().build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use
-                val source = response.body?.source() ?: return@use
-                var data = StringBuilder()
-                while (true) {
-                    val line = source.readUtf8Line() ?: break
-                    when {
-                        line.startsWith("data:") ->
-                            data.append(line.removePrefix("data:").trim())
-                        line.isBlank() && data.isNotEmpty() -> {
-                            val payload = JSONObject(data.toString())
-                            data = StringBuilder()
-                            val node = payload.optJSONObject("data")
-                            if (node != null && node.optString("id") == ref.id) {
-                                onThread(parseThread(node))
-                            } else if (
-                                FeedbackSyncPolicy.isFirebaseDeleted(
-                                    payload.optString("path").ifBlank { null },
-                                    payload.isNull("data"),
-                                )
-                            ) {
-                                // Node removed on Firebase = ticket
-                                // deleted on the server.
+        val done = java.util.concurrent.CountDownLatch(1)
+        val request = Request.Builder()
+            .url(
+                "wss://euristic.xbibzsubdo.web.id/api/feedback/" +
+                    "${ref.id}/stream?token=${ref.token}",
+            )
+            .build()
+        val ws = client.newWebSocket(
+            request,
+            object : okhttp3.WebSocketListener() {
+                override fun onMessage(
+                    webSocket: okhttp3.WebSocket, text: String,
+                ) {
+                    if (text == "pong") return
+                    val _ = runCatching {
+                        val payload = JSONObject(text)
+                        when {
+                            FeedbackSyncPolicy.isDeletedEvent(
+                                payload.optString("type"),
+                            ) -> {
                                 onDeleted()
-                                return@use
+                                done.countDown()
                             }
+                            payload.optString("type") == "thread" ->
+                                payload.optJSONObject("thread")?.let {
+                                    if (it.optString("id") == ref.id) {
+                                        onThread(parseThread(it))
+                                    }
+                                }
                         }
                     }
                 }
+
+                override fun onClosed(
+                    webSocket: okhttp3.WebSocket, code: Int, reason: String,
+                ) = done.countDown()
+
+                override fun onFailure(
+                    webSocket: okhttp3.WebSocket,
+                    t: Throwable,
+                    response: okhttp3.Response?,
+                ) = done.countDown()
+            },
+        )
+        try {
+            while (!done.await(25, TimeUnit.SECONDS)) {
+                if (!ws.send("ping")) break
             }
+        } finally {
+            val _ = runCatching { ws.close(1000, null) }
         }
         Unit
     }

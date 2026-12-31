@@ -836,6 +836,7 @@
     <string name="home_menu_hide_streak">Hide from Home</string>
     <string name="home_menu_choose_taste">Choose this mix</string>
     <string name="msg_home_saved_library">Saved %1$s to your library</string>
+    <string name="msg_removed_library_song">Removed %1$s from your library</string>
     <string name="ask_card_title">Ask Euristic</string>
     <string name="ask_card_body">Find features, fix problems, or control music with words.</string>
     <string name="library_pinned">Pinned</string>
@@ -1165,6 +1166,7 @@
     <string name="login_error_blocked">The login page tried to open a site that is not allowed here, so it was blocked.</string>
     <string name="login_error_renderer">The login page crashed and was closed. Retry to open a fresh page.</string>
     <string name="login_error_blank">The login page loaded but stayed blank. Retry, or clear the saved session and retry.</string>
+    <string name="login_error_redirect">The login page kept redirecting in a loop. Clear the saved session, then retry.</string>
     <string name="login_error_detail">Details: %1$s (code %2$d)</string>
     <string name="login_clear_session_retry">Clear saved session &amp; retry</string>
     <string name="pb_quality">Quality</string>

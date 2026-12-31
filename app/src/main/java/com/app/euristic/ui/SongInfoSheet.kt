@@ -22,7 +22,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
@@ -54,11 +54,11 @@ object LocalMetadata {
 @Composable
 fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val history by vm.library.history.collectAsState()
-    val favorites by vm.library.favorites.collectAsState()
-    val downloads by vm.library.downloads.collectAsState()
-    val playlists by vm.library.playlists.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val downloads by vm.library.downloads.collectAsStateWithLifecycle()
+    val playlists by vm.library.playlists.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
@@ -121,7 +121,8 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(
-        containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+        containerColor = glassSheetContainerColor(),
+        shape = GlassSheetShape,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // Deep scrim: page text must not stay readable above the
@@ -129,6 +130,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         scrimColor = Color.Black.copy(alpha = 0.62f),
         modifier = Modifier.testTag("song_info_sheet"),
     ) {
+        GlassWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())

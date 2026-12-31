@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -866,12 +866,14 @@ fun YouScreen(
 
     if (showHelp) {
         ModalBottomSheet(
-            containerColor = Color(0xFF14181B).copy(alpha = 0.82f),
+            containerColor = glassSheetContainerColor(),
+            shape = GlassSheetShape,
             scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { showHelp = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("you_help_sheet"),
         ) {
+            GlassWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -922,8 +924,7 @@ private fun EditProfileDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var handle by rememberSaveable { mutableStateOf(initial.handle) }
-    AlertDialog(
-        containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.you_edit_profile)) },
         text = {
@@ -946,11 +947,11 @@ private fun EditProfileDialog(
         confirmButton = {
             TextButton(
                 onClick = { onSave(LocalProfile(name, handle)) },
-                modifier = Modifier.liquidStretch().testTag("you_profile_save"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("you_profile_save"),
             ) { Text(stringResource(R.string.confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.liquidStretch().testTag("you_profile_cancel")) {
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("you_profile_cancel")) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -1140,7 +1141,7 @@ private fun BlendCard(
                         )
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(blend.commonSongs, key = { it.id }) { song ->
+                            items(blend.commonSongs, key = { it.id }, contentType = { "song_card" }) { song ->
                                 Column(
                                     Modifier.liquidStretch().width(96.dp)
                                         .longPressDragMenu(
@@ -1322,7 +1323,7 @@ private fun WeekDetailPage(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                itemsIndexed(topSongs, key = { _, song -> "week-${song.id}" }) { index, song ->
+                itemsIndexed(topSongs, key = { _, song -> "week-${song.id}" }, contentType = { _, _ -> "song_row" }) { index, song ->
                     SongRow(
                         song = song,
                         onClick = { onPlay(topSongs, index) },

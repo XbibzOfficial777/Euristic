@@ -828,6 +828,7 @@
     <string name="home_menu_hide_streak">Sembunyikan dari Beranda</string>
     <string name="home_menu_choose_taste">Pilih racikan ini</string>
     <string name="msg_home_saved_library">%1$s tersimpan di Pustaka</string>
+    <string name="msg_removed_library_song">%1$s dilepas dari Pustaka</string>
     <string name="ask_card_title">Tanya Euristic</string>
     <string name="ask_card_body">Cari fitur, benahi masalah, atau atur musik dengan kata-kata.</string>
     <string name="library_pinned">Disematkan</string>
@@ -1152,6 +1153,7 @@
     <string name="login_error_blocked">Halaman login mencoba membuka situs yang tidak diizinkan di sini, jadi diblokir.</string>
     <string name="login_error_renderer">Halaman login crash dan ditutup. Coba lagi untuk membuka halaman baru.</string>
     <string name="login_error_blank">Halaman login termuat tapi tetap kosong. Coba lagi, atau hapus sesi tersimpan lalu coba lagi.</string>
+    <string name="login_error_redirect">Halaman login terus berputar redirect. Hapus sesi tersimpan, lalu coba lagi.</string>
     <string name="login_error_detail">Detail: %1$s (kode %2$d)</string>
     <string name="login_clear_session_retry">Hapus sesi tersimpan &amp; coba lagi</string>
     <string name="pb_quality">Kualitas</string>

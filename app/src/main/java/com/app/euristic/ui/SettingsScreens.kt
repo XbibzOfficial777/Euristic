@@ -462,14 +462,13 @@ fun SettingsScreen(
     // Sub-section push/pop (verdict 18:52): animated like every detail
     // screen; system/predictive back returns to the index first instead
     // of leaving Settings entirely.
-    val predictiveBack = predictiveBackModifier(enabled = section != null) {
-        section = null
-    }
     AnimatedDetailNav(
         targetState = section,
         depth = { if (it == null) 0 else 1 },
         forward = section != null,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = section != null,
+        onPredictiveBack = { section = null },
         label = "settingsSectionNav",
     ) { shownSection ->
     LazyColumn(

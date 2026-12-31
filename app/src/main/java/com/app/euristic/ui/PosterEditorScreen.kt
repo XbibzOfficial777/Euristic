@@ -60,7 +60,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +95,7 @@ import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.widget.VideoView
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.app.euristic.R
 import com.app.euristic.artwork.ArtworkEnhancer
@@ -136,16 +136,16 @@ fun PosterEditorScreen(
     initialShareTab: PosterShareTab? = null,
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     // Queue/current only: collecting whole PlayerState recomposed the
     // editor on every 2 Hz position tick while a song played.
     val playerQueue by remember(vm) {
         vm.playerState.map { it.current to it.queue }.distinctUntilChanged()
-    }.collectAsState(initial = null to emptyList())
+    }.collectAsStateWithLifecycle(initialValue = null to emptyList())
     val (playerCurrent, playerQueueSongs) = playerQueue
-    val history by vm.library.history.collectAsState()
-    val favorites by vm.library.favorites.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
+    val history by vm.library.history.collectAsStateWithLifecycle()
+    val favorites by vm.library.favorites.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var state by remember(initialSongs) {
         // Reference poster is a floating multi-card collage, never one card
@@ -233,14 +233,13 @@ fun PosterEditorScreen(
 
     // Font picker push/pop animated; editor state above survives, the
     // float animation below leaves composition while the picker is open.
-    val predictiveBack = predictiveBackModifier(enabled = fontPickerOpen) {
-        fontPickerOpen = false
-    }
     AnimatedDetailNav(
         targetState = fontPickerOpen,
         depth = { if (it) 1 else 0 },
         forward = fontPickerOpen,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = fontPickerOpen,
+        onPredictiveBack = { fontPickerOpen = false },
         label = "posterFontNav",
     ) { shownFontPicker ->
     if (shownFontPicker) {

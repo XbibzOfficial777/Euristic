@@ -158,7 +158,92 @@ class LoginWebViewTest {
         assertEquals(LoginBlankAction.RELOAD, loginBlankAction(5, alreadyReloaded = false))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(5, alreadyReloaded = true))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(12, alreadyReloaded = true))
-        assertEquals(LoginBlankAction.FAIL, loginBlankAction(13, alreadyReloaded = true))
+        // Primary config blank after reload: switch rendering path
+        // once before erroring; only the fallback may FAIL.
+        assertEquals(
+            LoginBlankAction.FALLBACK,
+            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = false),
+        )
+        assertEquals(
+            LoginBlankAction.FAIL,
+            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = true),
+        )
+    }
+
+    @Test
+    fun `fallback config is mobile ua and software layer primary is desktop`() {
+        val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
+            "Chrome/124.0.6367.82 Mobile Safari/537.36"
+        // Spotify fallback: standard mobile Chrome UA, no WebView markers.
+        val fallbackUa = loginUserAgent(MusicService.SPOTIFY, defaultUa, fallback = true)
+        assertTrue(fallbackUa.contains("Android 14"))
+        assertTrue(fallbackUa.contains("Mobile Safari"))
+        assertFalse(fallbackUa.contains("wv"))
+        assertFalse(fallbackUa.contains("Version/4.0"))
+        assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
+        assertFalse(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = true))
+        assertFalse(loginUsesDesktopUa(MusicService.YOUTUBE_MUSIC, fallback = false))
+        // Other services keep the mobile UA on both paths.
+        assertEquals(
+            loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa),
+            loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa, fallback = true),
+        )
+        // Paint path: primary untouched, fallback software.
+        assertEquals(android.view.View.LAYER_TYPE_NONE, loginLayerType(fallback = false))
+        assertEquals(
+            android.view.View.LAYER_TYPE_SOFTWARE, loginLayerType(fallback = true),
+        )
+    }
+
+    @Test
+    fun `protected media granted only to service https hosts`() {
+        val eme = android.webkit.PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+        val mic = android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        // Spotify's own host probing Widevine: grant EME only.
+        assertEquals(
+            listOf(eme),
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "accounts.spotify.com",
+                arrayOf(eme, mic),
+            ),
+        )
+        assertEquals(
+            listOf(eme),
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "open.spotify.com", arrayOf(eme),
+            ),
+        )
+        // Captcha/IdP hosts and unknown hosts get nothing, even
+        // though navigation to them is allowed.
+        assertTrue(
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "accounts.google.com", arrayOf(eme),
+            ).isEmpty(),
+        )
+        assertTrue(
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "challenge.spotify.com.evil.com",
+                arrayOf(eme),
+            ).isEmpty(),
+        )
+        assertTrue(
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "evil.example.com", arrayOf(eme),
+            ).isEmpty(),
+        )
+        assertTrue(
+            grantedLoginResources(
+                MusicService.SPOTIFY, "http", "accounts.spotify.com", arrayOf(eme),
+            ).isEmpty(),
+        )
+        // Mic/camera are never granted, even on the service host.
+        assertTrue(
+            grantedLoginResources(
+                MusicService.SPOTIFY, "https", "accounts.spotify.com",
+                arrayOf(mic),
+            ).isEmpty(),
+        )
     }
 
     @Test

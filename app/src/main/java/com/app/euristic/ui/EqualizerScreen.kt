@@ -9,7 +9,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.eq.AutoEqMapping
 import com.app.euristic.eq.AutoEqPreset
@@ -42,12 +42,12 @@ fun EqualizerScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     // Narrow projection: whole-PlayerState collection recomposed this
     // screen on every 500 ms position tick.
     val playerKey by remember(vm) {
         vm.playerState.map { it.isPlaying to it.current?.id }.distinctUntilChanged()
-    }.collectAsState(initial = false to null)
+    }.collectAsStateWithLifecycle(initialValue = false to null)
     var sessionId by remember { mutableIntStateOf(0) }
     var bandsVersion by remember { mutableIntStateOf(0) }
     var autoEq by remember { mutableStateOf<List<AutoEqPreset>>(emptyList()) }

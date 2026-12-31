@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,7 +141,12 @@ fun PlaylistContextMenu(
     val downloadedInPlaylist = remember(songs, downloadedIds) {
         com.app.euristic.data.PlaylistDownloadPolicy.removable(songs, downloadedIds)
     }
-    var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    // Per-open state, NOT rememberSaveable (same dead-first-tap bug
+    // as the song menu: an expanded picker restored open next time).
+    var showPlaylists by remember(playlist.id) { mutableStateOf(false) }
+    var showCreatePlaylist by remember(playlist.id) { mutableStateOf(false) }
+    var newPlaylistName by remember(playlist.id) { mutableStateOf("") }
+    var showRemoveFromLibrary by remember(playlist.id) { mutableStateOf(false) }
 
     var appeared by remember { mutableStateOf(reduceMotion) }
     var closing by remember { mutableStateOf(false) }
@@ -384,8 +388,37 @@ fun PlaylistContextMenu(
                     if (showPlaylists) {
                         // Plain column: the panel itself scrolls, and a
                         // nested LazyColumn would get infinite height.
+                        // "Playlist baru" first: when this is the only
+                        // playlist the picker expanded to nothing and
+                        // the tap looked dead (same verdict as the
+                        // song menu, HP 2026-12-31).
                         val targets = playlists.filter { it.id != current.id }
                         Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.liquidStretch().fillMaxWidth()
+                                    .clip(RoundedRectangle(14.dp))
+                                    .contextDragTarget("playlist_context_target_new") {
+                                        showCreatePlaylist = true
+                                    }
+                                    .glassTap { showCreatePlaylist = true }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("playlist_context_target_new"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    LucideIcons.Plus, contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    stringResource(R.string.create_playlist),
+                                    Modifier.weight(1f), color = Color.White,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             targets.forEach { target ->
                                 Row(
                                     Modifier.liquidStretch().fillMaxWidth()
@@ -461,14 +494,15 @@ fun PlaylistContextMenu(
                         color = Color(0xFF8E9299),
                         modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
                     )
-                    // In-library is derived from the playlist existing in
-                    // Pustaka (this menu only opens for saved playlists),
-                    // so the row is a checked indicator, not a fake toggle.
+                    // Checked = this playlist is saved in Pustaka;
+                    // tapping asks to remove it from Pustaka (delete
+                    // with confirmation, never silently). Was a dead
+                    // indicator row like the song menu's.
                     ContextCheckRow(
                         stringResource(R.string.menu_in_library), inLibrary,
                         "playlist_context_in_library",
-                        trailingIcon = Icons.Rounded.LibraryMusic, clickable = false,
-                    ) { }
+                        trailingIcon = Icons.Rounded.LibraryMusic,
+                    ) { showRemoveFromLibrary = true }
                     ContextCheckRow(
                         stringResource(R.string.menu_pinned), pinned,
                         "playlist_context_pinned",
@@ -512,6 +546,100 @@ fun PlaylistContextMenu(
                     },
                 )
             }
+    }
+    if (showCreatePlaylist) {
+        // "Playlist baru" from the picker: new playlist containing
+        // this playlist's songs, same dialog as the song menu.
+        GlassAlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = {
+                Text(
+                    stringResource(R.string.create_playlist),
+                )
+            },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text(stringResource(R.string.playlist_name)) },
+                    placeholder = {
+                        Text(stringResource(R.string.create_playlist_hint))
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("playlist_context_name_field"),
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showCreatePlaylist = false },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_create_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val name = newPlaylistName.trim()
+                        if (name.isNotBlank()) {
+                            vm.library.createPlaylist(name, songs)
+                            vm.showMessageRes(R.string.msg_added_playlist, name)
+                            showCreatePlaylist = false
+                            onDismiss()
+                        }
+                    },
+                    enabled = newPlaylistName.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_create_confirm"),
+                ) {
+                    Text(stringResource(R.string.create))
+                }
+            },
+            modifier = Modifier.testTag("playlist_context_create_dialog"),
+        )
+    }
+    if (showRemoveFromLibrary) {
+        // Unchecking "Ada di ✓ Pustaka" removes the playlist from
+        // Pustaka; destructive, so it confirms first.
+        GlassAlertDialog(
+            onDismissRequest = { showRemoveFromLibrary = false },
+            title = {
+                Text(
+                    stringResource(R.string.playlist_delete_title),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.playlist_delete_body, current.name),
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showRemoveFromLibrary = false },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_remove_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showRemoveFromLibrary = false
+                        vm.library.deletePlaylist(current.id)
+                        vm.showMessageRes(
+                            R.string.msg_removed_library_song, current.name,
+                        )
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("playlist_context_remove_confirm"),
+                ) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = Color(0xFFFF453A),
+                    )
+                }
+            },
+            modifier = Modifier.testTag("playlist_context_remove_dialog"),
+        )
     }
 }
 

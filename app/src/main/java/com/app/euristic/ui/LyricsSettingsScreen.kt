@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.euristic.R
 import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.japanese.JapaneseLyrics
@@ -81,13 +81,13 @@ fun LyricsSettingsScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 176.dp),
 ) {
     val context = LocalContext.current
-    val settings by vm.settings.collectAsState()
-    val lyrics by vm.lyrics.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     // Current song only: collecting the whole PlayerState would recompose
     // this screen on every 500 ms position tick while a song plays.
     val currentSong by remember(vm) {
         vm.playerState.map { it.current }.distinctUntilChanged()
-    }.collectAsState(initial = null)
+    }.collectAsStateWithLifecycle(initialValue = null)
     val view = LocalView.current
     var fontSize by remember(settings.lyricsFontSize) {
         mutableFloatStateOf(settings.lyricsFontSize.toFloat())
@@ -114,14 +114,13 @@ fun LyricsSettingsScreen(
     }
 
     // Font picker push/pop animated; back returns here, not to Main.
-    val predictiveBack = predictiveBackModifier(enabled = fontPickerOpen) {
-        fontPickerOpen = false
-    }
     AnimatedDetailNav(
         targetState = fontPickerOpen,
         depth = { if (it) 1 else 0 },
         forward = fontPickerOpen,
-        modifier = Modifier.fillMaxSize().then(predictiveBack),
+        modifier = Modifier.fillMaxSize(),
+        predictiveBackEnabled = fontPickerOpen,
+        onPredictiveBack = { fontPickerOpen = false },
         label = "lyricsFontNav",
     ) { shownFontPicker ->
     if (shownFontPicker) {
