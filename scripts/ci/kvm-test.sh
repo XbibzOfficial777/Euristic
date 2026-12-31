@@ -1107,6 +1107,29 @@ run_locale() {
   # search glyph frozen displaced inside its anchored circle, ref9).
   fixture_screen "${tag}_03b_navbar_mid_drag" "navbar-mid-drag" 'Beranda|Home|首页' 0 notap
   # Imported-playlist source badges fixture (YT/Spotify/Apple + local).
+  # Song menu toggle rows tapped for real, early before emulator
+  # infra can die later in the suite (HP verdict 2026-12-31).
+  fixture_screen "${tag}_03bb_song_context" "song-context" \
+    'song_context_menu|context_add_playlist' 0 notap
+  if tap_match 'context_add_playlist'; then
+    sleep 1
+    shot "${tag}_03bb_context_playlist_picker"
+    picker_dump="$(dump_ui "${tag}_03bb_context_playlist_picker")"
+    if grep -q 'context_playlist_new' "$picker_dump" 2>/dev/null; then
+      record "context-add-playlist-tap:$locale" PASS "picker expanded with Playlist baru"
+    else
+      record "context-add-playlist-tap:$locale" FAIL "tap did not expand playlist picker"
+    fi
+  else
+    record "context-add-playlist-tap:$locale" WARN "row not tappable in dump"
+  fi
+  if tap_match 'context_in_library'; then
+    sleep 1
+    shot "${tag}_03bb_context_in_library"
+    record "context-in-library-tap:$locale" PASS "Pustaka row tapped, shot taken"
+  else
+    record "context-in-library-tap:$locale" WARN "row not tappable in dump"
+  fi
   fixture_screen "${tag}_03c_playlist_badges" "playlist-badges" 'playlist_source_|Pustaka|Library|音乐库' 0 notap
   fi
   # Streak flame levels/states (debug fixture): one screenshot per level

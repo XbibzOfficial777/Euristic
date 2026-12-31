@@ -646,7 +646,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ask", "tanya" -> route = Route.Ask
                     "guess", "tebak-lagu" -> route = Route.Guess(daily = false)
                     "guess-daily", "tantangan-harian" -> route = Route.Guess(daily = true)
-                    "navbar", "navbar-drag", "navbar-mid-drag" -> { goTab(0); fixtureNavbar = 0.5f }
+                    "navbar", "navbar-drag", "navbar-mid-drag" -> { goTab(0); fixtureNavbar = 0.85f }
                     "streak" -> { goTab(0); fixtureStreak = true }
                     "search" -> route = Route.Search()
                     "artist", "artis" -> route = Route.Artist(
