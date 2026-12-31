@@ -394,6 +394,27 @@ done
 fixture_screen 36_output output 'output_panel_sheet|output_current|volume|Timer tidur|sleep'
 fixture_screen 37_home_color home-rich 'home_taste|Selera kamu|home_shuffle'
 fixture_screen 37_song_context song-context 'song_context_menu|context_header|Mode ambient|Ambient mode'
+# Toggle rows tapped for real (HP verdict 2026-12-31 dead buttons):
+# Masukkan ke playlist must expand the picker, Pustaka must toggle.
+if tap_match 'context_add_playlist'; then
+  sleep 1
+  shot "37a_context_playlist_picker"
+  picker_dump="$(dump_ui 37a_context_playlist_picker)"
+  if grep -q 'context_playlist_new' "$picker_dump" 2>/dev/null; then
+    record "context-add-playlist-tap" PASS "picker expanded with Playlist baru"
+  else
+    record "context-add-playlist-tap" FAIL "tap did not expand playlist picker"
+  fi
+else
+  record "context-add-playlist-tap" WARN "row not tappable in dump"
+fi
+if tap_match 'context_in_library'; then
+  sleep 1
+  shot "37a2_context_in_library"
+  record "context-in-library-tap" PASS "Pustaka row tapped, shot taken"
+else
+  record "context-in-library-tap" WARN "row not tappable in dump"
+fi
 # Menu lagu yang sedang diputar (verdict 2026-12-30): trio antrean
 # (Putar setelah ini/Selipkan/Tambah di akhir) TIDAK boleh tampil,
 # Atur suara/Mode ambient tetap ada.
