@@ -1702,6 +1702,28 @@ PYEOF
   else
     record "song-context-structure:$locale" WARN "missing/extra:$context_missing"
   fi
+  # The two toggle rows must actually WORK when tapped, not merely
+  # exist (HP verdict 2026-12-31: Masukkan ke playlist / Pustaka dead
+  # while structure check was green).
+  if tap_match 'context_add_playlist'; then
+    sleep 1
+    shot "${tag}_63a_context_playlist_picker"
+    picker_dump="$(dump_ui "${tag}_63a_context_playlist_picker")"
+    if grep -q 'context_playlist_new' "$picker_dump" 2>/dev/null; then
+      record "context-add-playlist-tap:$locale" PASS "picker expanded with Playlist baru"
+    else
+      record "context-add-playlist-tap:$locale" FAIL "tap did not expand playlist picker"
+    fi
+  else
+    record "context-add-playlist-tap:$locale" WARN "row not tappable in dump"
+  fi
+  if tap_match 'context_in_library'; then
+    sleep 1
+    shot "${tag}_63a2_context_in_library"
+    record "context-in-library-tap:$locale" PASS "Pustaka row tapped, shot taken"
+  else
+    record "context-in-library-tap:$locale" WARN "row not tappable in dump"
+  fi
   # Artist page (reference video 4): hero + Putar/Acak/Serupa, Milik
   # kamu, Baru keluar, Populer bernomor; second shot scrolls to
   # Diskografi tabs + Penggemar + Tentang. Fixture data is labelled

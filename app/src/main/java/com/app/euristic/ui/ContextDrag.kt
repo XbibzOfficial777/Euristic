@@ -527,6 +527,22 @@ fun Modifier.contextMenuDragSelect(): Modifier {
                             released = true
                             if (slid) {
                                 change.consume()
+                                // Quick tap with finger drift: the
+                                // excursion crossed touch slop only
+                                // on the UP event itself, so no move
+                                // ever registered a highlight and
+                                // finish() cancelled -- while this
+                                // consume also killed the row's own
+                                // tap. Dead button (HP verdict
+                                // 2026-12-31, Masukkan ke playlist /
+                                // Pustaka). Hit-test the release
+                                // point first so the row under the
+                                // finger runs.
+                                state.updatePointer(
+                                    windowPos = panelWindowPos + change.position,
+                                    excursionPx = excursion,
+                                    armExcursionPx = 0f,
+                                )
                                 when (val release = state.finish(0f)) {
                                     is ContextMenuDragState.Release.Run -> {
                                         haptics.performHapticFeedback(

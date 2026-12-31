@@ -1863,7 +1863,7 @@ fun LiquidGlassNavbar(
                             // fragments; the reference interior is
                             // clear DARK glass with the glyph sharp
                             // inside and light splitting at the rim.
-                            .background(Color(0xFF14171A).copy(alpha = 0.62f))
+                            .background(Color(0xFF14171A).copy(alpha = 0.78f))
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
@@ -1912,8 +1912,8 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
-                                            14.dp.toPx() * eff,
-                                            16.dp.toPx() * eff,
+                                            10.dp.toPx() * eff,
+                                            10.dp.toPx() * eff,
                                             depthEffect = false,
                                             chromaticAberration = true,
                                         )
