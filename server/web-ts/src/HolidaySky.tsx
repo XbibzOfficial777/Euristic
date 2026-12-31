@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
  * - devicePixelRatio dibatasi 1.5 supaya fill-rate HP kelas menengah aman.
  * - Fisika berbasis delta-time (sama di 60/90/120Hz), dt di-clamp.
  * - Loop berhenti saat tab hidden (Page Visibility API) dan tidak jalan sama
- *   sekali saat prefers-reduced-motion; ada tombol jeda (WCAG 2.2.2).
+ *   sekali saat prefers-reduced-motion.
  * - pointer-events: none, tidak pernah menghalangi klik/scroll.
  * - Hanya aktif musim liburan (18 Des – 6 Jan); di luar itu komponen tidak
  *   me-render apa pun. `?holiday=1` memaksa nyala, `?holiday=0` mematikan.
@@ -69,10 +69,7 @@ function useBulbs() {
 
 export default function HolidaySky() {
   const [active] = useState(seasonalActive);
-  const [paused, setPaused] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pausedRef = useRef(false);
-  pausedRef.current = paused;
   const bulbs = useBulbs();
 
   useEffect(() => {
@@ -179,7 +176,7 @@ export default function HolidaySky() {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (pausedRef.current || document.hidden) {
+      if (document.hidden) {
         ctx.clearRect(0, 0, w, h);
         return;
       }
@@ -267,7 +264,6 @@ export default function HolidaySky() {
 
     // Ketuk area kosong = luncurkan kembang api dari titik itu.
     const onPointer = (e: PointerEvent) => {
-      if (pausedRef.current) return;
       const t = e.target as Element | null;
       if (t?.closest?.("a, button, input, select, textarea, [role='button']"))
         return;
@@ -319,9 +315,6 @@ export default function HolidaySky() {
         .holiday-bulb {
           animation: holiday-twinkle 2.6s ease-in-out infinite;
         }
-        .holiday-paused .holiday-bulb {
-          animation-play-state: paused;
-        }
         @media (prefers-reduced-motion: reduce) {
           .holiday-bulb { animation: none !important; }
         }
@@ -336,9 +329,7 @@ export default function HolidaySky() {
       {/* Lampu gantung di bawah nav */}
       <div
         aria-hidden="true"
-        className={`fixed inset-x-0 top-[64px] z-[6] pointer-events-none ${
-          paused ? "holiday-paused" : ""
-        }`}
+        className="fixed inset-x-0 top-[64px] z-[6] pointer-events-none"
       >
         <svg
           viewBox="0 0 1200 72"
@@ -383,21 +374,6 @@ export default function HolidaySky() {
         </svg>
       </div>
 
-      {/* Jeda animasi perayaan (aksesibilitas) */}
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-pressed={paused}
-        className="fixed left-4 bottom-4 z-40 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-opacity hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FEE951]"
-        style={{
-          backgroundColor: "rgba(20,21,18,0.55)",
-          color: "#F2F2ED",
-          border: "1px solid rgba(242,242,237,0.22)",
-        }}
-      >
-        <span aria-hidden="true">{paused ? "▶" : "❚❚"}</span>
-        {paused ? "Nyalakan perayaan" : "Jeda perayaan"}
-      </button>
     </>
   );
 }
