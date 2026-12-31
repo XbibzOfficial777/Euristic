@@ -627,7 +627,7 @@ fun ContextMenuOverlay(
                         tint = Color.Black.copy(alpha = 0.48f),
                         chromatic = false,
                         refract = false,
-                        blurDpOverride = 16f,
+                        blurDpOverride = 24f,
                     )
                     .clickable(
                         interactionSource = remember {
@@ -642,7 +642,7 @@ fun ContextMenuOverlay(
                     .drawBehind {
                         drawRect(
                             Color(0xFF0A0B0E).copy(
-                                alpha = (if (strongScrim) 0.82f else 0.74f) *
+                                alpha = (if (strongScrim) 0.84f else 0.78f) *
                                     scrimAlpha(),
                             ),
                         )

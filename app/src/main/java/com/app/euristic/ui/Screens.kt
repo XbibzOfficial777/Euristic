@@ -1585,13 +1585,17 @@ fun LibraryScreen(
                 LibraryEntry(Ionicons.Outline.Time, stringResource(R.string.library_cached), cachedSongs.size) {
                     onOpenSongs("cached", cachedSongs)
                 }
-                SettingsDivider()
-                LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
-                    onOpenSongs("local", local)
+                if (local.isNotEmpty()) {
+                    SettingsDivider()
+                    LibraryEntry(Ionicons.Outline.MusicalNotes, stringResource(R.string.library_local), local.size) {
+                        onOpenSongs("local", local)
+                    }
                 }
-                SettingsDivider()
-                LibraryEntry(Ionicons.Outline.Flame, stringResource(R.string.library_most_played), mostPlayed.size) {
-                    onOpenSongs("most", mostPlayed)
+                if (mostPlayed.isNotEmpty()) {
+                    SettingsDivider()
+                    LibraryEntry(Ionicons.Outline.Flame, stringResource(R.string.library_most_played), mostPlayed.size) {
+                        onOpenSongs("most", mostPlayed)
+                    }
                 }
             }
         }

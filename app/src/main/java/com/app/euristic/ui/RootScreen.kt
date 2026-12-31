@@ -2483,23 +2483,33 @@ private fun IslandLeaf(
 @Composable
 internal fun Modifier.cheapPanelGlass(): Modifier {
     val tier = DeviceTierDetector.tier(androidx.compose.ui.platform.LocalContext.current)
-    val panelAlpha = if (tier == DeviceTier.FULL) 0.92f else 0.96f
+    val panelAlpha = if (tier == DeviceTier.FULL) 0.56f else 0.84f
     val panelShape = remember { RoundedRectangle(26.dp) }
+    val sheenBrush = remember {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.12f),
+            0.35f to Color.Transparent,
+            1f to Color.White.copy(alpha = 0.03f),
+        )
+    }
     return liquidGlass(
-        // Lightweight opaque-enough glass panel matching Auvalys menus:
-        // prevents background text/icons from bleeding through without
-        // adding any per-panel blur pass (especially on LOW/MEDIUM).
+        // Translucent glass panel matching Auvalys menus:
+        // FULL relies on ContextMenuOverlay's single static 24dp blur
+        // so blurred colors shine through; LOW/MEDIUM stay blur-free
+        // with a balanced frosted alpha + cached sheen over the scrim.
         backdrop = null,
         shape = panelShape,
-        tint = Color(0xFF17191E).copy(alpha = panelAlpha),
+        tint = Color(0xFF181B22).copy(alpha = panelAlpha),
         chromatic = false,
         refract = false,
         lensAmountDp = 0f,
-    ).border(
-        width = 0.8.dp,
-        color = Color.White.copy(alpha = 0.14f),
-        shape = panelShape,
     )
+        .background(sheenBrush, panelShape)
+        .border(
+            width = 0.8.dp,
+            color = Color.White.copy(alpha = 0.18f),
+            shape = panelShape,
+        )
 }
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
@@ -2686,21 +2696,15 @@ fun SongContextMenu(
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
             ) {
-                // Header: artwork + title/artist/album, chevron to info.
-                MenuHeaderPanel(
-                    aboveAnchor = when {
-                        fromNowPlaying -> false
-                        dragAnchor != null -> menuAboveAnchor()
-                        else -> true
-                    },
-                    header = {
+                // Reusable header content: merged inside the panel for NP,
+                // detached below/above the panel for regular song menus.
+                val headerContent: @Composable (Modifier) -> Unit = { headerMod ->
                 // Each header line is its own target (verdict
                 // 2026-12-29): title -> song card/info, artist ->
                 // artist page, album -> album page, chevron per line.
                 Row(
-                    Modifier.fillMaxWidth()
-                        .cheapPanelGlass()
-                        .clip(RoundedRectangle(28.dp))
+                    headerMod
+                        .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2726,8 +2730,8 @@ fun SongContextMenu(
                         }
                     }
                 }
-                    },
-                    panel = {
+                }
+                val panelContent: @Composable () -> Unit = {
                 // Scrollable + height-capped like the playlist menu:
                 // with the playlist picker expanded this panel is
                 // taller than the screen, and without scroll the
@@ -2741,6 +2745,10 @@ fun SongContextMenu(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
                 ) {
+                if (fromNowPlaying) {
+                    headerContent(Modifier)
+                    ContextDivider()
+                }
                 if (showPlaybackRows) {
                     ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                         "context_sound") { onOpenEqualizer() }
@@ -2775,8 +2783,6 @@ fun SongContextMenu(
                 if (!song.isPodcastEpisode) {
                     ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
                         "context_similar") { vm.playSimilar(song); onDismiss() }
-                    ContextRow(Icons.Rounded.LibraryMusic, stringResource(R.string.artist_view),
-                        "context_artist") { onOpenArtist() }
                 }
                 ContextRow(
                     LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
@@ -2994,11 +3000,27 @@ fun SongContextMenu(
                 ContextDivider()
                 ContextRow(CupertinoShareIcon, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
-                ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
-                    "context_poster") { onPoster() }
+                if (fromNowPlaying) {
+                    ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
+                        "context_poster") { onPoster() }
                 }
-                    },
-                )
+                }
+                }
+                if (fromNowPlaying) {
+                    panelContent()
+                } else {
+                    MenuHeaderPanel(
+                        aboveAnchor = if (dragAnchor != null) menuAboveAnchor() else true,
+                        header = {
+                            headerContent(
+                                Modifier
+                                    .cheapPanelGlass()
+                                    .clip(RoundedRectangle(28.dp)),
+                            )
+                        },
+                        panel = panelContent,
+                    )
+                }
             }
     }
     if (showCreatePlaylist) {
