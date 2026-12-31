@@ -844,20 +844,29 @@ fun NowPlayingScreen(
                 Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
-            // Header is ONLY "Lagu sekarang" (verdict 2026-12-30):
-            // the old second line (queue source / album) duplicated
-            // the view count already shown under the artist
-            // ("11 jt x ditonton" twice on one screen).
-            Text(
-                stringResource(R.string.np_header_now),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            // Header per Auvalys reference (2027-01-01): small
+            // "Lagu sekarang" over the bold album title.
+            Column(
+                Modifier.weight(1f)
                     .padding(start = 2.dp, end = 10.dp)
                     .testTag("np_header"),
-            )
+            ) {
+                Text(
+                    stringResource(R.string.np_header_now),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.85f), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (song.album.isNotBlank()) {
+                    Text(
+                        song.album,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = Color.White, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             // Output / share / menu glass capsule: three distinct
             // outline glyphs (cast arcs, share box+arrow, ellipsis) at
             // one size -- the old filled cast next to the share box read

@@ -1104,27 +1104,13 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         showNowPlaying = false
     }
 
-    // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
-    // top wash is a dynamic tint of the currently playing artwork (brown
-    // after a warm cover), never a fixed maroon. Light mode stays flat.
-    val artworkBitmap = rememberArtworkBitmap(current, settings.imageCacheLimitMb, maxDimensionPx = 256)
-    val artworkSeed = remember(artworkBitmap) {
-        ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
-    }
-    // Remembered: a fresh Brush every root recomposition invalidated the
-    // full-screen background draw even when nothing visual changed.
-    val topWash = remember(background, artworkSeed) {
-        if (background.luminanceIsDark() && artworkSeed != null) {
-            val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f)
-            Brush.verticalGradient(
-                0f to tint,
-                0.35f to tint,
-                0.62f to background,
-                1f to background,
-            )
-        } else {
-            Brush.verticalGradient(listOf(background, background))
-        }
+    // Plain dark background on Beranda/Pustaka/Kamu/Pencarian
+    // (user correction 2027-01-01 vs Auvalys screenshots): NO
+    // artwork tint wash, NO blur -- blur belongs to Now Playing,
+    // menus and dialogs only. Also drops the root artwork bitmap
+    // decode + seed extraction that fed the wash.
+    val topWash = remember(background) {
+        Brush.verticalGradient(listOf(background, background))
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
@@ -2699,7 +2685,7 @@ fun SongContextMenu(
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
                 MenuHeaderPanel(
-                    aboveAnchor = menuAboveAnchor(),
+                    aboveAnchor = if (fromNowPlaying) false else menuAboveAnchor(),
                     header = {
                 // Each header line is its own target (verdict
                 // 2026-12-29): title -> song card/info, artist ->
