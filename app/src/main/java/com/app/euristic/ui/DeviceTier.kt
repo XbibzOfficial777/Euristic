@@ -149,15 +149,19 @@ object DeviceTierPolicy {
     // and re-runs the chrome blur passes above it, so MEDIUM ticks
     // slower too (flame ~15fps, EQ ~20fps; periods are 0.9-2.6s, so
     // both read the same, and each tick re-runs every chrome pass).
+    // 40fps verdict 2027-01-01: MEDIUM ambient clocks drop another
+    // step (flame ~10fps, EQ ~12fps). Periods are 0.9-2.6s, so the
+    // motion reads the same; each tick is one less full-tree
+    // invalidation competing with scroll at 120Hz.
     fun flameFrameMs(tier: DeviceTier): Long = when (tier) {
-        DeviceTier.LOW -> 66L
-        DeviceTier.MEDIUM -> 66L
+        DeviceTier.LOW -> 100L
+        DeviceTier.MEDIUM -> 100L
         DeviceTier.FULL -> 42L
     }
 
     fun eqTickMs(tier: DeviceTier): Long = when (tier) {
-        DeviceTier.LOW -> 50L
-        DeviceTier.MEDIUM -> 50L
+        DeviceTier.LOW -> 83L
+        DeviceTier.MEDIUM -> 83L
         DeviceTier.FULL -> 33L
     }
 

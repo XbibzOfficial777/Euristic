@@ -1674,7 +1674,13 @@ fun LiquidGlassNavbar(
     val searchLabel = stringResource(R.string.tab_search)
     val fontScale = density.fontScale
     val barHeight = if (fontScale > 1.3f) 72.dp else 64.dp
-    val glass = backdrop != null && glassEffectsSupported
+    // Lens glass is independent of the page backdrop: it samples
+    // only the bar-sized tabs layer (cheap), so MEDIUM/LOW keep the
+    // protruding lens even when chrome no longer samples the
+    // full-screen recorded layer (40fps verdict 2027-01-01).
+    // barGlass = the bar/search actually blur the page behind.
+    val glass = glassEffectsSupported
+    val barGlass = backdrop != null && glassEffectsSupported
     val tabsBackdrop = rememberLayerBackdrop { drawContent() }
 
     LaunchedEffect(dragging, snapping, reduceMotion, fixturePosition) {
@@ -1984,7 +1990,7 @@ fun LiquidGlassNavbar(
                             backdrop, shape = LensShape, lensAmountDp = 26f,
                             chromatic = true, refract = false,
                             tint = Color(0xFF101214)
-                                .copy(alpha = if (glass) 0.40f else 0.80f),
+                                .copy(alpha = if (barGlass) 0.40f else 0.80f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -2175,7 +2181,7 @@ fun LiquidGlassNavbar(
                     backdrop, shape = CircleShape, lensAmountDp = 20f,
                     chromatic = true, refract = false,
                     tint = Color(0xFF101214)
-                        .copy(alpha = if (glass) 0.40f else 0.80f),
+                        .copy(alpha = if (barGlass) 0.40f else 0.80f),
                 )
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }

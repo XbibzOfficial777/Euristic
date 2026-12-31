@@ -1088,7 +1088,25 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // over a moving card, and their two backdrop-blur passes would
     // re-sample the full-screen layer every morph frame (120Hz =
     // 8.3ms budget). Flat tint for ~300ms, glass returns at settle.
-    val chromeBackdrop = if (overlayOpen || npMorphActive) null else backdrop
+    // Verdict HP 2027-01-01: rasa 40fps di preview release (G99,
+    // MEDIUM). Beranda/Pustaka/Kamu/Pencarian background-nya polos
+    // gelap, jadi chrome sampling backdrop full-screen cuma
+    // memblur warna yang hampir sama -- tapi bayar re-record layer
+    // 1080x2400 + vibrancy+blur 4 permukaan tiap scroll/flame/EQ.
+    // MEDIUM/LOW: chrome tint bening + specular (fallback
+    // liquidGlass), tanpa sampling sama sekali. FULL tetap glass
+    // sampling. Recording layer hanya hidup saat ada yang sampling:
+    // FULL chrome, atau menu overlay (static blur sekali).
+    val tier = DeviceTierDetector.tier(
+        androidx.compose.ui.platform.LocalContext.current,
+    )
+    val chromeBackdrop =
+        if (overlayOpen || npMorphActive || tier != DeviceTier.FULL) {
+            null
+        } else {
+            backdrop
+        }
+    val recordBackdrop = tier == DeviceTier.FULL || overlayOpen
 
     // Predictive back: Now Playing card follows the gesture over the
     // route underneath (already composed). Route pops are handled by
@@ -1113,15 +1131,19 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         Brush.verticalGradient(listOf(background, background))
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
-        // Recorded content layer: everything the glass refracts.
-        // layerBackdrop stays mounted unconditionally (Gemini audit
-        // ronde 4, supersedes ronde 3 suppress): toggling the
-        // modifier while Now Playing opened/closed tore down and
-        // re-created the recorded layer, so glass chrome sampled a
-        // stale/empty frame during the morph and paid a full
-        // re-record hitch. Always mounted = one stable layer.
+        // Recorded content layer: only mounted while something
+        // samples it (FULL chrome / menu static blur). On MEDIUM/
+        // LOW at rest nothing samples, so the full-screen layer
+        // does not re-record on scroll/flame/EQ frames at all --
+        // that re-record was the 40fps feel. Menu open mounts it
+        // for the one static blur pass; chrome there is tint-only
+        // already, so no stale-frame sampling during morphs.
         Box(
-            Modifier.fillMaxSize().layerBackdrop(backdrop),
+            if (recordBackdrop) {
+                Modifier.fillMaxSize().layerBackdrop(backdrop)
+            } else {
+                Modifier.fillMaxSize()
+            },
         ) {
             CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
             CleanDetailNav(
@@ -1636,7 +1658,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             navigate(Route.Feature(SettingsEntry.EQUALIZER))
                         },
                         onShare = { shareSong = it },
-                        backdrop = backdrop,
+                        // MEDIUM/LOW: queue sheet tint-only, no
+                        // full-screen recording while NP/lyrics tick.
+                        backdrop = chromeBackdrop,
                         onOpenOutput = { showOutput = true },
                         onOpenAmbient = {
                             showNowPlaying = false

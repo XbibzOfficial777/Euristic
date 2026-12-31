@@ -101,14 +101,14 @@ class DeviceTierTest {
 
     @Test
     fun `ambient clocks align to display frames`() {
-        // 120Hz: MEDIUM eq 50ms -> 6 frames = 50ms; FULL flame 42 -> 41.
-        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 120f))
+        // 120Hz: MEDIUM eq 83ms -> 10 frames = 83ms; FULL flame 42 -> 41.
+        assertEquals(83L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 120f))
         assertEquals(41L, DeviceTierPolicy.flameFrameMs(DeviceTier.FULL, 120f))
-        assertEquals(66L, DeviceTierPolicy.flameFrameMs(DeviceTier.MEDIUM, 120f))
-        // 60Hz: MEDIUM eq -> 3 frames = 50ms.
-        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 60f))
+        assertEquals(100L, DeviceTierPolicy.flameFrameMs(DeviceTier.MEDIUM, 120f))
+        // 60Hz: MEDIUM eq -> 5 frames = 83ms.
+        assertEquals(83L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 60f))
         // Unknown refresh falls back to the tier base.
-        assertEquals(50L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
+        assertEquals(83L, DeviceTierPolicy.eqTickMs(DeviceTier.MEDIUM, 0f))
     }
 
     @Test
