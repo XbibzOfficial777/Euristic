@@ -220,7 +220,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
         brush = fringeBrush(
             center = Offset(size.width / 2f, size.height / 2f),
             alpha = 0.05f + 0.50f * p,
-            strength = 0.16f + 0.55f * p,
+            strength = 0.16f + 0.38f * p,
         ),
         topLeft = Offset(inset, inset),
         size = rimSize,
@@ -1914,8 +1914,8 @@ fun LiquidGlassNavbar(
                                         )
                                     ) {
                                         lens(
+                                            16.dp.toPx() * eff,
                                             18.dp.toPx() * eff,
-                                            22.dp.toPx() * eff,
                                             depthEffect = true,
                                             chromaticAberration = true,
                                         )
