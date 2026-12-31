@@ -1805,7 +1805,7 @@ class InnerTube(
                 }
                 ?: return emptyList()
             return best.groupBy { it.height }
-                .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
+                .values.map { sameHeight -> sameHeight.maxBy { it.bitrate } }
                 .sortedBy { it.height }
         }
 

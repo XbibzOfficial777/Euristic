@@ -13,6 +13,7 @@ import com.app.euristic.data.CacheManager
 import com.app.euristic.di.DaggerAppGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +30,15 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
     val graph: AppGraph by lazy {
         DaggerAppGraph.factory().create(applicationContext)
     }
+
+    /**
+     * Process-lifetime scope for startup fire-and-forget work. One
+     * supervised scope instead of an ad-hoc CoroutineScope per launch
+     * (unstructured, and one child's failure would cancel siblings
+     * sharing the implicit job). Never cancelled: Application scope,
+     * bounded one-shot jobs only — nothing long-lived belongs here.
+     */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -49,7 +59,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
             val _ = runCatching {
                 com.app.euristic.releases.ReleaseScheduler.refreshAsync(this)
             }
-            CoroutineScope(Dispatchers.IO).launch {
+            appScope.launch {
                 val _ = runCatching { CacheManager.enforceOnStartup(applicationContext) }
             }
         }, 4_000L)
@@ -63,7 +73,13 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         // delegate is a per-file singleton, so a direct SettingsStore
         // is the same store AppViewModel uses). Only the locale apply
         // (AppCompatDelegate) hops back to Main.
-        CoroutineScope(Dispatchers.IO).launch {
+        // Captured before the async read: if any apply() lands while
+        // it is in flight (Settings picker, MainActivity's loaded-
+        // settings apply), that newer decision wins and this stale
+        // startup value must not overwrite it.
+        val localeGenerationAtStart =
+            com.app.euristic.util.AppLocale.applyGeneration()
+        appScope.launch {
             val _ = runCatching {
                 val settings =
                     com.app.euristic.data.SettingsStore(applicationContext)
@@ -73,9 +89,13 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
                 // locale; only an explicit "system" follows the device
                 // language (verdict 2026-12-28: English everywhere).
                 withContext(Dispatchers.Main) {
-                    com.app.euristic.util.AppLocale.apply(
-                        applicationContext, settings.languageTag,
-                    )
+                    if (com.app.euristic.util.AppLocale.applyGeneration() ==
+                        localeGenerationAtStart
+                    ) {
+                        com.app.euristic.util.AppLocale.apply(
+                            applicationContext, settings.languageTag,
+                        )
+                    }
                 }
             }
         }

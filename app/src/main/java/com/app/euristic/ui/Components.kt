@@ -183,8 +183,14 @@ private fun fringeBrush(
     alpha: Float,
     tint: Color? = null,
     strength: Float = 0.20f,
+    // Navbar lens only: extra saturation+alpha for the NORTH (top)
+    // arc while pressed, where the reference prism splits hardest.
+    // Default 0 keeps every static surface's fringe unchanged.
+    topBoost: Float = 0f,
 ): Brush {
-    val cool = lerp(Color.White, Color(0xFF0A84FF), strength).copy(alpha = alpha)
+    val cool = lerp(
+        Color.White, Color(0xFF0A84FF), (strength + topBoost).coerceAtMost(1f),
+    ).copy(alpha = (alpha + topBoost * 0.55f).coerceAtMost(1f))
     val warmBase = if (tint != null && tint != Color.Unspecified) tint else Color(0xFFFF6482)
     val warm = lerp(Color.White, warmBase, strength + 0.02f).copy(alpha = alpha)
     val clear = Color.White.copy(alpha = alpha * 0.30f)
@@ -203,73 +209,93 @@ private fun fringeBrush(
 }
 
 /**
- * Specular rim + faint chromatic fringe for the navbar lens. [press] is
+ * Specular rim + chromatic fringe for the navbar lens. [press] is
  * read inside the draw phase so press/drag frames never recompose the bar.
- * Idle the rim is a near-white hairline highlight (fringe alpha 0.04,
- * 1dp); the fringe only becomes visible while dragging (alpha 0.28,
- * 1.8dp) and settles back with the press spring. The rim is inset by half
- * its stroke so the full band stays inside the backdrop layer bounds.
+ * ONE ring only: fringe + top/bottom specular share the same stroke
+ * geometry; the old inset white hairline drew a second concentric ring
+ * inside it (double-ring verdict). Idle the fringe is barely there
+ * (alpha 0.05); pressed it rises (alpha 0.55, top arc saturated via
+ * topBoost) and settles back with the press spring. The rim is inset
+ * by half its stroke so the full band stays inside the layer bounds.
  */
 private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
-    // Brushes cached (Gemini audit 2027-01-01): fringe + specular
-    // gradients were re-allocated on every draw of every glass
-    // surface. press is read in the cache block, so the cache only
-    // rebuilds while press actually changes (drag), never on idle
-    // scroll/flame redraws.
-    val p = press().coerceIn(0f, 1f)
-    val rimWidth = (0.8f + 1.6f * p).dp.toPx()
-    val inset = rimWidth / 2f
-    val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
-    val radius = rimSize.minDimension / 2f
-    val fringe = fringeBrush(
-        center = Offset(size.width / 2f, size.height / 2f),
-        alpha = 0.05f + 0.50f * p,
-        strength = 0.16f + 0.38f * p,
+    // Zero-alloc while dragging: brushes/strokes are built ONCE per
+    // size here; press is read only inside onDrawWithContent, so a
+    // press change invalidates the draw without rebuilding the cache
+    // (reading press in this cache block re-allocated every gradient
+    // on every drag frame). Press-varying alpha goes through the
+    // draw alpha parameter; the fringe strength ramp (0.16 -> 0.54)
+    // crossfades two cached fringe brushes with weights (1-p)/p of
+    // the same total alpha 0.05 + 0.50p, so idle/pressed endpoints
+    // are identical to the old single-brush ramp.
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val fringeIdle = fringeBrush(center = center, alpha = 1f, strength = 0.16f)
+    // Pressed top prism near-pure blue (strength 0.54->0.92 via
+    // topBoost); bottom warm arc stays muted, never a rainbow ring.
+    val fringePressed = fringeBrush(
+        center = center, alpha = 1f, strength = 0.54f, topBoost = 0.38f,
     )
-    val hairInset = rimWidth + 0.8.dp.toPx()
-    val hairSize = Size(size.width - hairInset * 2f, size.height - hairInset * 2f)
-    val hairColor = Color.White.copy(alpha = 0.10f + 0.14f * p)
     val topSpecular = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = 0.32f + 0.24f * p), Color.Transparent),
+        listOf(Color.White, Color.Transparent),
         startY = 0f, endY = size.height * 0.5f,
     )
     val bottomSpecular = Brush.verticalGradient(
-        listOf(Color.Transparent, Color.White.copy(alpha = 0.12f + 0.14f * p)),
+        listOf(Color.Transparent, Color.White),
         startY = size.height * 0.55f, endY = size.height,
     )
-    val topStroke = (1.1f + 0.4f * p).dp.toPx()
-    val bottomStroke = (1.0f + 0.4f * p).dp.toPx()
-    val hairStroke = 1.dp.toPx()
+    // Stroke widths follow press; mutate the cached instances.
+    val fringeStroke = Stroke(width = 1f)
+    val topStroke = Stroke(width = 1f)
+    val bottomStroke = Stroke(width = 1f)
     onDrawWithContent {
         drawContent()
-        drawRoundRect(
-            brush = fringe,
-            topLeft = Offset(inset, inset),
-            size = rimSize,
-            cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = rimWidth),
-        )
-        drawRoundRect(
-            color = hairColor,
-            topLeft = Offset(hairInset, hairInset),
-            size = hairSize,
-            cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = hairStroke),
-        )
-        // Specular highlight sweeping the top edge, faint refraction at bottom.
+        val p = press().coerceIn(0f, 1f)
+        val rimWidth = (0.8f + 1.6f * p).dp.toPx()
+        val inset = rimWidth / 2f
+        val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
+        val radius = rimSize.minDimension / 2f
+        val fringeAlpha = 0.05f + 0.50f * p
+        fringeStroke.width = rimWidth
+        if (p < 1f) {
+            drawRoundRect(
+                brush = fringeIdle,
+                topLeft = Offset(inset, inset),
+                size = rimSize,
+                cornerRadius = CornerRadius(radius, radius),
+                style = fringeStroke,
+                alpha = fringeAlpha * (1f - p),
+            )
+        }
+        if (p > 0f) {
+            drawRoundRect(
+                brush = fringePressed,
+                topLeft = Offset(inset, inset),
+                size = rimSize,
+                cornerRadius = CornerRadius(radius, radius),
+                style = fringeStroke,
+                alpha = fringeAlpha * p,
+            )
+        }
+        // Specular highlight sweeping the top edge, faint refraction at
+        // bottom -- same geometry as the fringe, so it brightens the
+        // single ring instead of drawing a second one inside it.
+        topStroke.width = (1.1f + 0.4f * p).dp.toPx()
         drawRoundRect(
             brush = topSpecular,
             topLeft = Offset(inset, inset),
             size = rimSize,
             cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = topStroke),
+            style = topStroke,
+            alpha = 0.32f + 0.24f * p,
         )
+        bottomStroke.width = (1.0f + 0.4f * p).dp.toPx()
         drawRoundRect(
             brush = bottomSpecular,
             topLeft = Offset(inset, inset),
             size = rimSize,
             cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = bottomStroke),
+            style = bottomStroke,
+            alpha = 0.12f + 0.14f * p,
         )
     }
 }
@@ -338,7 +364,10 @@ fun PlayPauseMorphIcon(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val progress by androidx.compose.animation.core.animateFloatAsState(
+    // State (not a delegate): read ONLY in the graphicsLayer and
+    // Canvas draw lambdas below, never in composition, so morph
+    // frames invalidate layer+draw without recomposing.
+    val progressState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = if (reduceMotion) {
             androidx.compose.animation.core.tween(0)
@@ -354,13 +383,14 @@ fun PlayPauseMorphIcon(
     Canvas(
         modifier.graphicsLayer {
             val squash = 1f - 0.16f * kotlin.math.sin(
-                progress.coerceIn(0f, 1f) * Math.PI.toFloat(),
+                progressState.value.coerceIn(0f, 1f) * Math.PI.toFloat(),
             )
             scaleX = squash
             scaleY = 2f - squash
         },
     ) {
         val w = size.width; val h = size.height
+        val progress = progressState.value
         fun lerp(a: Float, b: Float) = a + (b - a) * progress
         // Left half: play flank -> left pause bar.
         leftPath.rewind()
@@ -454,12 +484,15 @@ fun Modifier.liquidGlass(
     chromatic: Boolean = true,
     fringeTint: Color? = null,
     // Refraction (lens SDF shader) is the expensive half of the effect.
-    // Only the moving navbar lens needs it; static chrome (bar, search,
-    // mini-player, island, icon buttons) keeps blur+vibrancy+highlight,
-    // which reads the same at pill size but drops one lens shader pass
-    // per surface from every frame the backdrop layer re-records
-    // (scroll, flame, navbar drag).
-    refract: Boolean = true,
+    // Only the moving navbar lens needs it (it does not use this
+    // modifier); static chrome (bar, search, mini-player, island,
+    // icon buttons) keeps blur+highlight+chromatic edge, which reads
+    // the same at pill size but drops one lens shader pass per
+    // surface from every frame the backdrop layer re-records
+    // (scroll, flame, navbar drag). Default OFF so a new static
+    // caller cannot silently re-add the pass; opting in is still
+    // tier-gated by staticChromeRefraction below.
+    refract: Boolean = false,
     blurCapDp: Float = Float.MAX_VALUE,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
@@ -877,8 +910,9 @@ fun Modifier.liquidStretchClickable(
 /**
  * Glass button surface WITHOUT the rainbow chromatic rim and without a
  * white fill (verdict 18:29): translucent tint, specular top gradient,
- * hairline light border. With a real [backdrop] it refracts like the
- * navbar; inside a recorded backdrop layer pass null (see [liquidGlass]).
+ * hairline light border. With a real [backdrop] it blurs like the
+ * navbar bar (static chrome: no lens refraction pass); inside a
+ * recorded backdrop layer pass null (see [liquidGlass]).
  */
 @Composable
 fun Modifier.glassButtonSurface(
@@ -887,7 +921,7 @@ fun Modifier.glassButtonSurface(
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     if (backdrop != null && glassEffectsSupported) {
-        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 16f, chromatic = false, refract = true)
+        return this.liquidGlass(backdrop, shape = shape, lensAmountDp = 16f, chromatic = false, refract = false)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
     val borderColor = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
@@ -1849,13 +1883,21 @@ fun LiquidGlassNavbar(
                         }
                     },
             ) {
-                // 1) Glass bar with the neutral tab row.
+                // 1) Glass bar with the neutral tab row. Tint 0.40 on
+                // the glass path (liquidGlass draws it at x0.55, so
+                // ~0.22 effective over the blurred backdrop: clear
+                // enough to take the page colour like the reference,
+                // blur 10-32dp by tier keeps text behind unreadable
+                // smear, not fragments). The no-backdrop fallback has
+                // NO blur, so it keeps 0.80 -- 0.40 there would let
+                // sharp page text read straight through the bar.
                 Box(
                     Modifier.fillMaxSize()
                         .liquidGlass(
                             backdrop, shape = LensShape, lensAmountDp = 26f,
-                            chromatic = true, refract = true,
-                            tint = Color(0xFF101214).copy(alpha = 0.80f),
+                            chromatic = true, refract = false,
+                            tint = Color(0xFF101214)
+                                .copy(alpha = if (glass) 0.40f else 0.80f),
                         ),
                 ) {
                     TabRow(accent = false, interactive = true, itemWidth = itemWidth)
@@ -1878,21 +1920,26 @@ fun LiquidGlassNavbar(
                             .clearAndSetSemantics { }
                             .layerBackdrop(tabsBackdrop)
                             .clip(LensShape)
-                            // Dark frosted fill: the lens samples ONLY
+                            // Frosted fill: the lens samples ONLY
                             // this layer, so this fill IS the lens
-                            // interior. Near-transparent (old 0.05)
-                            // let page text behind the protruding
-                            // lens read straight through it as messy
-                            // fragments; the reference interior is
-                            // clear DARK glass with the glyph sharp
-                            // inside and light splitting at the rim.
-                            .background(Color(0xFF23272C).copy(alpha = 0.52f))
+                            // interior. 0.20 keeps the centre clear
+                            // (page colour through the now-clearer
+                            // bar; 0.52 read as flat gray oval) but
+                            // near-transparent (old 0.05) let page
+                            // text behind the protruding caps read
+                            // through as messy fragments. Compromise:
+                            // the vertical gradient darkens the layer
+                            // edges (effective ~0.33 top / ~0.36
+                            // bottom), which is what the protruding
+                            // caps sample, while the glyph centre
+                            // stays at 0.20 over blurred bar only.
+                            .background(Color(0xFF23272C).copy(alpha = 0.20f))
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.14f),
+                                        Color.Black.copy(alpha = 0.16f),
                                         Color.Transparent,
-                                        Color.Black.copy(alpha = 0.10f),
+                                        Color.Black.copy(alpha = 0.20f),
                                     ),
                                 ),
                             ),
@@ -1974,6 +2021,15 @@ fun LiquidGlassNavbar(
                                     val visual = if (rtl) (tabs.size - 1) - lens else lens
                                     val centerX = itemWidth.toPx() * (visual + 0.5f)
                                     translationX = centerX - size.width / 2f
+                                    // Explicit centre origin + zero Y
+                                    // offset: the lens is centre-aligned
+                                    // in the bar, so scaleY protrudes
+                                    // symmetrically (58dp lens x1.44 =
+                                    // 83.5dp in a 64dp bar, ~9.8dp above
+                                    // AND below). Never rely on the
+                                    // layer default staying centred.
+                                    transformOrigin = TransformOrigin.Center
+                                    translationY = 0f
                                     scaleX = (1f + 0.08f * p) * (1f + squash * 0.5f)
                                     scaleY = (1f + 0.44f * p) * (1f - squash * 0.3f)
                                 },
@@ -2000,6 +2056,10 @@ fun LiquidGlassNavbar(
                                 val visual = if (rtl) (tabs.size - 1) - lens else lens
                                 val centerX = itemWidth.toPx() * (visual + 0.5f)
                                 translationX = centerX - size.width / 2f
+                                // Same symmetric protrusion as the
+                                // glass lens: centre origin, no Y drift.
+                                transformOrigin = TransformOrigin.Center
+                                translationY = 0f
                                 scaleX = (1f + 0.08f * press.value) * (1f + squash * 0.5f)
                                 scaleY = (1f + 0.44f * press.value) *
                                     (1f - squash * 0.3f)
@@ -2020,7 +2080,14 @@ fun LiquidGlassNavbar(
         Box(
             modifier = Modifier
                 .size(barHeight)
-                .liquidGlass(backdrop, shape = CircleShape, lensAmountDp = 20f, chromatic = true, refract = true, tint = Color(0xFF101214).copy(alpha = 0.80f))
+                // Same tint rule as the bar so the pair matches:
+                // 0.40 clear glass, 0.80 unblurred fallback.
+                .liquidGlass(
+                    backdrop, shape = CircleShape, lensAmountDp = 20f,
+                    chromatic = true, refract = false,
+                    tint = Color(0xFF101214)
+                        .copy(alpha = if (glass) 0.40f else 0.80f),
+                )
                 .clip(CircleShape)
                 .glassTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
@@ -2104,6 +2171,9 @@ fun LandscapeNavRail(
  *  gray for the tabs outside it). Original paths. */
 @Composable
 private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
+    // One reused path for every glyph part (drawn sequentially):
+    // backdrop re-records during navbar drag must not re-allocate.
+    val path = remember { Path() }
     Canvas(
         Modifier.size(22.dp)
             .semantics { contentDescription = "" },
@@ -2115,7 +2185,8 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
             Tab.HOME -> if (filled) {
                 // Solid house silhouette, corners rounded by stroking
                 // the same path in the fill colour.
-                val house = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.50f, h * 0.10f)
                     lineTo(w * 0.90f, h * 0.44f)
                     lineTo(w * 0.78f, h * 0.44f)
@@ -2125,9 +2196,9 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
                     lineTo(w * 0.10f, h * 0.44f)
                     close()
                 }
-                drawPath(house, tint)
+                drawPath(path, tint)
                 drawPath(
-                    house, tint,
+                    path, tint,
                     style = DrawStroke(
                         width = 2.4.dp.toPx(), cap = StrokeCap.Round,
                         join = StrokeJoin.Round,
@@ -2138,37 +2209,41 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
                 val outline = DrawStroke(
                     width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
                 )
-                val roof = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.12f, h * 0.46f)
                     lineTo(w * 0.50f, h * 0.12f)
                     lineTo(w * 0.88f, h * 0.46f)
                 }
-                drawPath(roof, tint, style = outline)
-                val walls = Path().apply {
+                drawPath(path, tint, style = outline)
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.24f, h * 0.36f)
                     lineTo(w * 0.24f, h * 0.88f)
                     lineTo(w * 0.76f, h * 0.88f)
                     lineTo(w * 0.76f, h * 0.36f)
                 }
-                drawPath(walls, tint, style = outline)
-                val door = Path().apply {
+                drawPath(path, tint, style = outline)
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.41f, h * 0.88f)
                     lineTo(w * 0.41f, h * 0.66f)
                     quadraticTo(w * 0.41f, h * 0.57f, w * 0.50f, h * 0.57f)
                     quadraticTo(w * 0.59f, h * 0.57f, w * 0.59f, h * 0.66f)
                     lineTo(w * 0.59f, h * 0.88f)
                 }
-                drawPath(door, tint, style = outline)
+                drawPath(path, tint, style = outline)
             }
             Tab.LIBRARY -> if (filled) {
                 // Solid eighth note: filled flag + head, thick stem.
-                val flag = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.64f, h * 0.12f)
                     quadraticTo(w * 0.94f, h * 0.22f, w * 0.90f, h * 0.48f)
                     quadraticTo(w * 0.82f, h * 0.30f, w * 0.64f, h * 0.28f)
                     close()
                 }
-                drawPath(flag, tint)
+                drawPath(path, tint)
                 drawLine(
                     tint, Offset(w * 0.66f, h * 0.14f), Offset(w * 0.66f, h * 0.76f),
                     3.0.dp.toPx(), StrokeCap.Round,
@@ -2181,11 +2256,12 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
             } else {
                 // Eighth note: stem, flag curve, elliptical head outline.
                 drawLine(tint, Offset(w * 0.66f, h * 0.14f), Offset(w * 0.66f, h * 0.74f), stroke.width, StrokeCap.Round)
-                val flag = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.66f, h * 0.14f)
                     quadraticTo(w * 0.92f, h * 0.24f, w * 0.88f, h * 0.46f)
                 }
-                drawPath(flag, tint, style = stroke)
+                drawPath(path, tint, style = stroke)
                 drawOval(
                     tint,
                     topLeft = Offset(w * 0.24f, h * 0.66f),
@@ -2196,21 +2272,23 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
             Tab.YOU -> if (filled) {
                 // Solid person: filled head + filled shoulders.
                 drawCircle(tint, radius = w * 0.20f, center = Offset(w * 0.50f, h * 0.31f))
-                val shoulders = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.14f, h * 0.92f)
                     quadraticTo(w * 0.16f, h * 0.60f, w * 0.50f, h * 0.60f)
                     quadraticTo(w * 0.84f, h * 0.60f, w * 0.86f, h * 0.92f)
                     close()
                 }
-                drawPath(shoulders, tint)
+                drawPath(path, tint)
             } else {
                 drawCircle(tint, radius = w * 0.19f, center = Offset(w * 0.50f, h * 0.32f), style = stroke)
-                val shoulders = Path().apply {
+                path.rewind()
+                path.apply {
                     moveTo(w * 0.16f, h * 0.90f)
                     quadraticTo(w * 0.18f, h * 0.62f, w * 0.50f, h * 0.62f)
                     quadraticTo(w * 0.82f, h * 0.62f, w * 0.84f, h * 0.90f)
                 }
-                drawPath(shoulders, tint, style = stroke)
+                drawPath(path, tint, style = stroke)
             }
         }
     }
@@ -2529,6 +2607,8 @@ fun LiquidGlassSwitch(
     val rich = DeviceTierDetector.tier(LocalContext.current) == DeviceTier.FULL
     val fraction = remember { Animatable(if (checked) 1f else 0f) }
     val press = remember { Animatable(0f) }
+    // Reused clip path: toggle/drag frames rewind, never re-allocate.
+    val thumbPath = remember { Path() }
     var dragging by remember { mutableStateOf(false) }
     var dragSquash by remember { mutableFloatStateOf(0f) }
     var focused by remember { mutableStateOf(false) }
@@ -2745,17 +2825,16 @@ fun LiquidGlassSwitch(
                 val thumbLeft = centerX - thumbW / 2f
                 val thumbTop = (size.height - thumbH) / 2f
                 val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
-                val thumbPath = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = thumbLeft,
-                            top = thumbTop,
-                            right = thumbLeft + thumbW,
-                            bottom = thumbTop + thumbH,
-                            cornerRadius = thumbRadius,
-                        ),
-                    )
-                }
+                thumbPath.rewind()
+                thumbPath.addRoundRect(
+                    RoundRect(
+                        left = thumbLeft,
+                        top = thumbTop,
+                        right = thumbLeft + thumbW,
+                        bottom = thumbTop + thumbH,
+                        cornerRadius = thumbRadius,
+                    ),
+                )
                 // Contact shadow ONLY under the bottom edge: a
                 // full-size shadow capsule behind a clear thumb
                 // shows through its interior as a dark crescent
@@ -3524,7 +3603,7 @@ fun MiniPlayer(
             // container + buttons stay anchored in portrait and
             // landscape; only the content row below moves, clipped
             // by this capsule shape.
-            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 20f, chromatic = false, refract = true, tint = Color(0xFF101214).copy(alpha = 0.62f))
+            .liquidGlass(backdrop, shape = LensShape, lensAmountDp = 20f, chromatic = false, refract = false, tint = Color(0xFF101214).copy(alpha = 0.62f))
             .clip(Capsule())
             .testTag("mini_player"),
     ) {

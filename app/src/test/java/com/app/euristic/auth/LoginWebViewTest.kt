@@ -311,4 +311,29 @@ class LoginWebViewTest {
             cookieExpiryHeaders("sp_dc", ""),
         )
     }
+
+    @Test
+    fun `mixed content is per provider and never always allow`() {
+        // Spotify: Chrome-default compatibility (blank-form history).
+        assertEquals(
+            android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE,
+            loginMixedContentMode(MusicService.SPOTIFY),
+        )
+        // Google/Apple credential pages: fully https, block downgrade.
+        assertEquals(
+            android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,
+            loginMixedContentMode(MusicService.YOUTUBE_MUSIC),
+        )
+        assertEquals(
+            android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,
+            loginMixedContentMode(MusicService.APPLE_MUSIC),
+        )
+        MusicService.entries.forEach { service ->
+            assertFalse(
+                service.name,
+                loginMixedContentMode(service) ==
+                    android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW,
+            )
+        }
+    }
 }

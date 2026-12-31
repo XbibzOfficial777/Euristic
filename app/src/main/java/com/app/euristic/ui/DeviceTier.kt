@@ -126,15 +126,16 @@ object DeviceTierPolicy {
     fun lensRefraction(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
     /** Refraction on STATIC chrome (navbar bar, search circle,
-     *  mini-player, glass icon buttons): FULL only. liquidGlass's own
-     *  contract always said static chrome keeps blur+vibrancy+
-     *  highlight and only the moving lens refracts, but every caller
-     *  passed refract=true, so MEDIUM paid THREE extra lens SDF
-     *  passes (bar ~300x64dp, search 64x64dp, mini ~360x62dp) on
-     *  every frame the recorded layer changed (scroll/flame/EQ).
-     *  Blur radius, vibrancy, tint, specular and rim are unchanged,
-     *  so the submerged-glass look stays; only edge bending on
-     *  surfaces that never move goes. */
+     *  mini-player, glass icon buttons): FULL only, and every static
+     *  caller now passes refract=false (liquidGlass defaults it off),
+     *  so no tier pays the extra lens SDF passes (bar ~300x64dp,
+     *  search 64x64dp, mini ~360x62dp) on frames the recorded layer
+     *  changes (scroll/flame/EQ). This gate remains as the tier cap
+     *  for any future caller that explicitly opts in. Blur radius,
+     *  tint, specular, rim and the chromatic edge carry the
+     *  submerged-glass look; only edge bending on surfaces that
+     *  never move goes. The moving navbar lens keeps its own
+     *  refraction via [lensRefraction]. */
     fun staticChromeRefraction(tier: DeviceTier): Boolean =
         tier == DeviceTier.FULL
 

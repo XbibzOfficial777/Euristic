@@ -382,16 +382,60 @@ class SettingsStore(private val context: Context) {
             if (e is IOException) emit(emptyPreferences()) else throw e
         }
         .map { p -> p.toSettings() }
-        .onEach { cachedSettings = it }
+        .onEach {
+            cachedSettings = it
+            mirrorPlaybackFloat32(context, it.playbackPrecision)
+        }
 
     companion object {
         /** Last settings any collector saw. PlaybackService reads this
          *  instead of runBlocking DataStore on the main thread at
-         *  service start (Gemini audit 2027-01-01); the blocking read
-         *  remains only as a cold-start fallback when no UI has
-         *  collected settings yet in this process. */
+         *  service start (Gemini audit 2027-01-01). */
         @Volatile
         var cachedSettings: EuristicSettings? = null
+
+        // Synchronous mirror of the one setting PlaybackService must
+        // know before building its renderers (float output is a
+        // construction-time flag). Cold service start (Android Auto /
+        // media resumption, no UI collector yet in this process) used
+        // to runBlocking DataStore up to 150 ms on the main thread;
+        // this tiny prefs file is the same pattern as the locale /
+        // splash mirrors. Written on every settings emission and
+        // update, deduped per process so collectors do not churn it.
+        private const val MIRROR_PREFS = "euristic_settings_mirror"
+        private const val KEY_PLAYBACK_FLOAT32 = "playback_float32"
+
+        @Volatile
+        private var lastMirroredFloat32: Boolean? = null
+
+        internal fun mirrorPlaybackFloat32(
+            context: Context,
+            precision: PlaybackPrecision,
+        ) {
+            val float32 = precision == PlaybackPrecision.FLOAT32
+            if (lastMirroredFloat32 == float32) return
+            val _ = runCatching {
+                context.applicationContext
+                    .getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_PLAYBACK_FLOAT32, float32).apply()
+                // Only dedupe after a successful write, so a failed
+                // mirror retries on the next emission.
+                lastMirroredFloat32 = float32
+            }
+        }
+
+        /** Float-output choice readable synchronously at cold service
+         *  start: in-process cache wins, then the prefs mirror, then
+         *  the BIT16 default (mirror absent = never picked / pre-mirror
+         *  install whose settings have not been collected yet). */
+        fun cachedPlaybackFloat32(context: Context): Boolean =
+            cachedSettings?.let {
+                it.playbackPrecision == PlaybackPrecision.FLOAT32
+            } ?: runCatching {
+                context.applicationContext
+                    .getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_PLAYBACK_FLOAT32, false)
+            }.getOrDefault(false)
     }
 
     /** Structured proto snapshot, rewritten on every [update]. */
@@ -601,6 +645,9 @@ class SettingsStore(private val context: Context) {
                 p[Keys.appIconId] = next.appIconId
             }
             context.settingsProtoStore.updateData { next.toProto() }
+            // Keep the cold-start mirror in step even when no
+            // collector is active to emit the new value.
+            mirrorPlaybackFloat32(context, next.playbackPrecision)
         }
     }
 

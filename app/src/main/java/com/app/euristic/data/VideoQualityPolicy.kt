@@ -98,7 +98,7 @@ object VideoQualityPolicy {
         .filter { it.first > 0 }
         .groupBy { it.first }
         .map { (height, group) ->
-            val best = group.maxByOrNull { it.third }!!
+            val best = group.maxBy { it.third }
             SourceQuality(
                 height = height,
                 label = best.second.ifBlank { "${height}p" },

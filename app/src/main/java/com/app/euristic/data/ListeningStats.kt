@@ -368,9 +368,9 @@ object ListeningStats {
             .filter { it.song.artist.isNotBlank() }
             .groupBy { it.song.artist.trim() }
         val artists = grouped.map { (name, artistEntries) ->
-            val representative = artistEntries.maxWithOrNull(
+            val representative = artistEntries.maxWith(
                 compareBy<HistoryEntry> { it.playCount }.thenBy { it.playedAt },
-            )!!.song
+            ).song
             RankedArtist(
                 name = name,
                 songCount = artistEntries.size,
@@ -460,7 +460,7 @@ object ListeningStats {
         val out = mutableListOf<Moment>()
 
         // Pembuka: earliest last play inside the window.
-        out += Moment(MomentKind.OPENING, dated.minByOrNull { it.playedAt }!!)
+        out += Moment(MomentKind.OPENING, dated.minBy { it.playedAt })
 
         // Temuan: a song played exactly once so far, most recent first.
         dated.filter { it.playCount <= 1 }
@@ -484,9 +484,9 @@ object ListeningStats {
             .groupBy { it.song.artist.trim() }
             .maxByOrNull { (_, group) -> group.sumOf { it.playCount.coerceAtLeast(1) } }
         if (loyal != null) {
-            val representative = loyal.value.maxWithOrNull(
+            val representative = loyal.value.maxWith(
                 compareBy<HistoryEntry> { it.playCount }.thenBy { it.playedAt },
-            )!!
+            )
             out += Moment(MomentKind.LOYAL_FRIEND, representative, artist = loyal.key)
         }
         return out

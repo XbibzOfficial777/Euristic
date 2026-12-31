@@ -374,6 +374,26 @@ internal fun loginLayerType(fallback: Boolean): Int =
     if (fallback) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE
 
 /**
+ * Mixed-content policy per provider — never ALWAYS_ALLOW, and not one
+ * global mode for all three. Google (YTM) and Apple sign-in pages are
+ * fully https (main frame is pinned to https allowed hosts), so any
+ * http subresource on a credential page is a downgrade/tracker and
+ * stays blocked: NEVER_ALLOW. Spotify keeps COMPATIBILITY (Chrome's
+ * own default: active mixed content blocked, passive allowed) — its
+ * login/captcha bootstrap is the one with the blank-form history
+ * where a blocked passive subresource silently killed the script-
+ * built form, so it is not tightened blind. Child popup windows go
+ * through createLoginWebView with the same service, so they inherit
+ * exactly this policy.
+ */
+internal fun loginMixedContentMode(service: MusicService): Int = when (service) {
+    MusicService.SPOTIFY -> WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    MusicService.YOUTUBE_MUSIC,
+    MusicService.APPLE_MUSIC,
+    -> WebSettings.MIXED_CONTENT_NEVER_ALLOW
+}
+
+/**
  * Resources a login page may be granted. Spotify's page probes
  * Widevine/EME (protected media) while bootstrapping; with no
  * onPermissionRequest override the request is denied and the
@@ -616,10 +636,9 @@ fun createLoginWebView(
         allowFileAccessFromFileURLs = false
         @Suppress("DEPRECATION")
         allowUniversalAccessFromFileURLs = false
-        // Chrome's own default: active mixed content still blocked, but
-        // a passive http subresource no longer silently kills the whole
-        // script-built login form into a blank page (NEVER_ALLOW did).
-        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        // Per provider (see loginMixedContentMode): Spotify
+        // COMPATIBILITY, Google/Apple NEVER_ALLOW, never ALWAYS_ALLOW.
+        mixedContentMode = loginMixedContentMode(service)
         // Spotify's login (and its captcha challenge) opens windows and
         // stays a blank black page without multiple-window support.
         setSupportMultipleWindows(true)

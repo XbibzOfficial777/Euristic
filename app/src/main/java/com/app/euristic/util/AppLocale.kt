@@ -50,6 +50,23 @@ object AppLocale {
     /** Explicit picker value for follow-system (never a default). */
     const val SYSTEM_TAG: String = "system"
 
+    // Bumped by every apply(). EuristicApp's startup apply is async
+    // (DataStore read on IO, apply on Main): without this, a language
+    // picked in Settings — or MainActivity's own loaded-settings
+    // apply — landing while that read is in flight gets overwritten
+    // by the stale startup value (cache mirror, Locale default and
+    // per-app locale all revert). The startup path captures the
+    // generation in Application.onCreate and skips its apply if it
+    // moved. wrap() deliberately does not bump: attachBaseContext
+    // runs on every recreate and is not a new decision.
+    private val applyGenerationCounter =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun applyGeneration(): Int = applyGenerationCounter.get()
+
+    internal fun nextApplyGeneration(): Int =
+        applyGenerationCounter.incrementAndGet()
+
     private const val PREFS = "euristic_locale"
     private const val KEY_SETTING_TAG = "language_tag"
     // v2: one-time reset (verdict HP 2026-12-29, UI still English on the
@@ -166,6 +183,7 @@ object AppLocale {
      * when it differs from the activity's current configuration language.
      */
     fun apply(context: Context, settingTag: String): String {
+        nextApplyGeneration()
         val resolved = resolvedSettingTag(settingTag, isExplicitChoice(context))
         cacheSettingTag(context, resolved)
         val effective = effectiveTag(resolved)

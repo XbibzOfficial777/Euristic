@@ -380,7 +380,7 @@ fun GuessSongScreen(
                 }
             }
         } else {
-            val currentRound = round!!
+            val currentRound = round ?: return@LazyColumn
             val answered = selectedId != null
             item(key = "artwork") {
                 Column(

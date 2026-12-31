@@ -79,7 +79,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -386,22 +385,20 @@ class EuristicPlaybackService : MediaLibraryService() {
         // final conversion stays the device's; UI says so). Read once at
         // service start, so a change applies from the next playback
         // session — also stated in the UI note.
-        // Cached settings first: runBlocking DataStore here blocked
-        // the main thread up to 150ms at every service start. The
-        // blocking read is only the cold fallback (no collector yet).
-        val initialSettings = SettingsStore.cachedSettings ?: runBlocking {
-            withTimeoutOrNull(150) {
-                runCatching { SettingsStore(this@EuristicPlaybackService).settings.first() }
-                    .getOrNull()
-            }
-        }
+        // No blocking read at service start: cached settings when a
+        // collector already ran in this process, otherwise the
+        // SharedPreferences mirror for the one construction-time flag
+        // (float output). The old cold fallback runBlocking'd DataStore
+        // up to 150 ms on the main thread. Video-quality params from a
+        // cold start are applied by observeSettings' first emission
+        // (or the lastSettings check after player creation below).
+        val initialSettings = SettingsStore.cachedSettings
         // Media3 1.8: float output is a DefaultRenderersFactory flag
         // (there is no setAudioSinkFactory / DefaultAudioSink.Factory);
         // the factory passes it to DefaultAudioSink.Builder internally.
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableAudioFloatOutput(
-                initialSettings?.playbackPrecision ==
-                    com.app.euristic.data.PlaybackPrecision.FLOAT32,
+                SettingsStore.cachedPlaybackFloat32(this),
             )
         // Real ABR: adaptive track selection over the DASH ladder.
         // Downshift reacts to a draining buffer (shorter decrease
@@ -441,10 +438,17 @@ class EuristicPlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player = exo
-        // Settings may have emitted before the player existed; apply
-        // the persisted video-quality ceiling now so the first DASH
-        // item is already constrained (OTOMATIS metered cap included).
-        initialSettings?.let { applyVideoTrackParams(it, isMeteredNetwork()) }
+        // Settings may have emitted before the player existed
+        // (observeSettings collects from before onCreate builds it, and
+        // applyVideoTrackParams no-ops without a player); apply the
+        // persisted video-quality ceiling now so the first DASH item
+        // is already constrained (OTOMATIS metered cap included). An
+        // emission after this point applies through the collector, so
+        // the cold path needs no blocking read. All on the main
+        // thread, so lastSettings cannot change mid-check.
+        (lastSettings ?: initialSettings)?.let {
+            applyVideoTrackParams(it, isMeteredNetwork())
+        }
 
         val sessionActivity = PendingIntent.getActivity(
             this,

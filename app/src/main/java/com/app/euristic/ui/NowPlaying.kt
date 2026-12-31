@@ -2343,6 +2343,8 @@ private fun GlassSeekBar(
     val scrubFraction = remember { mutableFloatStateOf(-1f) }
     var scrubbing by remember { mutableStateOf(false) }
     val press = remember { Animatable(0f) }
+    // Reused clip path: position/scrub frames rewind, never re-allocate.
+    val thumbPath = remember { Path() }
     var focused by remember { mutableStateOf(false) }
     val interaction = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -2580,17 +2582,16 @@ private fun GlassSeekBar(
                     val thumbLeft = centerX - thumbW / 2f
                     val thumbTop = centerY - thumbH / 2f
                     val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
-                    val thumbPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left = thumbLeft,
-                                top = thumbTop,
-                                right = thumbLeft + thumbW,
-                                bottom = thumbTop + thumbH,
-                                cornerRadius = thumbRadius,
-                            ),
-                        )
-                    }
+                    thumbPath.rewind()
+                    thumbPath.addRoundRect(
+                        RoundRect(
+                            left = thumbLeft,
+                            top = thumbTop,
+                            right = thumbLeft + thumbW,
+                            bottom = thumbTop + thumbH,
+                            cornerRadius = thumbRadius,
+                        ),
+                    )
                     // Contact shadow only under the bottom edge: a
                     // full shadow capsule would show through the
                     // clear interior as a dark crescent.
@@ -4214,6 +4215,9 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
         },
         label = "shuffleCross",
     )
+    // Reused arrow paths: morph frames rewind, never re-allocate.
+    val arrowPathA = remember { Path() }
+    val arrowPathB = remember { Path() }
     Canvas(modifier.size(24.dp)) {
         val w = size.width; val h = size.height
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
@@ -4226,11 +4230,10 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
         val topY = h * 0.30f; val bottomY = h * 0.70f
         val endAY = topY + (bottomY - topY) * progress
         val endBY = bottomY - (bottomY - topY) * progress
-        fun arrow(startY: Float, endY: Float) {
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.08f, startY)
-                cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
-            }
+        fun arrow(startY: Float, endY: Float, path: Path) {
+            path.rewind()
+            path.moveTo(w * 0.08f, startY)
+            path.cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
             drawPath(path, tint, style = stroke)
             // Arrowhead at the moving endpoint.
             val ah = w * 0.16f
@@ -4241,8 +4244,8 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
                 androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
                 androidx.compose.ui.graphics.StrokeCap.Round)
         }
-        arrow(topY, endAY)
-        arrow(bottomY, endBY)
+        arrow(topY, endAY, arrowPathA)
+        arrow(bottomY, endBY, arrowPathB)
     }
 }
 
@@ -4665,6 +4668,8 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
         }
         state
     }
+    // Reused stripe path: the marquee redraws every frame.
+    val stripePath = remember { Path() }
     androidx.compose.foundation.Canvas(modifier) {
         val t = timeMs.longValue / 1000f
         val sx = size.width / 900f
@@ -4749,12 +4754,11 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
             var i = -3
             while (i < 8) {
                 val baseX = 778f + i * 16f + stripeOffset
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x(baseX), y(39f)); lineTo(x(baseX + 8f), y(39f))
-                    lineTo(x(baseX + 2f), y(53f)); lineTo(x(baseX - 6f), y(53f))
-                    close()
-                }
-                drawPath(path, if (i % 2 == 0) red else yellow)
+                stripePath.rewind()
+                stripePath.moveTo(x(baseX), y(39f)); stripePath.lineTo(x(baseX + 8f), y(39f))
+                stripePath.lineTo(x(baseX + 2f), y(53f)); stripePath.lineTo(x(baseX - 6f), y(53f))
+                stripePath.close()
+                drawPath(stripePath, if (i % 2 == 0) red else yellow)
                 i++
             }
         }
@@ -5067,7 +5071,17 @@ private fun NpLoveFlightOverlay(
     }
 }
 
-/** Original heart path in a unit box, drawn scaled/rotated. */
+/** Original heart path in a unit box, built once: the flight draws
+ *  it up to 5x per frame (trail + shadow + heart), always identical. */
+private val loveHeartPath = Path().apply {
+    moveTo(0f, 0.42f)
+    cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
+    cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
+    cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
+    cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
+    close()
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     center: Offset,
     sizePx: Float,
@@ -5078,14 +5092,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     strokeAlpha: Float = 0f,
 ) {
     if (alpha <= 0f || sizePx <= 0f) return
-    val path = Path().apply {
-        moveTo(0f, 0.42f)
-        cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
-        cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
-        cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
-        cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
-        close()
-    }
+    val path = loveHeartPath
     withTransform({
         translate(center.x, center.y)
         // Pivot MUST be origin: DrawTransform defaults rotate/scale
