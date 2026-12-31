@@ -1685,7 +1685,7 @@ private fun HomeGlassMenu(
                         else -> TransformOrigin(0.5f, 1f)
                     }
                 }
-                .cheapPanelGlass(null)
+                .cheapPanelGlass()
                 .clip(RoundedRectangle(28.dp))
                 .clickable(
                     interactionSource = remember {

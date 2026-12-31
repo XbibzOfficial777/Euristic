@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -581,6 +582,14 @@ fun ContextMenuOverlay(
     // header button instead of right-centred, so its scale+fade can
     // grow out of (and shrink back into) that button's point.
     anchorTopRight: Boolean = false,
+    // Reference menu (Auvalys screenshot 2027-01-01): the whole
+    // background is heavily blurred artwork colour, panel is dark
+    // translucent glass over it. ONE static full-screen backdrop
+    // blur while the menu is open (content behind is paused by
+    // the overlay; HWUI caches the layer), and the panels drop
+    // their own backdrop passes (cheapPanelGlass tint-only), so
+    // total blur passes go down, not up.
+    backdrop: com.kyant.backdrop.Backdrop? = null,
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val state = LocalContextDrag.current
@@ -599,24 +608,48 @@ fun ContextMenuOverlay(
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { windowSize = it }
-            .drawBehind {
-                // Deep scrim: at 0.38 the page text behind the menu
-                // stayed readable around/through the panel
-                // (double-exposure); 0.55 dims it below readability
-                // while the opaque panel carries the menu text.
-                drawRect(
-                    Color.Black.copy(
-                        alpha = (if (strongScrim) 0.68f else 0.55f) *
-                            scrimAlpha(),
-                    ),
-                )
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { currentOnDismiss() }
             .semantics { dialog() },
     ) {
+        // Blurred artwork-colour background (reference), or the
+        // old deep scrim when no backdrop is available.
+        if (backdrop != null) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = scrimAlpha() }
+                    .liquidGlass(
+                        backdrop = backdrop,
+                        shape = RectangleShape,
+                        tint = Color.Black.copy(alpha = 0.42f),
+                        chromatic = false,
+                        refract = false,
+                        blurDpOverride = 36f,
+                    )
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                    ) { currentOnDismiss() },
+            )
+        } else {
+            Box(
+                Modifier.fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            Color.Black.copy(
+                                alpha = (if (strongScrim) 0.68f else 0.55f) *
+                                    scrimAlpha(),
+                            ),
+                        )
+                    }
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                    ) { currentOnDismiss() },
+            )
+        }
         val placement = if (anchor != null) {
             Modifier.align(Alignment.TopStart)
                 .offset {
@@ -680,13 +713,13 @@ fun MenuHeaderPanel(
     if (aboveAnchor) {
         panel()
         androidx.compose.foundation.layout.Spacer(
-            Modifier.height(8.dp),
+            Modifier.height(12.dp),
         )
         header()
     } else {
         header()
         androidx.compose.foundation.layout.Spacer(
-            Modifier.height(8.dp),
+            Modifier.height(12.dp),
         )
         panel()
     }

@@ -576,6 +576,11 @@ fun Modifier.liquidGlass(
     // tier-gated by staticChromeRefraction below.
     refract: Boolean = false,
     blurCapDp: Float = Float.MAX_VALUE,
+    // Menu background only: one static full-screen blur at a fixed
+    // large radius (reference background is artwork colour blobs).
+    // A single pass while the menu is open replaces the per-panel
+    // backdrop passes; radius cost is sublinear (downsampled).
+    blurDpOverride: Float? = null,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     val fallbackTint = if (tint != Color.Unspecified) tint
@@ -586,12 +591,12 @@ fun Modifier.liquidGlass(
     // (see DeviceTierPolicy); capable devices keep the full glass.
     val tier = DeviceTierDetector.tier(LocalContext.current)
     val blurPx = with(density) {
-        minOf(
+        (blurDpOverride ?: minOf(
             DeviceTierPolicy.glassBlurDp(
                 tier, DeviceTierDetector.refreshHz(LocalContext.current),
             ),
             blurCapDp,
-        ).dp.toPx()
+        )).dp.toPx()
     }
     val lensHeightPx = with(density) { (lensAmountDp * 0.75f).dp.toPx() }
     val lensAmountPx = with(density) { lensAmountDp.dp.toPx() }

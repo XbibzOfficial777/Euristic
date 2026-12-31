@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2494,20 +2495,22 @@ private fun IslandLeaf(
  * artwork while the blurred colours remain visible.
  */
 @Composable
-internal fun Modifier.cheapPanelGlass(
-    backdrop: com.kyant.backdrop.Backdrop?,
-): Modifier = liquidGlass(
-    backdrop = backdrop,
-    shape = RoundedRectangle(28.dp),
-    tint = Color(0xFF101214).copy(alpha = 0.58f),
+internal fun Modifier.cheapPanelGlass(): Modifier = liquidGlass(
+    // Tint-only panel (reference 2027-01-01): the overlay already
+    // blurred the whole background once, so the panel/header need
+    // NO backdrop pass of their own -- dark translucent glass over
+    // blurred artwork colour, hairline rim, large radius. This is
+    // how the reference look stays cheap: one blur total.
+    backdrop = null,
+    shape = RoundedRectangle(30.dp),
+    tint = Color(0xFF14161A).copy(alpha = 0.52f),
     chromatic = false,
-    // Large panel: lens refraction over the whole menu area was the
-    // stutter (cedat-cedut vs Auvalys). Blur+vibrancy+rim highlight
-    // still reads liquid glass; blur capped so open/close spring
-    // holds frame rate on G99-class GPUs.
     refract = false,
     lensAmountDp = 0f,
-    blurCapDp = 16f,
+).border(
+    width = 0.7.dp,
+    color = Color.White.copy(alpha = 0.14f),
+    shape = RoundedRectangle(30.dp),
 )
 
 /** Floating glass song context menu, right-aligned panel over blurred page. */
@@ -2661,10 +2664,11 @@ fun SongContextMenu(
         scrimAlpha = { panelAlpha.value },
         strongScrim = dragAnchor != null,
         anchorTopRight = fromNowPlaying && dragAnchor == null,
+        backdrop = backdrop,
     ) { placement ->
             Column(
                 placement
-                    .width(332.dp)
+                    .width(304.dp)
                     .graphicsLayer {
                         // No panel alpha fade: an opaque panel that only
                         // scales can never show both screens' text at
@@ -2702,7 +2706,7 @@ fun SongContextMenu(
                 // artist page, album -> album page, chevron per line.
                 Row(
                     Modifier.fillMaxWidth()
-                        .cheapPanelGlass(backdrop)
+                        .cheapPanelGlass()
                         .clip(RoundedRectangle(28.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
@@ -2711,7 +2715,7 @@ fun SongContextMenu(
                     // Own drag key: sharing "context_header_song" with
                     // the title line made the two targets overwrite
                     // each other's bounds/action registration.
-                    Artwork(song, Modifier.size(52.dp)
+                    Artwork(song, Modifier.size(60.dp)
                         .contextDragTarget("context_header_artwork") { onInfo() }
                         .glassTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
@@ -2739,7 +2743,7 @@ fun SongContextMenu(
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
-                        .cheapPanelGlass(backdrop)
+                        .cheapPanelGlass()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
@@ -3125,9 +3129,9 @@ internal fun ContextMiniAction(
     onClick: () -> Unit,
 ) {
     Column(
+        // Plain icon+label, no pill background (reference menu).
         modifier.liquidStretch(enabled = enabled)
             .clip(RoundedRectangle(16.dp))
-            .background(Color.White.copy(alpha = if (enabled) 0.07f else 0.03f))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
             .glassTap(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp)
@@ -3173,15 +3177,13 @@ internal fun ContextCheckRow(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Leading check slot (reference: "✓ Pustaka"); empty when unchecked
-        // so labels stay aligned under the "Ada di" eyebrow.
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (checked) {
-                Icon(CupertinoCheckIcon, contentDescription = label,
-                    tint = Color.White, modifier = Modifier.size(19.dp))
-            }
+        // Label flush with the other rows (reference); the check
+        // appears before it only when checked.
+        if (checked) {
+            Icon(CupertinoCheckIcon, contentDescription = label,
+                tint = Color.White, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
         Text(label, Modifier.weight(1f), color = Color.White,
             style = MaterialTheme.typography.bodyLarge)
         Icon(trailingIcon, contentDescription = null,

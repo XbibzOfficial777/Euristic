@@ -219,6 +219,7 @@ fun PlaylistContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = favoritesPreview || dragAnchor != null,
+        backdrop = backdrop,
     ) { placement ->
             Column(
                 placement
@@ -262,7 +263,7 @@ fun PlaylistContextMenu(
                             scaleY = lift
                             shadowElevation = if (favoritesPreview) 24f else 0f
                         }
-                        .cheapPanelGlass(backdrop)
+                        .cheapPanelGlass()
                         .clip(RoundedRectangle(28.dp))
                         .contextDragTarget("playlist_context_header") { onOpenDetail(current) }
                         .glassTap { onOpenDetail(current) }
@@ -309,7 +310,7 @@ fun PlaylistContextMenu(
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
-                        .cheapPanelGlass(backdrop)
+                        .cheapPanelGlass()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),

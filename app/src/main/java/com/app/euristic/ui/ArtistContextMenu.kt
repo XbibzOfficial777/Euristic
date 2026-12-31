@@ -123,6 +123,7 @@ fun ArtistContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = dragAnchor != null,
+        backdrop = backdrop,
     ) { placement ->
         Column(
             placement
@@ -154,7 +155,7 @@ fun ArtistContextMenu(
                 header = {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .cheapPanelGlass()
                     .clip(RoundedRectangle(28.dp))
                     .contextDragTarget("artist_context_header") { openArtist() }
                     .glassTap { openArtist() }
@@ -199,7 +200,7 @@ fun ArtistContextMenu(
                 panel = {
             Column(
                 Modifier.fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .cheapPanelGlass()
                     .clip(RoundedRectangle(28.dp))
                     .padding(vertical = 10.dp),
             ) {
@@ -337,6 +338,7 @@ fun EntryContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = dragAnchor != null,
+        backdrop = backdrop,
     ) { placement ->
         Column(
             placement
@@ -368,7 +370,7 @@ fun EntryContextMenu(
                 header = {
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .cheapPanelGlass()
                     .clip(RoundedRectangle(28.dp))
                     .contextDragTarget("entry_context_header") {
                         onDismiss(); onOpenEntry(entry)
@@ -416,7 +418,7 @@ fun EntryContextMenu(
                 panel = {
             Column(
                 Modifier.fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .cheapPanelGlass()
                     .clip(RoundedRectangle(28.dp))
                     .padding(vertical = 10.dp),
             ) {
