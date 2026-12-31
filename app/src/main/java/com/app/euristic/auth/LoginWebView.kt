@@ -508,6 +508,19 @@ internal fun parseLoginProbeScore(raw: String?): Int =
 /** -1 means the probe itself failed; never punish the page for that. */
 internal fun isLoginPageBlank(score: Int): Boolean = score in 0..20
 
+/**
+ * Paint-black detection (verdict HP 2027-01-01 06:48, Spotify
+ * blank hitam): the DOM probe passed (text/controls exist), so
+ * content was "confirmed" and the software-layer fallback never
+ * fired, while the user stared at a black frame. A real login
+ * form -- even Spotify's dark one -- has white text, inputs and
+ * buttons covering well over 2% of pixels; a committed black
+ * frame is ~100% near-black. Sampled from a downscaled bitmap
+ * of the WebView itself, counts only.
+ */
+internal fun isLoginPaintBlack(darkPixels: Int, totalPixels: Int): Boolean =
+    totalPixels > 0 && darkPixels * 100 >= totalPixels * 98
+
 enum class LoginBlankAction { WAIT, RELOAD, FALLBACK, FAIL }
 
 /**
@@ -660,9 +673,12 @@ fun createLoginWebView(
         builtInZoomControls = false
         displayZoomControls = false
         setGeolocationEnabled(false)
-        // Pre-raster only on the primary path; the fallback exists
-        // for paint-path failures, so it changes that variable too.
-        offscreenPreRaster = !fallbackConfig
+        // Pre-raster off for Spotify and on fallback: offscreen
+        // pre-raster is a known black-frame cause on OEM GPU
+        // stacks for script-built pages, and Spotify's form is
+        // exactly that; the login dialog is foreground anyway.
+        offscreenPreRaster = !fallbackConfig &&
+            service != MusicService.SPOTIFY
         @Suppress("DEPRECATION") // form-data persistence off: credentials never stored
         saveFormData = false
         userAgentString = loginUserAgent(service, userAgentString, fallbackConfig)

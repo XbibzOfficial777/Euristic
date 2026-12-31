@@ -153,6 +153,12 @@ class LoginWebViewTest {
         assertFalse(isLoginPageBlank(21))
         // Probe failure must not count as blank.
         assertFalse(isLoginPageBlank(-1))
+        // Paint-black: DOM ok but frame ~all near-black.
+        assertTrue(isLoginPaintBlack(9216, 9216))
+        assertTrue(isLoginPaintBlack(9100, 9216))
+        // Dark form with white text/inputs: well under 98% dark.
+        assertFalse(isLoginPaintBlack(8000, 9216))
+        assertFalse(isLoginPaintBlack(0, 0))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(4, alreadyReloaded = false))
         assertEquals(LoginBlankAction.RELOAD, loginBlankAction(5, alreadyReloaded = false))
