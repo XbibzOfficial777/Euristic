@@ -188,13 +188,23 @@ adb shell dumpsys gfxinfo "$PKG" framestats > "$OUT/splash-framestats.txt" 2>&1 
 adb logcat -d -s EuristicStartup:I > "$OUT/splash-log.txt" 2>&1 || true
 if app_alive; then record splash-native PASS "cold start hidup, log: $(tail -1 "$OUT/splash-log.txt")"; else record splash-native FAIL "proses mati setelah splash"; fi
 
-# Tap tab navbar: Pustaka -> Kamu -> Beranda (label id/en).
-for tab in 'Pustaka|Library' 'Kamu|You' 'Beranda|Home'; do
-  if tap_match "^($tab)$|tab_"; then
-    shot "02_tab_$(echo "$tab" | cut -d'|' -f1 | tr 'A-Z' 'a-z')" >/dev/null
-    record "tab:$tab" PASS "tap tab"
+# Tap tab navbar: Pustaka -> Kamu -> Beranda via testTag eksak.
+# BUG LAMA: pola "^($tab)$|tab_" selalu kena node tab_home pertama di
+# dump, jadi screenshot pustaka/kamu isinya Beranda semua (pairing
+# side-by-side ikut salah). Verifikasi selected=true sesudah tap.
+for tab in 'pustaka tab_library' 'kamu tab_you' 'beranda tab_home'; do
+  set -- $tab
+  if tap_match "^$2\$"; then
+    sleep 1
+    dump="$(dump_ui "02_tab_$1")"
+    shot "02_tab_$1" >/dev/null
+    if grep -q "resource-id=\"$2\"[^>]*selected=\"true\"" "$dump"; then
+      record "tab:$1" PASS "tap $2, selected=true"
+    else
+      record "tab:$1" FAIL "tap $2 tapi tab tidak selected (layar salah)"
+    fi
   else
-    record "tab:$tab" WARN "label tab tidak ketemu di dump"
+    record "tab:$1" WARN "testTag $2 tidak ketemu di dump"
   fi
 done
 # Navbar drag lens: geser horizontal di area navbar bawah.

@@ -191,8 +191,8 @@ object LyricsMotion {
     fun alphaFor(distance: Int, dimOthers: Boolean = true): Float = when {
         distance <= 0 -> 1f
         !dimOthers -> 0.72f
-        distance == 1 -> 0.55f
-        distance == 2 -> 0.34f
+        distance == 1 -> 0.45f
+        distance == 2 -> 0.28f
         distance == 3 -> 0.20f
         else -> 0.12f
     }

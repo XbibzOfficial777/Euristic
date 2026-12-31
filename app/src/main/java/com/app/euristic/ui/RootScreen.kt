@@ -2483,21 +2483,21 @@ private fun IslandLeaf(
 @Composable
 internal fun Modifier.cheapPanelGlass(): Modifier {
     val tier = DeviceTierDetector.tier(androidx.compose.ui.platform.LocalContext.current)
-    val panelAlpha = if (tier == DeviceTier.FULL) 0.68f else 0.88f
+    val panelAlpha = if (tier == DeviceTier.FULL) 0.92f else 0.96f
     val panelShape = remember { RoundedRectangle(26.dp) }
     return liquidGlass(
-        // Lightweight glass panel matching Auvalys menus: no backdrop
-        // blur pass of its own, crisp hairline rim, higher contrast
-        // tint on LOW/MEDIUM where the full-screen overlay blur is off.
+        // Lightweight opaque-enough glass panel matching Auvalys menus:
+        // prevents background text/icons from bleeding through without
+        // adding any per-panel blur pass (especially on LOW/MEDIUM).
         backdrop = null,
         shape = panelShape,
-        tint = Color(0xFF191B20).copy(alpha = panelAlpha),
+        tint = Color(0xFF17191E).copy(alpha = panelAlpha),
         chromatic = false,
         refract = false,
         lensAmountDp = 0f,
     ).border(
         width = 0.8.dp,
-        color = Color.White.copy(alpha = 0.16f),
+        color = Color.White.copy(alpha = 0.14f),
         shape = panelShape,
     )
 }
@@ -2688,7 +2688,11 @@ fun SongContextMenu(
             ) {
                 // Header: artwork + title/artist/album, chevron to info.
                 MenuHeaderPanel(
-                    aboveAnchor = if (fromNowPlaying) false else menuAboveAnchor(),
+                    aboveAnchor = when {
+                        fromNowPlaying -> false
+                        dragAnchor != null -> menuAboveAnchor()
+                        else -> true
+                    },
                     header = {
                 // Each header line is its own target (verdict
                 // 2026-12-29): title -> song card/info, artist ->

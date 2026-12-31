@@ -3651,7 +3651,7 @@ private fun KaraokeLine(
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = if (word.isBackground) 0.30f else 0.55f),
+                    color = Color.White.copy(alpha = if (word.isBackground) 0.42f else 0.78f),
                 )
                 Text(
                     word.text,

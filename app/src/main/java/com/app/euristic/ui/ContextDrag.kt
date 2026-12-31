@@ -642,7 +642,7 @@ fun ContextMenuOverlay(
                     .drawBehind {
                         drawRect(
                             Color(0xFF0A0B0E).copy(
-                                alpha = (if (strongScrim) 0.78f else 0.66f) *
+                                alpha = (if (strongScrim) 0.82f else 0.74f) *
                                     scrimAlpha(),
                             ),
                         )
