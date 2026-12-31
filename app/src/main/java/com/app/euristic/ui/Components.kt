@@ -243,10 +243,6 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         listOf(Color.Transparent, Color.White),
         startY = size.height * 0.55f, endY = size.height,
     )
-    // Stroke widths follow press; mutate the cached instances.
-    val fringeStroke = Stroke(width = 1f)
-    val topStroke = Stroke(width = 1f)
-    val bottomStroke = Stroke(width = 1f)
     onDrawWithContent {
         drawContent()
         val p = press().coerceIn(0f, 1f)
@@ -255,7 +251,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
         val radius = rimSize.minDimension / 2f
         val fringeAlpha = 0.05f + 0.50f * p
-        fringeStroke.width = rimWidth
+        val fringeStroke = Stroke(width = rimWidth)
         if (p < 1f) {
             drawRoundRect(
                 brush = fringeIdle,
@@ -279,7 +275,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         // Specular highlight sweeping the top edge, faint refraction at
         // bottom -- same geometry as the fringe, so it brightens the
         // single ring instead of drawing a second one inside it.
-        topStroke.width = (1.1f + 0.4f * p).dp.toPx()
+        val topStroke = Stroke(width = (1.1f + 0.4f * p).dp.toPx())
         drawRoundRect(
             brush = topSpecular,
             topLeft = Offset(inset, inset),
@@ -288,7 +284,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
             style = topStroke,
             alpha = 0.32f + 0.24f * p,
         )
-        bottomStroke.width = (1.0f + 0.4f * p).dp.toPx()
+        val bottomStroke = Stroke(width = (1.0f + 0.4f * p).dp.toPx())
         drawRoundRect(
             brush = bottomSpecular,
             topLeft = Offset(inset, inset),
