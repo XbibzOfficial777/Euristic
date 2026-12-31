@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
@@ -381,6 +382,17 @@ class SettingsStore(private val context: Context) {
             if (e is IOException) emit(emptyPreferences()) else throw e
         }
         .map { p -> p.toSettings() }
+        .onEach { cachedSettings = it }
+
+    companion object {
+        /** Last settings any collector saw. PlaybackService reads this
+         *  instead of runBlocking DataStore on the main thread at
+         *  service start (Gemini audit 2027-01-01); the blocking read
+         *  remains only as a cold-start fallback when no UI has
+         *  collected settings yet in this process. */
+        @Volatile
+        var cachedSettings: EuristicSettings? = null
+    }
 
     /** Structured proto snapshot, rewritten on every [update]. */
     val settingsProto: Flow<SettingsProto> = context.settingsProtoStore.data

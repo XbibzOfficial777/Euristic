@@ -386,7 +386,10 @@ class EuristicPlaybackService : MediaLibraryService() {
         // final conversion stays the device's; UI says so). Read once at
         // service start, so a change applies from the next playback
         // session — also stated in the UI note.
-        val initialSettings = runBlocking {
+        // Cached settings first: runBlocking DataStore here blocked
+        // the main thread up to 150ms at every service start. The
+        // blocking read is only the cold fallback (no collector yet).
+        val initialSettings = SettingsStore.cachedSettings ?: runBlocking {
             withTimeoutOrNull(150) {
                 runCatching { SettingsStore(this@EuristicPlaybackService).settings.first() }
                     .getOrNull()

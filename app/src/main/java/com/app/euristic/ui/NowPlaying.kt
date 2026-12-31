@@ -2918,6 +2918,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
         state.isPlaying, state.speed,
         frameIntervalMs = DeviceTierPolicy.positionFrameMs(
             DeviceTierDetector.tier(context),
+            DeviceTierDetector.refreshHz(context),
         ),
     )
     val fixedPosition = rememberUpdatedState(positionMs)

@@ -76,12 +76,13 @@ object DeviceTierPolicy {
     }
 
     /** Backdrop blur radius per glass surface. */
-    // Strong underwater blur (user 2026-12-29: "agak blur kayak di
-    // dalam air"): content behind glass must read submerged, not
-    // merely dimmed. 5dp on MEDIUM was barely visible.
+    // Underwater blur (user 2026-12-29) but Gemini audit 2027-01-01:
+    // 20dp MEDIUM re-blurred the full-screen recorded layer on every
+    // scroll/flame/EQ frame on G99. 12dp (10dp at 60Hz) still reads
+    // submerged at pill size with the tint+specular carrying depth.
     fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 12f
-        DeviceTier.MEDIUM -> 20f
+        DeviceTier.LOW -> 10f
+        DeviceTier.MEDIUM -> 12f
         DeviceTier.FULL -> 32f
     }
 
@@ -97,8 +98,8 @@ object DeviceTierPolicy {
     fun glassBlurDp(tier: DeviceTier, refreshHz: Float): Float =
         if (refreshHz in 1f..61f) {
             when (tier) {
-                DeviceTier.LOW -> 10f
-                DeviceTier.MEDIUM -> 16f
+                DeviceTier.LOW -> 8f
+                DeviceTier.MEDIUM -> 10f
                 DeviceTier.FULL -> 32f
             }
         } else {
@@ -110,7 +111,7 @@ object DeviceTierPolicy {
      *  pass on each of navbar bar / search / mini-player per frame the
      *  recorded layer changed, for a saturation lift the tint already
      *  approximates. */
-    fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
+    fun glassVibrancy(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
 
     /** Inner shadow is another SDF pass per glass surface: FULL only.
      *  It was `tier != LOW`, so MEDIUM (G99) silently kept it on all
@@ -195,12 +196,11 @@ object DeviceTierPolicy {
     /** Lyric neighbour blur scale. Each blurred line is its own
      *  RenderEffect layer re-rendered on every karaoke frame and
      *  every follow-scroll frame; the dimming alpha (unchanged on
-     *  every tier) carries most of the depth cue, so MEDIUM blurs
-     *  less and LOW drops the effect entirely. FULL is untouched:
+     *  every tier) carries most of the depth cue, so MEDIUM/LOW drop the effect entirely. FULL is untouched:
      *  the reference look is the FULL look. */
     fun lyricsBlurScale(tier: DeviceTier): Float = when (tier) {
         DeviceTier.LOW -> 0f
-        DeviceTier.MEDIUM -> 0.65f
+        DeviceTier.MEDIUM -> 0f
         DeviceTier.FULL -> 1f
     }
 

@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -209,53 +210,68 @@ private fun fringeBrush(
  * 1.8dp) and settles back with the press spring. The rim is inset by half
  * its stroke so the full band stays inside the backdrop layer bounds.
  */
-private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithContent {
-    drawContent()
+private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
+    // Brushes cached (Gemini audit 2027-01-01): fringe + specular
+    // gradients were re-allocated on every draw of every glass
+    // surface. press is read in the cache block, so the cache only
+    // rebuilds while press actually changes (drag), never on idle
+    // scroll/flame redraws.
     val p = press().coerceIn(0f, 1f)
     val rimWidth = (0.8f + 1.6f * p).dp.toPx()
     val inset = rimWidth / 2f
     val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
     val radius = rimSize.minDimension / 2f
-    drawRoundRect(
-        brush = fringeBrush(
-            center = Offset(size.width / 2f, size.height / 2f),
-            alpha = 0.05f + 0.50f * p,
-            strength = 0.16f + 0.38f * p,
-        ),
-        topLeft = Offset(inset, inset),
-        size = rimSize,
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = rimWidth),
+    val fringe = fringeBrush(
+        center = Offset(size.width / 2f, size.height / 2f),
+        alpha = 0.05f + 0.50f * p,
+        strength = 0.16f + 0.38f * p,
     )
     val hairInset = rimWidth + 0.8.dp.toPx()
-    drawRoundRect(
-        color = Color.White.copy(alpha = 0.10f + 0.14f * p),
-        topLeft = Offset(hairInset, hairInset),
-        size = Size(size.width - hairInset * 2f, size.height - hairInset * 2f),
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.dp.toPx()),
+    val hairSize = Size(size.width - hairInset * 2f, size.height - hairInset * 2f)
+    val hairColor = Color.White.copy(alpha = 0.10f + 0.14f * p)
+    val topSpecular = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.32f + 0.24f * p), Color.Transparent),
+        startY = 0f, endY = size.height * 0.5f,
     )
-    // Specular highlight sweeping the top edge, faint refraction at bottom.
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.32f + 0.24f * p), Color.Transparent),
-            startY = 0f, endY = size.height * 0.5f,
-        ),
-        topLeft = Offset(inset, inset),
-        size = rimSize,
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = (1.1f + 0.4f * p).dp.toPx()),
+    val bottomSpecular = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.White.copy(alpha = 0.12f + 0.14f * p)),
+        startY = size.height * 0.55f, endY = size.height,
     )
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.12f + 0.14f * p)),
-            startY = size.height * 0.55f, endY = size.height,
-        ),
-        topLeft = Offset(inset, inset),
-        size = rimSize,
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = (1.0f + 0.4f * p).dp.toPx()),
-    )
+    val topStroke = (1.1f + 0.4f * p).dp.toPx()
+    val bottomStroke = (1.0f + 0.4f * p).dp.toPx()
+    val hairStroke = 1.dp.toPx()
+    onDrawWithContent {
+        drawContent()
+        drawRoundRect(
+            brush = fringe,
+            topLeft = Offset(inset, inset),
+            size = rimSize,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = rimWidth),
+        )
+        drawRoundRect(
+            color = hairColor,
+            topLeft = Offset(hairInset, hairInset),
+            size = hairSize,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = hairStroke),
+        )
+        // Specular highlight sweeping the top edge, faint refraction at bottom.
+        drawRoundRect(
+            brush = topSpecular,
+            topLeft = Offset(inset, inset),
+            size = rimSize,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = topStroke),
+        )
+        drawRoundRect(
+            brush = bottomSpecular,
+            topLeft = Offset(inset, inset),
+            size = rimSize,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = bottomStroke),
+        )
+    }
 }
 
 /**
@@ -268,27 +284,34 @@ fun Modifier.chromaticEdge(
     shape: Shape,
     alpha: Float = 0.10f,
     fringeTint: Color? = null,
-): Modifier = this.drawWithContent {
-    drawContent()
+): Modifier = this.drawWithCache {
+    // Cached brushes: static edge, rebuilt only on size change.
     val radius = size.minDimension / 2f
-    drawRoundRect(
-        brush = fringeBrush(
-            center = Offset(size.width / 2f, size.height / 2f),
-            alpha = alpha,
-            tint = fringeTint,
-        ),
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.2.dp.toPx()),
+    val fringe = fringeBrush(
+        center = Offset(size.width / 2f, size.height / 2f),
+        alpha = alpha,
+        tint = fringeTint,
     )
-    // Specular highlight along the top edge.
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
-            startY = 0f, endY = size.height * 0.45f,
-        ),
-        cornerRadius = CornerRadius(radius, radius),
-        style = Stroke(width = 1.1.dp.toPx()),
+    val specular = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
+        startY = 0f, endY = size.height * 0.45f,
     )
+    val fringeStroke = 1.2.dp.toPx()
+    val specularStroke = 1.1.dp.toPx()
+    onDrawWithContent {
+        drawContent()
+        drawRoundRect(
+            brush = fringe,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = fringeStroke),
+        )
+        // Specular highlight along the top edge.
+        drawRoundRect(
+            brush = specular,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = specularStroke),
+        )
+    }
 }
 
 /**
@@ -324,6 +347,10 @@ fun PlayPauseMorphIcon(
         },
         label = "playPauseMorph",
     )
+    // Reused paths: morph frames rewound, never re-allocated
+    // (Gemini audit 2027-01-01: Path+list alloc per animation frame).
+    val leftPath = remember { androidx.compose.ui.graphics.Path() }
+    val rightPath = remember { androidx.compose.ui.graphics.Path() }
     Canvas(
         modifier.graphicsLayer {
             val squash = 1f - 0.16f * kotlin.math.sin(
@@ -335,28 +362,22 @@ fun PlayPauseMorphIcon(
     ) {
         val w = size.width; val h = size.height
         fun lerp(a: Float, b: Float) = a + (b - a) * progress
-        fun poly(points: List<Pair<Float, Float>>) {
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(points[0].first * w, points[0].second * h)
-                points.drop(1).forEach { lineTo(it.first * w, it.second * h) }
-                close()
-            }
-            drawPath(path, tint)
-        }
         // Left half: play flank -> left pause bar.
-        poly(listOf(
-            lerp(0.34f, 0.30f) to lerp(0.24f, 0.26f),
-            lerp(0.54f, 0.44f) to lerp(0.37f, 0.26f),
-            lerp(0.54f, 0.44f) to lerp(0.63f, 0.74f),
-            lerp(0.34f, 0.30f) to lerp(0.76f, 0.74f),
-        ))
+        leftPath.rewind()
+        leftPath.moveTo(lerp(0.34f, 0.30f) * w, lerp(0.24f, 0.26f) * h)
+        leftPath.lineTo(lerp(0.54f, 0.44f) * w, lerp(0.37f, 0.26f) * h)
+        leftPath.lineTo(lerp(0.54f, 0.44f) * w, lerp(0.63f, 0.74f) * h)
+        leftPath.lineTo(lerp(0.34f, 0.30f) * w, lerp(0.76f, 0.74f) * h)
+        leftPath.close()
+        drawPath(leftPath, tint)
         // Right half: play tip -> right pause bar.
-        poly(listOf(
-            lerp(0.54f, 0.56f) to lerp(0.37f, 0.26f),
-            lerp(0.80f, 0.70f) to lerp(0.50f, 0.26f),
-            lerp(0.80f, 0.70f) to lerp(0.50f, 0.74f),
-            lerp(0.54f, 0.56f) to lerp(0.63f, 0.74f),
-        ))
+        rightPath.rewind()
+        rightPath.moveTo(lerp(0.54f, 0.56f) * w, lerp(0.37f, 0.26f) * h)
+        rightPath.lineTo(lerp(0.80f, 0.70f) * w, lerp(0.50f, 0.26f) * h)
+        rightPath.lineTo(lerp(0.80f, 0.70f) * w, lerp(0.50f, 0.74f) * h)
+        rightPath.lineTo(lerp(0.54f, 0.56f) * w, lerp(0.63f, 0.74f) * h)
+        rightPath.close()
+        drawPath(rightPath, tint)
     }
 }
 
@@ -391,6 +412,7 @@ fun SkipMorphIcon(
             )
         }
     }
+    val triPath = remember { androidx.compose.ui.graphics.Path() }
     Canvas(
         modifier.graphicsLayer {
             val dir = if (next) 1f else -1f
@@ -401,19 +423,18 @@ fun SkipMorphIcon(
         },
     ) {
         val w = size.width; val h = size.height
-        val path = androidx.compose.ui.graphics.Path().apply {
-            if (next) {
-                moveTo(w * 0.22f, h * 0.26f)
-                lineTo(w * 0.62f, h * 0.50f)
-                lineTo(w * 0.22f, h * 0.74f)
-            } else {
-                moveTo(w * 0.78f, h * 0.26f)
-                lineTo(w * 0.38f, h * 0.50f)
-                lineTo(w * 0.78f, h * 0.74f)
-            }
-            close()
+        triPath.rewind()
+        if (next) {
+            triPath.moveTo(w * 0.22f, h * 0.26f)
+            triPath.lineTo(w * 0.62f, h * 0.50f)
+            triPath.lineTo(w * 0.22f, h * 0.74f)
+        } else {
+            triPath.moveTo(w * 0.78f, h * 0.26f)
+            triPath.lineTo(w * 0.38f, h * 0.50f)
+            triPath.lineTo(w * 0.78f, h * 0.74f)
         }
-        drawPath(path, tint)
+        triPath.close()
+        drawPath(triPath, tint)
         val barX = if (next) w * 0.68f else w * 0.24f
         drawRoundRect(
             tint,
