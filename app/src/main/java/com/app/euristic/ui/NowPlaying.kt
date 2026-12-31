@@ -5072,15 +5072,17 @@ private fun NpLoveFlightOverlay(
 }
 
 /** Original heart path in a unit box, built once: the flight draws
- *  it up to 5x per frame (trail + shadow + heart), always identical. */
-private val loveHeartPath = Path().apply {
+ *  it up to 5x per frame (trail + shadow + heart), always identical.
+ *  Lazy: a top-level Path() runs at file-class init and breaks JVM
+ *  unit tests (Android stub) that only call the pure pose functions. */
+private val loveHeartPath: Path by lazy { Path().apply {
     moveTo(0f, 0.42f)
     cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
     cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
     cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
     cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
     close()
-}
+} }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     center: Offset,
