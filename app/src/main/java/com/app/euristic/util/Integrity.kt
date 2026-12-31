@@ -165,7 +165,7 @@ object Integrity {
                     if (!response.isSuccessful) return@use null
                     val json = JSONObject(response.body?.string().orEmpty())
                     if (!json.optBoolean("ok")) return@use null
-                    val expectedPackage = if (BuildConfig.DEBUG) {
+                    val expectedPackage = if (BuildConfig.PREVIEW_BUILD) {
                         json.optString("previewPackageName")
                     } else {
                         json.optString("packageName")
@@ -174,7 +174,7 @@ object Integrity {
                         return@use false
                     }
                     val official = json.optString(
-                        if (BuildConfig.DEBUG) {
+                        if (BuildConfig.PREVIEW_BUILD) {
                             "previewCertSha256"
                         } else {
                             "certSha256"
@@ -190,7 +190,7 @@ object Integrity {
 
     fun verdict(context: Context): IntegrityPolicy.Verdict =
         IntegrityPolicy.evaluate(
-            isDebugBuild = BuildConfig.DEBUG,
+            isDebugBuild = BuildConfig.PREVIEW_BUILD,
             packageName = context.packageName,
             certSha256 = signingCerts(context),
             debuggableFlag =

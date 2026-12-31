@@ -80,10 +80,15 @@ object DeviceTierPolicy {
     // 20dp MEDIUM re-blurred the full-screen recorded layer on every
     // scroll/flame/EQ frame on G99. 12dp (10dp at 60Hz) still reads
     // submerged at pill size with the tint+specular carrying depth.
+    // Kyant0 backdrop official-example pattern (user 2027-01-01:
+    // liquid glass must be clear/vivid, don't invent blur): small
+    // blur (their example 4dp) + vibrancy + low-alpha surface, so
+    // colours behind stay alive instead of a flat dark wash. Small
+    // radius is also cheaper than the old 12/32dp submerged blur.
     fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 10f
-        DeviceTier.MEDIUM -> 12f
-        DeviceTier.FULL -> 32f
+        DeviceTier.LOW -> 4f
+        DeviceTier.MEDIUM -> 6f
+        DeviceTier.FULL -> 8f
     }
 
     /**
@@ -98,9 +103,9 @@ object DeviceTierPolicy {
     fun glassBlurDp(tier: DeviceTier, refreshHz: Float): Float =
         if (refreshHz in 1f..61f) {
             when (tier) {
-                DeviceTier.LOW -> 8f
-                DeviceTier.MEDIUM -> 10f
-                DeviceTier.FULL -> 32f
+                DeviceTier.LOW -> 4f
+                DeviceTier.MEDIUM -> 5f
+                DeviceTier.FULL -> 8f
             }
         } else {
             glassBlurDp(tier)
@@ -111,7 +116,7 @@ object DeviceTierPolicy {
      *  pass on each of navbar bar / search / mini-player per frame the
      *  recorded layer changed, for a saturation lift the tint already
      *  approximates. */
-    fun glassVibrancy(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
+    fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
 
     /** Inner shadow is another SDF pass per glass surface: FULL only.
      *  It was `tier != LOW`, so MEDIUM (G99) silently kept it on all

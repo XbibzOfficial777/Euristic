@@ -19,7 +19,7 @@ class DeviceTierTest {
             DeviceTier.MEDIUM,
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "Helio G99"),
         )
-        assertFalse(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM)) // Gemini audit: FULL-only
+        assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.MEDIUM)) // Kyant0 pattern: vibrancy + small blur
         // Lag verdict after that: inner-shadow SDF + static-chrome
         // refraction go on MEDIUM; blur/vibrancy/moving-lens stay.
         assertFalse(DeviceTierPolicy.glassInnerShadow(DeviceTier.MEDIUM))
@@ -31,7 +31,7 @@ class DeviceTierTest {
             DeviceTier.FULL,
             DeviceTierPolicy.tierFor(8192, false, 8, soc = "SM8550 kalama"),
         )
-        assertEquals(32f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL))
+        assertEquals(8f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL))
         assertTrue(DeviceTierPolicy.glassVibrancy(DeviceTier.FULL))
         assertTrue(DeviceTierPolicy.glassInnerShadow(DeviceTier.FULL))
     }
@@ -41,7 +41,7 @@ class DeviceTierTest {
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(2048, false, 8))
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(8192, true, 8))
         assertEquals(DeviceTier.LOW, DeviceTierPolicy.tierFor(4096, false, 4))
-        assertEquals(10f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW))
+        assertEquals(4f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW))
         assertFalse(DeviceTierPolicy.glassVibrancy(DeviceTier.LOW))
         assertFalse(DeviceTierPolicy.lensRefraction(DeviceTier.LOW))
         assertTrue(
@@ -54,7 +54,7 @@ class DeviceTierTest {
     fun `mid devices get middle blur`() {
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(6144, false, 8))
         assertEquals(DeviceTier.MEDIUM, DeviceTierPolicy.tierFor(8192, false, 6))
-        assertEquals(12f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
+        assertEquals(6f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM))
         // Dialog window blur-behind: one compositor pass over a
         // static page, so MEDIUM affords it; LOW gets none and the
         // surface falls back to a near-opaque tint.
@@ -113,10 +113,10 @@ class DeviceTierTest {
 
     @Test
     fun `60hz frame budget trims blur on weak tiers only`() {
-        assertEquals(10f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 60f))
-        assertEquals(8f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW, 60f))
-        assertEquals(32f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL, 60f))
-        assertEquals(12f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 120f))
+        assertEquals(5f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 60f))
+        assertEquals(4f, DeviceTierPolicy.glassBlurDp(DeviceTier.LOW, 60f))
+        assertEquals(8f, DeviceTierPolicy.glassBlurDp(DeviceTier.FULL, 60f))
+        assertEquals(6f, DeviceTierPolicy.glassBlurDp(DeviceTier.MEDIUM, 120f))
         assertEquals(16L, DeviceTierPolicy.positionFrameMs(DeviceTier.FULL, 60f))
         assertEquals(0L, DeviceTierPolicy.positionFrameMs(DeviceTier.FULL, 120f))
     }
