@@ -192,7 +192,14 @@ private fun fringeBrush(
         Color.White, Color(0xFF0A84FF), (strength + topBoost).coerceAtMost(1f),
     ).copy(alpha = (alpha + topBoost * 0.55f).coerceAtMost(1f))
     val warmBase = if (tint != null && tint != Color.Unspecified) tint else Color(0xFFFF6482)
-    val warm = lerp(Color.White, warmBase, strength + 0.02f).copy(alpha = alpha)
+    // Bottom pink muted (Gemini ronde 4): the SOUTH arc is only a
+    // faint warm reflection, never a pink band competing with the
+    // top prism. Artwork tint still follows content colour.
+    val warm = if (tint != null && tint != Color.Unspecified) {
+        lerp(Color.White, warmBase, strength + 0.02f).copy(alpha = alpha)
+    } else {
+        lerp(Color.White, warmBase, strength * 0.45f).copy(alpha = alpha * 0.55f)
+    }
     val clear = Color.White.copy(alpha = alpha * 0.30f)
     // Prism multi-stop on the NORTH arc only (Gemini audit ronde 3):
     // a real lens edge does not split into one flat blue -- the top
@@ -204,10 +211,15 @@ private fun fringeBrush(
     // with strength/topBoost exactly like the single-stop version.
     val prism = (strength + topBoost).coerceAtMost(1f)
     val prismAlpha = (alpha + topBoost * 0.55f).coerceAtMost(1f)
-    val violet = lerp(Color.White, Color(0xFFBF5AF2), prism * 0.85f)
-        .copy(alpha = prismAlpha * 0.80f)
-    val cyan = lerp(Color.White, Color(0xFF64D2FF), prism * 0.90f)
-        .copy(alpha = prismAlpha * 0.90f)
+    // Saturation raised + warm shoulders (Gemini ronde 4): the
+    // reference split is vivid at the rim and warms toward the
+    // shoulders where the curve turns away.
+    val violet = lerp(Color.White, Color(0xFFBF5AF2), prism * 0.98f)
+        .copy(alpha = prismAlpha * 0.92f)
+    val cyan = lerp(Color.White, Color(0xFF64D2FF), prism)
+        .copy(alpha = prismAlpha)
+    val warmShoulder = lerp(Color.White, Color(0xFFFF9F0A), prism * 0.85f)
+        .copy(alpha = prismAlpha * 0.60f)
     // White meniscus: the bright surface-tension line at the top
     // edge. Alpha follows the fringe alpha so idle stays faint.
     val meniscus = Color.White.copy(alpha = prismAlpha)
@@ -215,19 +227,22 @@ private fun fringeBrush(
     // SOUTH (0.25) and NORTH (0.75) rim -- the reference lens splits
     // light at its top/bottom edges, sides stay clear. The old
     // east/west arcs read as a coloured ring around the oval.
+    // Top prism widened 0.56..0.94 (Gemini ronde 4): the split
+    // spans most of the upper rim like the reference, not a tight
+    // notch at 0.75. Sides (0/0.5) stay clear.
     return Brush.sweepGradient(
         0f to clear,
         0.25f to warm,
-        0.5f to clear,
-        0.66f to clear,
-        0.705f to violet,
-        0.73f to cool,
-        0.742f to cyan,
+        0.44f to clear,
+        0.56f to warmShoulder,
+        0.62f to violet,
+        0.68f to cool,
+        0.72f to cyan,
         0.75f to meniscus,
-        0.758f to cyan,
-        0.77f to cool,
-        0.795f to violet,
-        0.84f to clear,
+        0.78f to cyan,
+        0.82f to cool,
+        0.88f to violet,
+        0.94f to warmShoulder,
         1f to clear,
         center = center,
     )
@@ -268,6 +283,21 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         listOf(Color.Transparent, Color.White),
         startY = size.height * 0.55f, endY = size.height,
     )
+    // White meniscus pill (Gemini ronde 4), cached: a short bright
+    // pill hugging the top-centre rim -- the surface-tension
+    // highlight of the reference lens. Brush + geometry built once
+    // per size; draw only scales alpha with press.
+    val meniscusPillWidth = size.width * 0.46f
+    val meniscusPillHeight = 3.dp.toPx()
+    val meniscusPillTopLeft = Offset(
+        (size.width - meniscusPillWidth) / 2f,
+        1.5.dp.toPx(),
+    )
+    val meniscusPillBrush = Brush.horizontalGradient(
+        listOf(Color.Transparent, Color.White, Color.Transparent),
+        startX = meniscusPillTopLeft.x,
+        endX = meniscusPillTopLeft.x + meniscusPillWidth,
+    )
     // Cached strokes (Gemini audit ronde 3): Stroke is immutable and
     // its width follows press continuously, so allocating three per
     // draw put GC pressure on every drag frame. Press is quantised
@@ -290,7 +320,7 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         val inset = rimWidth / 2f
         val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
         val radius = rimSize.minDimension / 2f
-        val fringeAlpha = 0.05f + 0.50f * p
+        val fringeAlpha = 0.06f + 0.78f * p
         val strokeStep = (p * 32f).toInt().coerceIn(0, 32)
         val fringeStroke = fringeStrokes[strokeStep]
         if (p < 1f) {
@@ -327,7 +357,18 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
             // in fringeBrush now carries the top-edge highlight, so
             // this specular only needs to soften it -- at the old
             // 0.32+0.24p it stacked into a milky white band.
-            alpha = 0.16f + 0.12f * p,
+            // Sheen 0.08+0.06p (Gemini ronde 4): meniscus pill +
+            // prism carry the top highlight now.
+            alpha = 0.08f + 0.06f * p,
+        )
+        drawRoundRect(
+            brush = meniscusPillBrush,
+            topLeft = meniscusPillTopLeft,
+            size = Size(meniscusPillWidth, meniscusPillHeight),
+            cornerRadius = CornerRadius(
+                meniscusPillHeight / 2f, meniscusPillHeight / 2f,
+            ),
+            alpha = 0.10f + 0.55f * p,
         )
         val bottomStroke = bottomStrokes[strokeStep]
         drawRoundRect(

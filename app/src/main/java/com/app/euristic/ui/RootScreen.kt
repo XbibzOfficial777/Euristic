@@ -1127,20 +1127,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     Box(Modifier.fillMaxSize().background(topWash)) {
         // Recorded content layer: everything the glass refracts.
-        // Suppressed while Now Playing is fully open (Gemini audit
-        // ronde 3): NP is an opaque full-screen card over this layer
-        // and the chrome that samples it (navbar/mini/island) is not
-        // composed then, so re-recording the full-screen layer on
-        // every NP animation frame (seekbar, EQ, lyrics) was pure
-        // GPU waste. The layer keeps its last recorded frame, which
-        // is exactly what the NP queue sheet already sampled (the
-        // page behind NP). Recording resumes the moment the morph
-        // starts (npMorphActive), before the chrome fades back in,
-        // so no glass surface ever samples a stale frame at rest.
-        val suppressBackdrop = showNowPlaying && !npMorphActive
+        // layerBackdrop stays mounted unconditionally (Gemini audit
+        // ronde 4, supersedes ronde 3 suppress): toggling the
+        // modifier while Now Playing opened/closed tore down and
+        // re-created the recorded layer, so glass chrome sampled a
+        // stale/empty frame during the morph and paid a full
+        // re-record hitch. Always mounted = one stable layer.
         Box(
-            Modifier.fillMaxSize()
-                .then(if (suppressBackdrop) Modifier else Modifier.layerBackdrop(backdrop)),
+            Modifier.fillMaxSize().layerBackdrop(backdrop),
         ) {
             CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
             CleanDetailNav(
