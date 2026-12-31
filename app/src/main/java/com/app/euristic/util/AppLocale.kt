@@ -92,9 +92,21 @@ object AppLocale {
             .getBoolean(KEY_EXPLICIT, false)
 
     fun markExplicitChoice(context: Context) {
+        // A new explicit pick invalidates the apply() short-circuit
+        // cache: the same tag string can change meaning (stale
+        // default -> deliberate choice).
+        lastApplied = null
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_EXPLICIT, true) }
     }
+
+    // Last (resolved, effective) pair apply() actually pushed.
+    // apply() is called from startup, MainActivity and Settings on
+    // every settings emission; without this each call re-read prefs,
+    // re-wrote the cache mirror, re-set Locale default and re-queried
+    // AppCompat locales even when nothing changed (Gemini ronde 3).
+    @Volatile
+    private var lastApplied: Pair<String, String>? = null
 
     /**
      * Pure decision: the setting value that is actually in force.
@@ -185,8 +197,13 @@ object AppLocale {
     fun apply(context: Context, settingTag: String): String {
         nextApplyGeneration()
         val resolved = resolvedSettingTag(settingTag, isExplicitChoice(context))
-        cacheSettingTag(context, resolved)
         val effective = effectiveTag(resolved)
+        // Short-circuit: this exact decision is already in force
+        // (cache mirror, Locale default and per-app locale were
+        // pushed by the previous apply). Generation still bumps
+        // above, so the startup-race guard keeps its semantics.
+        if (lastApplied == resolved to effective) return effective
+        cacheSettingTag(context, resolved)
         Locale.setDefault(Locale.forLanguageTag(effective))
         val current = AppCompatDelegate.getApplicationLocales()
         if (resolved == SYSTEM_TAG) {
@@ -207,6 +224,7 @@ object AppLocale {
                 )
             }
         }
+        lastApplied = resolved to effective
         return effective
     }
 
@@ -227,6 +245,18 @@ object AppLocale {
             @Suppress("DEPRECATION") Locale("in", "ID")
         } else {
             Locale.forLanguageTag(effective)
+        }
+        // Short-circuit: base already resolves in the effective
+        // language (the common recreate path) -- wrapping again
+        // would allocate a Configuration + context for nothing.
+        val current = base.resources.configuration.locales
+        if (!current.isEmpty &&
+            normalize(current[0].language) == normalize(effective)
+        ) {
+            if (normalize(Locale.getDefault().language) != normalize(effective)) {
+                Locale.setDefault(locale)
+            }
+            return base
         }
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration)

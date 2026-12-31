@@ -194,6 +194,23 @@ private fun fringeBrush(
     val warmBase = if (tint != null && tint != Color.Unspecified) tint else Color(0xFFFF6482)
     val warm = lerp(Color.White, warmBase, strength + 0.02f).copy(alpha = alpha)
     val clear = Color.White.copy(alpha = alpha * 0.30f)
+    // Prism multi-stop on the NORTH arc only (Gemini audit ronde 3):
+    // a real lens edge does not split into one flat blue -- the top
+    // rim runs violet -> blue -> cyan into a bright white meniscus
+    // line at the very top (where the glass surface curves away),
+    // then back out cyan -> blue. Stops stay tight around 0.75 so
+    // the sides remain clear; this is a rim highlight, never a
+    // saturated full-spectrum ring. Saturation/alpha still scale
+    // with strength/topBoost exactly like the single-stop version.
+    val prism = (strength + topBoost).coerceAtMost(1f)
+    val prismAlpha = (alpha + topBoost * 0.55f).coerceAtMost(1f)
+    val violet = lerp(Color.White, Color(0xFFBF5AF2), prism * 0.85f)
+        .copy(alpha = prismAlpha * 0.80f)
+    val cyan = lerp(Color.White, Color(0xFF64D2FF), prism * 0.90f)
+        .copy(alpha = prismAlpha * 0.90f)
+    // White meniscus: the bright surface-tension line at the top
+    // edge. Alpha follows the fringe alpha so idle stays faint.
+    val meniscus = Color.White.copy(alpha = prismAlpha)
     // Sweep angle 0 = east, clockwise: strong arcs land on the
     // SOUTH (0.25) and NORTH (0.75) rim -- the reference lens splits
     // light at its top/bottom edges, sides stay clear. The old
@@ -202,7 +219,15 @@ private fun fringeBrush(
         0f to clear,
         0.25f to warm,
         0.5f to clear,
-        0.75f to cool,
+        0.66f to clear,
+        0.705f to violet,
+        0.73f to cool,
+        0.742f to cyan,
+        0.75f to meniscus,
+        0.758f to cyan,
+        0.77f to cool,
+        0.795f to violet,
+        0.84f to clear,
         1f to clear,
         center = center,
     )
@@ -243,6 +268,21 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         listOf(Color.Transparent, Color.White),
         startY = size.height * 0.55f, endY = size.height,
     )
+    // Cached strokes (Gemini audit ronde 3): Stroke is immutable and
+    // its width follows press continuously, so allocating three per
+    // draw put GC pressure on every drag frame. Press is quantised
+    // to 1/32 steps for stroke WIDTH only (sub-pixel difference,
+    // alpha/geometry still read the exact press) and all 33 widths
+    // are built once per size here -- zero Stroke allocation in draw.
+    val fringeStrokes = Array(33) { i ->
+        Stroke(width = (0.8f + 1.6f * (i / 32f)).dp.toPx())
+    }
+    val topStrokes = Array(33) { i ->
+        Stroke(width = (1.1f + 0.4f * (i / 32f)).dp.toPx())
+    }
+    val bottomStrokes = Array(33) { i ->
+        Stroke(width = (1.0f + 0.4f * (i / 32f)).dp.toPx())
+    }
     onDrawWithContent {
         drawContent()
         val p = press().coerceIn(0f, 1f)
@@ -251,7 +291,8 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
         val radius = rimSize.minDimension / 2f
         val fringeAlpha = 0.05f + 0.50f * p
-        val fringeStroke = Stroke(width = rimWidth)
+        val strokeStep = (p * 32f).toInt().coerceIn(0, 32)
+        val fringeStroke = fringeStrokes[strokeStep]
         if (p < 1f) {
             drawRoundRect(
                 brush = fringeIdle,
@@ -275,16 +316,20 @@ private fun Modifier.lensRim(press: () -> Float): Modifier = drawWithCache {
         // Specular highlight sweeping the top edge, faint refraction at
         // bottom -- same geometry as the fringe, so it brightens the
         // single ring instead of drawing a second one inside it.
-        val topStroke = Stroke(width = (1.1f + 0.4f * p).dp.toPx())
+        val topStroke = topStrokes[strokeStep]
         drawRoundRect(
             brush = topSpecular,
             topLeft = Offset(inset, inset),
             size = rimSize,
             cornerRadius = CornerRadius(radius, radius),
             style = topStroke,
-            alpha = 0.32f + 0.24f * p,
+            // Alpha diturunkan (Gemini ronde 3): the white meniscus
+            // in fringeBrush now carries the top-edge highlight, so
+            // this specular only needs to soften it -- at the old
+            // 0.32+0.24p it stacked into a milky white band.
+            alpha = 0.16f + 0.12f * p,
         )
-        val bottomStroke = Stroke(width = (1.0f + 0.4f * p).dp.toPx())
+        val bottomStroke = bottomStrokes[strokeStep]
         drawRoundRect(
             brush = bottomSpecular,
             topLeft = Offset(inset, inset),
@@ -1916,29 +1961,21 @@ fun LiquidGlassNavbar(
                             .clearAndSetSemantics { }
                             .layerBackdrop(tabsBackdrop)
                             .clip(LensShape)
-                            // Frosted fill: the lens samples ONLY
-                            // this layer, so this fill IS the lens
-                            // interior. 0.20 keeps the centre clear
-                            // (page colour through the now-clearer
-                            // bar; 0.52 read as flat gray oval) but
-                            // near-transparent (old 0.05) let page
-                            // text behind the protruding caps read
-                            // through as messy fragments. Compromise:
-                            // the vertical gradient darkens the layer
-                            // edges (effective ~0.33 top / ~0.36
-                            // bottom), which is what the protruding
-                            // caps sample, while the glyph centre
-                            // stays at 0.20 over blurred bar only.
-                            .background(Color(0xFF23272C).copy(alpha = 0.20f))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = 0.16f),
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.20f),
-                                    ),
-                                ),
-                            ),
+                            // Transparent + light wash ONLY (Gemini
+                            // audit ronde 3): the old dark slab
+                            // (0xFF23272C @0.20) plus black vertical
+                            // gradient WAS the flat gray oval -- the
+                            // lens samples only this layer, so any
+                            // fill here becomes its interior and kills
+                            // the clear-glass look. No slab, no black
+                            // gradient: a barely-there white wash
+                            // (0.05) keeps the white glyph readable
+                            // over bright artwork while the real bar
+                            // + page colour show through the lens.
+                            // Page text behind the protruding caps is
+                            // handled by the bar tint/blur below the
+                            // lens, not by darkening this layer.
+                            .background(Color.White.copy(alpha = 0.05f)),
                     ) {
                         TabRow(accent = true, interactive = false, itemWidth = itemWidth)
                     }
@@ -1967,10 +2004,19 @@ fun LiquidGlassNavbar(
                                     // Reference press frames show a wide
                                     // rim band warping the label at the
                                     // lens edge plus saturated chromatic
-                                    // splitting; chromaticAberration stays
-                                    // CONSTANT true (only the amount scales
-                                    // with press) so the shader program
-                                    // never switches mid-gesture.
+                                    // splitting comes from fringeBrush's
+                                    // prism rim, NOT the shader: this is
+                                    // a TEXT pass (the accent icon+label
+                                    // layer), and chromaticAberration on
+                                    // glyphs splits the label into RGB
+                                    // ghosts (Gemini audit ronde 3).
+                                    // Displacement 18dp -> 12dp: 18 bent
+                                    // the label past the rim into flipped
+                                    // fragments; 12 keeps the warp at the
+                                    // edge band like the reference.
+                                    // Both stay CONSTANT per gesture (only
+                                    // eff scales) so the shader program
+                                    // never switches mid-drag.
                                     val eff = 0.45f + 0.55f * press.value
                                     if (lensEffectsSupported &&
                                         DeviceTierPolicy.lensRefraction(
@@ -1979,9 +2025,9 @@ fun LiquidGlassNavbar(
                                     ) {
                                         lens(
                                             16.dp.toPx() * eff,
-                                            18.dp.toPx() * eff,
+                                            12.dp.toPx() * eff,
                                             depthEffect = true,
-                                            chromaticAberration = true,
+                                            chromaticAberration = false,
                                         )
                                     }
                                 },
