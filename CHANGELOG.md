@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [1.1.7] - 2026-12-31
+
+### Added
+- Drag the "Setelah ini" bar up to open the queue and down to close
+  it, following your finger.
+- iPhone-style liquid-glass confirmation dialogs.
+
+### Fixed
+- Spotify login no longer stalls on a black screen on real devices.
+- Navbar lens protrudes like the reference with chromatic rim
+  refraction; predictive back reveals the previous page instead of a
+  stiff square; quick taps on song-menu rows (Masukkan ke playlist,
+  Pustaka) register even with slight finger drift.
+- Lighter and smoother: fewer glass shader passes, duplicate
+  animations removed, baseline/startup profiles, 60Hz frame budget.
+- Feedback ticket realtime now runs on the Euristic server itself
+  (token-validated WebSocket); the Firebase mirror is retired.
+
 ## [1.1.6] - 2026-12-30
 
 ### Added
