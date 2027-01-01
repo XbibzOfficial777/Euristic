@@ -1541,9 +1541,7 @@ private fun LoginDialog(
                     if (view.width <= 0 || view.height <= 0) {
                         false
                     } else {
-                        val bmp = android.graphics.Bitmap.createBitmap(
-                            72, 128, android.graphics.Bitmap.Config.ARGB_8888,
-                        )
+                        val bmp = androidx.core.graphics.createBitmap(72, 128)
                         val canvas = android.graphics.Canvas(bmp)
                         canvas.scale(
                             72f / view.width, 128f / view.height,
