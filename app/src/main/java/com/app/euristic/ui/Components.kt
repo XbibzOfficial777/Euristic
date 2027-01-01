@@ -2029,10 +2029,10 @@ internal fun switchRubberFraction(raw: Float): Float = when {
  *  than wide, like the reference), drag squash stretches X and
  *  pinches Y. */
 internal fun switchThumbScaleX(press: Float, squash: Float): Float =
-    1f + 0.14f * press + squash * 0.5f
+    1f + 0.57f * press + squash
 
 internal fun switchThumbScaleY(press: Float, squash: Float): Float =
-    1f + 0.16f * press - squash * 0.25f
+    1f + 0.60f * press - squash * 0.5f
 
 /** Solid tonal switch: thumb is opaque at rest AND pressed (no clear
  *  glass); press only grows it. Unit-tested opaque contract. */

@@ -69,11 +69,11 @@ class TonalSwitchTest {
     @Test fun pressInflatesThumbAndDragStretchesIt() {
         assertEquals(1f, switchThumbScaleX(0f, 0f), 0.001f)
         assertEquals(1f, switchThumbScaleY(0f, 0f), 0.001f)
-        // Full press swells only modestly (~42x28): the old 58x38
-        // lens plus shadow/rim trailed as ghosting during animation
-        // (verdict HP 2027-01-01), so the thumb stays tidy.
-        assertEquals(42f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
-        assertEquals(28f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
+        // Full press melar like before (~58x38, verdict HP
+        // 2027-01-01 "toggle ga melar pas tekan tahan"); ghosting
+        // was the shadow/rim (removed), not the growth.
+        assertEquals(58f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
+        assertEquals(38f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
         // Drag squash stretches X and pinches Y.
         assertTrue(switchThumbScaleX(1f, 0.14f) > switchThumbScaleX(1f, 0f))
         assertTrue(switchThumbScaleY(1f, 0.14f) < switchThumbScaleY(1f, 0f))

@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -829,6 +831,20 @@ private fun VersiTab(vm: AppViewModel, lyrics: LyricsResult?) {
 
 @Composable
 private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
+    // Optimistic local selection: tap must move the check instantly,
+    // not after the DataStore round-trip (verdict HP 2027-01-01
+    // "kok ini nya gabisa dipilih"). Persisted via updateSettings.
+    var style by remember(settings.lyricsStyle) { mutableStateOf(settings.lyricsStyle) }
+    var alignment by remember(settings.lyricsAlignment) {
+        mutableStateOf(settings.lyricsAlignment)
+    }
+    var duet by remember(settings.lyricsDuet) { mutableStateOf(settings.lyricsDuet) }
+    var highlight by remember(settings.lyricsHighlightMode) {
+        mutableStateOf(settings.lyricsHighlightMode)
+    }
+    var fontSize by remember(settings.lyricsFontSize) {
+        mutableStateOf(settings.lyricsFontSize)
+    }
     Text(
         stringResource(R.string.lyrics_set_style),
         style = MaterialTheme.typography.bodyLarge,
@@ -838,17 +854,17 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
         StyleCard(
             label = stringResource(R.string.lyrics_style_bar),
             chat = false,
-            selected = !settings.lyricsStyle.contains("chat", ignoreCase = true),
+            selected = !style.contains("chat", ignoreCase = true),
             modifier = Modifier.weight(1f),
             testTag = "lyrics_style_line",
-        ) { vm.updateSettings { it.copy(lyricsStyle = "line") } }
+        ) { style = "line"; vm.updateSettings { it.copy(lyricsStyle = "line") } }
         StyleCard(
             label = stringResource(R.string.lyrics_style_chat_short),
             chat = true,
-            selected = settings.lyricsStyle.contains("chat", ignoreCase = true),
+            selected = style.contains("chat", ignoreCase = true),
             modifier = Modifier.weight(1f),
             testTag = "lyrics_style_chat",
-        ) { vm.updateSettings { it.copy(lyricsStyle = "chat") } }
+        ) { style = "chat"; vm.updateSettings { it.copy(lyricsStyle = "chat") } }
     }
     Text(
         stringResource(R.string.lyrics_arrangement),
@@ -861,9 +877,17 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
             "center" to R.string.lyrics_align_center_full,
             "right" to R.string.lyrics_align_right_full,
         ).forEach { (value, labelRes) ->
-            val selected = settings.lyricsAlignment.equals(value, ignoreCase = true)
+            val selected = alignment.equals(value, ignoreCase = true)
             Column(
-                Modifier.weight(1f),
+                Modifier.weight(1f)
+                    .clip(TileShape)
+                    .clickable {
+                        alignment = value
+                        vm.updateSettings { it.copy(lyricsAlignment = value) }
+                    }
+                    .testTag("lyrics_align_" + value)
+                    .semantics { this.selected = selected }
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -876,10 +900,6 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
                             if (selected) TonalInk else TonalHairline,
                             TileShape,
                         )
-                        .clickable {
-                            vm.updateSettings { it.copy(lyricsAlignment = value) }
-                        }
-                        .testTag("lyrics_align_" + value),
                 ) {
                     Column(
                         Modifier.padding(12.dp),
@@ -914,8 +934,8 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
         subtitle = stringResource(R.string.lyrics_duet_body2),
     ) {
         TonalSwitch(
-            checked = settings.lyricsDuet,
-            onCheckedChange = { on -> vm.updateSettings { it.copy(lyricsDuet = on) } },
+            checked = duet,
+            onCheckedChange = { on -> duet = on; vm.updateSettings { it.copy(lyricsDuet = on) } },
             testTag = "lyrics_duet_switch",
         )
     }
@@ -929,7 +949,7 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
             "word" to R.string.lyrics_reading_word,
             "line" to R.string.lyrics_reading_line,
         ).forEach { (value, labelRes) ->
-            val selected = settings.lyricsHighlightMode == value
+            val selected = highlight == value
             Text(
                 stringResource(labelRes),
                 style = MaterialTheme.typography.labelLarge,
@@ -938,6 +958,7 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
                     .background(if (selected) TonalSurfaceHighest else Color.Transparent)
                     .clickable {
+                        highlight = value
                         vm.updateSettings { it.copy(lyricsHighlightMode = value) }
                     }
                     .padding(vertical = 8.dp)
@@ -953,9 +974,9 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
     ) {
         Text("A", style = MaterialTheme.typography.bodyMedium, color = TonalMuted)
         EuristicSlider(
-            value = settings.lyricsFontSize.toFloat(),
+            value = fontSize.toFloat(),
             onValueChange = { value ->
-                vm.updateSettings { it.copy(lyricsFontSize = value.toInt()) }
+                fontSize = value.toInt(); vm.updateSettings { it.copy(lyricsFontSize = value.toInt()) }
             },
             valueRange = 18f..40f,
             steps = 21,
@@ -980,7 +1001,9 @@ private fun StyleCard(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier,
+        modifier.clip(TileShape).clickable { onClick() }.testTag(testTag)
+            .semantics { this.selected = selected }
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -993,8 +1016,6 @@ private fun StyleCard(
                     if (selected) TonalInk else TonalHairline,
                     TileShape,
                 )
-                .clickable { onClick() }
-                .testTag(testTag),
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (chat) {
