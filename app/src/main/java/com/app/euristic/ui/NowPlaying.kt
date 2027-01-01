@@ -311,6 +311,7 @@ fun NowPlayingScreen(
     onSongMenu: (Song) -> Unit = {},
     onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
+    fixtureLyricsPanel: String = "",
     fixtureVideo: Boolean = false,
     fixtureLove: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
@@ -936,7 +937,7 @@ fun NowPlayingScreen(
             modifier = contentModifier,
         ) { mode ->
             when (mode) {
-                "lyrics" -> LyricsView(vm, onOpenEqualizer = onOpenEqualizer)
+                "lyrics" -> LyricsView(vm, onOpenEqualizer = onOpenEqualizer, fixturePanel = fixtureLyricsPanel)
                 "video" -> Box(
                     Modifier.fillMaxSize().clip(RoundedRectangle(26.dp))
                         .background(Color.Black).testTag("np_video_surface"),
@@ -2840,7 +2841,7 @@ fun rememberInterpolatedPositionState(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LyricsView(vm: AppViewModel, positionMs: Long? = null, onOpenEqualizer: () -> Unit = {}) {
+fun LyricsView(vm: AppViewModel, positionMs: Long? = null, onOpenEqualizer: () -> Unit = {}, fixturePanel: String = "") {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val loading by vm.lyricsLoading.collectAsStateWithLifecycle()
     val translationLoading by vm.lyricsTranslationLoading.collectAsStateWithLifecycle()
@@ -2863,8 +2864,20 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null, onOpenEqualizer: () -
     val song = state.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
-    var showLyricsSheet by remember { mutableStateOf(false) }
-    var lyricsPanelTab by remember { mutableStateOf<LyricsPanelTab?>(null) }
+    var showLyricsSheet by remember(fixturePanel) {
+        mutableStateOf(fixturePanel == "sheet")
+    }
+    var lyricsPanelTab by remember(fixturePanel) {
+        mutableStateOf(
+            when (fixturePanel) {
+                "bahasa" -> LyricsPanelTab.BAHASA
+                "waktu" -> LyricsPanelTab.WAKTU
+                "versi" -> LyricsPanelTab.VERSI
+                "tampilan" -> LyricsPanelTab.TAMPILAN
+                else -> null
+            },
+        )
+    }
     // Perf: position is State, never read directly in this panel's body.
     // Reading the per-frame interpolated Long here recomposed the whole
     // lyrics panel (header + every visible line) 60x/s while playing.

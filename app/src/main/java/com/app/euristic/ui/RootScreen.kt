@@ -371,6 +371,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // Pengaturan (tinydroid API 30 has no real predictive gesture).
     var fixturePredictiveBack by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
+    var fixtureLyricsPanel by rememberSaveable { mutableStateOf("") }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -568,6 +569,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureHomeRich = false
                 fixtureIsland = false
                 fixtureLyrics = false
+                fixtureLyricsPanel = ""
                 fixtureDiagnostics = false
                 fixtureSettings = null
                 fixturePredictiveBack = false
@@ -584,6 +586,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         "nowplaying", "now-playing", "now-playing-video",
                         "now-playing-love",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
+                        "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu",
+                        "lyrics-panel-versi", "lyrics-panel-tampilan",
                         "local-playback", "stream-playback", "queue",
                         "queue-edit", "queue-confirm", "queue-clear",
                     )
@@ -817,7 +821,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "feedback" -> route = Route.Feedback
-                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -825,6 +829,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             }
                         }
                         fixtureLyrics = request.fixture.lowercase().startsWith("lyrics")
+                        fixtureLyricsPanel = when (request.fixture.lowercase()) {
+                            "lyrics-sheet" -> "sheet"
+                            "lyrics-panel-bahasa" -> "bahasa"
+                            "lyrics-panel-waktu" -> "waktu"
+                            "lyrics-panel-versi" -> "versi"
+                            "lyrics-panel-tampilan" -> "tampilan"
+                            else -> ""
+                        }
                         fixtureVideo =
                             request.fixture.equals("now-playing-video", ignoreCase = true)
                         fixtureLove =
@@ -1623,6 +1635,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             openArtist(song)
                         },
                         fixtureLyrics = fixtureLyrics,
+                        fixtureLyricsPanel = fixtureLyricsPanel,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
                         fixtureLove = fixtureLove,

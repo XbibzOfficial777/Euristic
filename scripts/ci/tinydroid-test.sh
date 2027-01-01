@@ -265,6 +265,11 @@ fixture_screen 32_font font 'font|Font'
 fixture_screen 33_lyrics lyrics 'lirik|lyrics'
 fixture_screen 34_lyrics_settings lyrics-settings 'lyrics_settings_screen|Pengaturan lirik|Lyrics settings|lyrics_preview'
 fixture_screen 35_now_playing now-playing 'now_playing|np_audio_video|np_up_next|Audio'
+fixture_screen 35d_lyrics_sheet lyrics-sheet 'lyrics_sheet|lyrics_tile_fullscreen|Layar penuh|Fullscreen'
+fixture_screen 35e_lyrics_panel_bahasa lyrics-panel-bahasa 'lyrics_panel|lyrics_tab_bahasa|Bahasa|Language'
+fixture_screen 35f_lyrics_panel_waktu lyrics-panel-waktu 'lyrics_timing_slider|Waktu|Timing'
+fixture_screen 35g_lyrics_panel_versi lyrics-panel-versi 'lyrics_version_reconnect|Versi|Version'
+fixture_screen 35h_lyrics_panel_tampilan lyrics-panel-tampilan 'lyrics_style_line|lyrics_duet_switch|Tampilan|Display'
 
 # Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,
 # seret handle ke bawah menutup.
