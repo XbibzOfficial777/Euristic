@@ -38,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -479,7 +478,7 @@ private fun WaktuTab(
     }
     // Ruler slider -1s .. +1s (reference), 50ms steps, per-song offset.
     Column {
-        Slider(
+        EuristicSlider(
             value = offsetMs.toFloat(),
             onValueChange = { value ->
                 val snapped = (value / 50f).toInt() * 50L
@@ -949,7 +948,7 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("A", style = MaterialTheme.typography.bodyMedium, color = TonalMuted)
-        Slider(
+        EuristicSlider(
             value = settings.lyricsFontSize.toFloat(),
             onValueChange = { value ->
                 vm.updateSettings { it.copy(lyricsFontSize = value.toInt()) }
