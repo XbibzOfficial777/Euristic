@@ -144,10 +144,15 @@ class LoginWebViewTest {
 
     @Test
     fun `blank probe parse threshold and reload then fail`() {
-        assertEquals(123, parseLoginProbeScore("123"))
-        assertEquals(0, parseLoginProbeScore("0"))
+        assertEquals(123, parseLoginProbeScore("\"123|complete|2|9\""))
+        assertEquals(0, parseLoginProbeScore("\"0|loading|0|3\""))
         assertEquals(-1, parseLoginProbeScore("null"))
         assertEquals(-1, parseLoginProbeScore(null))
+        val probe = parseLoginProbe("\"542|complete|3|12\"")
+        assertEquals(542, probe.score)
+        assertEquals("complete", probe.readyState)
+        assertEquals(3, probe.bodyChildren)
+        assertEquals(12, probe.scripts)
         assertTrue(isLoginPageBlank(0))
         assertTrue(isLoginPageBlank(20))
         assertFalse(isLoginPageBlank(21))
@@ -160,19 +165,20 @@ class LoginWebViewTest {
         assertFalse(isLoginPaintBlack(8000, 9216))
         assertFalse(isLoginPaintBlack(0, 0))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(4, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(5, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(5, alreadyReloaded = true))
+        // Patience: form needed ~13s even on fast CI network.
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(11, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(12, alreadyReloaded = false))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(12, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(29, alreadyReloaded = true))
         // Primary config blank after reload: switch rendering path
         // once before erroring; only the fallback may FAIL.
         assertEquals(
             LoginBlankAction.FALLBACK,
-            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = false),
+            loginBlankAction(30, alreadyReloaded = true, alreadyFallback = false),
         )
         assertEquals(
             LoginBlankAction.FAIL,
-            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = true),
+            loginBlankAction(30, alreadyReloaded = true, alreadyFallback = true),
         )
     }
 

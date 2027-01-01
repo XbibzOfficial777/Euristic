@@ -84,12 +84,13 @@ import com.app.euristic.auth.LOGIN_BLANK_PROBE_JS
 import com.app.euristic.auth.LoginBlankAction
 import com.app.euristic.auth.LoginErrorKind
 import com.app.euristic.auth.LoginLoadError
+import com.app.euristic.auth.LoginProbe
 import com.app.euristic.auth.MusicService
 import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.auth.isLoginPageBlank
 import com.app.euristic.auth.isLoginPaintBlack
 import com.app.euristic.auth.loginBlankAction
-import com.app.euristic.auth.parseLoginProbeScore
+import com.app.euristic.auth.parseLoginProbe
 import com.app.euristic.auth.shouldCaptureSession
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
@@ -1438,13 +1439,13 @@ private fun LoginDialog(
         }
     }
 
+    val scope = rememberCoroutineScope()
     fun retry(clearSavedSession: Boolean = false) {
-        if (clearSavedSession) {
-            AccountSessions.clearWebViewCookies(context, service)
-            // The next session cookie is by definition a fresh login.
-            snapshotFingerprint = ""
-        }
-        val _ = runCatching { webView?.clearCache(true) }
+        // No clearCache: wiping the HTTP cache forces the whole
+        // JS bundle to re-download on the phone's slow link and
+        // was part of why the form never finished. A fresh
+        // WebView + cache-free NAVIGATION is not needed; the
+        // bundle is versioned by the provider.
         loadError = null
         loading = true
         firstPageFinished = false
@@ -1453,7 +1454,22 @@ private fun LoginDialog(
         progress = 0
         childWebView = null
         captured = false
-        webViewGeneration++
+        if (clearSavedSession) {
+            AccountSessions.clearWebViewCookies(context, service)
+            // The next session cookie is by definition a fresh login.
+            snapshotFingerprint = ""
+            // Cookie expiry + storage deletion are async in the
+            // browser process; rebuilding instantly let them land
+            // on the fresh page's new cookies/storage and blank
+            // it again. Give them a beat behind the loading
+            // overlay before the new WebView loads anything.
+            scope.launch {
+                delay(1_200)
+                webViewGeneration++
+            }
+        } else {
+            webViewGeneration++
+        }
     }
 
     /** Blank on the primary config: rebuild on the fallback path. */
@@ -1517,8 +1533,10 @@ private fun LoginDialog(
         var probeFailures = 0
         var nullProbes = 0
         var blackPaintProbes = 0
+        var loadingProbes = 0
         var probedView: WebView? = null
-        var probeScore: Int? = null
+        var probe: LoginProbe? = null
+        var lastProbe = LoginProbe(-1)
         while (true) {
             val child = childWebView
             val view = child ?: webView ?: break
@@ -1531,10 +1549,10 @@ private fun LoginDialog(
                 nullProbes = 0
                 blackPaintProbes = 0
             }
-            probeScore = null
+            probe = null
             val _ = runCatching {
                 view.evaluateJavascript(LOGIN_BLANK_PROBE_JS) { raw ->
-                    probeScore = parseLoginProbeScore(raw)
+                    probe = parseLoginProbe(raw)
                 }
             }
             delay(1_000)
@@ -1544,13 +1562,29 @@ private fun LoginDialog(
             // JS context) used to loop here forever behind the
             // loading overlay: no reload, no fallback, no error.
             // Five silent probes count as a blank episode instead.
-            if (probeScore == null) {
+            if (probe == null) {
                 nullProbes++
                 if (nullProbes < 5) continue
             } else {
                 nullProbes = 0
             }
-            val score = probeScore ?: 0
+            val currentProbe = probe ?: LoginProbe(0)
+            lastProbe = currentProbe
+            val score = currentProbe.score
+            // Still downloading (progress < 100 or document not
+            // complete): a blank body is expected, not a failure.
+            // Counting these probes is what reload-looped the
+            // form on a slow link. Only a COMPLETE document with
+            // no visible content counts toward blank.
+            if (isLoginPageBlank(score) &&
+                (progress in 1..99 || currentProbe.readyState == "loading" ||
+                    currentProbe.readyState == "interactive")
+            ) {
+                loadingProbes++
+                if (loadingProbes < 45) continue
+            } else {
+                loadingProbes = 0
+            }
             if (score < 0) {
                 // Probe itself failed (JS error): never punish the
                 // page, and never trap the user behind the loading
@@ -1613,6 +1647,11 @@ private fun LoginDialog(
                                 LoginLoadError(
                                     LoginErrorKind.BLANK_PAGE,
                                     host = currentHost,
+                                    detail = "score=${lastProbe.score} " +
+                                        "state=${lastProbe.readyState} " +
+                                        "anak=${lastProbe.bodyChildren} " +
+                                        "skrip=${lastProbe.scripts} " +
+                                        "fallback=$useFallbackConfig",
                                 ),
                             )
                             break
@@ -1661,7 +1700,9 @@ private fun LoginDialog(
                         "service=${service.name} blank page, reloading " +
                             "host=$currentHost child=${child != null}",
                     )
-                    val _ = runCatching { view.clearCache(true) }
+                    // Reload WITHOUT clearing cache: the JS
+                    // bundle stays downloaded, only the document
+                    // is re-requested.
                     view.loadUrl(
                         if (child != null) {
                             view.url?.takeIf { it.startsWith("https://") }
@@ -1697,12 +1738,22 @@ private fun LoginDialog(
                         reportError(
                             LoginLoadError(
                                 LoginErrorKind.BLANK_PAGE, host = currentHost,
+                                detail = "score=${lastProbe.score} " +
+                                "state=${lastProbe.readyState} " +
+                                "anak=${lastProbe.bodyChildren} " +
+                                "skrip=${lastProbe.scripts} " +
+                                "fallback=$useFallbackConfig",
                             ),
                         )
                     } else {
                         reportError(
                             LoginLoadError(
                                 LoginErrorKind.BLANK_PAGE, host = currentHost,
+                                detail = "score=${lastProbe.score} " +
+                                "state=${lastProbe.readyState} " +
+                                "anak=${lastProbe.bodyChildren} " +
+                                "skrip=${lastProbe.scripts} " +
+                                "fallback=$useFallbackConfig",
                             ),
                         )
                         break
@@ -2026,6 +2077,14 @@ private fun LoginErrorContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("login_error_detail"),
+            )
+        }
+        if (error.detail.isNotBlank()) {
+            Text(
+                error.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("login_error_probe"),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

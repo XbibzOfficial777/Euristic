@@ -162,13 +162,30 @@ object AccountSessions {
         // plus the default jar, same reasoning as allCookieManagers;
         // other services' session *cookies* are untouched, only
         // storage their login pages rebuild on next open.
+        // Per-origin, NEVER deleteAllData: that call is async in
+        // the browser process and can land AFTER the rebuilt
+        // WebView's fresh page has written its bootstrap storage,
+        // wiping it mid-load and blanking the very retry the user
+        // was told to try ("hapus sesi" verdict 2027-01-01: still
+        // blank). Deleting only the service's own origins, before
+        // the rebuild, removes the poison without the race.
+        val origins = service.cookieUrls + service.allowedHosts
+            .map { "https://$it" }
         val _ = runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                androidx.webkit.ProfileStore.getInstance()
+                val storage = androidx.webkit.ProfileStore.getInstance()
                     .getOrCreateProfile("euristic_" + service.name.lowercase())
-                    .webStorage.deleteAllData()
+                    .webStorage
+                origins.forEach { origin ->
+                    val _ = runCatching { storage.deleteOrigin(origin) }
+                }
             }
-            WebStorage.getInstance().deleteAllData()
+            @Suppress("DEPRECATION")
+            origins.forEach { origin ->
+                val _ = runCatching {
+                    WebStorage.getInstance().deleteOrigin(origin)
+                }
+            }
         }
         allCookieManagers(context, service).forEach { manager ->
             val _ = runCatching {
@@ -450,6 +467,10 @@ data class LoginLoadError(
     val kind: LoginErrorKind,
     val code: Int = 0,
     val host: String = "",
+    // Counts/config only (probe score, readyState, fallback,
+    // provider version): shown in the diagnostic so a user
+    // screenshot names the actual failure instead of "kode 0".
+    val detail: String = "",
 )
 
 /** WebViewClient ERROR_* code -> diagnostic kind. */
@@ -491,7 +512,7 @@ internal fun shouldReportBlockedNavigation(
  * near-empty is the reported "kosong hitam", not a slow form.
  */
 internal const val LOGIN_BLANK_PROBE_JS: String =
-    "(function(){try{var b=document.body;if(!b)return 0;" +
+    "(function(){try{var b=document.body;if(!b)return '0|nobody|0|0';" +
         "var t=(b.innerText||'').trim().length;" +
         "var els=b.querySelectorAll('input,button,a,[role=\"button\"]');" +
         "var n=0;for(var i=0;i<els.length&&i<200;i++){var e=els[i];" +
@@ -499,11 +520,36 @@ internal const val LOGIN_BLANK_PROBE_JS: String =
         "var cs=getComputedStyle(e);" +
         "if(cs.display==='none'||cs.visibility==='hidden'||" +
         "parseFloat(cs.opacity||'1')<0.05)continue;n++;}" +
-        "return t+n*40;}catch(e){return -1;}})()"
+        "return (t+n*40)+'|'+document.readyState+'|'+" +
+        "b.childElementCount+'|'+" +
+        "document.scripts.length;}catch(e){return '-1|error|0|0';}})()"
 
-/** evaluateJavascript hands back e.g. "123", "null", or null. */
+/**
+ * Probe result: visible-content [score] plus the facts that
+ * separate the blank causes — readyState "loading" is a slow
+ * network, "complete" with scripts but no children is JS that
+ * died/was blocked, children with score 0 is hidden content.
+ */
+data class LoginProbe(
+    val score: Int,
+    val readyState: String = "",
+    val bodyChildren: Int = 0,
+    val scripts: Int = 0,
+)
+
+/** evaluateJavascript hands back e.g. "\"542|complete|3|12\"". */
+internal fun parseLoginProbe(raw: String?): LoginProbe {
+    val parts = raw?.trim()?.trim('"')?.split("|").orEmpty()
+    return LoginProbe(
+        score = parts.getOrNull(0)?.toIntOrNull() ?: -1,
+        readyState = parts.getOrNull(1).orEmpty(),
+        bodyChildren = parts.getOrNull(2)?.toIntOrNull() ?: 0,
+        scripts = parts.getOrNull(3)?.toIntOrNull() ?: 0,
+    )
+}
+
 internal fun parseLoginProbeScore(raw: String?): Int =
-    raw?.trim()?.trim('"')?.toIntOrNull() ?: -1
+    parseLoginProbe(raw).score
 
 /** -1 means the probe itself failed; never punish the page for that. */
 internal fun isLoginPageBlank(score: Int): Boolean = score in 0..20
@@ -537,9 +583,15 @@ internal fun loginBlankAction(
     alreadyFallback: Boolean = false,
 ): LoginBlankAction =
     when {
-        emptyProbes < 5 -> LoginBlankAction.WAIT
+        // Patience is the fix, not a nicety: even on CI's fast
+        // network the Spotify form needed ~13s to commit, and
+        // the old 5-probe reload (with cache cleared) restarted
+        // the JS bundle download on the phone's slow link every
+        // few seconds, so the form could never finish. Reload
+        // once at ~12s blank, escalate at ~30s.
+        emptyProbes < 12 -> LoginBlankAction.WAIT
         !alreadyReloaded -> LoginBlankAction.RELOAD
-        emptyProbes < 13 -> LoginBlankAction.WAIT
+        emptyProbes < 30 -> LoginBlankAction.WAIT
         !alreadyFallback -> LoginBlankAction.FALLBACK
         else -> LoginBlankAction.FAIL
     }
@@ -852,6 +904,16 @@ fun createLoginWebView(
                         code = error.errorCode,
                         host = request.url.host.orEmpty(),
                     ),
+                )
+            } else if (!request.isForMainFrame && error.errorCode != -3) {
+                // A blocked/failed JS bundle host is exactly how a
+                // script-built form stays blank with a clean main
+                // frame; host + code only, never the URL.
+                android.util.Log.w(
+                    "EuristicLogin",
+                    "service=${service.name} subresourceError " +
+                        "code=${error.errorCode} " +
+                        "host=${request.url.host.orEmpty()}",
                 )
             }
         }
