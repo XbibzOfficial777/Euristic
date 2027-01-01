@@ -2507,31 +2507,31 @@ private fun IslandLeaf(
 @Composable
 internal fun Modifier.cheapPanelGlass(): Modifier {
     val tier = DeviceTierDetector.tier(androidx.compose.ui.platform.LocalContext.current)
-    val panelAlpha = if (tier == DeviceTier.FULL) 0.56f else 0.84f
-    val panelShape = remember { RoundedRectangle(26.dp) }
+    val panelAlpha = if (tier == DeviceTier.FULL) 0.78f else 0.94f
+    val panelShape = remember { RoundedRectangle(20.dp) }
     val sheenBrush = remember {
         androidx.compose.ui.graphics.Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.12f),
-            0.35f to Color.Transparent,
-            1f to Color.White.copy(alpha = 0.03f),
+            0f to NocturnalInk.copy(alpha = 0.07f),
+            0.30f to Color.Transparent,
+            1f to Color.Transparent,
         )
     }
     return liquidGlass(
-        // Translucent glass panel matching Auvalys menus:
-        // FULL relies on ContextMenuOverlay's single static 24dp blur
-        // so blurred colors shine through; LOW/MEDIUM stay blur-free
-        // with a balanced frosted alpha + cached sheen over the scrim.
+        // Nocturnal Vinyl tonal sheet surface:
+        // crisp 1dp hairline outline + warm espresso-charcoal container.
+        // FULL sits over the single static 24dp blurred backdrop; LOW/MEDIUM
+        // stay completely blur-free with clean opaque-frosted readability.
         backdrop = null,
         shape = panelShape,
-        tint = Color(0xFF181B22).copy(alpha = panelAlpha),
+        tint = NocturnalSurfaceContainer.copy(alpha = panelAlpha),
         chromatic = false,
         refract = false,
         lensAmountDp = 0f,
     )
         .background(sheenBrush, panelShape)
         .border(
-            width = 0.8.dp,
-            color = Color.White.copy(alpha = 0.18f),
+            width = 1.dp,
+            color = NocturnalOutlineVariant,
             shape = panelShape,
         )
 }

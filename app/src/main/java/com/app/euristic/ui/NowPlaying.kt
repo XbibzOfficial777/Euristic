@@ -1882,20 +1882,20 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(40.dp))
             }
             Surface(
-                shape = CircleShape, color = Color.Transparent,
-                modifier = Modifier.liquidStretch().size(72.dp).clip(CircleShape)
+                shape = CircleShape, color = NocturnalCopper,
+                modifier = Modifier.liquidStretch().size(68.dp).clip(CircleShape)
                     .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.resolving) {
                         CircularProgressIndicator(
-                            color = Color.White, modifier = Modifier.size(32.dp),
+                            color = NocturnalOnCopper, modifier = Modifier.size(28.dp),
                         )
                     } else {
                         PlayPauseMorphIcon(
                             isPlaying = state.isPlaying,
-                            tint = Color.White,
-                            modifier = Modifier.size(54.dp),
+                            tint = NocturnalOnCopper,
+                            modifier = Modifier.size(38.dp),
                         )
                     }
                 }
@@ -2956,7 +2956,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     }
     val lyricsFont: FontFamily = remember(settings.lyricsFontId) {
         runCatching { FontCatalog.fontFamily(context, settings.lyricsFontId) }.getOrNull()
-            ?: EuristicFontFamily
+            ?: EuristicSerifFamily
     }
     val translationMode = lyricsTranslationModeOf(
         settings.lyricsTranslationMode, settings.lyricsOtherLanguage,
@@ -3651,16 +3651,18 @@ private fun KaraokeLine(
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = if (word.isBackground) 0.42f else 0.78f),
+                    color = NocturnalInk.copy(alpha = if (word.isBackground) 0.42f else 0.74f),
                 )
                 Text(
                     word.text,
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(
-                        alpha = if (word.isBackground) 0.55f else 1f,
-                    ),
+                    color = if (word.isBackground) {
+                        NocturnalCopper.copy(alpha = 0.72f)
+                    } else {
+                        NocturnalCopper
+                    },
                     modifier = Modifier.drawWithContent {
                         val fraction = fractionState.value
                         if (fraction > 0f) {
@@ -4383,7 +4385,7 @@ private fun QueueRow(
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                 .clip(RoundedRectangle(18.dp))
                 .background(
-                    if (isCurrent) Color(0xFF23262B) else Color(0xFF171B1E),
+                    if (isCurrent) NocturnalSurfaceHigh else NocturnalSurfaceContainer,
                 )
                 .combinedClickable(
                     onClick = { if (editMode) onToggleSelect() else onClick() },

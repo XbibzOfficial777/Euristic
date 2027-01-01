@@ -430,7 +430,7 @@ internal fun RichHomeScreen(
                                 .heightIn(min = if (selected) 118.dp else 92.dp)
                                 .clip(RoundedRectangle(20.dp))
                                 .background(
-                                    if (selected) Color.White
+                                    if (selected) MaterialTheme.colorScheme.secondary
                                     else MaterialTheme.colorScheme.surfaceContainer,
                                 )
                                 .longPressDragMenu(
@@ -448,7 +448,7 @@ internal fun RichHomeScreen(
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = MaterialTheme.colorScheme.onSecondary,
                                     modifier = Modifier.size(20.dp)
                                         .align(Alignment.End),
                                 )
@@ -456,7 +456,7 @@ internal fun RichHomeScreen(
                             }
                             Text(
                                 stringResource(labelRes),
-                                color = if (selected) Color.Black else Color.White,
+                                color = if (selected) MaterialTheme.colorScheme.onSecondary else NocturnalInk,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -586,7 +586,7 @@ internal fun RichHomeScreen(
                         Spacer(Modifier.width(10.dp))
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
-                                .background(Color.White),
+                                .background(NocturnalCopper),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -602,7 +602,7 @@ internal fun RichHomeScreen(
                                         R.string.play
                                     },
                                 ),
-                                tint = Color.Black,
+                                tint = NocturnalOnCopper,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -1202,14 +1202,14 @@ private fun HomeSongListCard(
                 )
             }
             Box(
-                Modifier.size(48.dp).clip(CircleShape).background(Color.White)
+                Modifier.size(48.dp).clip(CircleShape).background(NocturnalCopper)
                     .glassTap { onPlayAll() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.play),
-                    tint = Color.Black,
+                    tint = NocturnalOnCopper,
                     modifier = Modifier.size(28.dp),
                 )
             }
@@ -1416,19 +1416,19 @@ private fun HomeEntryCard(
             )
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                    .size(44.dp).clip(CircleShape).background(Color.White)
+                    .size(44.dp).clip(CircleShape).background(NocturnalCopper)
                     .glassTap { onPlay() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
                     CircularProgressIndicator(
-                        Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.Black,
+                        Modifier.size(22.dp), strokeWidth = 2.dp, color = NocturnalOnCopper,
                     )
                 } else {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.play),
-                        tint = Color.Black,
+                        tint = NocturnalOnCopper,
                         modifier = Modifier.size(26.dp),
                     )
                 }

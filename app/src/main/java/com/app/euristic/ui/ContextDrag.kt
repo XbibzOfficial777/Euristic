@@ -641,7 +641,7 @@ fun ContextMenuOverlay(
                 Modifier.fillMaxSize()
                     .drawBehind {
                         drawRect(
-                            Color(0xFF0A0B0E).copy(
+                            NocturnalSurfaceLowest.copy(
                                 alpha = (if (strongScrim) 0.84f else 0.78f) *
                                     scrimAlpha(),
                             ),

@@ -33,15 +33,41 @@ import com.github.ajalt.colormath.transform.interpolate
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-val EmberRed = Color(0xFFFF2D00)
-val EmberOrange = Color(0xFFFF6D00)
-val EmberAmber = Color(0xFFFFA000)
-val EmberYellow = Color(0xFFFFC400)
-val GlassGreen = Color(0xFF34C759)
+// Nocturnal Vinyl design system tokens (DESIGN_0_1aeu: euristic_design_system.md)
+val NocturnalCopper = Color(0xFFE67E45)
+val NocturnalOnCopper = Color(0xFF1C0B03)
+val NocturnalBloom = Color(0xFF6E2411)
+val NocturnalGround = Color(0xFF120E0C)
+val NocturnalInk = Color(0xFFF4EFEA)
+val NocturnalSurfaceLowest = Color(0xFF0C0908)
+val NocturnalSurfaceLow = Color(0xFF181311)
+val NocturnalSurfaceContainer = Color(0xFF1F1916)
+val NocturnalSurfaceHigh = Color(0xFF28211D)
+val NocturnalSurfaceHighest = Color(0xFF322925)
+val NocturnalMuted = Color(0xFFAFA49C)
+val NocturnalOutline = Color(0xFF544841)
+val NocturnalOutlineVariant = Color(0xFF2E2622)
+val NocturnalSuccess = Color(0xFF4CAF7D)
+val NocturnalWarning = Color(0xFFE5A93C)
+val NocturnalError = Color(0xFFE85D4A)
 
-val EmberBrush: Brush = Brush.horizontalGradient(listOf(EmberRed, EmberOrange, EmberAmber))
+// Legacy aliases retained so existing callers keep compiling cleanly.
+val EmberRed = NocturnalCopper
+val EmberOrange = Color(0xFFD96A32)
+val EmberAmber = Color(0xFFE5A93C)
+val EmberYellow = Color(0xFFFFD4BD)
+val GlassGreen = NocturnalSuccess
 
-/** Bundled UI font. CJK glyphs fall back to the system font automatically. */
+val EmberBrush: Brush = Brush.horizontalGradient(listOf(NocturnalCopper, EmberAmber))
+
+/** Cached flat-gradient warm studio lamp bloom (zero blur pass). */
+val NocturnalBloomBrush: Brush = Brush.verticalGradient(
+    0f to Color(0xFF3B1E11).copy(alpha = 0.45f),
+    0.55f to NocturnalGround,
+    1f to NocturnalGround,
+)
+
+/** Bundled UI font (Plus Jakarta Sans). CJK glyphs fall back automatically. */
 val EuristicFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.plus_jakarta_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
@@ -50,29 +76,34 @@ val EuristicFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
 )
 
+/** Editorial serif voice for display headings, song titles & lyrics (falls back to system serif). */
+val EuristicSerifFamily: FontFamily = FontFamily.Serif
+
+/** Monospace voice for timestamps, codec badges & section indices (tabular-nums). */
+val EuristicMonoFamily: FontFamily = FontFamily.Monospace
+
 val LocalReduceMotion = compositionLocalOf { false }
 
 private val DarkScheme = darkColorScheme(
-    // v1.1.0 UI parity (video pixel sampling): near-black blue-gray
-    // #0D1114 background, #171B1E-#1C2023 cards, white text. Brown/maroon
-    // appears only as dynamic artwork tint painted by RootScreen.
-    primary = Color.White, onPrimary = Color.Black,
-    primaryContainer = Color(0xFF3A3A3C), onPrimaryContainer = Color.White,
-    secondary = Color(0xFFE5E5EA), onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFF2F2F7),
-    tertiary = Color(0xFF9AA0A6), onTertiary = Color.Black,
-    tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFF2F2F7),
-    error = Color(0xFFFF453A), onError = Color.White,
+    // Nocturnal Vinyl dark palette (euristic_design_system.md):
+    // warm espresso-charcoal ground, paper-white ink, single copper accent.
+    primary = NocturnalCopper, onPrimary = NocturnalOnCopper,
+    primaryContainer = Color(0xFF3B1E11), onPrimaryContainer = Color(0xFFFFD4BD),
+    secondary = Color(0xFFD7CCC4), onSecondary = Color(0xFF231D1A),
+    secondaryContainer = Color(0xFF2B2420), onSecondaryContainer = Color(0xFFEAE1DA),
+    tertiary = NocturnalMuted, onTertiary = Color(0xFF231D1A),
+    tertiaryContainer = Color(0xFF2B2420), onTertiaryContainer = Color(0xFFEAE1DA),
+    error = NocturnalError, onError = Color(0xFF290703),
     errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
-    background = Color(0xFF0D1114), onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF0D1114), onSurface = Color(0xFFF5F5F5),
-    surfaceVariant = Color(0xFF23282D), onSurfaceVariant = Color(0xFF9AA0A6),
-    surfaceContainerLowest = Color(0xFF090C0E), surfaceContainerLow = Color(0xFF12161A),
-    surfaceContainer = Color(0xFF171B1E), surfaceContainerHigh = Color(0xFF1C2023),
-    surfaceContainerHighest = Color(0xFF23282D), surfaceBright = Color(0xFF2E343A),
-    surfaceDim = Color(0xFF0D1114), inverseSurface = Color(0xFFF2F2F7),
-    inverseOnSurface = Color(0xFF1C1C1E), inversePrimary = Color.Black,
-    outline = Color(0xFF3A4147), outlineVariant = Color(0xFF23282D), scrim = Color.Black,
+    background = NocturnalGround, onBackground = NocturnalInk,
+    surface = NocturnalGround, onSurface = NocturnalInk,
+    surfaceVariant = NocturnalSurfaceHighest, onSurfaceVariant = NocturnalMuted,
+    surfaceContainerLowest = NocturnalSurfaceLowest, surfaceContainerLow = NocturnalSurfaceLow,
+    surfaceContainer = NocturnalSurfaceContainer, surfaceContainerHigh = NocturnalSurfaceHigh,
+    surfaceContainerHighest = NocturnalSurfaceHighest, surfaceBright = Color(0xFF3C322D),
+    surfaceDim = NocturnalGround, inverseSurface = NocturnalInk,
+    inverseOnSurface = Color(0xFF231D1A), inversePrimary = Color(0xFF8C3F19),
+    outline = NocturnalOutline, outlineVariant = NocturnalOutlineVariant, scrim = NocturnalSurfaceLowest,
 )
 
 // Light scheme with real contrast (verdict: tema terang pucat):
@@ -80,23 +111,24 @@ private val DarkScheme = darkColorScheme(
 // #55565C (~7:1 on the background, was #6E6E73 ~4.6:1), outlines and
 // container steps darkened so hairlines/chips stay visible outdoors.
 private val LightScheme = lightColorScheme(
-    primary = Color.Black, onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9DAE0), onPrimaryContainer = Color(0xFF111114),
-    secondary = Color(0xFF3A3A3C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3E4EA), onSecondaryContainer = Color(0xFF111114),
-    tertiary = Color(0xFFB33E00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE3E4EA), onTertiaryContainer = Color(0xFF111114),
-    error = Color(0xFFC4000F), onError = Color.White,
+    // Harmonious warm parchment light counterpart to Nocturnal Vinyl.
+    primary = Color(0xFFC25E2B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDEC9), onPrimaryContainer = Color(0xFF3B1E11),
+    secondary = Color(0xFF594D46), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFECE4DC), onSecondaryContainer = Color(0xFF1F1916),
+    tertiary = Color(0xFF7D5A47), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECE4DC), onTertiaryContainer = Color(0xFF1F1916),
+    error = Color(0xFFC43D2D), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFE9EAF0), onBackground = Color(0xFF000000),
-    surface = Color(0xFFE9EAF0), onSurface = Color(0xFF000000),
-    surfaceVariant = Color(0xFFD9DAE0), onSurfaceVariant = Color(0xFF55565C),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7FA),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0F0F5),
-    surfaceContainerHighest = Color(0xFFDEDFE6), surfaceBright = Color.White,
-    surfaceDim = Color(0xFFD9DAE0), inverseSurface = Color(0xFF1C1C1E),
-    inverseOnSurface = Color(0xFFF2F2F7), inversePrimary = Color.Black,
-    outline = Color(0xFF8E8E93), outlineVariant = Color(0xFFC2C3CC), scrim = Color.Black,
+    background = Color(0xFFF5F0EB), onBackground = Color(0xFF1C1512),
+    surface = Color(0xFFF5F0EB), onSurface = Color(0xFF1C1512),
+    surfaceVariant = Color(0xFFE6DDD4), onSurfaceVariant = Color(0xFF665A52),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAF6F2),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0EAE3),
+    surfaceContainerHighest = Color(0xFFE4DBD2), surfaceBright = Color.White,
+    surfaceDim = Color(0xFFE6DDD4), inverseSurface = Color(0xFF28211D),
+    inverseOnSurface = NocturnalInk, inversePrimary = NocturnalCopper,
+    outline = Color(0xFF8F8278), outlineVariant = Color(0xFFD6CCC2), scrim = Color.Black,
 )
 
 /**
@@ -128,25 +160,30 @@ fun normalizeSeedLight(seed: Color): Color {
 }
 
 private fun euristicTypography(fontFamily: FontFamily): Typography {
-    fun style(weight: FontWeight, size: Int, line: Int) = TextStyle(
-        fontFamily = fontFamily, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp,
+    fun editorial(size: Int, line: Int, tracking: Float) = TextStyle(
+        fontFamily = EuristicSerifFamily, fontWeight = FontWeight.Normal,
+        fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp,
+    )
+    fun ui(weight: FontWeight, size: Int, line: Int, tracking: Float = 0f) = TextStyle(
+        fontFamily = fontFamily, fontWeight = weight,
+        fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp,
     )
     return Typography(
-        displayLarge = style(FontWeight.ExtraBold, 40, 44),
-        displayMedium = style(FontWeight.ExtraBold, 34, 40),
-        displaySmall = style(FontWeight.Bold, 30, 36),
-        headlineLarge = style(FontWeight.Bold, 28, 34),
-        headlineMedium = style(FontWeight.Bold, 22, 28),
-        headlineSmall = style(FontWeight.Bold, 20, 26),
-        titleLarge = style(FontWeight.SemiBold, 20, 25),
-        titleMedium = style(FontWeight.Normal, 17, 22),
-        titleSmall = style(FontWeight.SemiBold, 14, 20),
-        bodyLarge = style(FontWeight.Normal, 17, 23),
-        bodyMedium = style(FontWeight.Normal, 15, 20),
-        bodySmall = style(FontWeight.Normal, 13, 17),
-        labelLarge = style(FontWeight.SemiBold, 14, 18),
-        labelMedium = style(FontWeight.Medium, 12, 16),
-        labelSmall = style(FontWeight.Medium, 11, 14),
+        displayLarge = editorial(44, 48, -0.5f),
+        displayMedium = editorial(34, 38, -0.3f),
+        displaySmall = editorial(30, 34, -0.2f),
+        headlineLarge = editorial(28, 32, -0.2f),
+        headlineMedium = editorial(24, 28, -0.1f),
+        headlineSmall = editorial(20, 24, -0.1f),
+        titleLarge = ui(FontWeight.SemiBold, 18, 24, -0.2f),
+        titleMedium = ui(FontWeight.SemiBold, 15, 20, -0.1f),
+        titleSmall = ui(FontWeight.SemiBold, 14, 20, 0f),
+        bodyLarge = ui(FontWeight.Normal, 16, 22, 0f),
+        bodyMedium = ui(FontWeight.Normal, 14, 20, 0f),
+        bodySmall = ui(FontWeight.Normal, 12, 16, 0.1f),
+        labelLarge = ui(FontWeight.SemiBold, 13, 18, 0.1f),
+        labelMedium = ui(FontWeight.Medium, 12, 16, 0.2f),
+        labelSmall = ui(FontWeight.Medium, 11, 14, 0.4f),
     )
 }
 
@@ -158,11 +195,11 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
  * [LensShape]).
  */
 private val EuristicShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable
