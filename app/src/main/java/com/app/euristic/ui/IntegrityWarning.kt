@@ -54,17 +54,18 @@ fun IntegrityWarningScreen(autoOpenOfficialSite: Boolean = true) {
             }
         }
     }
-    // Atelier solid tonal: obsidian ground, tonal card, teal action.
+    // Solid tonal (Nocturnal Vinyl): espresso ground, tonal card,
+    // copper action -- same system as the rest of the app.
     Box(
-        Modifier.fillMaxSize().background(AtelierGround)
+        Modifier.fillMaxSize().background(Color(0xFF120E0C))
             .padding(24.dp).testTag("integrity_warning"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(AtelierSurfaceCard)
-                .border(1.dp, AtelierHairline, RoundedCornerShape(28.dp))
+                .background(Color(0xFF211C19))
+                .border(1.dp, Color(0xFF302925), RoundedCornerShape(28.dp))
                 .padding(horizontal = 28.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -76,7 +77,7 @@ fun IntegrityWarningScreen(autoOpenOfficialSite: Boolean = true) {
                 Text(
                     "⚠",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = AtelierTeal,
+                    color = Color(0xFFE67E45),
                 )
             }
             Spacer(Modifier.height(20.dp))
@@ -99,7 +100,7 @@ fun IntegrityWarningScreen(autoOpenOfficialSite: Boolean = true) {
                 Modifier.fillMaxWidth()
                     .liquidStretch()
                     .clip(RoundedCornerShape(999.dp))
-                    .background(AtelierTeal)
+                    .background(Color(0xFFE67E45))
                     .glassTap {
                         val _ = runCatching {
                             context.startActivity(

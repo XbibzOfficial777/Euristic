@@ -33,60 +33,31 @@ import com.github.ajalt.colormath.transform.interpolate
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-// Euristic Atelier — Deep Obsidian & Emerald-Gold design system.
-// Completely distinct from Auvalys (no neon lime, royal blue, harsh red, or pure #000).
-val AtelierGround = Color(0xFF0B1014)
-val AtelierSurfaceLow = Color(0xFF11181F)
-val AtelierSurfaceCard = Color(0xFF162028)
-val AtelierSurfaceHigh = Color(0xFF1E2B35)
-val AtelierSurfaceActive = Color(0xFF273743)
-val AtelierHairline = Color(0xFF24323D)
-val AtelierInk = Color(0xFFF1F5F9)
-val AtelierMuted = Color(0xFF94A3B8)
+// Solid Tonal Espresso / Copper design system (reference: menu screenshot)
+val TonalCopper = Color(0xFFE67E45)
+val TonalOnCopper = Color(0xFF1C0B03)
+val TonalGround = Color(0xFF120E0C)
+val TonalInk = Color(0xFFF4EFEA)
+val TonalMuted = Color(0xFFAFA49C)
+val TonalSurfaceLowest = Color(0xFF0C0908)
+val TonalSurfaceLow = Color(0xFF181311)
+val TonalSurfaceContainer = Color(0xFF211C19)
+val TonalSurfaceHigh = Color(0xFF2B2420)
+val TonalSurfaceHighest = Color(0xFF352D28)
+val TonalOutline = Color(0xFF544841)
+val TonalHairline = Color(0xFF302925)
+val TonalSuccess = Color(0xFF4CAF7D)
+val TonalWarning = Color(0xFFE5A93C)
+val TonalError = Color(0xFFE85D4A)
 
-val AtelierTeal = Color(0xFF2DD4BF)
-val AtelierOnTeal = Color(0xFF042F2E)
-val AtelierGold = Color(0xFFF5B971)
-val AtelierOnGold = Color(0xFF3B1D06)
-val AtelierIndigo = Color(0xFF818CF8)
-val AtelierOnIndigo = Color(0xFF1E1B4B)
-val AtelierEmerald = Color(0xFF064E3B)
+// Legacy aliases retained so existing callers keep compiling cleanly.
+val EmberRed = TonalCopper
+val EmberOrange = Color(0xFFD96A32)
+val EmberAmber = Color(0xFFE5A93C)
+val EmberYellow = Color(0xFFFFD4BD)
+val GlassGreen = TonalSuccess
 
-// Atmospheric non-neon story backgrounds for Kilas balik ("Putar ceritanya").
-val AtelierStoryPalette: List<Color> = listOf(
-    Color(0xFF0F172A),
-    Color(0xFF064E3B),
-    Color(0xFF451A03),
-    Color(0xFF312E81),
-    Color(0xFF134E4A),
-)
-
-// Legacy token aliases remapped to Atelier so every existing screen inherits the new identity.
-val EmberRed = AtelierTeal
-val EmberOrange = AtelierGold
-val EmberAmber = AtelierIndigo
-val EmberYellow = AtelierGold
-val GlassGreen = AtelierTeal
-
-
-// Solid-tonal token names retained as Atelier aliases (navbar/slider/switch/seekbar callers).
-val TonalCopper = AtelierTeal
-val TonalOnCopper = AtelierOnTeal
-val TonalGround = AtelierGround
-val TonalInk = AtelierInk
-val TonalMuted = AtelierMuted
-val TonalSurfaceLowest = Color(0xFF070B0E)
-val TonalSurfaceLow = AtelierSurfaceLow
-val TonalSurfaceContainer = AtelierSurfaceCard
-val TonalSurfaceHigh = AtelierSurfaceHigh
-val TonalSurfaceHighest = AtelierSurfaceActive
-val TonalOutline = Color(0xFF334452)
-val TonalHairline = AtelierHairline
-val TonalSuccess = Color(0xFF34D399)
-val TonalWarning = AtelierGold
-val TonalError = Color(0xFFF87171)
-
-val EmberBrush: Brush = Brush.horizontalGradient(listOf(AtelierTeal, AtelierGold, AtelierIndigo))
+val EmberBrush: Brush = Brush.horizontalGradient(listOf(TonalCopper, EmberAmber))
 
 /** Bundled UI font. CJK glyphs fall back to the system font automatically. */
 val EuristicFontFamily = FontFamily(
@@ -100,23 +71,25 @@ val EuristicFontFamily = FontFamily(
 val LocalReduceMotion = compositionLocalOf { false }
 
 private val DarkScheme = darkColorScheme(
-    primary = AtelierTeal, onPrimary = AtelierOnTeal,
-    primaryContainer = AtelierSurfaceActive, onPrimaryContainer = AtelierInk,
-    secondary = AtelierGold, onSecondary = AtelierOnGold,
-    secondaryContainer = AtelierSurfaceHigh, onSecondaryContainer = AtelierInk,
-    tertiary = AtelierIndigo, onTertiary = AtelierOnIndigo,
-    tertiaryContainer = AtelierSurfaceHigh, onTertiaryContainer = AtelierInk,
-    error = Color(0xFFF87171), onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF3F1D21), onErrorContainer = Color(0xFFFECACA),
-    background = AtelierGround, onBackground = AtelierInk,
-    surface = AtelierGround, onSurface = AtelierInk,
-    surfaceVariant = AtelierSurfaceHigh, onSurfaceVariant = AtelierMuted,
-    surfaceContainerLowest = Color(0xFF070B0E), surfaceContainerLow = AtelierSurfaceLow,
-    surfaceContainer = AtelierSurfaceCard, surfaceContainerHigh = AtelierSurfaceHigh,
-    surfaceContainerHighest = AtelierSurfaceActive, surfaceBright = Color(0xFF314452),
-    surfaceDim = AtelierGround, inverseSurface = Color(0xFFF4F7F9),
-    inverseOnSurface = AtelierGround, inversePrimary = Color(0xFF0F766E),
-    outline = Color(0xFF334452), outlineVariant = AtelierHairline, scrim = Color(0xFF040709),
+    // Solid warm espresso-charcoal tonal palette matching the menu reference:
+    // zero liquid glass, zero neon, calm hierarchy with muted copper accent.
+    primary = TonalCopper, onPrimary = TonalOnCopper,
+    primaryContainer = Color(0xFF3B1E11), onPrimaryContainer = Color(0xFFFFD4BD),
+    secondary = Color(0xFFD7CCC4), onSecondary = Color(0xFF231D1A),
+    secondaryContainer = Color(0xFF2B2420), onSecondaryContainer = Color(0xFFEAE1DA),
+    tertiary = TonalMuted, onTertiary = Color(0xFF231D1A),
+    tertiaryContainer = Color(0xFF2B2420), onTertiaryContainer = Color(0xFFEAE1DA),
+    error = TonalError, onError = Color(0xFF290703),
+    errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
+    background = TonalGround, onBackground = TonalInk,
+    surface = TonalGround, onSurface = TonalInk,
+    surfaceVariant = TonalSurfaceHighest, onSurfaceVariant = TonalMuted,
+    surfaceContainerLowest = TonalSurfaceLowest, surfaceContainerLow = TonalSurfaceLow,
+    surfaceContainer = TonalSurfaceContainer, surfaceContainerHigh = TonalSurfaceHigh,
+    surfaceContainerHighest = TonalSurfaceHighest, surfaceBright = Color(0xFF3E3530),
+    surfaceDim = TonalGround, inverseSurface = TonalInk,
+    inverseOnSurface = Color(0xFF231D1A), inversePrimary = Color(0xFF8C3F19),
+    outline = TonalOutline, outlineVariant = TonalHairline, scrim = TonalSurfaceLowest,
 )
 
 // Light scheme with real contrast (verdict: tema terang pucat):
@@ -124,23 +97,24 @@ private val DarkScheme = darkColorScheme(
 // #55565C (~7:1 on the background, was #6E6E73 ~4.6:1), outlines and
 // container steps darkened so hairlines/chips stay visible outdoors.
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF0F766E), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCFBF1), onPrimaryContainer = Color(0xFF042F2E),
-    secondary = Color(0xFFB45309), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFEF3C7), onSecondaryContainer = Color(0xFF451A03),
-    tertiary = Color(0xFF4338CA), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE0E7FF), onTertiaryContainer = Color(0xFF1E1B4B),
-    error = Color(0xFFDC2626), onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
-    background = Color(0xFFF4F7F9), onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFF4F7F9), onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0), onSurfaceVariant = Color(0xFF475569),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFEEF2F6),
-    surfaceContainerHighest = Color(0xFFE2E8F0), surfaceBright = Color.White,
-    surfaceDim = Color(0xFFDCE3EA), inverseSurface = AtelierSurfaceCard,
-    inverseOnSurface = AtelierInk, inversePrimary = AtelierTeal,
-    outline = Color(0xFF64748B), outlineVariant = Color(0xFFCBD5E1), scrim = Color(0xFF0F172A),
+    // Warm parchment tonal light counterpart (solid, no glass).
+    primary = Color(0xFFC25E2B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDEC9), onPrimaryContainer = Color(0xFF3B1E11),
+    secondary = Color(0xFF594D46), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFECE4DC), onSecondaryContainer = Color(0xFF1F1916),
+    tertiary = Color(0xFF7D5A47), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECE4DC), onTertiaryContainer = Color(0xFF1F1916),
+    error = Color(0xFFC43D2D), onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+    background = Color(0xFFF5F0EB), onBackground = Color(0xFF1C1512),
+    surface = Color(0xFFF5F0EB), onSurface = Color(0xFF1C1512),
+    surfaceVariant = Color(0xFFE6DDD4), onSurfaceVariant = Color(0xFF665A52),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAF6F2),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0EAE3),
+    surfaceContainerHighest = Color(0xFFE4DBD2), surfaceBright = Color.White,
+    surfaceDim = Color(0xFFE6DDD4), inverseSurface = Color(0xFF28211D),
+    inverseOnSurface = TonalInk, inversePrimary = TonalCopper,
+    outline = Color(0xFF8F8278), outlineVariant = Color(0xFFD6CCC2), scrim = Color.Black,
 )
 
 /**
@@ -202,11 +176,11 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
  * [LensShape]).
  */
 private val EuristicShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable

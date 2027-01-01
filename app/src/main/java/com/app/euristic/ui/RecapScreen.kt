@@ -580,7 +580,7 @@ private fun RecapHero(
         label = "recapMinutes",
     )
     val heroBrush = remember {
-        Brush.linearGradient(listOf(AtelierEmerald, AtelierSurfaceCard, Color(0xFF0F172A)))
+        Brush.linearGradient(listOf(Color(0xFF6E2411), TonalSurfaceContainer, TonalGround))
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
@@ -595,13 +595,13 @@ private fun RecapHero(
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontSize = 56.sp, lineHeight = 60.sp,
                 ),
-                color = AtelierInk, fontWeight = FontWeight.ExtraBold,
+                color = TonalInk, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.testTag("recap_minutes"),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.recap_minutes_label),
-                style = MaterialTheme.typography.titleMedium, color = AtelierTeal,
+                style = MaterialTheme.typography.titleMedium, color = TonalCopper,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
         }
@@ -627,11 +627,11 @@ private fun RecapHero(
             ) {
                 Icon(
                     Icons.Rounded.LocalFireDepartment, contentDescription = null,
-                    tint = AtelierGold, modifier = Modifier.size(18.dp),
+                    tint = TonalCopper, modifier = Modifier.size(18.dp),
                 )
                 Text(
                     stringResource(R.string.streak_days, streakCurrent),
-                    style = MaterialTheme.typography.labelLarge, color = AtelierInk,
+                    style = MaterialTheme.typography.labelLarge, color = TonalInk,
                 )
             }
         }
@@ -640,7 +640,7 @@ private fun RecapHero(
                 onClick = onPlayStory,
                 enabled = !summary.isEmpty,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AtelierTeal, contentColor = AtelierOnTeal,
+                    containerColor = TonalCopper, contentColor = TonalOnCopper,
                 ),
                 modifier = Modifier.liquidStretch(enabled = !summary.isEmpty).weight(1f).testTag("recap_play_story"),
             ) {
@@ -650,7 +650,7 @@ private fun RecapHero(
             }
             OutlinedButton(
                 onClick = onShare,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AtelierInk),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TonalInk),
                 modifier = Modifier.liquidStretch().weight(1f).testTag("recap_share_button"),
             ) {
                 Icon(CupertinoShareIcon, contentDescription = null)
@@ -666,9 +666,9 @@ private fun HeroStat(value: String, label: String, testTag: String) {
     Column(Modifier.testTag(testTag)) {
         Text(
             value, style = MaterialTheme.typography.headlineMedium,
-            color = AtelierInk, fontWeight = FontWeight.ExtraBold,
+            color = TonalInk, fontWeight = FontWeight.ExtraBold,
         )
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = AtelierMuted)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = TonalMuted)
     }
 }
 
@@ -916,9 +916,10 @@ private fun RecapStory(
         }
     }
 
-    val slideAccentBg = AtelierStoryPalette[slideIndex % AtelierStoryPalette.size]
+    val storyPalette = listOf(Color(0xFF6E2411), Color(0xFF4A2410), TonalSurfaceHigh, Color(0xFF3A1E12))
+    val slideAccentBg = storyPalette[slideIndex % storyPalette.size]
     val storyBrush = remember(slideAccentBg) {
-        Brush.verticalGradient(listOf(slideAccentBg, AtelierGround))
+        Brush.verticalGradient(listOf(slideAccentBg, TonalGround))
     }
     Box(
         Modifier.fillMaxSize()
