@@ -143,6 +143,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -1296,13 +1297,19 @@ fun TonalSliderNavbar(
         }
     }
 
+    // Tint follows the copper pill position (pager swipe + drag), not
+    // only the selected tab: derivedState recomposes TabRow only when
+    // the nearest tab changes, never per drag frame.
+    val nearestTab by remember {
+        derivedStateOf { lens.roundToInt().coerceIn(0, tabs.lastIndex) }
+    }
+
     @Composable
     fun TabRow(interactive: Boolean, itemWidth: androidx.compose.ui.unit.Dp) {
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
                 val label = stringResource(tab.labelRes)
-                val active = index == selectedIndex ||
-                    ((dragging || pressing) && index == dragNearest)
+                val active = index == nearestTab
                 // Solid copper pill sits UNDER the row: the tab on the
                 // pill reads dark onPrimary, the rest muted ink.
                 val tint = if (active) {
