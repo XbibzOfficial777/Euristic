@@ -274,7 +274,7 @@ fun LyricsAdjustPanel(
                             val selected = tab == value
                             Text(
                                 stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) TonalInk else TonalMuted,
                                 maxLines = 1,
@@ -291,7 +291,7 @@ fun LyricsAdjustPanel(
                         }
                     }
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(TonalCopper)
+                        Modifier.size(44.dp).clip(CircleShape).background(TonalCopper)
                             .clickable { onDismiss() }
                             .testTag("lyrics_panel_done"),
                         contentAlignment = Alignment.Center,
