@@ -22,11 +22,12 @@ class AdaptiveLayoutTest {
         assertFalse(isWideLandscape(800, 800))
     }
 
-    @Test fun miniCapsuleProportionalAndClamped() {
-        assertEquals(340, miniCapsuleWidthDp(600))   // floor
-        assertEquals(340, miniCapsuleWidthDp(800))
-        assertEquals(480, miniCapsuleWidthDp(1280))  // tablet cap
-        assertEquals(480, miniCapsuleWidthDp(1920))
+    @Test fun landscapeMiniPlayerSpansContentWidth() {
+        // Full content width right of the 76dp rail, 20dp margins.
+        assertEquals(484, landscapeMiniPlayerWidthDp(600))
+        assertEquals(684, landscapeMiniPlayerWidthDp(800))
+        assertEquals(1164, landscapeMiniPlayerWidthDp(1280))
+        assertEquals(0, landscapeMiniPlayerWidthDp(100))
     }
 
     @Test fun portraitChromeCapsOnTablet() {

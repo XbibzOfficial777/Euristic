@@ -406,7 +406,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
-    // Wide landscape shell: rail + bottom-right capsule + crossfade
+    // Wide landscape shell: rail + full-width mini bar + crossfade
     // tabs (no pager neighbours composed, no navbar glass). Portrait
     // keeps the pager + liquid navbar exactly as before.
     val wideLandscape = rememberWideLandscape()
@@ -1836,9 +1836,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         )
                         .navigationBarsPadding()
                         .padding(end = 20.dp, bottom = 10.dp)
-                        // Proportional clamped width (340-480dp):
-                        // phone landscape compact, tablet capped.
-                        .width(miniCapsuleWidthDp(windowWidthDp).dp),
+                        // Long bar: full content width right of the
+                        // rail (verdict 2027-01-01), not a short
+                        // bottom-right capsule.
+                        .width(landscapeMiniPlayerWidthDp(windowWidthDp).dp),
                 )
             }
           }

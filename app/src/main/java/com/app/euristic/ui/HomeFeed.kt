@@ -416,7 +416,10 @@ internal fun RichHomeScreen(
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom,
+                    // All three tiles share one height/top edge
+                    // (verdict 2027-01-01 landscape: selected tile
+                    // rose above its neighbours).
+                    verticalAlignment = Alignment.Top,
                 ) {
                     val tiles = listOf(
                         Triple(R.string.home_taste_familiar, pools.familiar, 0),
@@ -427,7 +430,11 @@ internal fun RichHomeScreen(
                         val selected = tasteMode == mode
                         Column(
                             Modifier.pressStretch().weight(1f)
-                                .heightIn(min = if (selected) 118.dp else 92.dp)
+                                // One height for selected and idle:
+                                // aligned tops, and the shorter row
+                                // lifts the list header + play-all
+                                // button clear of the mini-player.
+                                .height(92.dp)
                                 .clip(RoundedRectangle(20.dp))
                                 .background(
                                     if (selected) MaterialTheme.colorScheme.secondary

@@ -7,12 +7,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
  * Adaptive landscape (reference: Auvalys landscape frames): a wide
- * landscape window gets an icon-only rail on the left, a capsule
+ * landscape window gets an icon-only rail on the left, a long mini-player bar
  * mini-player at the bottom-right and wider multi-column content,
  * instead of the portrait bottom navbar. Portrait (and narrow/small
  * landscape, e.g. split-screen) keeps the existing chrome untouched.
  *
- * Perf: the rail and landscape capsule are flat tints -- landscape
+ * Perf: the rail and landscape bar are flat tints -- landscape
  * chrome has ZERO backdrop-blur surfaces (the portrait navbar bar,
  * lens and search circle are not composed at all), and tab switches
  * crossfade instead of keeping pager neighbours composed.
@@ -38,15 +38,14 @@ internal fun rememberWideLandscape(): Boolean {
 internal val LocalWideLandscape = compositionLocalOf { false }
 
 /**
- * Landscape/tablet mini-player capsule width (verdict 2026-12-29
- * 23:00: "miniplayer di mode tablet atau landscape kok gitu ya").
- * Proportional to the window but clamped: phone landscape ~800dp
- * gets a compact right-anchored capsule that never spans the card
- * row; tablet landscape grows only to a readable max instead of
- * stretching with the screen. Pure + unit-tested.
+ * Landscape mini-player width (verdict 2027-01-01: "kok ga
+ * diperbaiki menjadi panjang sih?"): a long bar spanning the whole
+ * content width right of the rail, aligned with the page margins
+ * (20dp each side), not a short capsule anchored bottom-right.
+ * Pure + unit-tested.
  */
-internal fun miniCapsuleWidthDp(windowWidthDp: Int): Int =
-    (windowWidthDp * 0.42f).toInt().coerceIn(340, 480)
+internal fun landscapeMiniPlayerWidthDp(windowWidthDp: Int): Int =
+    (windowWidthDp - LANDSCAPE_RAIL_WIDTH_DP - 40).coerceAtLeast(0)
 
 /**
  * Portrait chrome (mini + navbar) max width: phones fill the width,
