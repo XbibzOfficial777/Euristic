@@ -105,7 +105,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.pow
 
 /** One-shot navigation request from MainActivity intents / deep links. */
 data class RootIntent(
@@ -1484,15 +1483,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // Wide landscape capsule is bottom-right
                             // at 52% width; portrait capsule is
                             // centred at ~92% width.
-                            transformOrigin = TransformOrigin(
-                                if (wideLandscape) 0.74f else 0.5f, 1f,
-                            )
-                            scaleX = 1f - (if (wideLandscape) 0.48f else 0.08f) * q
-                            scaleY = 1f - 0.92f * q.pow(2.2f)
-                            // Down with the finger early (top edge
-                            // tracks ~1:1), then the bottom anchor
-                            // rises to the capsule's bottom edge.
-                            translationY = size.height * (0.55f * q - 0.65f * q * q)
+                            // Slide down as a sheet, uniform scale
+                            // only: the old scaleY 1->0.08 squash
+                            // gepeng-ed the whole NP into a flat
+                            // strip sitting on the navbar (verdict
+                            // HP 2027-01-01). Content never distorts;
+                            // the card exits below the screen and
+                            // chrome swaps in at the merge point.
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            val uniform = 1f - 0.04f * q
+                            scaleX = uniform
+                            scaleY = uniform
+                            translationY = size.height * q
                             // Opaque sequential (double-exposure
                             // verdict): the card never fades, so NP
                             // text and the screen under it are never
@@ -1526,7 +1528,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                             it.pressed && !it.previousPressed
                                         } ?: continue
                                     // Per-gesture: rotation-safe.
-                                    val collapsePx = size.height * 0.65f
+                                    val collapsePx = size.height.toFloat()
                                     val zoneLimit = size.height *
                                         if (lyricsOpenNow) 0.18f else 0.62f
                                     if (down.position.y > zoneLimit || reduceMotionNow) {
@@ -1693,7 +1695,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
         val reduceMotionChrome by rememberUpdatedState(settings.reduceMotion)
         val miniDragUp = Modifier.pointerInput(screenHeightPx) {
-            val collapsePx = screenHeightPx * 0.65f
+            val collapsePx = screenHeightPx.toFloat()
             val thresholdPx = 56.dp.toPx()
             val flingPxPerSec = 700.dp.toPx()
             awaitPointerEventScope {

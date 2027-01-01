@@ -455,6 +455,9 @@
     <string name="video_quality_auto_body">Adapts to network speed, max 720p on Wi-Fi and 360p on metered data</string>
     <string name="np_video_fullscreen">Fullscreen</string>
     <string name="np_video_exit_fullscreen">Exit fullscreen</string>
+    <string name="np_video_settings">Video settings</string>
+    <string name="np_video_seek_back">Back 5 seconds</string>
+    <string name="np_video_seek_forward">Forward 5 seconds</string>
     <string name="np_speed">Playback speed %1$s</string>
     <string name="np_quality_local">Local file</string>
     <string name="np_quality_flac">FLAC</string>

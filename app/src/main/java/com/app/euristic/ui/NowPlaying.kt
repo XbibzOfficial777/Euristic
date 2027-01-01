@@ -84,6 +84,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -2146,8 +2147,35 @@ fun NowPlayingScreen(
                 }
             }
         }
+        var fsControls by remember(song.id) { mutableStateOf(true) }
+        var fsSettingsOpen by remember(song.id) { mutableStateOf(false) }
+        var fsSeekHint by remember(song.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(fsSeekHint) {
+            if (fsSeekHint != null) { delay(700); fsSeekHint = null }
+        }
+        LaunchedEffect(fsControls, state.isPlaying, fsSettingsOpen) {
+            if (fsControls && state.isPlaying && !fsSettingsOpen) {
+                delay(3000); fsControls = false
+            }
+        }
         Box(
             Modifier.fillMaxSize().background(Color.Black)
+                .pointerInput(song.id) {
+                    detectTapGestures(
+                        onTap = { fsControls = !fsControls },
+                        onDoubleTap = { offset ->
+                            val player = vm.playerState.value
+                            val delta = if (offset.x < size.width / 2f) -5_000L else 5_000L
+                            val target = (player.positionMs + delta).coerceIn(
+                                0L,
+                                if (player.durationMs > 0) player.durationMs else Long.MAX_VALUE,
+                            )
+                            vm.player.seekTo(target)
+                            fsSeekHint = if (delta < 0) "back" else "forward"
+                            fsControls = true
+                        },
+                    )
+                }
                 .testTag("np_video_fullscreen_surface"),
             contentAlignment = Alignment.Center,
         ) {
@@ -2191,6 +2219,110 @@ fun NowPlayingScreen(
                     ),
                     tint = Color.White,
                 )
+            }
+            if (fsSeekHint != null) {
+                Text(
+                    stringResource(
+                        if (fsSeekHint == "back") R.string.np_video_seek_back
+                        else R.string.np_video_seek_forward,
+                    ),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.align(
+                        if (fsSeekHint == "back") Alignment.CenterStart
+                        else Alignment.CenterEnd,
+                    ).padding(horizontal = 48.dp)
+                        .clip(Capsule())
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag("np_video_seek_hint"),
+                )
+            }
+            if (fsControls) {
+                IconButton(
+                    onClick = { vm.player.togglePlayPause() },
+                    modifier = Modifier.align(Alignment.Center).size(76.dp)
+                        .pressStretch().clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .testTag("np_video_fs_play_pause"),
+                ) {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause
+                        else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.widget_play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
+                    IconButton(
+                        onClick = { fsSettingsOpen = true },
+                        modifier = Modifier.pressStretch().clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .testTag("np_video_fs_settings"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.np_video_settings),
+                            tint = Color.White,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = fsSettingsOpen,
+                        onDismissRequest = { fsSettingsOpen = false },
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.92f),
+                        shape = TonalMenuShape,
+                        border = tonalMenuBorder(),
+                        modifier = Modifier.testTag("np_video_fs_settings_menu"),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.pb_quality_auto)) },
+                            leadingIcon = {
+                                Icon(
+                                    if (state.videoQualityHeight == 0 &&
+                                        state.videoQuality.isAuto
+                                    ) Icons.Rounded.CheckCircle
+                                    else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                fsSettingsOpen = false
+                                vm.updateSettings {
+                                    it.copy(
+                                        videoQuality = VideoQuality.OTOMATIS,
+                                        videoQualityHeight = 0,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("np_video_fs_quality_OTOMATIS"),
+                        )
+                        state.availableVideoQualities.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (state.videoQualityHeight == option.height) {
+                                            Icons.Rounded.CheckCircle
+                                        } else {
+                                            Icons.Rounded.RadioButtonUnchecked
+                                        },
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    fsSettingsOpen = false
+                                    vm.updateSettings {
+                                        it.copy(videoQualityHeight = option.height)
+                                    }
+                                },
+                                modifier = Modifier.testTag(
+                                    "np_video_fs_quality_${option.height}p",
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

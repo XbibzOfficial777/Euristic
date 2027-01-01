@@ -452,6 +452,9 @@
     <string name="video_quality_auto_body">Menyesuaikan kecepatan jaringan, maks 720p di Wi-Fi dan 360p di data metered</string>
     <string name="np_video_fullscreen">Layar penuh</string>
     <string name="np_video_exit_fullscreen">Keluar layar penuh</string>
+    <string name="np_video_settings">Pengaturan video</string>
+    <string name="np_video_seek_back">Mundur 5 detik</string>
+    <string name="np_video_seek_forward">Maju 5 detik</string>
     <string name="np_speed">Kecepatan putar %1$s</string>
     <string name="np_quality_local">File lokal</string>
     <string name="np_quality_flac">FLAC</string>

@@ -452,6 +452,9 @@
     <string name="video_quality_auto_body">随网速调整，Wi-Fi 最高 720p，计费网络最高 360p</string>
     <string name="np_video_fullscreen">全屏</string>
     <string name="np_video_exit_fullscreen">退出全屏</string>
+    <string name="np_video_settings">视频设置</string>
+    <string name="np_video_seek_back">后退 5 秒</string>
+    <string name="np_video_seek_forward">前进 5 秒</string>
     <string name="np_speed">播放速度 %1$s</string>
     <string name="np_quality_local">本地文件</string>
     <string name="np_quality_flac">FLAC</string>
