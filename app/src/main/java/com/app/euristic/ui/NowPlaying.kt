@@ -3310,12 +3310,12 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             else -> 0f
                         }
                         // Follow duration scales with distance:
-                        // one line (~90dp) glides in ~300ms so the
+                        // one line (~90dp) glides in ~220ms so the
                         // active line is realtime and neighbours
                         // follow as one block, no spread/squeeze.
                         val followMs = (kotlin.math.abs(delta) /
-                            lyricsDensity.density * 3.2f).toInt()
-                            .coerceIn(220, 420)
+                            lyricsDensity.density * 2.4f).toInt()
+                            .coerceIn(180, 300)
                         glideBy(
                             delta,
                             if (gentleReturn) 950 else followMs,
@@ -3449,7 +3449,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetAlpha,
                             animationSpec = androidx.compose.animation.core.spring(
-                                0.9f, if (isActive) 700f else 450f,
+                                0.9f, 600f,
                             ),
                             label = "lyricAlpha",
                         )
