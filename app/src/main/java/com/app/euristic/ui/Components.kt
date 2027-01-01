@@ -513,7 +513,7 @@ fun Modifier.glassTap(
     val currentOnClick by rememberUpdatedState(onClick)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
- = MaterialTheme.colorScheme.primary
+    val focusColor = MaterialTheme.colorScheme.primary
     var result = this
         .semantics {
             this.role = role
@@ -1297,7 +1297,7 @@ fun TonalSliderNavbar(
     }
 
     @Composable
-    fun TabRow(accent: Boolean, interactive: Boolean, itemWidth: androidx.compose.ui.unit.Dp) {
+    fun TabRow(interactive: Boolean, itemWidth: androidx.compose.ui.unit.Dp) {
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
                 val label = stringResource(tab.labelRes)
@@ -1343,13 +1343,13 @@ fun TonalSliderNavbar(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    NavIcon(tab, tint, filled = accent || (!glass && active))
+                    NavIcon(tab, tint, filled = active)
                     Text(
                         label,
                         color = tint,
                         fontSize = 12.sp,
                         lineHeight = 14.sp,
-                        fontWeight = if (active || accent) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -1589,7 +1589,7 @@ fun TonalSliderNavbar(
                             .background(MaterialTheme.colorScheme.primary, LensShape)
                             .testTag("navbar_lens"),
                     )
-                    TabRow(accent = true, interactive = true, itemWidth = itemWidth)
+                    TabRow(interactive = true, itemWidth = itemWidth)
                 }
             }
         }
@@ -2098,7 +2098,7 @@ fun TonalSwitch(
     val currentChecked by rememberUpdatedState(checked)
     val currentOnChange by rememberUpdatedState(onCheckedChange)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
- = MaterialTheme.colorScheme.primary
+    val focusColor = MaterialTheme.colorScheme.primary
     // FULL swaps the flat near-zero fill for a gradient; MEDIUM
     // (weak-GPU cap, e.g. Helio G99) and LOW draw the identical clear
     // thumb with the flat fill. Silhouette/alphas never differ by tier.

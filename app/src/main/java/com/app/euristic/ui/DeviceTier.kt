@@ -157,6 +157,8 @@ object DeviceTierPolicy {
             positionFrameMs(tier)
         }
 
+}
+
 object DeviceTierDetector {
     @Volatile
     private var cached: DeviceTier? = null
