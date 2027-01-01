@@ -88,7 +88,6 @@ import com.app.euristic.auth.LoginProbe
 import com.app.euristic.auth.MusicService
 import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.auth.isLoginPageBlank
-import com.app.euristic.auth.isLoginPaintBlack
 import com.app.euristic.auth.loginBlankAction
 import com.app.euristic.auth.parseLoginProbe
 import com.app.euristic.auth.shouldCaptureSession
@@ -1400,10 +1399,9 @@ private fun LoginDialog(
     // first load); retrying on the same view reproduced blank pages
     // from a dead renderer or poisoned cache/profile state.
     var webViewGeneration by remember { mutableIntStateOf(0) }
-    // Second rendering path (mobile UA for Spotify + software
-    // layer), switched on automatically when the primary config
-    // stays blank, or by the header retry button when the DOM is
-    // fine but the paint is black (the probe cannot see that).
+    // Second rendering path (software layer, same UA), switched
+    // on automatically when the primary config stays blank, or by
+    // the header retry button if the revealed page paints black.
     // Manual retry keeps it: it was reached because primary failed.
     var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
@@ -1532,7 +1530,6 @@ private fun LoginDialog(
         var alreadyReloaded = false
         var probeFailures = 0
         var nullProbes = 0
-        var blackPaintProbes = 0
         var loadingProbes = 0
         var probedView: WebView? = null
         var probe: LoginProbe? = null
@@ -1547,7 +1544,6 @@ private fun LoginDialog(
                 alreadyReloaded = false
                 probeFailures = 0
                 nullProbes = 0
-                blackPaintProbes = 0
             }
             probe = null
             val _ = runCatching {
@@ -1598,68 +1594,14 @@ private fun LoginDialog(
             }
             probeFailures = 0
             if (!isLoginPageBlank(score)) {
-                // DOM has content; is it actually painted? Sample
-                // the WebView's own pixels (downscaled). DOM-ok +
-                // paint-black was the phone verdict: content got
-                // confirmed, fallback never fired, user saw black.
-                val paintBlack = runCatching {
-                    if (view.width <= 0 || view.height <= 0) {
-                        false
-                    } else {
-                        val bmp = androidx.core.graphics.createBitmap(72, 128)
-                        val canvas = android.graphics.Canvas(bmp)
-                        canvas.scale(
-                            72f / view.width, 128f / view.height,
-                        )
-                        view.draw(canvas)
-                        var dark = 0
-                        val px = IntArray(72 * 128)
-                        bmp.getPixels(px, 0, 72, 0, 0, 72, 128)
-                        for (p in px) {
-                            val lum = (0.299f * android.graphics.Color.red(p) +
-                                0.587f * android.graphics.Color.green(p) +
-                                0.114f * android.graphics.Color.blue(p))
-                            if (lum < 24f) dark++
-                        }
-                        bmp.recycle()
-                        isLoginPaintBlack(dark, px.size)
-                    }
-                }.getOrDefault(false)
-                if (paintBlack) {
-                    blackPaintProbes++
-                    if (blackPaintProbes >= 5) {
-                        android.util.Log.w(
-                            "EuristicLogin",
-                            "service=${service.name} paint black " +
-                                "host=$currentHost child=${child != null} " +
-                                "fallback=$useFallbackConfig",
-                        )
-                        if (child == null && !useFallbackConfig) {
-                            switchToFallbackConfig()
-                            break
-                        }
-                        if (child != null) {
-                            childWebView = null
-                            childContentConfirmed = false
-                            blackPaintProbes = 0
-                        } else {
-                            reportError(
-                                LoginLoadError(
-                                    LoginErrorKind.BLANK_PAGE,
-                                    host = currentHost,
-                                    detail = "score=${lastProbe.score} " +
-                                        "state=${lastProbe.readyState} " +
-                                        "anak=${lastProbe.bodyChildren} " +
-                                        "skrip=${lastProbe.scripts} " +
-                                        "fallback=$useFallbackConfig",
-                                ),
-                            )
-                            break
-                        }
-                    }
-                    continue
-                }
-                blackPaintProbes = 0
+                // DOM score is the reveal signal. Do NOT gate the
+                // overlay on sampling view.draw() pixels: a hardware-
+                // accelerated WebView draws black into a software
+                // canvas even when the page is painted (phone verdict
+                // 2027-01-01: score=609, fallback=true, still 'black'),
+                // so that probe kept the loading/error overlay over a
+                // live form forever. Reveal on DOM; the header refresh
+                // remains the escape if paint truly fails.
                 emptyProbes = 0
                 alreadyReloaded = false
                 if (child != null) {

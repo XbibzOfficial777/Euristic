@@ -158,12 +158,6 @@ class LoginWebViewTest {
         assertFalse(isLoginPageBlank(21))
         // Probe failure must not count as blank.
         assertFalse(isLoginPageBlank(-1))
-        // Paint-black: DOM ok but frame ~all near-black.
-        assertTrue(isLoginPaintBlack(9216, 9216))
-        assertTrue(isLoginPaintBlack(9100, 9216))
-        // Dark form with white text/inputs: well under 98% dark.
-        assertFalse(isLoginPaintBlack(8000, 9216))
-        assertFalse(isLoginPaintBlack(0, 0))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
         // Patience: form needed ~13s even on fast CI network.
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(11, alreadyReloaded = false))
@@ -183,18 +177,19 @@ class LoginWebViewTest {
     }
 
     @Test
-    fun `fallback config is mobile ua and software layer primary is desktop`() {
+    fun `fallback config keeps desktop ua and switches to software layer`() {
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
             "Chrome/124.0.6367.82 Mobile Safari/537.36"
-        // Spotify fallback: standard mobile Chrome UA, no WebView markers.
+        // Spotify fallback keeps the desktop UA (mobile flow is the
+        // blank one); only the paint path changes.
         val fallbackUa = loginUserAgent(MusicService.SPOTIFY, defaultUa, fallback = true)
-        assertTrue(fallbackUa.contains("Android 14"))
-        assertTrue(fallbackUa.contains("Mobile Safari"))
+        assertTrue(fallbackUa.contains("Windows NT 10.0"))
+        assertFalse(fallbackUa.contains("Mobile"))
         assertFalse(fallbackUa.contains("wv"))
         assertFalse(fallbackUa.contains("Version/4.0"))
         assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
-        assertFalse(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = true))
+        assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = true))
         assertFalse(loginUsesDesktopUa(MusicService.YOUTUBE_MUSIC, fallback = false))
         // Other services keep the mobile UA on both paths.
         assertEquals(

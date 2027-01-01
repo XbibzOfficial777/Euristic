@@ -360,25 +360,30 @@ internal fun chromeDesktopUserAgent(defaultUserAgent: String?): String {
  * the primary config stays blank on a real device (the emulator
  * renders the form, the phone does not — provider version, GPU
  * paint path, Widevine and saved profile state all differ, and
- * which one bites is not knowable from here). Spotify falls back
- * from the desktop UA to a standard mobile Chrome UA; the other
- * services keep their mobile UA (a desktop UA makes Google reject
- * the sign-in) and only change the paint path (software layer).
+ * which one bites is not knowable from here). The fallback only
+ * changes the paint path (software layer); the UA stays put.
+ * Spotify keeps the desktop UA on both attempts: its mobile flow
+ * is the one that hands off to the app / web player and stays
+ * blank in a WebView, so switching UA on fallback reintroduced
+ * the failure it was meant to escape (phone verdict 2027-01-01:
+ * DOM score=609 on fallback, form never shown).
  */
+@Suppress("UNUSED_PARAMETER")
 internal fun loginUserAgent(
     service: MusicService,
     defaultUserAgent: String?,
     fallback: Boolean = false,
 ): String =
-    if (service == MusicService.SPOTIFY && !fallback) {
+    if (service == MusicService.SPOTIFY) {
         chromeDesktopUserAgent(defaultUserAgent)
     } else {
         chromeMobileUserAgent(defaultUserAgent)
     }
 
-/** Desktop UA (and Windows client hints) only on Spotify's primary path. */
+/** Desktop UA (and Windows client hints) for Spotify, both attempts. */
+@Suppress("UNUSED_PARAMETER")
 internal fun loginUsesDesktopUa(service: MusicService, fallback: Boolean): Boolean =
-    service == MusicService.SPOTIFY && !fallback
+    service == MusicService.SPOTIFY
 
 /**
  * Paint path per attempt: primary leaves the layer type alone
@@ -553,19 +558,6 @@ internal fun parseLoginProbeScore(raw: String?): Int =
 
 /** -1 means the probe itself failed; never punish the page for that. */
 internal fun isLoginPageBlank(score: Int): Boolean = score in 0..20
-
-/**
- * Paint-black detection (verdict HP 2027-01-01 06:48, Spotify
- * blank hitam): the DOM probe passed (text/controls exist), so
- * content was "confirmed" and the software-layer fallback never
- * fired, while the user stared at a black frame. A real login
- * form -- even Spotify's dark one -- has white text, inputs and
- * buttons covering well over 2% of pixels; a committed black
- * frame is ~100% near-black. Sampled from a downscaled bitmap
- * of the WebView itself, counts only.
- */
-internal fun isLoginPaintBlack(darkPixels: Int, totalPixels: Int): Boolean =
-    totalPixels > 0 && darkPixels * 100 >= totalPixels * 98
 
 enum class LoginBlankAction { WAIT, RELOAD, FALLBACK, FAIL }
 
