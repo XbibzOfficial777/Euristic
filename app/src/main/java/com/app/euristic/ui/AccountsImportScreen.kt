@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -1409,6 +1410,9 @@ private fun LoginDialog(
     // Manual retry keeps it: it was reached because primary failed.
     var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
+    // Google OAuth handed to a Custom Tab (real browser): guidance
+    // banner + reopen button. The URL is kept only in memory.
+    var googleOAuthUrl by remember { mutableStateOf<String?>(null) }
     var captured by remember { mutableStateOf(false) }
 
     fun reportError(error: LoginLoadError) {
@@ -1420,6 +1424,32 @@ private fun LoginDialog(
             "service=${service.name} kind=${error.kind} " +
                 "code=${error.code} host=${error.host}",
         )
+    }
+
+    fun openGoogleOAuth(url: String) {
+        googleOAuthUrl = url
+        childWebView = null
+        childContentConfirmed = false
+        loading = false
+        // Custom Tab = the user's real browser, where Google
+        // sign-in is allowed. Fall back to a plain VIEW intent if
+        // no Custom Tabs provider exists; never back into WebView.
+        val launched = runCatching {
+            CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+                .launchUrl(context, url.toUri())
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            val _ = runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW, url.toUri(),
+                    ),
+                )
+            }
+        }
     }
 
     fun tryCapture() {
@@ -1812,6 +1842,32 @@ private fun LoginDialog(
                         onClearRetry = { retry(clearSavedSession = true) },
                     )
                 }
+                googleOAuthUrl?.let { oauthUrl ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("login_google_guidance"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.login_google_custom_tab_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            stringResource(R.string.login_google_custom_tab_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { openGoogleOAuth(oauthUrl) },
+                            modifier = Modifier.testTag("login_google_open_browser"),
+                        ) {
+                            Text(stringResource(R.string.login_google_open_browser))
+                        }
+                    }
+                }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     key(webViewGeneration) {
                     AndroidView(
@@ -1885,6 +1941,7 @@ private fun LoginDialog(
                                         onDismiss()
                                     }
                                 },
+                                onExternalOAuth = { url -> openGoogleOAuth(url) },
                             ).also { view ->
                                 webView = view
                                 view.loadUrl(service.loginUrl)

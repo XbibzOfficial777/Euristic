@@ -1409,4 +1409,7 @@
     <string name="import_cancel_title">Cancel import?</string>
     <string name="import_cancel_body">Matching stops and no playlist is saved. You can import again anytime.</string>
     <string name="import_cancel_keep">Keep importing</string>
+    <string name="login_google_custom_tab_title">Google sign-in opens in your browser</string>
+    <string name="login_google_custom_tab_body">Google blocks sign-in inside an app WebView (\"browser not secure\"), so it was opened in a browser tab instead. A browser session cannot be read back into Euristic, so to connect Spotify here, sign in with your Spotify email and password below. If your account only uses Google, use \"Forgot password?\" on the form to set a password first.</string>
+    <string name="login_google_open_browser">Open in browser</string>
 </resources>

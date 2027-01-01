@@ -1393,4 +1393,7 @@
     <string name="import_cancel_title">取消导入？</string>
     <string name="import_cancel_body">匹配将停止，不会保存播放列表。你可以随时重新导入。</string>
     <string name="import_cancel_keep">继续导入</string>
+    <string name="login_google_custom_tab_title">Google 登录将在浏览器中打开</string>
+    <string name="login_google_custom_tab_body">Google 会阻止在应用 WebView 中登录（“浏览器不安全”），因此已改在浏览器标签页中打开。浏览器会话无法读回 Euristic，所以要在此连接 Spotify，请在下方使用 Spotify 邮箱和密码登录。如果你的账户仅使用 Google，请先通过表单中的“忘记密码？”设置密码。</string>
+    <string name="login_google_open_browser">在浏览器中打开</string>
 </resources>

@@ -69,18 +69,18 @@ class LoginWebViewTest {
     }
 
     @Test
-    fun `spotify uses desktop ua and accounts root not web player`() {
+    fun `spotify uses responsive mobile ua and accounts root not web player`() {
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
             "Chrome/124.0.6367.82 Mobile Safari/537.36"
         val ua = loginUserAgent(MusicService.SPOTIFY, defaultUa)
-        assertEquals(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.6367.82 Safari/537.36",
-            ua,
-        )
-        assertFalse(ua.contains("Mobile"))
-        assertFalse(ua.contains("Android"))
+        // Responsive mobile Chrome UA, no WebView markers: the
+        // desktop UA served a non-responsive layout on the phone.
+        assertTrue(ua.contains("Mobile"))
+        assertTrue(ua.contains("Android 14"))
+        assertFalse(ua.contains("wv"))
+        assertFalse(ua.contains("Version/4.0"))
+        assertFalse(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
         // Google/Apple keep the mobile Chrome UA.
         assertTrue(loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa).contains("Mobile"))
         assertTrue(loginUserAgent(MusicService.APPLE_MUSIC, defaultUa).contains("Mobile"))
@@ -177,18 +177,17 @@ class LoginWebViewTest {
     }
 
     @Test
-    fun `fallback config keeps desktop ua and switches to software layer`() {
+    fun `fallback config switches spotify to desktop ua and software layer`() {
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
             "Chrome/124.0.6367.82 Mobile Safari/537.36"
-        // Spotify fallback keeps the desktop UA (mobile flow is the
-        // blank one); only the paint path changes.
+        // Spotify fallback is the second rendering path: desktop UA.
         val fallbackUa = loginUserAgent(MusicService.SPOTIFY, defaultUa, fallback = true)
         assertTrue(fallbackUa.contains("Windows NT 10.0"))
         assertFalse(fallbackUa.contains("Mobile"))
         assertFalse(fallbackUa.contains("wv"))
         assertFalse(fallbackUa.contains("Version/4.0"))
-        assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
+        assertFalse(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
         assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = true))
         assertFalse(loginUsesDesktopUa(MusicService.YOUTUBE_MUSIC, fallback = false))
         // Other services keep the mobile UA on both paths.
@@ -342,5 +341,32 @@ class LoginWebViewTest {
                     android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW,
             )
         }
+    }
+
+    @Test
+    fun `google oauth leaves spotify webview for custom tab`() {
+        assertTrue(
+            shouldOpenOAuthInCustomTab(
+                MusicService.SPOTIFY, "https", "accounts.google.com",
+            ),
+        )
+        // Spotify's own form stays in-app (email/password path).
+        assertFalse(
+            shouldOpenOAuthInCustomTab(
+                MusicService.SPOTIFY, "https", "accounts.spotify.com",
+            ),
+        )
+        // YouTube Music Google page stays in-app: its session cookie
+        // is only capturable from this WebView.
+        assertFalse(
+            shouldOpenOAuthInCustomTab(
+                MusicService.YOUTUBE_MUSIC, "https", "accounts.google.com",
+            ),
+        )
+        assertFalse(
+            shouldOpenOAuthInCustomTab(
+                MusicService.SPOTIFY, "http", "accounts.google.com",
+            ),
+        )
     }
 }

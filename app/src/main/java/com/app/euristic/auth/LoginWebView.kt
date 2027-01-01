@@ -356,34 +356,54 @@ internal fun chromeDesktopUserAgent(defaultUserAgent: String?): String {
 }
 
 /**
- * [fallback] is the second rendering path, used automatically when
- * the primary config stays blank on a real device (the emulator
- * renders the form, the phone does not — provider version, GPU
- * paint path, Widevine and saved profile state all differ, and
- * which one bites is not knowable from here). The fallback only
- * changes the paint path (software layer); the UA stays put.
- * Spotify keeps the desktop UA on both attempts: its mobile flow
- * is the one that hands off to the app / web player and stays
- * blank in a WebView, so switching UA on fallback reintroduced
- * the failure it was meant to escape (phone verdict 2027-01-01:
- * DOM score=609 on fallback, form never shown).
+ * Primary UA is a plain mobile Chrome UA for every service
+ * (verdict 2027-01-01: Spotify's desktop UA served a non-responsive
+ * desktop layout on the phone, and Google rejected the embedded
+ * sign-in as an insecure browser). The mobile UA carries no "; wv"
+ * / "Version/4.0" WebView markers and matches the Android client
+ * hints, so accounts.spotify.com serves its responsive form and
+ * the email/password path fits the screen. Spotify's fallback
+ * (blank-page escalation) switches to the desktop UA as the second
+ * rendering path; the software layer already guarantees paint.
  */
-@Suppress("UNUSED_PARAMETER")
 internal fun loginUserAgent(
     service: MusicService,
     defaultUserAgent: String?,
     fallback: Boolean = false,
 ): String =
-    if (service == MusicService.SPOTIFY) {
+    if (service == MusicService.SPOTIFY && fallback) {
         chromeDesktopUserAgent(defaultUserAgent)
     } else {
         chromeMobileUserAgent(defaultUserAgent)
     }
 
-/** Desktop UA (and Windows client hints) for Spotify, both attempts. */
-@Suppress("UNUSED_PARAMETER")
+/** Desktop UA (and Windows client hints) only on Spotify fallback. */
 internal fun loginUsesDesktopUa(service: MusicService, fallback: Boolean): Boolean =
-    service == MusicService.SPOTIFY
+    service == MusicService.SPOTIFY && fallback
+
+/**
+ * Google OAuth must not run inside a WebView: Google blocks it
+ * ("browser tidak aman" / disallowed_useragent) no matter how the
+ * UA is dressed, because the request still comes from an embedded
+ * view. Spotify's "Continue with Google" navigation is therefore
+ * handed to a Custom Tab (the real browser) via [createLoginWebView]'s
+ * onExternalOAuth callback. Honest limit: a Custom Tab's cookies
+ * live in the browser's jar and Android gives the app no way to
+ * read them, so finishing Google sign-in there cannot auto-connect
+ * Spotify here -- the dialog explains that and keeps the
+ * email/password form (responsive, in-app) as the working path.
+ * YouTube Music keeps its in-app Google page: its session cookie
+ * is only capturable from this WebView, and the mobile Chrome UA
+ * above is the configuration that page accepts.
+ */
+internal fun shouldOpenOAuthInCustomTab(
+    service: MusicService,
+    scheme: String?,
+    host: String?,
+): Boolean =
+    service == MusicService.SPOTIFY &&
+        scheme == "https" &&
+        host?.lowercase() == "accounts.google.com"
 
 /**
  * Paint path per attempt: primary leaves the layer type alone
@@ -689,6 +709,7 @@ fun createLoginWebView(
     onProgress: (Int) -> Unit = {},
     onChildWindow: (WebView) -> Unit = {},
     onCloseChildWindow: () -> Unit = {},
+    onExternalOAuth: (String) -> Unit = {},
 ): WebView {
     val webView = WebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
@@ -723,8 +744,12 @@ fun createLoginWebView(
         javaScriptCanOpenWindowsAutomatically = true
         @Suppress("DEPRECATION") // WebSQL storage flag; harmless on new WebView, kept for login persistence
         databaseEnabled = true
-        loadWithOverviewMode = true
+        // Responsive viewport: wide viewport meta support without
+        // overview shrink, so the mobile login form lays out at
+        // device width instead of a zoomed-out desktop page.
+        loadWithOverviewMode = false
         useWideViewPort = true
+        textZoom = 100
         mediaPlaybackRequiresUserGesture = false
         cacheMode = WebSettings.LOAD_DEFAULT
         // Explicit, same for every provider: nothing here may silently
@@ -821,6 +846,13 @@ fun createLoginWebView(
     webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
+            // Google OAuth leaves the WebView (see
+            // shouldOpenOAuthInCustomTab): the host opens it in a
+            // Custom Tab and shows guidance; the form behind stays.
+            if (shouldOpenOAuthInCustomTab(service, url.scheme, url.host)) {
+                onExternalOAuth(url.toString())
+                return true
+            }
             val allowed = isAllowedLoginNavigation(
                 service, url.scheme, url.host, request.isForMainFrame,
             )
@@ -1055,6 +1087,7 @@ fun createLoginWebView(
                 onProgress = onProgress,
                 onChildWindow = onChildWindow,
                 onCloseChildWindow = onCloseChildWindow,
+                onExternalOAuth = onExternalOAuth,
             )
             transport.webView = child
             resultMsg.sendToTarget()
