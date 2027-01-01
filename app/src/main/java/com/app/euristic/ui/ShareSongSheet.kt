@@ -186,8 +186,8 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(
-        containerColor = glassSheetContainerColor(),
-        shape = GlassSheetShape,
+        containerColor = tonalSheetContainerColor(),
+        shape = TonalSheetShape,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // Deep scrim: page text must not stay readable above the
@@ -195,7 +195,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         scrimColor = Color.Black.copy(alpha = 0.62f),
         modifier = Modifier.testTag("share_song_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         // Cap + scroll like PosterShareSheet: the square preview cards
         // make this sheet taller than short/landscape screens, which
         // pushed share_video off screen with no way to scroll to it
@@ -260,7 +260,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 ) { makeVideo() }
             }
-            // Green glass toggle (TonalSwitch track is GlassGreen).
+            // Green glass toggle (TonalSwitch track is TonalGreen).
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedRectangle(18.dp))
@@ -315,7 +315,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                         )
                         vm.showMessageRes(R.string.share_link_copied)
                     },
-                    modifier = Modifier.liquidStretch().testTag("share_copy_link"),
+                    modifier = Modifier.pressStretch().testTag("share_copy_link"),
                 ) {
                     Icon(
                         Icons.Rounded.ContentCopy,
@@ -324,7 +324,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                 }
                 IconButton(
                     onClick = { shareIntent(ShareRender.shareTextIntent(songLink(song))) },
-                    modifier = Modifier.liquidStretch().testTag("share_link"),
+                    modifier = Modifier.pressStretch().testTag("share_link"),
                 ) {
                     Icon(
                         CupertinoSendIcon,
@@ -352,7 +352,7 @@ private fun SharePreviewCard(
     Column(
         modifier
             .alpha(if (enabled) 1f else 0.55f)
-            .liquidStretch(enabled = enabled)
+            .pressStretch(enabled = enabled)
             .clip(RoundedRectangle(22.dp))
             .background(seed.copy(alpha = 0.20f))
             .border(
@@ -360,7 +360,7 @@ private fun SharePreviewCard(
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 RoundedRectangle(22.dp),
             )
-            .glassTap(enabled = enabled, contentDescription = label) { onClick() }
+            .pressTap(enabled = enabled, contentDescription = label) { onClick() }
             .testTag(testTag),
     ) {
         Column(Modifier.padding(12.dp)) {

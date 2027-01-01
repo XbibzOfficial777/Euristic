@@ -128,8 +128,8 @@ fun LicensesScreen(
         SectionCard {
             entries.forEach { entry ->
                 Row(
-                    Modifier.liquidStretch(enabled = entry.url.isNotBlank()).fillMaxWidth()
-                        .glassTap(enabled = entry.url.isNotBlank()) {
+                    Modifier.pressStretch(enabled = entry.url.isNotBlank()).fillMaxWidth()
+                        .pressTap(enabled = entry.url.isNotBlank()) {
                             val _ = runCatching {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, entry.url.toUri()),

@@ -138,7 +138,7 @@ fun EqualizerScreen(
             if (sessionId <= 0 || bands.isEmpty()) {
                 BodyText(stringResource(R.string.eq_unavailable))
             }
-            GlassPill(settings.eqPreset, Modifier.testTag("eq_preset"))
+            TonalPill(settings.eqPreset, Modifier.testTag("eq_preset"))
         }
 
         PrimaryAction(

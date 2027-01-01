@@ -121,8 +121,8 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(
-        containerColor = glassSheetContainerColor(),
-        shape = GlassSheetShape,
+        containerColor = tonalSheetContainerColor(),
+        shape = TonalSheetShape,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // Deep scrim: page text must not stay readable above the
@@ -130,7 +130,7 @@ fun SongInfoSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
         scrimColor = Color.Black.copy(alpha = 0.62f),
         modifier = Modifier.testTag("song_info_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())

@@ -76,8 +76,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val SheetGlass = Color(0xFF14181B).copy(alpha = 0.82f)
-private val CardGlass = Color.White.copy(alpha = 0.08f)
+private val SheetTonal = Color(0xFF14181B).copy(alpha = 0.82f)
+private val CardTonal = Color.White.copy(alpha = 0.08f)
 private val CardEdge = Color.White.copy(alpha = 0.10f)
 
 /**
@@ -153,13 +153,13 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         // Opaque container + deep scrim (was alpha 0.97 over the
         // default light scrim): page text stayed readable through
         // and above the sheet -- double-exposure.
-        containerColor = SheetGlass,
+        containerColor = SheetTonal,
         contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = 0.62f),
-        shape = GlassSheetShape,
+        shape = TonalSheetShape,
         modifier = Modifier.testTag("output_panel_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .navigationBarsPadding()
@@ -233,7 +233,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(CardGlass)
+                    .background(CardTonal)
                     .border(1.dp, CardEdge, RoundedCornerShape(26.dp))
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -291,7 +291,7 @@ fun OutputPanelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                                 containerColor = Color.White.copy(alpha = 0.10f),
                                 labelColor = Color.White,
                             ),
-                            modifier = Modifier.liquidStretch().testTag("sleep_$minutes"),
+                            modifier = Modifier.pressStretch().testTag("sleep_$minutes"),
                         )
                     }
                 }
@@ -329,7 +329,7 @@ private fun VolumeTile(
     Box(
         modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(CardGlass)
+            .background(CardTonal)
             .border(1.dp, CardEdge, RoundedCornerShape(28.dp))
             .semantics { contentDescription = volumeLabel }
             .testTag("output_volume")
@@ -392,11 +392,11 @@ private fun OutputCard(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.liquidStretch().fillMaxWidth()
+        modifier.pressStretch().fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(CardGlass)
+            .background(CardTonal)
             .border(1.dp, CardEdge, RoundedCornerShape(26.dp))
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

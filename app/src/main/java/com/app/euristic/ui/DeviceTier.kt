@@ -7,21 +7,12 @@ import android.view.WindowManager
 import kotlin.math.roundToInt
 
 /**
- * Device-class adaptation for the expensive glass effects.
- *
- * The liquid-glass chrome (backdrop blur + lens refraction) is the
- * app's main GPU cost. On weak devices it is reduced automatically --
- * smaller blur radius, no vibrancy, no lens refraction shader, slower
- * ambient animation clocks. RAM + core count alone misclassify the
- * user's Redmi Note 13: 8 GB / 8 cores reads FULL, but its Helio G99
- * (Mali-G57 MC2) has to push a 1080x2400 120 Hz panel, and three
- * blur+vibrancy chrome surfaces re-sample the full-screen recorded
- * layer on every scroll/flame/EQ frame. So the SoC caps the tier:
- * known weak-GPU SoCs (Helio G85-G100, older Snapdragon 6xx, Exynos
- * 850/1280, Unisoc T6xx) top out at MEDIUM -- blur stays, vibrancy
- * and the inner-shadow pass go, ambient clocks slow a step, and the
- * navbar lens refraction (the visual identity) is kept. Tier is
- * detected once per process; the policy itself is pure/unit-tested.
+ * Device-class adaptation for animation clocks + artwork decode.
+ * RAM + cores alone misclassify the Redmi Note 13 (8 GB/8 cores
+ * reads FULL, Helio G99 pushes 1080x2400 120 Hz), so weak-GPU
+ * SoCs cap at MEDIUM/LOW: slower ambient clocks, smaller artwork
+ * decodes, karaoke position capped. Detected once per process;
+ * policy is pure/unit-tested.
  */
 enum class DeviceTier { LOW, MEDIUM, FULL }
 
@@ -45,8 +36,8 @@ object DeviceTierPolicy {
     /** Weak-GPU SoCs cap the tier however much RAM/cores they ship
      *  with. Matched on SOC_MODEL / HARDWARE / BOARD strings
      *  (e.g. Redmi Note 13 reports MT6789 / mt6789). Very weak GPUs
-     *  (Mali-G52/T720, Adreno 5xx class) cap at LOW: no lens shader at
-     *  all, smallest blur, slowest ambient clocks. */
+     *  (Mali-G52/T720, Adreno 5xx class) cap at LOW: slowest ambient clocks,
+     *  smallest artwork decodes. */
     fun socTierCap(soc: String): DeviceTier? {
         val s = soc.lowercase()
         if (s.isBlank()) return null
@@ -76,14 +67,8 @@ object DeviceTierPolicy {
     }
 
     /** Ambient animation clocks (flame / EQ bars) per tier. */
-    // Every flame/EQ tick redraws inside the recorded backdrop layer
-    // and re-runs the chrome blur passes above it, so MEDIUM ticks
-    // slower too (flame ~15fps, EQ ~20fps; periods are 0.9-2.6s, so
-    // both read the same, and each tick re-runs every chrome pass).
-    // 40fps verdict 2027-01-01: MEDIUM ambient clocks drop another
-    // step (flame ~10fps, EQ ~12fps). Periods are 0.9-2.6s, so the
-    // motion reads the same; each tick is one less full-tree
-    // invalidation competing with scroll at 120Hz.
+    // MEDIUM ambient clocks: flame ~10fps, EQ ~12fps (periods
+    // 0.9-2.6s read the same; fewer invalidations vs scroll).
     fun flameFrameMs(tier: DeviceTier): Long = when (tier) {
         DeviceTier.LOW -> 100L
         DeviceTier.MEDIUM -> 100L
@@ -101,8 +86,8 @@ object DeviceTierPolicy {
      * a 120Hz panel (8.33ms frames) lands mid-frame and judders;
      * 5 frames = 41.7ms is the same rate, vsync-clean. FULL on
      * 120Hz ticks every 4 frames (33ms, ~30fps ambient), MEDIUM
-     * every 5, LOW every 8 -- smooth motion, fewer backdrop
-     * re-records than per-vsync updates.
+     * every 5, LOW every 8 -- smooth motion, fewer invalidations
+     * than per-vsync updates.
      */
     fun ambientTickMs(tier: DeviceTier, refreshHz: Float, baseMs: Long): Long {
         if (refreshHz <= 0f) return baseMs
@@ -141,7 +126,7 @@ object DeviceTierPolicy {
      *  0 = every display frame (FULL, 120Hz panels keep 120fps).
      *  MEDIUM caps at ~60fps: the fill clip moves sub-pixel per
      *  8ms step, but every update invalidates the active line's
-     *  draw plus the blurred neighbours above the backdrop. */
+     *  draw. */
     fun positionFrameMs(tier: DeviceTier): Long = when (tier) {
         DeviceTier.LOW -> 33L
         DeviceTier.MEDIUM -> 16L

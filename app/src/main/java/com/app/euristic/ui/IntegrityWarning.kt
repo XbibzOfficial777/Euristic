@@ -98,10 +98,10 @@ fun IntegrityWarningScreen(autoOpenOfficialSite: Boolean = true) {
             Spacer(Modifier.height(28.dp))
             Box(
                 Modifier.fillMaxWidth()
-                    .liquidStretch()
+                    .pressStretch()
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xFFE67E45))
-                    .glassTap {
+                    .pressTap {
                         val _ = runCatching {
                             context.startActivity(
                                 Intent(

@@ -252,7 +252,7 @@ internal fun contextMenuPanelOffset(
 
 /**
  * Source side: tap = [onClick], long-press = [onOpenMenu] plus the
- * drag session above. Replaces combinedClickable/glassTap on items that
+ * drag session above. Replaces combinedClickable/pressTap on items that
  * own a context menu. Scroll/pager takeover before the long press
  * cancels cleanly (moves are not consumed until the menu is open, then
  * they are, so the list cannot scroll under the open menu). TalkBack
@@ -353,7 +353,7 @@ fun Modifier.longPressDragMenu(
 
                 if (!timedOut) {
                     // Tap (or scroll/cancel, which fire nothing). Same
-                    // accuracy contract as glassTap: small drag still
+                    // accuracy contract as pressTap: small drag still
                     // taps, release outside never does.
                     val up = upPos
                     if (up != null && !cancelled && !scrollTookOver &&
@@ -590,7 +590,7 @@ fun ContextMenuOverlay(
     // translucent glass over it. ONE static full-screen backdrop
     // blur while the menu is open (content behind is paused by
     // the overlay; HWUI caches the layer), and the panels drop
-    // their own backdrop passes (cheapPanelGlass tint-only), so
+    // their own backdrop passes (tonalPanel tint-only), so
     // total blur passes go down, not up.
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {

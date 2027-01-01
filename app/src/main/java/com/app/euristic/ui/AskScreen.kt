@@ -271,9 +271,9 @@ fun AskScreen(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                Modifier.pressStretch().size(44.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .glassTap { onBack() }.testTag("ask_back"),
+                    .pressTap { onBack() }.testTag("ask_back"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -297,9 +297,9 @@ fun AskScreen(
             ).forEach { labelRes ->
                 val label = stringResource(labelRes)
                 Box(
-                    Modifier.liquidStretch().clip(RoundedCornerShape(percent = 50))
+                    Modifier.pressStretch().clip(RoundedCornerShape(percent = 50))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .glassTap { handle(label) }
+                        .pressTap { handle(label) }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                         .testTag("ask_chip_$labelRes"),
                 ) {
@@ -345,7 +345,7 @@ fun AskScreen(
                     Text(
                         stringResource(R.string.ask_model_cancel),
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.liquidStretch().glassTap { modelJob?.cancel() }
+                        modifier = Modifier.pressStretch().pressTap { modelJob?.cancel() }
                             .padding(vertical = 4.dp)
                             .testTag("ask_model_cancel"),
                     )
@@ -368,7 +368,7 @@ fun AskScreen(
                             stringResource(R.string.ask_model_delete),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.liquidStretch().glassTap {
+                            modifier = Modifier.pressStretch().pressTap {
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
                                         OnDemandAssets.delete(
@@ -394,7 +394,7 @@ fun AskScreen(
                     Text(
                         stringResource(R.string.ask_model_download),
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.liquidStretch().glassTap { downloadModel() }
+                        modifier = Modifier.pressStretch().pressTap { downloadModel() }
                             .padding(vertical = 4.dp)
                             .testTag("ask_model_download"),
                     )
@@ -465,9 +465,9 @@ fun AskScreen(
                 ),
             )
             Box(
-                Modifier.liquidStretch().size(48.dp).clip(CircleShape)
+                Modifier.pressStretch().size(48.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurface)
-                    .glassTap { handle(input) }.testTag("ask_send"),
+                    .pressTap { handle(input) }.testTag("ask_send"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

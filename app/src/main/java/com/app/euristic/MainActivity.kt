@@ -49,7 +49,7 @@ import com.app.euristic.fonts.FontCatalog
 import com.app.euristic.ui.AppViewModel
 import com.app.euristic.ui.EuristicFontFamily
 import com.app.euristic.ui.EuristicTheme
-import com.app.euristic.ui.GlassAlertDialog
+import com.app.euristic.ui.TonalAlertDialog
 import com.app.euristic.ui.TonalSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
@@ -60,7 +60,7 @@ import com.app.euristic.ui.cacheSplashReduceMotion
 import com.app.euristic.ui.cachedSplashReduceMotion
 import com.app.euristic.ui.systemAnimatorDisabled
 import com.app.euristic.ui.applyLanguageTag
-import com.app.euristic.ui.liquidStretch
+import com.app.euristic.ui.pressStretch
 import com.google.android.material.color.DynamicColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -558,7 +558,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
     }
     if (!playbackStarted || dismissed || alreadyExempt || settings.batteryPromptShown) return
 
-    GlassAlertDialog(
+    TonalAlertDialog(
         onDismissRequest = {
             dismissed = true
             vm.updateSettings { it.copy(batteryPromptShown = true) }

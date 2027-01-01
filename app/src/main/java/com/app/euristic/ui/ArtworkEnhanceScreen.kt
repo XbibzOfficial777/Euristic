@@ -170,13 +170,13 @@ fun ArtworkEnhanceScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (downloaded) {
-                        GlassPill(stringResource(R.string.downloaded))
+                        TonalPill(stringResource(R.string.downloaded))
                         TextButton(
                             onClick = {
                                 OnDemandAssets.delete(context, asset)
                                 version++
                             },
-                            modifier = Modifier.liquidStretch().testTag("model_delete_" + asset.id),
+                            modifier = Modifier.pressStretch().testTag("model_delete_" + asset.id),
                         ) { Text(stringResource(R.string.delete)) }
                     } else {
                         PrimaryAction(

@@ -126,7 +126,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
     ) {
         IconButton(
             onClick = onClose,
-            modifier = Modifier.liquidStretch().align(Alignment.TopStart).padding(16.dp)
+            modifier = Modifier.pressStretch().align(Alignment.TopStart).padding(16.dp)
                 .size(48.dp).clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.16f))
                 .testTag("ambient_close"),
@@ -209,7 +209,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                     ) {
                         IconButton(
                             onClick = { vm.player.previous() },
-                            modifier = Modifier.liquidStretch().testTag("ambient_previous"),
+                            modifier = Modifier.pressStretch().testTag("ambient_previous"),
                         ) {
                             Icon(Icons.Rounded.SkipPrevious,
                                 contentDescription = stringResource(R.string.previous),
@@ -217,7 +217,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                         }
                         IconButton(
                             onClick = { vm.player.togglePlayPause() },
-                            modifier = Modifier.liquidStretch().size(68.dp).clip(CircleShape)
+                            modifier = Modifier.pressStretch().size(68.dp).clip(CircleShape)
                                 .background(Color.White)
                                 .testTag("ambient_play_pause"),
                         ) {
@@ -231,7 +231,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                         }
                         IconButton(
                             onClick = { vm.player.next() },
-                            modifier = Modifier.liquidStretch().testTag("ambient_next"),
+                            modifier = Modifier.pressStretch().testTag("ambient_next"),
                         ) {
                             Icon(Icons.Rounded.SkipNext,
                                 contentDescription = stringResource(R.string.next),

@@ -175,7 +175,7 @@ fun ArtistScreen(
                 )
                 Button(
                     onClick = { vm.loadArtist(browseId, force = true) },
-                    modifier = Modifier.liquidStretch().testTag("artist_retry"),
+                    modifier = Modifier.pressStretch().testTag("artist_retry"),
                 ) {
                     Text(stringResource(R.string.retry))
                 }
@@ -234,7 +234,7 @@ private fun ArtistTopBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassIconButton(
+        TonalIconButton(
             description = stringResource(R.string.back),
             testTag = "artist_back",
             glyph = CupertinoBackIcon,
@@ -250,7 +250,7 @@ private fun ArtistTopBar(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
         if (detail != null && detail.topSongs.isNotEmpty()) {
-            GlassIconButton(
+            TonalIconButton(
                 description = stringResource(R.string.artist_add_queue),
                 testTag = "artist_add",
                 glyph = CupertinoPlusIcon,
@@ -260,14 +260,14 @@ private fun ArtistTopBar(
             Spacer(Modifier.width(8.dp))
         }
         Box {
-            GlassIconButton(
+            TonalIconButton(
                 description = stringResource(R.string.more_options),
                 testTag = "artist_more",
                 glyph = CupertinoMoreIcon,
                 size = 44.dp,
                 onClick = { menuOpen = true },
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                 if (detail != null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.artist_similar)) },
@@ -275,7 +275,7 @@ private fun ArtistTopBar(
                             menuOpen = false
                             vm.playArtistRadio(detail)
                         },
-                        modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                        modifier = Modifier.pressStretch(maxStretch = 0.06f)
                             .testTag("artist_menu_similar"),
                     )
                 }
@@ -300,7 +300,7 @@ private fun ArtistTopBar(
                             // No activity can handle the intent.
                         }
                     },
-                    modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                    modifier = Modifier.pressStretch(maxStretch = 0.06f)
                         .testTag("artist_menu_share"),
                 )
                 DropdownMenuItem(
@@ -316,7 +316,7 @@ private fun ArtistTopBar(
                             // No activity can handle the intent.
                         }
                     },
-                    modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                    modifier = Modifier.pressStretch(maxStretch = 0.06f)
                         .testTag("artist_menu_open_ytm"),
                 )
             }
@@ -450,10 +450,10 @@ private fun ArtistFollowPill(following: Boolean, onClick: () -> Unit) {
     }
     val foreground = if (following) Color.White else Color.Black
     Row(
-        Modifier.liquidStretch()
+        Modifier.pressStretch()
             .clip(Capsule())
             .background(background)
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 18.dp, vertical = 10.dp)
             .testTag(if (following) "artist_following" else "artist_follow"),
         verticalAlignment = Alignment.CenterVertically,
@@ -654,7 +654,7 @@ private fun ArtistContent(
                             selected = yoursTab == "songs",
                             onClick = { yoursTab = "songs" },
                             label = { Text(stringResource(R.string.artist_songs_tab)) },
-                            modifier = Modifier.liquidStretch().testTag("artist_yours_songs"),
+                            modifier = Modifier.pressStretch().testTag("artist_yours_songs"),
                         )
                         if (yourAlbums.isNotEmpty()) {
                             FilterChip(
@@ -663,7 +663,7 @@ private fun ArtistContent(
                                 label = {
                                     Text(stringResource(R.string.artist_albums_tab))
                                 },
-                                modifier = Modifier.liquidStretch()
+                                modifier = Modifier.pressStretch()
                                     .testTag("artist_yours_albums"),
                             )
                         }
@@ -671,9 +671,9 @@ private fun ArtistContent(
                     if (yoursTab == "albums" && yourAlbums.isNotEmpty()) {
                         yourAlbums.take(5).forEach { (album, songs) ->
                             Row(
-                                Modifier.fillMaxWidth().liquidStretch()
+                                Modifier.fillMaxWidth().pressStretch()
                                     .clip(RoundedRectangle(14.dp))
-                                    .glassTap { vm.play(songs, 0) }
+                                    .pressTap { vm.play(songs, 0) }
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -725,7 +725,7 @@ private fun ArtistContent(
                 ArtistSectionHeader(stringResource(R.string.artist_latest))
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        .liquidStretch()
+                        .pressStretch()
                         .clip(RoundedRectangle(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                         .then(
@@ -738,7 +738,7 @@ private fun ArtistContent(
                                     onOpenMenu = { onSongMenu(latestSong) },
                                 )
                             } else {
-                                Modifier.glassTap {
+                                Modifier.pressTap {
                                     if (latestEntry != null) {
                                         vm.playBrowseEntry(latestEntry)
                                     }
@@ -807,9 +807,9 @@ private fun ArtistContent(
             item(key = "popular-header") {
                 Row(
                     Modifier.fillMaxWidth()
-                        .liquidStretch()
+                        .pressStretch()
                         .clip(RoundedRectangle(16.dp))
-                        .glassTap { onOpenTopSongs() }
+                        .pressTap { onOpenTopSongs() }
                         .padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 4.dp)
                         .testTag("artist_popular_header"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -826,7 +826,7 @@ private fun ArtistContent(
                     // (user verdict 2026-12-29, Raim Laode).
                     IconButton(
                         onClick = onOpenTopSongs,
-                        modifier = Modifier.liquidStretch()
+                        modifier = Modifier.pressStretch()
                             .testTag("artist_popular_expand"),
                     ) {
                         // Plain -> arrow at the right edge, aligned
@@ -845,7 +845,7 @@ private fun ArtistContent(
             val shown = detail.topSongs.take(5)
             itemsIndexed(shown, key = { _, song -> "popular-${song.id}" }, contentType = { _, _ -> "artist_song" }) { index, song ->
                 Row(
-                    Modifier.fillMaxWidth().liquidStretch()
+                    Modifier.fillMaxWidth().pressStretch()
                         .clip(RoundedRectangle(16.dp))
                         .longPressDragMenu(
                             longClickLabel = stringResource(R.string.more_options),
@@ -893,7 +893,7 @@ private fun ArtistContent(
                     }
                     IconButton(
                         onClick = { onSongMenu(song) },
-                        modifier = Modifier.liquidStretch()
+                        modifier = Modifier.pressStretch()
                             .testTag("artist_popular_more_${song.id}"),
                     ) {
                         Icon(
@@ -946,7 +946,7 @@ private fun ArtistContent(
                                     softWrap = false,
                                 )
                             },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("artist_tab_${tab.lowercase()}"),
                         )
                     }
@@ -983,9 +983,9 @@ private fun ArtistContent(
                 ) {
                     items(detail.relatedArtists, key = { it.id }, contentType = { "artist_card" }) { artist ->
                         Column(
-                            Modifier.width(148.dp).liquidStretch()
+                            Modifier.width(148.dp).pressStretch()
                                 .clip(RoundedRectangle(18.dp))
-                                .glassTap { onOpenArtist(artist) }
+                                .pressTap { onOpenArtist(artist) }
                                 .testTag("artist_related_${artist.id}"),
                         ) {
                             EntryArtwork(
@@ -1035,9 +1035,9 @@ private fun ArtistContent(
                         ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.liquidStretch()
+                        modifier = Modifier.pressStretch()
                             .clip(Capsule())
-                            .glassTap { aboutExpanded = !aboutExpanded }
+                            .pressTap { aboutExpanded = !aboutExpanded }
                             .padding(horizontal = 4.dp, vertical = 6.dp)
                             .testTag("artist_about_toggle"),
                     )
@@ -1081,7 +1081,7 @@ private fun ArtistTopSongsPage(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(
+            TonalIconButton(
                 description = stringResource(R.string.back),
                 testTag = "artist_top_back",
                 glyph = CupertinoBackIcon,
@@ -1170,10 +1170,10 @@ private fun ArtistActionPill(
     }
     val foreground = if (primary) Color.Black else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.liquidStretch()
+        Modifier.pressStretch()
             .clip(Capsule())
             .background(background)
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -1245,9 +1245,9 @@ private fun EntryCardRow(
     ) {
         items(entries, key = { it.id }, contentType = { "entry_card" }) { entry ->
             Column(
-                Modifier.width(148.dp).liquidStretch()
+                Modifier.width(148.dp).pressStretch()
                     .clip(RoundedRectangle(18.dp))
-                    .glassTap { onClick(entry) }
+                    .pressTap { onClick(entry) }
                     .testTag("artist_entry_${entry.id}"),
             ) {
                 Box {
@@ -1319,7 +1319,7 @@ private fun SongCardRow(
             contentType = { _, _ -> "song_card" },
         ) { index, song ->
             Column(
-                Modifier.width(168.dp).liquidStretch()
+                Modifier.width(168.dp).pressStretch()
                     .clip(RoundedRectangle(18.dp))
                     .longPressDragMenu(
                         longClickLabel = stringResource(R.string.more_options),

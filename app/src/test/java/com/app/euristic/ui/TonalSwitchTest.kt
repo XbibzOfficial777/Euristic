@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Glass toggle geometry + alpha contract. Device verdict 2026-12-28
+ * Tonal toggle geometry + alpha contract. Device verdict 2026-12-28
  * (Pengaturan lirik): thumb read as a solid green/gray filled oval
  * with a white outline -- caused by a track-coloured "refracted
  * core" capsule (alpha 0.25, inset 2.5dp, taller/wider than the

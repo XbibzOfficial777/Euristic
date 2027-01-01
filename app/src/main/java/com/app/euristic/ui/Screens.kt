@@ -197,7 +197,7 @@ internal fun StreakCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier.liquidStretch()
+        modifier = Modifier.pressStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -209,7 +209,7 @@ internal fun StreakCard(
                         onOpenMenu = onLongClick,
                     )
                 } else {
-                    Modifier.glassTap { onClick() }
+                    Modifier.pressTap { onClick() }
                 },
             )
             .padding(20.dp)
@@ -268,14 +268,14 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
         ),
     )
     ModalBottomSheet(
-        containerColor = glassSheetContainerColor(),
-        shape = GlassSheetShape,
+        containerColor = tonalSheetContainerColor(),
+        shape = TonalSheetShape,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         modifier = Modifier.testTag("streak_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -413,7 +413,7 @@ fun SongCard(
                         onOpenMenu = onLongClick,
                     )
                 } else {
-                    Modifier.glassTap { onClick() }
+                    Modifier.pressTap { onClick() }
                 },
             )
             .padding(6.dp)
@@ -471,7 +471,7 @@ private fun SearchEntryRow(
     )
     Row(
         modifier = Modifier
-            .liquidStretch()
+            .pressStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             .then(
@@ -482,7 +482,7 @@ private fun SearchEntryRow(
                         onOpenMenu = onLongPress,
                     )
                 } else {
-                    Modifier.glassTap { onClick() }
+                    Modifier.pressTap { onClick() }
                 },
             )
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -528,9 +528,9 @@ private fun SearchEntryRow(
 @Composable
 private fun SearchSuggestionRow(text: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.liquidStretch().fillMaxWidth()
+        modifier = Modifier.pressStretch().fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("search_suggestion"),
         verticalAlignment = Alignment.CenterVertically,
@@ -692,7 +692,7 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("search_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("search_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
         }
@@ -726,7 +726,7 @@ fun SearchScreen(
                                 committed = false
                                 vm.search("")
                             },
-                            modifier = Modifier.liquidStretch().testTag("search_clear"),
+                            modifier = Modifier.pressStretch().testTag("search_clear"),
                         ) {
                             Icon(CupertinoCloseIcon, contentDescription = stringResource(R.string.clear_search))
                         }
@@ -770,7 +770,7 @@ fun SearchScreen(
                     selected = searchMode == mode,
                     onClick = { vm.setSearchMode(mode) },
                     label = { Text(stringResource(labelRes)) },
-                    modifier = Modifier.liquidStretch()
+                    modifier = Modifier.pressStretch()
                         .testTag("search_filter_" + mode.name.lowercase()),
                 )
             }
@@ -798,7 +798,7 @@ fun SearchScreen(
                         )
                         TextButton(
                             onClick = { vm.clearSearchHistory() },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("search_history_clear"),
                         ) {
                             Text(stringResource(R.string.search_history_clear))
@@ -813,12 +813,12 @@ fun SearchScreen(
                                         shrinkVertically(tween(240)),
                                 ) {
                                     Row(
-                                        Modifier.liquidStretch().fillMaxWidth()
+                                        Modifier.pressStretch().fillMaxWidth()
                                             .clip(RoundedRectangle(16.dp))
                                             .background(
                                                 MaterialTheme.colorScheme.surfaceContainer,
                                             )
-                                            .glassTap { commit(entry) }
+                                            .pressTap { commit(entry) }
                                             .padding(
                                                 start = 14.dp, end = 2.dp,
                                                 top = 4.dp, bottom = 4.dp,
@@ -843,7 +843,7 @@ fun SearchScreen(
                                         )
                                         // 48dp touch target (was 36dp); its
                                         // click is consumed so the row's
-                                        // glassTap must not also re-search.
+                                        // pressTap must not also re-search.
                                         IconButton(
                                             onClick = {
                                                 if (entry !in removingHistory) {
@@ -859,7 +859,7 @@ fun SearchScreen(
                                                     }
                                                 }
                                             },
-                                            modifier = Modifier.liquidStretch()
+                                            modifier = Modifier.pressStretch()
                                                 .size(48.dp)
                                                 .testTag("search_history_remove"),
                                         ) {
@@ -894,10 +894,10 @@ fun SearchScreen(
                     ) {
                         rowCards.forEach { (labelRes, color, searchQuery) ->
                             Box(
-                                Modifier.liquidStretch().weight(1f).heightIn(min = 112.dp)
+                                Modifier.pressStretch().weight(1f).heightIn(min = 112.dp)
                                     .clip(RoundedRectangle(16.dp))
                                     .background(color)
-                                    .glassTap { commit(searchQuery) }
+                                    .pressTap { commit(searchQuery) }
                                     .padding(14.dp)
                                     .testTag("explore_" + searchQuery.replace(' ', '_')),
                             ) {
@@ -911,9 +911,9 @@ fun SearchScreen(
                     }
                 }
                 Row(
-                    Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                    Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .glassTap { onOpenAsk() }
+                        .pressTap { onOpenAsk() }
                         .padding(16.dp).testTag("search_ask_card"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1367,7 +1367,7 @@ fun LibraryScreen(
                 val syncButton: @Composable () -> Unit = {
                     Button(
                         onClick = { vm.syncAllAccounts(force = true, manual = true) },
-                        modifier = Modifier.liquidStretch().testTag("library_sync_all"),
+                        modifier = Modifier.pressStretch().testTag("library_sync_all"),
                     ) {
                         Text(
                             stringResource(R.string.sync_now),
@@ -1414,7 +1414,7 @@ fun LibraryScreen(
                     R.plurals.songs_count_plurals, favorites.size, favorites.size,
                 )
                 Column(
-                    Modifier.liquidStretch().width(132.dp)
+                    Modifier.pressStretch().width(132.dp)
                         .semantics { contentDescription = "$pinnedLabel, $pinnedCount" }
                         .longPressDragMenu(
                             longClickLabel = pinnedLabel,
@@ -1519,7 +1519,7 @@ fun LibraryScreen(
                     .padding(vertical = 6.dp),
             ) {
                 Row(
-                    Modifier.liquidStretch().fillMaxWidth().glassTap { onOpenSongs("your", yourSongs) }
+                    Modifier.pressStretch().fillMaxWidth().pressTap { onOpenSongs("your", yourSongs) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("library_your_songs"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1569,8 +1569,8 @@ fun LibraryScreen(
                         )
                     }
                     Box(
-                        Modifier.liquidStretch(enabled = yourSongs.isNotEmpty()).size(52.dp).clip(CircleShape).background(Color.White)
-                            .glassTap(enabled = yourSongs.isNotEmpty()) { vm.play(yourSongs, 0) },
+                        Modifier.pressStretch(enabled = yourSongs.isNotEmpty()).size(52.dp).clip(CircleShape).background(Color.White)
+                            .pressTap(enabled = yourSongs.isNotEmpty()) { vm.play(yourSongs, 0) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play),
@@ -1618,10 +1618,10 @@ fun LibraryScreen(
                     else R.string.library_sort_warm,
                 )
                 Box(
-                    Modifier.liquidStretch().size(40.dp).clip(CircleShape)
+                    Modifier.pressStretch().size(40.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .semantics { contentDescription = sortLabel }
-                        .glassTap { savedSortWarm = !savedSortWarm }
+                        .pressTap { savedSortWarm = !savedSortWarm }
                         .testTag("library_saved_sort"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1657,7 +1657,7 @@ fun LibraryScreen(
                     // card above already carries the single one.
                     TextButton(
                         onClick = onOpenAccounts,
-                        modifier = Modifier.liquidStretch().testTag("library_empty_import"),
+                        modifier = Modifier.pressStretch().testTag("library_empty_import"),
                     ) { Text(stringResource(R.string.library_import_playlist)) }
                 }
             }
@@ -1740,7 +1740,7 @@ fun LibraryScreen(
         trailing = {
             IconButton(
                 onClick = { showCreate = true },
-                modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                modifier = Modifier.pressStretch().size(44.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .testTag("library_create"),
             ) {
@@ -1751,7 +1751,7 @@ fun LibraryScreen(
     }
 
     if (showCreate) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showCreate = false },
             title = { Text(stringResource(R.string.create_playlist)) },
             text = {
@@ -1849,7 +1849,7 @@ private fun SavedEntryRow(
                 }
             }
             Row(
-                modifier = modifier.liquidStretch()
+                modifier = modifier.pressStretch()
                     .fillMaxWidth()
                     .clip(RoundedRectangle(16.dp))
                     .then(
@@ -1922,7 +1922,7 @@ private fun SavedEntryRow(
                 if (representative != null) {
                     Box(
                         Modifier.size(44.dp).clip(CircleShape)
-                            .glassTap { onSongMenu(representative) }
+                            .pressTap { onSongMenu(representative) }
                             .testTag("${entry.key}_menu"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1946,7 +1946,7 @@ private fun LibraryPlaylistRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.liquidStretch()
+        modifier = modifier.pressStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             // Long-press-drag into the playlist menu (ContextDrag.kt).
@@ -1986,7 +1986,7 @@ private fun LibraryPlaylistRow(
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape)
-                .glassTap { onPlaylistMenu(playlist) }
+                .pressTap { onPlaylistMenu(playlist) }
                 .testTag("playlist_menu_${playlist.id}"),
             contentAlignment = Alignment.Center,
         ) {
@@ -2026,9 +2026,9 @@ fun PlaylistSourceBadge(origin: String) {
 @Composable
 private fun LibraryEntry(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.liquidStretch()
+        modifier = Modifier.pressStretch()
             .fillMaxWidth()
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2090,7 +2090,7 @@ fun SongListScreen(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("song_list_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("song_list_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             songs.firstOrNull { it.artworkUrl.isNotBlank() }?.let { coverSong ->
@@ -2118,7 +2118,7 @@ fun SongListScreen(
             if (playlist != null) {
                 IconButton(
                     onClick = { onPlaylistMenu(playlist) },
-                    modifier = Modifier.liquidStretch().testTag("playlist_detail_menu"),
+                    modifier = Modifier.pressStretch().testTag("playlist_detail_menu"),
                 ) {
                     Icon(
                         CupertinoMoreIcon,
@@ -2135,23 +2135,23 @@ fun SongListScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (songs.isNotEmpty()) {
-                Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.liquidStretch().testTag("song_list_play")) {
+                Button(onClick = { vm.play(sorted, 0) }, modifier = Modifier.pressStretch().testTag("song_list_play")) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.play), maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = { vm.play(sorted.shuffled(), 0) },
-                    modifier = Modifier.liquidStretch().testTag("song_list_shuffle"),
+                    modifier = Modifier.pressStretch().testTag("song_list_shuffle"),
                 ) {
                     Text(stringResource(R.string.shuffle), maxLines = 1)
                 }
             }
             if (playlist != null) {
-                TextButton(onClick = { showRename = true }, modifier = Modifier.liquidStretch().testTag("playlist_rename")) {
+                TextButton(onClick = { showRename = true }, modifier = Modifier.pressStretch().testTag("playlist_rename")) {
                     Text(stringResource(R.string.rename), maxLines = 1)
                 }
-                TextButton(onClick = { showDelete = true }, modifier = Modifier.liquidStretch().testTag("playlist_delete")) {
+                TextButton(onClick = { showDelete = true }, modifier = Modifier.pressStretch().testTag("playlist_delete")) {
                     Text(
                         stringResource(R.string.delete),
                         color = MaterialTheme.colorScheme.error,
@@ -2166,11 +2166,11 @@ fun SongListScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(selected = sort == "recent", onClick = { sort = "recent" },
-                label = { Text(stringResource(R.string.sort_recent)) }, modifier = Modifier.liquidStretch())
+                label = { Text(stringResource(R.string.sort_recent)) }, modifier = Modifier.pressStretch())
             FilterChip(selected = sort == "title", onClick = { sort = "title" },
-                label = { Text(stringResource(R.string.sort_title)) }, modifier = Modifier.liquidStretch())
+                label = { Text(stringResource(R.string.sort_title)) }, modifier = Modifier.pressStretch())
             FilterChip(selected = sort == "artist", onClick = { sort = "artist" },
-                label = { Text(stringResource(R.string.sort_artist)) }, modifier = Modifier.liquidStretch())
+                label = { Text(stringResource(R.string.sort_artist)) }, modifier = Modifier.pressStretch())
         }
         Spacer(Modifier.height(8.dp))
         if (songs.isEmpty()) {
@@ -2217,7 +2217,7 @@ fun SongListScreen(
     }
 
     if (showRename && playlist != null) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(R.string.rename)) },
             text = {
@@ -2239,7 +2239,7 @@ fun SongListScreen(
         )
     }
     if (showDelete && playlist != null) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showDelete = false },
             title = { Text(stringResource(R.string.playlist_delete_title)) },
             text = { Text(stringResource(R.string.playlist_delete_body, playlist.name)) },

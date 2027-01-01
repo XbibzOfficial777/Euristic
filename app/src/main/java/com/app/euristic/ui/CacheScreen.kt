@@ -176,7 +176,7 @@ fun CacheScreen(
                 Row(Modifier.fillMaxWidth()) {
                     TextButton(
                         onClick = { vm.downloads.pauseAll() },
-                        modifier = Modifier.weight(1f).liquidStretch()
+                        modifier = Modifier.weight(1f).pressStretch()
                             .testTag("download_pause_all"),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) {
@@ -188,7 +188,7 @@ fun CacheScreen(
                     }
                     TextButton(
                         onClick = { vm.downloads.resumeAll() },
-                        modifier = Modifier.weight(1f).liquidStretch()
+                        modifier = Modifier.weight(1f).pressStretch()
                             .testTag("download_resume_all"),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) {
@@ -200,7 +200,7 @@ fun CacheScreen(
                     }
                     TextButton(
                         onClick = { vm.downloads.cancelAll(); refresh() },
-                        modifier = Modifier.weight(1f).liquidStretch()
+                        modifier = Modifier.weight(1f).pressStretch()
                             .testTag("download_cancel_all"),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) {
@@ -279,28 +279,28 @@ fun CacheScreen(
                             DownloadState.QUEUED, DownloadState.DOWNLOADING -> {
                                 TextButton(
                                     onClick = { vm.downloads.pause(task.song.id) },
-                                    modifier = Modifier.liquidStretch()
+                                    modifier = Modifier.pressStretch()
                                         .testTag("download_pause_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_pause)) }
                             }
                             DownloadState.PAUSED -> {
                                 TextButton(
                                     onClick = { vm.downloads.resume(task.song.id) },
-                                    modifier = Modifier.liquidStretch()
+                                    modifier = Modifier.pressStretch()
                                         .testTag("download_resume_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_resume)) }
                             }
                             DownloadState.FAILED -> {
                                 TextButton(
                                     onClick = { vm.downloads.retry(task.song.id) },
-                                    modifier = Modifier.liquidStretch()
+                                    modifier = Modifier.pressStretch()
                                         .testTag("download_retry_" + task.song.id),
                                 ) { Text(stringResource(R.string.download_retry)) }
                             }
                         }
                         TextButton(
                             onClick = { vm.downloads.cancel(task.song.id); refresh() },
-                            modifier = Modifier.liquidStretch().testTag("download_cancel_" + task.song.id),
+                            modifier = Modifier.pressStretch().testTag("download_cancel_" + task.song.id),
                         ) { Text(stringResource(R.string.download_cancel)) }
                     }
                 }
@@ -323,7 +323,7 @@ fun CacheScreen(
                         Text(formatBytes(vm.downloads.fileSizeBytes(song).coerceAtLeast(0L)))
                         TextButton(
                             onClick = { confirmDeleteSong = song },
-                            modifier = Modifier.liquidStretch().testTag("download_delete_" + song.id),
+                            modifier = Modifier.pressStretch().testTag("download_delete_" + song.id),
                         ) { Text(stringResource(R.string.download_delete)) }
                     }
                 }
@@ -449,7 +449,7 @@ fun CacheScreen(
                                     clear(category)
                                 }
                             },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("cache_clear_" + category.name.lowercase()),
                         ) { Text(stringResource(R.string.cache_clear)) }
                     }
@@ -469,7 +469,7 @@ fun CacheScreen(
     }
 
     confirmDeleteSong?.let { song ->
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { confirmDeleteSong = null },
             title = { Text(stringResource(R.string.download_delete)) },
             text = { Text("${song.title} — ${song.artist}") },
@@ -493,7 +493,7 @@ fun CacheScreen(
         )
     }
     confirmCategory?.let { category ->
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { confirmCategory = null },
             title = {
                 Text(
@@ -527,7 +527,7 @@ fun CacheScreen(
         )
     }
     if (confirmAll) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { confirmAll = false },
             title = { Text(stringResource(R.string.cache_clear_all)) },
             text = { Text(stringResource(R.string.cache_clear_all_body)) },

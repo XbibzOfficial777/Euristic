@@ -2436,20 +2436,9 @@ private fun IslandLeaf(
     )
 }
 
-/**
- * Panel surface for menus: REAL frosted liquid glass (verdict
- * 2026-12-29 23:27: "menu konteks NP tidak liquid glass, panel
- * pekat"). Kyant0 backdrop blur + vibrancy of the content behind
- * (artwork colours show through, blurred), translucent tint, fine
- * highlight rim. No lens refraction pass (that is the expensive
- * half and unreadable at panel size); blur radius follows
- * DeviceTier. Below API 31 / no backdrop: translucent tint +
- * specular gradient, still see-through, never opaque.
- * Readability: tint alpha keeps menu text contrast over bright
- * artwork while the blurred colours remain visible.
- */
+/** Panel surface for menus: solid tonal, 1dp hairline. */
 @Composable
-internal fun Modifier.cheapPanelGlass(): Modifier {
+internal fun Modifier.tonalPanel(): Modifier {
     // Solid warm espresso-charcoal tonal menu panel (reference screenshot):
     // zero liquid glass, zero blur, zero sheen wash, crisp 1dp hairline border.
     val panelShape = remember { RoundedRectangle(20.dp) }
@@ -2463,7 +2452,7 @@ internal fun Modifier.cheapPanelGlass(): Modifier {
         )
 }
 
-/** Floating glass song context menu, right-aligned panel over blurred page. */
+/** Floating tonal song context menu, right-aligned panel. */
 @Composable
 private fun HeaderLine(
     text: String,
@@ -2476,7 +2465,7 @@ private fun HeaderLine(
     Row(
         Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp))
             .contextDragTarget(testTag) { onClick() }
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(vertical = 3.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -2579,7 +2568,7 @@ fun SongContextMenu(
     // right edge for list menus, touch side for drag menus), capped
     // settle ~300ms. Both values are State read ONLY inside
     // graphicsLayer below, so animation frames never recompose the
-    // panel; the glass is cheapPanelGlass (no per-frame backdrop
+    // panel; the glass is tonalPanel (no per-frame backdrop
     // re-sample beyond its reduced blur/lens).
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appeared && !closing) 1f else 0.88f,
@@ -2663,7 +2652,7 @@ fun SongContextMenu(
                     // each other's bounds/action registration.
                     Artwork(song, Modifier.size(60.dp)
                         .contextDragTarget("context_header_artwork") { onInfo() }
-                        .glassTap { onInfo() }, corner = 13, requestPx = 192)
+                        .pressTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         HeaderLine(song.title, "context_header_song",
@@ -2689,7 +2678,7 @@ fun SongContextMenu(
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
-                        .cheapPanelGlass()
+                        .tonalPanel()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
@@ -2745,12 +2734,12 @@ fun SongContextMenu(
                     // tap looked dead (verdict HP 2026-12-31).
                     Column(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.liquidStretch().fillMaxWidth()
+                            Modifier.pressStretch().fillMaxWidth()
                                 .clip(RoundedRectangle(14.dp))
                                 .contextDragTarget("context_playlist_new") {
                                     showCreatePlaylist = true
                                 }
-                                .glassTap { showCreatePlaylist = true }
+                                .pressTap { showCreatePlaylist = true }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                                 .testTag("context_playlist_new"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2770,12 +2759,12 @@ fun SongContextMenu(
                         }
                         playlists.forEach { playlist ->
                             Row(
-                                Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
                                     .contextDragTarget("context_playlist_${playlist.id}") {
                                         vm.addSongsToPlaylist(playlist.id, listOf(song))
                                         onDismiss()
                                     }
-                                    .glassTap {
+                                    .pressTap {
                                         vm.addSongsToPlaylist(playlist.id, listOf(song))
                                         onDismiss()
                                     }
@@ -2805,7 +2794,7 @@ fun SongContextMenu(
                     else -> 0
                 }
                 Row(
-                    Modifier.liquidStretch(enabled = true).fillMaxWidth()
+                    Modifier.pressStretch(enabled = true).fillMaxWidth()
                         .clip(RoundedRectangle(14.dp))
                         .contextDragTarget("context_download") {
                             when (downloadState) {
@@ -2814,7 +2803,7 @@ fun SongContextMenu(
                                 else -> vm.download(song)
                             }
                         }
-                        .glassTap {
+                        .pressTap {
                             when (downloadState) {
                                 2 -> showDeleteDownload = true
                                 1 -> vm.downloads.pause(song.id)
@@ -2963,7 +2952,7 @@ fun SongContextMenu(
                         header = {
                             headerContent(
                                 Modifier
-                                    .cheapPanelGlass()
+                                    .tonalPanel()
                                     .clip(RoundedRectangle(28.dp)),
                             )
                         },
@@ -2975,7 +2964,7 @@ fun SongContextMenu(
     if (showCreatePlaylist) {
         // "Playlist baru" from the picker: creates the playlist with
         // this song already in it, same dialog as Pustaka's +.
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
             title = {
                 Text(
@@ -3032,7 +3021,7 @@ fun SongContextMenu(
         } else {
             "0 MB"
         }
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showDeleteDownload = false },
             title = {
                 Text(
@@ -3094,10 +3083,10 @@ internal fun ContextMiniAction(
 ) {
     Column(
         // Plain icon+label, no pill background (reference menu).
-        modifier.liquidStretch(enabled = enabled)
+        modifier.pressStretch(enabled = enabled)
             .clip(RoundedRectangle(16.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
-            .glassTap(enabled = enabled) { onClick() }
+            .pressTap(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -3130,9 +3119,9 @@ internal fun ContextCheckRow(
         Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
             .then(
                 if (clickable) {
-                    Modifier.liquidStretch()
+                    Modifier.pressStretch()
                         .contextDragTarget(testTag) { onClick() }
-                        .glassTap { onClick() }
+                        .pressTap { onClick() }
                 } else {
                     Modifier
                 },
@@ -3168,9 +3157,9 @@ internal fun ContextRow(
     val base = if (destructive) Color(0xFFFF453A) else Color.White
     val color = base.copy(alpha = if (enabled) 1f else 0.35f)
     Row(
-        Modifier.liquidStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
+        Modifier.pressStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
-            .glassTap(enabled = enabled) { onClick() }
+            .pressTap(enabled = enabled) { onClick() }
             .padding(horizontal = 18.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

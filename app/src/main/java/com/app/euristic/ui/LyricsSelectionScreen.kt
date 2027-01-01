@@ -212,7 +212,7 @@ fun LyricsSelectionScreen(
             lines.forEachIndexed { index, line ->
                 val isSelected = index in selected
                 Box(
-                    Modifier.liquidStretch().fillMaxWidth()
+                    Modifier.pressStretch().fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (isSelected) {
@@ -221,7 +221,7 @@ fun LyricsSelectionScreen(
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
                         )
-                        .glassTap {
+                        .pressTap {
                             selected = if (isSelected) selected - index else selected + index
                         }
                         .padding(horizontal = 18.dp, vertical = 14.dp)
@@ -266,7 +266,7 @@ fun LyricsSelectionScreen(
             ) {
                 IconButton(
                     onClick = { selected = emptySet() },
-                    modifier = Modifier.liquidStretch().testTag("lyrics_clear_selection"),
+                    modifier = Modifier.pressStretch().testTag("lyrics_clear_selection"),
                 ) {
                     Icon(
                         CupertinoCloseIcon,
@@ -280,7 +280,7 @@ fun LyricsSelectionScreen(
                 )
                 TextButton(
                     onClick = { selected = lines.indices.toSet() },
-                    modifier = Modifier.liquidStretch().testTag("lyrics_pill_all"),
+                    modifier = Modifier.pressStretch().testTag("lyrics_pill_all"),
                 ) { Text(stringResource(R.string.queue_select_all), color = Color.White) }
                 TextButton(
                     onClick = {
@@ -294,7 +294,7 @@ fun LyricsSelectionScreen(
                         )
                         vm.showMessage(selectedLines.size.toString())
                     },
-                    modifier = Modifier.liquidStretch().testTag("lyrics_copy"),
+                    modifier = Modifier.pressStretch().testTag("lyrics_copy"),
                 ) {
                     Icon(
                         Icons.Rounded.ContentCopy, contentDescription = null,
@@ -305,7 +305,7 @@ fun LyricsSelectionScreen(
                 }
                 TextButton(
                     onClick = { sendSheetOpen = true },
-                    modifier = Modifier.liquidStretch().testTag("lyrics_share_open"),
+                    modifier = Modifier.pressStretch().testTag("lyrics_share_open"),
                 ) {
                     Icon(
                         CupertinoShareIcon, contentDescription = null,
@@ -327,14 +327,14 @@ fun LyricsSelectionScreen(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
         ModalBottomSheet(
-            containerColor = glassSheetContainerColor(),
-            shape = GlassSheetShape,
+            containerColor = tonalSheetContainerColor(),
+            shape = TonalSheetShape,
             scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { sendSheetOpen = false },
             sheetState = sheetState,
             modifier = Modifier.testTag("lyrics_send_sheet"),
         ) {
-            GlassWindowEffect(dimAmount = 0f)
+            TonalWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -549,7 +549,7 @@ private fun LyricShareEditor(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("share_editor_cancel")) {
+            TextButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("share_editor_cancel")) {
                 Text(stringResource(R.string.share_editor_cancel))
             }
             Spacer(Modifier.weight(1f))
@@ -559,7 +559,7 @@ private fun LyricShareEditor(
                     previewOffsetMs = 0L
                     errorRes = null
                 },
-                modifier = Modifier.liquidStretch().testTag("share_editor_reset"),
+                modifier = Modifier.pressStretch().testTag("share_editor_reset"),
             ) {
                 Text(
                     stringResource(R.string.share_editor_reset),
@@ -574,7 +574,7 @@ private fun LyricShareEditor(
                     containerColor = if (video) Color(0xFF3A3D42) else Color.White,
                     contentColor = Color.White,
                 ),
-                modifier = Modifier.liquidStretch(enabled = !busy).testTag("share_editor_send"),
+                modifier = Modifier.pressStretch(enabled = !busy).testTag("share_editor_send"),
             ) {
                 Text(
                     stringResource(
@@ -601,7 +601,7 @@ private fun LyricShareEditor(
             if (video) {
                 IconButton(
                     onClick = { previewPlaying = !previewPlaying },
-                    modifier = Modifier.liquidStretch().align(Alignment.BottomCenter)
+                    modifier = Modifier.pressStretch().align(Alignment.BottomCenter)
                         .padding(bottom = 12.dp)
                         .clip(CircleShape)
                         .background(Color(0x99000000))
@@ -769,11 +769,11 @@ private fun renderPreview(
 @Composable
 private fun ToolChip(labelRes: Int, selected: Boolean, testTag: String, onClick: () -> Unit) {
     Box(
-        Modifier.liquidStretch().clip(RoundedCornerShape(20.dp))
+        Modifier.pressStretch().clip(RoundedCornerShape(20.dp))
             .background(
                 if (selected) Color.White else MaterialTheme.colorScheme.surfaceContainer,
             )
-            .glassTap(onClick = onClick)
+            .pressTap(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
     ) {
@@ -788,11 +788,11 @@ private fun ToolChip(labelRes: Int, selected: Boolean, testTag: String, onClick:
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, testTag: String, onClick: () -> Unit) {
     Box(
-        Modifier.liquidStretch().clip(RoundedCornerShape(18.dp))
+        Modifier.pressStretch().clip(RoundedCornerShape(18.dp))
             .background(
                 if (selected) Color.White else MaterialTheme.colorScheme.surfaceContainer,
             )
-            .glassTap(onClick = onClick)
+            .pressTap(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .testTag(testTag),
     ) {
@@ -828,7 +828,7 @@ private fun StylePanel(
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.liquidStretch().glassTap { onStyle(style) }
+                modifier = Modifier.pressStretch().pressTap { onStyle(style) }
                     .testTag("share_style_${style.name.lowercase()}"),
             ) {
                 Image(
@@ -847,7 +847,7 @@ private fun StylePanel(
                         ),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = config.style == style, onClick = { onStyle(style) }, modifier = Modifier.liquidStretch())
+                    RadioButton(selected = config.style == style, onClick = { onStyle(style) }, modifier = Modifier.pressStretch())
                     Text(stringResource(labelRes), style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -921,14 +921,14 @@ private fun ColorPanel(config: LyricShareConfig, onChange: (LyricShareConfig) ->
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         seeds.forEach { color ->
             Box(
-                Modifier.liquidStretch().size(38.dp)
+                Modifier.pressStretch().size(38.dp)
                     .clip(CircleShape)
                     .background(color)
                     .border(
                         width = if (config.seedColor == color.toArgb()) 3.dp else 0.dp,
                         color = Color.White, shape = CircleShape,
                     )
-                    .glassTap { onChange(config.copy(seedColor = color.toArgb())) }
+                    .pressTap { onChange(config.copy(seedColor = color.toArgb())) }
                     .testTag("share_seed_${color.toArgb()}"),
             )
         }
@@ -937,14 +937,14 @@ private fun ColorPanel(config: LyricShareConfig, onChange: (LyricShareConfig) ->
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(Color.White, Color.Black, Color(0xFFFFD54F)).forEach { color ->
             Box(
-                Modifier.liquidStretch().size(38.dp)
+                Modifier.pressStretch().size(38.dp)
                     .clip(CircleShape)
                     .background(color)
                     .border(
                         width = if (config.textColor == color.toArgb()) 3.dp else 1.dp,
                         color = Color.Gray, shape = CircleShape,
                     )
-                    .glassTap { onChange(config.copy(textColor = color.toArgb())) }
+                    .pressTap { onChange(config.copy(textColor = color.toArgb())) }
                     .testTag("share_text_color_${color.toArgb()}"),
             )
         }
@@ -960,7 +960,7 @@ private fun LinesPanel(
     Text(stringResource(R.string.share_highlight_line), fontWeight = FontWeight.SemiBold)
     lines.forEachIndexed { index, line ->
         Row(
-            Modifier.liquidStretch().fillMaxWidth()
+            Modifier.pressStretch().fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     if (config.highlightIndex == index) {
@@ -969,14 +969,14 @@ private fun LinesPanel(
                         Color.Transparent
                     },
                 )
-                .glassTap { onChange(config.copy(highlightIndex = index)) }
+                .pressTap { onChange(config.copy(highlightIndex = index)) }
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("share_highlight_line_$index"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(
                 selected = config.highlightIndex == index,
-                onClick = { onChange(config.copy(highlightIndex = index)) }, modifier = Modifier.liquidStretch()
+                onClick = { onChange(config.copy(highlightIndex = index)) }, modifier = Modifier.pressStretch()
             )
             Text(line.text, maxLines = 1, modifier = Modifier.weight(1f))
             if (config.highlightIndex == index) {

@@ -55,7 +55,7 @@ val EmberRed = TonalCopper
 val EmberOrange = Color(0xFFD96A32)
 val EmberAmber = Color(0xFFE5A93C)
 val EmberYellow = Color(0xFFFFD4BD)
-val GlassGreen = TonalSuccess
+val TonalGreen = TonalSuccess
 
 val EmberBrush: Brush = Brush.horizontalGradient(listOf(TonalCopper, EmberAmber))
 

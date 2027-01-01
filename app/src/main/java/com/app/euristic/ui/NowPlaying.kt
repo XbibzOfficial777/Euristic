@@ -837,7 +837,7 @@ fun NowPlayingScreen(
             .padding(horizontal = 24.dp, vertical = 8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.liquidStretch().testTag("np_close")) {
+            IconButton(onClick = onClose, modifier = Modifier.pressStretch().testTag("np_close")) {
                 Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
@@ -873,15 +873,15 @@ fun NowPlayingScreen(
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onOpenOutput, modifier = Modifier.liquidStretch().testTag("np_cast")) {
+                IconButton(onClick = onOpenOutput, modifier = Modifier.pressStretch().testTag("np_cast")) {
                     Icon(CupertinoCastIcon, contentDescription = stringResource(R.string.np_cast),
                         modifier = Modifier.size(23.dp))
                 }
-                IconButton(onClick = { onShare(song) }, modifier = Modifier.liquidStretch().testTag("np_share")) {
+                IconButton(onClick = { onShare(song) }, modifier = Modifier.pressStretch().testTag("np_share")) {
                     Icon(CupertinoShareIcon, contentDescription = stringResource(R.string.share),
                         modifier = Modifier.size(23.dp))
                 }
-                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.liquidStretch().testTag("np_menu")) {
+                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.pressStretch().testTag("np_menu")) {
                     Icon(CupertinoMoreIcon, contentDescription = stringResource(R.string.more_options),
                         modifier = Modifier.size(23.dp))
                 }
@@ -1005,7 +1005,7 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = { videoFullscreen = true },
                             modifier = Modifier.align(Alignment.BottomEnd)
-                                .padding(10.dp).liquidStretch()
+                                .padding(10.dp).pressStretch()
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.55f))
                                 .testTag("np_video_fullscreen"),
@@ -1094,7 +1094,7 @@ fun NowPlayingScreen(
                             Row(
                                 Modifier.clip(Capsule())
                                     .background(Color.White.copy(alpha = 0.16f))
-                                    .glassTap { vm.player.retryVideo() }
+                                    .pressTap { vm.player.retryVideo() }
                                     .padding(horizontal = 20.dp, vertical = 11.dp)
                                     .testTag("np_video_retry"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1541,7 +1541,7 @@ fun NowPlayingScreen(
                     Row(
                         Modifier.clip(Capsule())
                             .background(Color.White.copy(alpha = 0.14f))
-                            .glassTap { qualityMenuOpen = true }
+                            .pressTap { qualityMenuOpen = true }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .testTag("np_video_quality_chip"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1556,8 +1556,8 @@ fun NowPlayingScreen(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
                         containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
-                        shape = GlassMenuShape,
-                        border = glassMenuBorder(),
+                        shape = TonalMenuShape,
+                        border = tonalMenuBorder(),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
                         // Otomatis (ABR adaptif jaringan) + daftar
@@ -1648,7 +1648,7 @@ fun NowPlayingScreen(
             Row(
                 Modifier.clip(Capsule())
                     .background(Color.White.copy(alpha = 0.14f))
-                    .glassTap {
+                    .pressTap {
                         val next = speeds.firstOrNull { it > state.speed + 0.01f }
                             ?: speeds.first()
                         vm.player.setSpeed(next)
@@ -1716,9 +1716,9 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.liquidStretch()
+                    modifier = Modifier.pressStretch()
                         .clip(RoundedRectangle(8.dp))
-                        .glassTap(enabled = swipeDir == 0) { onOpenArtist(song) }
+                        .pressTap(enabled = swipeDir == 0) { onOpenArtist(song) }
                         .padding(vertical = 2.dp)
                         .testTag("np_artist"),
                 )
@@ -1839,7 +1839,7 @@ fun NowPlayingScreen(
                 )
                 TextButton(
                     onClick = { vm.player.retryPlayback() },
-                    modifier = Modifier.liquidStretch().testTag("np_error_retry"),
+                    modifier = Modifier.pressStretch().testTag("np_error_retry"),
                 ) {
                     Text(stringResource(R.string.retry))
                 }
@@ -1857,7 +1857,7 @@ fun NowPlayingScreen(
                 Spacer(Modifier.size(48.dp))
             } else IconButton(
                 onClick = { showLyrics = !showLyrics },
-                modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
+                modifier = Modifier.pressStretch().size(48.dp).clip(CircleShape)
                     .background(if (showLyrics) Color.White else Color.Transparent)
                     .testTag("np_lyrics_toggle"),
             ) {
@@ -1873,15 +1873,15 @@ fun NowPlayingScreen(
             var nextPresses by remember { mutableIntStateOf(0) }
             IconButton(
                 onClick = { prevPresses++; vm.player.previous() },
-                modifier = Modifier.liquidStretch().testTag("np_previous"),
+                modifier = Modifier.pressStretch().testTag("np_previous"),
             ) {
                 SkipMorphIcon(next = false, trigger = prevPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
             Surface(
                 shape = CircleShape, color = TonalCopper,
-                modifier = Modifier.liquidStretch().size(68.dp).clip(CircleShape)
-                    .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
+                modifier = Modifier.pressStretch().size(68.dp).clip(CircleShape)
+                    .pressTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.resolving) {
@@ -1899,12 +1899,12 @@ fun NowPlayingScreen(
             }
             IconButton(
                 onClick = { nextPresses++; vm.player.next() },
-                modifier = Modifier.liquidStretch().testTag("np_next"),
+                modifier = Modifier.pressStretch().testTag("np_next"),
             ) {
                 SkipMorphIcon(next = true, trigger = nextPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
-            IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
+            IconButton(onClick = onOpenEqualizer, modifier = Modifier.pressStretch().testTag("np_equalizer")) {
                 Icon(
                     Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.equalizer),
@@ -1916,7 +1916,7 @@ fun NowPlayingScreen(
         if (upNext != null) {
             Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
+                Modifier.pressStretch().fillMaxWidth()
                     .tonalSurface(shape = RoundedCornerShape(24.dp))
                     .clip(RoundedRectangle(24.dp))
                     .pointerInput(Unit) {
@@ -1945,7 +1945,7 @@ fun NowPlayingScreen(
                             dragQueueBy(dragAmount)
                         }
                     }
-                    .glassTap { settleQueue(true) }
+                    .pressTap { settleQueue(true) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .testTag("np_up_next"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1988,7 +1988,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.toggleShuffle() },
-                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    modifier = Modifier.pressStretch().size(44.dp).clip(CircleShape)
                         .background(if (state.shuffle) Color.White else Color.Transparent)
                         .testTag("np_shuffle"),
                 ) {
@@ -1999,7 +1999,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.cycleRepeat() },
-                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    modifier = Modifier.pressStretch().size(44.dp).clip(CircleShape)
                         .background(
                             if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.White
                             else Color.Transparent,
@@ -2122,7 +2122,7 @@ fun NowPlayingScreen(
                 IconButton(
                     onClick = { videoFullscreen = false },
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(18.dp).liquidStretch()
+                        .padding(18.dp).pressStretch()
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.55f))
                         .testTag("np_video_exit_fullscreen"),
@@ -2184,8 +2184,8 @@ private fun AudioVideoSegment(
         label = "npAudioVideoFg",
     )
     Row(
-        Modifier.liquidStretch().clip(Capsule()).background(bg)
-            .glassTap { onClick() }
+        Modifier.pressStretch().clip(Capsule()).background(bg)
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -2649,7 +2649,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
                 positionMs = fillPosition.value,
                 highlightMode = lyricsHighlightModeOf(settings.lyricsHighlightMode),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                    .liquidStretchClickable(contentDescription = line.text) { onOpenLyrics() }
+                    .pressStretchClickable(contentDescription = line.text) { onOpenLyrics() }
                     .testTag("np_lyric_line"),
             )
         }
@@ -2946,7 +2946,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 TextButton(
                     onClick = { providerMenu = true },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.widthIn(min = 56.dp).liquidStretch()
+                    modifier = Modifier.widthIn(min = 56.dp).pressStretch()
                         .testTag("lyrics_source"),
                 ) {
                     Text(
@@ -2957,7 +2957,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         softWrap = false,
                     )
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
                         onClick = {}, enabled = false,
@@ -2980,7 +2980,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                     it.copy(lyricsTranslationMode = mode.storageValue)
                                 }
                             },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("lyrics_translation_mode_" + mode.storageValue),
                         )
                     }
@@ -3001,7 +3001,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                     it.copy(lyricsTranslationLanguage = code)
                                 }
                             },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("lyrics_translation_lang_" + code),
                         )
                     }
@@ -3026,7 +3026,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                     it.copy(lyricsHighlightMode = value)
                                 }
                             },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("lyrics_highlight_mode_" + value),
                         )
                     }
@@ -3035,7 +3035,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         onClick = {
                             providerMenu = false
                             song?.let { vm.loadLyrics(it) }
-                        }, modifier = Modifier.liquidStretch()
+                        }, modifier = Modifier.pressStretch()
                     )
                     LyricsRepository.providerNames.forEach { provider ->
                         DropdownMenuItem(
@@ -3043,7 +3043,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             onClick = {
                                 providerMenu = false
                                 song?.let { vm.loadLyrics(it, forceProvider = provider) }
-                            }, modifier = Modifier.liquidStretch()
+                            }, modifier = Modifier.pressStretch()
                         )
                     }
                 }
@@ -3708,7 +3708,7 @@ fun QueueSheet(
                     if (editMode) {
                         TextButton(
                             onClick = { editMode = false; selected = emptySet() },
-                            modifier = Modifier.liquidStretch().testTag("queue_done"),
+                            modifier = Modifier.pressStretch().testTag("queue_done"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_done),
@@ -3719,7 +3719,7 @@ fun QueueSheet(
                       } else {
                         TextButton(
                             onClick = { showClearConfirm = true },
-                            modifier = Modifier.liquidStretch().testTag("queue_clear"),
+                            modifier = Modifier.pressStretch().testTag("queue_clear"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_clear),
@@ -3729,7 +3729,7 @@ fun QueueSheet(
                         }
                         TextButton(
                             onClick = { editMode = true },
-                            modifier = Modifier.liquidStretch().testTag("queue_edit"),
+                            modifier = Modifier.pressStretch().testTag("queue_edit"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_edit),
@@ -3782,33 +3782,33 @@ fun QueueSheet(
                         Box {
                             TextButton(
                                 onClick = { otherMenu = true },
-                                modifier = Modifier.liquidStretch().testTag("queue_edit_menu"),
+                                modifier = Modifier.pressStretch().testTag("queue_edit_menu"),
                             ) {
                                 Text(
                                     stringResource(R.string.queue_pick_songs),
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
-                                    onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_played)) },
-                                    onClick = { selected = played.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { selected = played.indices.toSet(); otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_add_playlist)) },
-                                    onClick = { otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_ambient)) },
-                                    onClick = { otherMenu = false; onOpenAmbient() }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false; onOpenAmbient() }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) },
-                                    onClick = { otherMenu = false; showClearConfirm = true }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false; showClearConfirm = true }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -3825,8 +3825,8 @@ fun QueueSheet(
                         if (played.isNotEmpty()) {
                             item {
                                 Row(
-                                    Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
-                                        .glassTap { playedExpanded = !playedExpanded }
+                                    Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                        .pressTap { playedExpanded = !playedExpanded }
                                         .padding(vertical = 10.dp)
                                         .testTag("queue_played_toggle"),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -3954,12 +3954,12 @@ fun QueueSheet(
                     TextButton(
                         onClick = { vm.playAfterCurrent(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_after"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_after"),
                     ) { Text(stringResource(R.string.queue_after_this)) }
                     TextButton(
                         onClick = { vm.addSongsToQueueEnd(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_later"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_later"),
                     ) { Text(stringResource(R.string.queue_later)) }
                     TextButton(
                         onClick = {
@@ -3967,7 +3967,7 @@ fun QueueSheet(
                             selected = emptySet()
                         },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_remove"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_remove"),
                     ) {
                         Text(stringResource(R.string.queue_remove_selected),
                             color = MaterialTheme.colorScheme.error)
@@ -3977,9 +3977,9 @@ fun QueueSheet(
                         TextButton(
                             onClick = { bulkOther = true },
                             enabled = selectedSongs.isNotEmpty(),
-                            modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
+                            modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },
@@ -3987,7 +3987,7 @@ fun QueueSheet(
                                         vm.addSongsToPlaylist(playlist.id, selectedSongs)
                                         selected = emptySet()
                                         bulkOther = false
-                                    }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -4003,13 +4003,13 @@ fun QueueSheet(
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
             containerColor = sheetTint,
-            shape = GlassSheetShape,
+            shape = TonalSheetShape,
             contentColor = Color.White,
             scrimColor = Color.Black.copy(alpha = 0.62f),
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
-            GlassWindowEffect(dimAmount = 0f)
+            TonalWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -4022,8 +4022,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .glassTap {
+                    modifier = Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .pressTap {
                             vm.clearQueueKeepingCurrent()
                             showClearConfirm = false
                             selected = emptySet()
@@ -4041,8 +4041,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .glassTap { showClearConfirm = false }
+                    modifier = Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .pressTap { showClearConfirm = false }
                         .testTag("queue_clear_cancel"),
                 ) {
                     Text(
@@ -4185,7 +4185,7 @@ private fun QueueModeButton(
     Surface(
         shape = Capsule(),
         color = if (active) Color.White else Color.White.copy(alpha = 0.12f),
-        modifier = modifier.liquidStretch().clip(Capsule()).glassTap { onClick() },
+        modifier = modifier.pressStretch().clip(Capsule()).pressTap { onClick() },
     ) {
         Row(
             Modifier.padding(vertical = 16.dp),
@@ -4228,7 +4228,7 @@ private fun QueueRow(
     var dragOffsetY by remember(index, song.id) { mutableFloatStateOf(0f) }
     val rowContent: @Composable () -> Unit = {
         Row(
-            Modifier.liquidStretch()
+            Modifier.pressStretch()
                 .fillMaxWidth()
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
@@ -4262,9 +4262,9 @@ private fun QueueRow(
                         modifier = if (editMode) {
                             Modifier
                         } else {
-                            Modifier.liquidStretch()
+                            Modifier.pressStretch()
                                 .clip(RoundedRectangle(8.dp))
-                                .glassTap { onOpenArtist() }
+                                .pressTap { onOpenArtist() }
                                 .padding(vertical = 2.dp)
                                 .testTag("queue_artist_$index")
                         },

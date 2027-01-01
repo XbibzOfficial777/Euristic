@@ -987,7 +987,7 @@ fun AccountsImportScreen(
     }
 
     if (confirmCancelImport) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { confirmCancelImport = false },
             title = { Text(stringResource(R.string.import_cancel_title)) },
             text = { Text(stringResource(R.string.import_cancel_body)) },
@@ -1041,7 +1041,7 @@ fun AccountsImportScreen(
 }
 
 /**
- * Glass verification before disconnecting any provider: synced/imported
+ * Tonal verification before disconnecting any provider: synced/imported
  * playlists stay in Euristic, only the session is removed. Batal keeps
  * the connection; Putuskan (red) is the only path that disconnects.
  */
@@ -1052,10 +1052,10 @@ private fun DisconnectDialog(
     onConfirm: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        GlassWindowEffect()
+        TonalWindowEffect()
         Column(
             Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .glassDialogSurface()
+                .tonalDialogSurface()
                 .padding(22.dp)
                 .testTag("account_disconnect_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1161,10 +1161,10 @@ private fun ManualMatchDialog(
     LaunchedEffect(track) { runSearch() }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassWindowEffect()
+        TonalWindowEffect()
         Column(
             Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .glassDialogSurface()
+                .tonalDialogSurface()
                 .padding(22.dp)
                 .testTag("import_manual_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),

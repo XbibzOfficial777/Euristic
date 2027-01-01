@@ -99,7 +99,7 @@ fun FontPickerScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (available) {
-                        NeutralGlassAction(
+                        NeutralTonalAction(
                             text = if (selected) "✓ " + item.name else item.name,
                             testTag = "font_select_" + item.id,
                             selected = selected,
@@ -110,7 +110,7 @@ fun FontPickerScreen(
                             }
                         }
                     } else {
-                        NeutralGlassAction(
+                        NeutralTonalAction(
                             text = stringResource(R.string.download) + " · " + formatBytes(item.sizeBytes),
                             testTag = "font_download_" + item.id,
                             enabled = downloading[item.id] == null,
@@ -124,7 +124,7 @@ fun FontPickerScreen(
                                 )
                             ) {
                                 errorId = item.id
-                                return@NeutralGlassAction
+                                return@NeutralTonalAction
                             }
                             errorId = null
                             downloading = downloading + (item.id to 0f)
@@ -151,7 +151,7 @@ fun FontPickerScreen(
                                 FontCatalog.delete(context, item.id)
                                 version++
                             },
-                            modifier = Modifier.liquidStretch().testTag("font_delete_" + item.id),
+                            modifier = Modifier.pressStretch().testTag("font_delete_" + item.id),
                         ) { Text(stringResource(R.string.delete)) }
                     }
                 }

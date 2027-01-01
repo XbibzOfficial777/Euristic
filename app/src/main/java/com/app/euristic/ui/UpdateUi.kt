@@ -232,7 +232,7 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
     }
 
     if (showNotifRationale) {
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showNotifRationale = false },
             title = { Text(stringResource(R.string.update_notif_permission_title)) },
             text = { Text(stringResource(R.string.update_notif_permission_body)) },
@@ -271,14 +271,14 @@ fun UpdateSheetHost(modifier: Modifier = Modifier) {
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     ModalBottomSheet(
-        containerColor = glassSheetContainerColor(),
-        shape = GlassSheetShape,
+        containerColor = tonalSheetContainerColor(),
+        shape = TonalSheetShape,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         onDismissRequest = { dismiss() },
         sheetState = sheetState,
         modifier = modifier.testTag("update_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -407,7 +407,7 @@ private fun UpdateSheetHeader(screen: UpdateScreen, onClose: () -> Unit) {
         )
         IconButton(
             onClick = onClose,
-            modifier = Modifier.liquidStretch().testTag("update_close"),
+            modifier = Modifier.pressStretch().testTag("update_close"),
         ) {
             Icon(
                 Icons.Rounded.Close,
@@ -443,7 +443,7 @@ private fun RowScope.UpdatePrimaryButton(
     Button(
         onClick = onClick,
         modifier = Modifier
-            .liquidStretch()
+            .pressStretch()
             .weight(1f)
             .heightIn(min = 48.dp)
             .testTag(testTag),
@@ -459,7 +459,7 @@ private fun RowScope.UpdateSecondaryButton(
     TextButton(
         onClick = onClick,
         modifier = Modifier
-            .liquidStretch()
+            .pressStretch()
             .heightIn(min = 48.dp)
             .testTag(testTag),
     ) { Text(text) }

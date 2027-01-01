@@ -921,11 +921,6 @@ trap 'record "kvm-interrupted" FAIL "script terminated at elapsed=$(elapsed_s)s 
 echo "Euristic KVM test: API $API_LEVEL, mode=$MODE, suite=$SUITE, locales=$LOCALES, depth=$LOCALE_DEPTH, budget=${KVM_BUDGET_MINUTES}m"
 phase_begin install
 wait_for_stable_boot
-if [[ "$API_LEVEL" -ge 31 ]]; then
-  record "liquid-glass-path" WARN "API $API_LEVEL >= 31: AGSL path expected"
-else
-  record "liquid-glass-path" WARN "API $API_LEVEL < 31: fallback (no AGSL) path expected"
-fi
 
 # --- install ---------------------------------------------------------------
 install_ok=0

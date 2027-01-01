@@ -318,8 +318,8 @@ fun YouScreen(
           Column {
             Spacer(Modifier.height(44.dp))
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
-                    .glassTap { editingProfile = true }
+                Modifier.pressStretch().fillMaxWidth()
+                    .pressTap { editingProfile = true }
                     .padding(vertical = 6.dp)
                     .semantics {
                         contentDescription = displayName
@@ -461,8 +461,8 @@ fun YouScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Row(
-                        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(18.dp))
-                            .glassTap {
+                        Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(18.dp))
+                            .pressTap {
                                 val songs = history.map { it.song }
                                 val index = songs.indexOfFirst { it.id == last.song.id }
                                 if (index >= 0) vm.play(songs, index) else vm.playSong(last.song)
@@ -563,11 +563,11 @@ fun YouScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { onOpenGuess(false) },
-                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_guess_collection"),
+                        modifier = Modifier.pressStretch().weight(1f).testTag("you_guess_collection"),
                     ) { Text(stringResource(R.string.you_guess_collection)) }
                     OutlinedButton(
                         onClick = { onOpenGuess(true) },
-                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_guess_daily"),
+                        modifier = Modifier.pressStretch().weight(1f).testTag("you_guess_daily"),
                     ) { Text(stringResource(R.string.you_guess_daily)) }
                 }
             }
@@ -575,7 +575,7 @@ fun YouScreen(
 
         item(key = "week") {
           Box(
-            Modifier.liquidStretch().glassTap { showWeekDetail = true }
+            Modifier.pressStretch().pressTap { showWeekDetail = true }
                 .testTag("you_week_open"),
           ) {
             StatCard("you_week") {
@@ -616,8 +616,8 @@ fun YouScreen(
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
                     .background(Color(0xFF26313D))
-                    .liquidStretch()
-                    .glassTap { onOpenRecap() }
+                    .pressStretch()
+                    .pressTap { onOpenRecap() }
                     .padding(20.dp)
                     .testTag("you_recap"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -826,12 +826,12 @@ fun YouScreen(
         testTag = "you_small_title",
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassIconButton(
+                TonalIconButton(
                     description = stringResource(R.string.you_help),
                     testTag = "you_help",
                     glyph = CupertinoHelpIcon,
                 ) { onOpenAsk() }
-                GlassIconButton(
+                TonalIconButton(
                     description = stringResource(R.string.settings_open),
                     testTag = "you_open_settings",
                     glyph = CupertinoSettingsIcon,
@@ -866,14 +866,14 @@ fun YouScreen(
 
     if (showHelp) {
         ModalBottomSheet(
-            containerColor = glassSheetContainerColor(),
-            shape = GlassSheetShape,
+            containerColor = tonalSheetContainerColor(),
+            shape = TonalSheetShape,
             scrimColor = Color.Black.copy(alpha = 0.55f),
             onDismissRequest = { showHelp = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("you_help_sheet"),
         ) {
-            GlassWindowEffect(dimAmount = 0f)
+            TonalWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -891,11 +891,11 @@ fun YouScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { showHelp = false; onOpenSettings() },
-                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_help_settings"),
+                        modifier = Modifier.pressStretch().weight(1f).testTag("you_help_settings"),
                     ) { Text(stringResource(R.string.settings_title)) }
                     OutlinedButton(
                         onClick = { showHelp = false; onNavigate(SettingsEntry.LICENSES) },
-                        modifier = Modifier.liquidStretch().weight(1f).testTag("you_help_licenses"),
+                        modifier = Modifier.pressStretch().weight(1f).testTag("you_help_licenses"),
                     ) { Text(stringResource(R.string.settings_licenses)) }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -924,7 +924,7 @@ private fun EditProfileDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var handle by rememberSaveable { mutableStateOf(initial.handle) }
-    GlassAlertDialog(
+    TonalAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.you_edit_profile)) },
         text = {
@@ -983,10 +983,10 @@ private fun BlendCard(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.liquidStretch().weight(1f)
+                Modifier.pressStretch().weight(1f)
                     .clip(Capsule())
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .glassTap { expanded = !expanded }
+                    .pressTap { expanded = !expanded }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("you_blend_pill"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1001,10 +1001,10 @@ private fun BlendCard(
                 )
             }
             Row(
-                Modifier.liquidStretch().weight(1.25f)
+                Modifier.pressStretch().weight(1.25f)
                     .clip(Capsule())
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .glassTap { onOpenListenTogether() }
+                    .pressTap { onOpenListenTogether() }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("you_listen_together_pill"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1062,7 +1062,7 @@ private fun BlendCard(
                         }
                     },
                     enabled = favorites.isNotEmpty(),
-                    modifier = Modifier.liquidStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_share"),
+                    modifier = Modifier.pressStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_share"),
                 ) { Text(blendShareTitle) }
                 OutlinedButton(
                     onClick = {
@@ -1072,7 +1072,7 @@ private fun BlendCard(
                         vm.showMessageRes(R.string.you_blend_copied)
                     },
                     enabled = favorites.isNotEmpty(),
-                    modifier = Modifier.liquidStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_copy"),
+                    modifier = Modifier.pressStretch(enabled = favorites.isNotEmpty()).weight(1f).testTag("you_blend_copy"),
                 ) { Text(stringResource(R.string.you_blend_copy_code)) }
             }
             OutlinedTextField(
@@ -1099,11 +1099,11 @@ private fun BlendCard(
                         }
                     },
                     enabled = input.isNotBlank(),
-                    modifier = Modifier.liquidStretch(enabled = input.isNotBlank()).weight(1f).testTag("you_blend_match"),
+                    modifier = Modifier.pressStretch(enabled = input.isNotBlank()).weight(1f).testTag("you_blend_match"),
                 ) { Text(stringResource(R.string.you_blend_match_button)) }
                 OutlinedButton(
                     onClick = onOpenListenTogether,
-                    modifier = Modifier.liquidStretch().weight(1f).testTag("you_blend_listen_together"),
+                    modifier = Modifier.pressStretch().weight(1f).testTag("you_blend_listen_together"),
                 ) { Text(stringResource(R.string.settings_listen_together)) }
             }
             if (invalid) {
@@ -1143,7 +1143,7 @@ private fun BlendCard(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(blend.commonSongs, key = { it.id }, contentType = { "song_card" }) { song ->
                                 Column(
-                                    Modifier.liquidStretch().width(96.dp)
+                                    Modifier.pressStretch().width(96.dp)
                                         .longPressDragMenu(
                                             longClickLabel = stringResource(
                                                 R.string.more_options,
@@ -1169,7 +1169,7 @@ private fun BlendCard(
                         }
                         Button(
                             onClick = { vm.play(blend.commonSongs, 0) },
-                            modifier = Modifier.liquidStretch().fillMaxWidth().testTag("you_blend_play_common"),
+                            modifier = Modifier.pressStretch().fillMaxWidth().testTag("you_blend_play_common"),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -1227,7 +1227,7 @@ private fun WeekDetailPage(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(
+            TonalIconButton(
                 description = stringResource(R.string.back),
                 testTag = "you_week_detail_back",
                 glyph = CupertinoBackIcon,

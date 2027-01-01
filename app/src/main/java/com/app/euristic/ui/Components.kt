@@ -214,7 +214,7 @@ fun PlayPauseMorphIcon(
  * onClick (user tegas 2026-12-30: "animasi nya satu satu, bukan
  * kalo dipencet satu tombol semuanya ikut beranimasi"). It must
  * NEVER be keyed on the song id: a song change would lunge prev
- * AND next together. Press stretch comes from liquidStretch.
+ * AND next together. Press stretch comes from pressStretch.
  */
 @Composable
 fun SkipMorphIcon(
@@ -302,12 +302,12 @@ fun Color.luminanceIsDark(): Boolean =
     (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
 
 /**
- * Liquid-glass stretch for EVERY button (verdict HP 2026-12-27 18:29:
+ * Press stretch for EVERY button (verdict HP 2026-12-27 18:29:
  * reference glass buttons are pulled and stretched by the finger, then
  * spring back; the old Kamu header buttons were white-filled circles with
  * a thin rainbow outline and did not move at all).
  *
- * [liquidStretch] is observation-only: it watches the pointer in the
+ * [pressStretch] is observation-only: it watches the pointer in the
  * Initial pass and never consumes moves, so it can wrap Material
  * Button/IconButton/TextButton/Chip, custom clickables, rows and pills
  * alike without breaking scrolling (a scroll takeover is detected via the
@@ -329,7 +329,7 @@ fun Color.luminanceIsDark(): Boolean =
  * surface (background, clip, content) stretches, not just the content.
  */
 @Composable
-fun Modifier.liquidStretch(
+fun Modifier.pressStretch(
     enabled: Boolean = true,
     maxStretch: Float = 0.24f,
 ): Modifier {
@@ -421,8 +421,8 @@ fun Modifier.liquidStretch(
                             if (!cancelled && !reduceMotion) {
                                 // Rubber band: 1:1 near the button, resisting
                                 // as the finger pulls away from it.
-                                dragX = liquidRubber(delta.x, size.width.toFloat())
-                                dragY = liquidRubber(delta.y, size.height.toFloat())
+                                dragX = pressRubber(delta.x, size.width.toFloat())
+                                dragY = pressRubber(delta.y, size.height.toFloat())
                             }
                         }
                         else -> {
@@ -469,10 +469,10 @@ fun Modifier.liquidStretch(
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
         // Cap absolute growth (~34dp) so wide rows stay subtle.
-        val capX = liquidCap(maxStretch, w, 34.dp.toPx())
-        val capY = liquidCap(maxStretch, h, 34.dp.toPx())
-        scaleX = liquidScale(p, dx, capX, dy, capY)
-        scaleY = liquidScale(p, dy, capY, dx, capX)
+        val capX = pressCap(maxStretch, w, 34.dp.toPx())
+        val capY = pressCap(maxStretch, h, 34.dp.toPx())
+        scaleX = pressScale(p, dx, capX, dy, capY)
+        scaleY = pressScale(p, dy, capY, dx, capX)
         translationX = dx * minOf(10.dp.toPx(), w * 0.10f)
         translationY = dy * minOf(10.dp.toPx(), h * 0.10f)
         transformOrigin = TransformOrigin(originX, originY)
@@ -481,16 +481,16 @@ fun Modifier.liquidStretch(
 
 /** Rubber-band drag normalization: 1:1 near the button, resisting far away.
  *  Result is in (-1, 1); dragging one button-width gives ~0.64. */
-internal fun liquidRubber(deltaPx: Float, sizePx: Float): Float =
+internal fun pressRubber(deltaPx: Float, sizePx: Float): Float =
     deltaPx / (abs(deltaPx) + sizePx.coerceAtLeast(1f) * 0.55f)
 
 /** Absolute growth cap: small buttons may stretch [maxStretch], wide rows
  *  are limited to [capPx] of growth so they only breathe. */
-internal fun liquidCap(maxStretch: Float, sizePx: Float, capPx: Float): Float =
+internal fun pressCap(maxStretch: Float, sizePx: Float, capPx: Float): Float =
     minOf(maxStretch, capPx / sizePx.coerceAtLeast(1f))
 
 /** One axis of the stretch: press grow + drag stretch - perpendicular squash. */
-internal fun liquidScale(
+internal fun pressScale(
     press: Float,
     drag: Float,
     cap: Float,
@@ -501,14 +501,14 @@ internal fun liquidScale(
 
 /**
  * Tap handling for custom glass buttons, replacing `.clickable` (no Material
- * ripple on glass). Pair with [liquidStretch] first in the chain, or use
- * [liquidStretchClickable]. Same accuracy contract: small drag still taps,
+ * ripple on glass). Pair with [pressStretch] first in the chain, or use
+ * [pressStretchClickable]. Same accuracy contract: small drag still taps,
  * big drag / scroll takeover / release outside never fires. TalkBack gets
  * Role + onClick semantics, keyboard/DPAD gets focus + Enter/Space with a
  * visible focus ring.
  */
 @Composable
-fun Modifier.glassTap(
+fun Modifier.pressTap(
     enabled: Boolean = true,
     role: Role = Role.Button,
     contentDescription: String? = null,
@@ -617,16 +617,16 @@ fun Modifier.glassTap(
     return result
 }
 
-/** [liquidStretch] + [glassTap] for custom buttons built from scratch. */
+/** [pressStretch] + [pressTap] for custom buttons built from scratch. */
 @Composable
-fun Modifier.liquidStretchClickable(
+fun Modifier.pressStretchClickable(
     enabled: Boolean = true,
     role: Role = Role.Button,
     contentDescription: String? = null,
     onClick: () -> Unit,
 ): Modifier = this
-    .liquidStretch(enabled = enabled)
-    .glassTap(enabled = enabled, role = role, contentDescription = contentDescription, onClick = onClick)
+    .pressStretch(enabled = enabled)
+    .pressTap(enabled = enabled, role = role, contentDescription = contentDescription, onClick = onClick)
 
 /** Solid tonal button surface: opaque surfaceContainer + 1dp hairline. */
 @Composable
@@ -644,7 +644,7 @@ fun Modifier.tonalButtonSurface(
  * (Lucide outline icons fit; filled Material icons do not).
  */
 @Composable
-fun GlassIconButton(
+fun TonalIconButton(
     description: String,
     testTag: String,
     modifier: Modifier = Modifier,
@@ -655,10 +655,10 @@ fun GlassIconButton(
 ) {
     Box(
         modifier = modifier
-            .liquidStretch()
+            .pressStretch()
             .size(size)
             .tonalButtonSurface(CircleShape)
-            .glassTap(contentDescription = description) { onClick() }
+            .pressTap(contentDescription = description) { onClick() }
             .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
@@ -1083,7 +1083,7 @@ fun SongRow(
 ) {
     Row(
         modifier = modifier
-            // No liquidStretch on list rows: per-row pointerInput+state
+            // No pressStretch on list rows: per-row pointerInput+state
             // taxed every scroll frame (50fps verdict); ripple stays.
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
@@ -1098,7 +1098,7 @@ fun SongRow(
                         onOpenMenu = onMore,
                     )
                 } else {
-                    Modifier.glassTap { onClick() }
+                    Modifier.pressTap { onClick() }
                 },
             )
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1122,12 +1122,12 @@ fun SongRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (onArtistClick != null) {
-                            // No nested liquidStretch: the row itself
+                            // No nested pressStretch: the row itself
                             // already stretches, so this was a second
                             // graphicsLayer + pointer observer per row
                             // double-transforming the artist text.
                             Modifier.clip(RoundedRectangle(8.dp))
-                                .glassTap { onArtistClick() }
+                                .pressTap { onArtistClick() }
                                 .padding(vertical = 2.dp)
                                 .testTag("song_artist_${song.id}")
                         } else {
@@ -1175,7 +1175,7 @@ fun SongRow(
             Spacer(Modifier.width(6.dp))
         }
         if (onMore != null) {
-            IconButton(onClick = onMore, modifier = Modifier.liquidStretch().testTag("song_more_${song.id}")) {
+            IconButton(onClick = onMore, modifier = Modifier.pressStretch().testTag("song_more_${song.id}")) {
                 Icon(CupertinoMoreIcon, contentDescription = stringResource(R.string.more_options))
             }
         }
@@ -1202,26 +1202,12 @@ enum class Tab(val labelRes: Int, val icon: ImageVector, val testTag: String, va
 }
 
 /**
- * Liquid-glass navbar per the user reference (Auvalys video
- * 2026-12-31, frame-measured at 864px wide ~= 2.2px/dp): floating dark
- * translucent capsule (61dp) whose tint follows the page behind it, a
- * rest lens pill as wide as its tab and inset ~3dp top/bottom inside
- * the bar holding a FILLED white icon + label, and a separate circular
- * glass search button. Pressing grows the lens to ~1.08x wide and
- * ~1.44x tall (protruding ~10dp above and below the bar, measured
- * from the Auvalys drag frame; 1.20x read as a flat pill, verdict
- * 2026-12-31), turns it
- * clear glass with a thin specular rim and a faint chromatic edge,
- * and magnifies the filled icon + label beneath it ~1.16x
- * (side-by-side verdict 2026-12-31: giant icon / oval ring / double
- * label was wrong); dragging tracks the finger 1:1 with
- * rubber-band overshoot past the end tabs, release springs/snap.
- *
- * [pagerPosition] reads currentPage + pageOffsetFraction from the
- * HorizontalPager so swiping the content moves the lens in sync. It is a
- * lambda read via snapshotFlow (not during composition) because the offset
- * fraction changes every frame. Dragging the lens springs with
- * squash/stretch and snaps with haptics. No animation runs while idle.
+ * Tonal slider navbar: floating solid capsule, copper pill as
+ * wide as its tab sliding under the tabs, separate circular
+ * search button. Press grows the pill, dragging tracks the
+ * finger 1:1 with rubber-band overshoot, release springs/snaps
+ * with haptics. [pagerPosition] is a lambda read via
+ * snapshotFlow (offset changes every frame). No idle animation.
  */
 @Composable
 fun TonalSliderNavbar(
@@ -1607,7 +1593,7 @@ fun TonalSliderNavbar(
         // Separate circular glass search button, diameter = bar height.
         // ANCHORED (ref9): the circle never translates/scales; only the
         // magnifier glyph inside follows/distorts with the gesture and
-        // springs back (AnchoredSearchIcon). No liquidStretch here.
+        // springs back (AnchoredSearchIcon). No pressStretch here.
         Box(
             modifier = Modifier
                 .size(barHeight)
@@ -1619,7 +1605,7 @@ fun TonalSliderNavbar(
                     shape = CircleShape,
                 )
                 .clip(CircleShape)
-                .glassTap(contentDescription = searchLabel) { onSearch() }
+                .pressTap(contentDescription = searchLabel) { onSearch() }
                 .testTag("navbar_search"),
             contentAlignment = Alignment.Center,
         ) {
@@ -1833,8 +1819,8 @@ private fun NavIcon(tab: Tab, tint: Color, filled: Boolean = false) {
  * capped well inside the circle), handle rotating with the drag
  * direction, lens elongating along the pull and squashing across it --
  * then springs back to rest on release. Observation-only Initial pass
- * like [liquidStretch]: never consumes moves, tap stays with the
- * button's glassTap/clickable, and a big drag released inside consumes
+ * like [pressStretch]: never consumes moves, tap stays with the
+ * button's pressTap/clickable, and a big drag released inside consumes
  * the UP so it cannot fire a wrong search. All state is read in the
  * icon's graphicsLayer, so gesture frames recompose nothing and add
  * no blur/layout -- one layer transform on a 27dp canvas (Redmi tier).
@@ -1847,7 +1833,7 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val press = remember { Animatable(if (fixturePose) 1f else 0f) }
-    // Float state like liquidStretch: no coroutine per move event.
+    // Float state like pressStretch: no coroutine per move event.
     var dragX by remember { mutableFloatStateOf(if (fixturePose) 0.55f else 0f) }
     var dragY by remember { mutableFloatStateOf(if (fixturePose) -0.30f else 0f) }
     var dragJob by remember { mutableStateOf<Job?>(null) }
@@ -1920,10 +1906,10 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
                                         // Glyph follows the finger inside
                                         // the anchored circle; the button
                                         // itself never moves.
-                                        dragX = liquidRubber(
+                                        dragX = pressRubber(
                                             delta.x, size.width.toFloat(),
                                         )
-                                        dragY = liquidRubber(
+                                        dragY = pressRubber(
                                             delta.y, size.height.toFloat(),
                                         )
                                     }
@@ -2001,58 +1987,14 @@ private fun NavSearchIcon(tint: Color) {
 }
 
 /**
- * The one global toggle for the whole app (Figma iOS 26 Toggle /
- * Kyant0 LiquidToggle concept, original implementation): bright-green
- * track when ON / gray when OFF. Proportions measured from the
- * iOS 26 reference switch: 63x28 track, 37x24 capsule thumb at
- * rest inset 2dp inside the track (travel 22dp), swelling to
- * ~58x38 clear glass while pressed. The previous 44x38 resting
- * thumb was the reference's PRESSED size worn at rest, which is
- * why it read as a giant white oval filling the track on device
- * (verdict 2026-12-29, layar Tampilan).
- * iOS 26 contract (verdict 2026-12-29): at REST the thumb is solid
- * opaque white; while PRESSED/DRAGGED it grows and turns BENING
- * (clear glass, interior alpha <= 0.10, see switchThumbFillAlpha),
- * so the track refracts through it and protruding parts show the
- * card behind. Definition while clear comes from the rim-light
- * gradient, a thin refraction band hugging the perimeter and a
- * faint specular.
- * (Device verdict 2026-12-28: the previous "refracted core" -- a
- * track-coloured capsule at alpha 0.25 inset 2.5dp inside the thumb,
- * taller/wider than the track -- composited over the same-colour
- * track into a solid green/gray oval with a hard inner edge, and
- * painted track colour onto the dark card where the thumb protrudes.
- * A full-size shadow capsule behind the thumb likewise showed
- * through as a dark crescent. Both are gone; never re-add an
- * interior fill or a behind-thumb shadow capsule.)
- *
- * Press/drag (reference): the thumb GROWS to ~58x38 (scaleX
- * x1.57, scaleY x1.60 at full press, overhanging the track), the
- * perimeter refraction band and
- * chromatic fringe brighten, and pulling stretches it toward the finger
- * (squash-stretch); release snaps with a ~300ms spring (damping
- * 0.72, stiffness 420) carrying fling velocity, overshooting a
- * little before settling. Tap toggles, drag follows the finger with
- * rubber-band overshoot past both ends, vertical scroll takeover
- * cancels without toggling. Haptic on change, 81x52dp touch target
- * (room for the pressed thumb to overhang without clipping),
- * TalkBack Role.Switch + toggleable state, keyboard focus + Enter.
- *
- * Aesthetic (patokan user, audit visual global): clear liquid
- * glass, soft lighting, subtle gradients, layered depth
- * (track < refraction band < rim-light/specular), clear hierarchy,
- * enough contrast to read state at a glance, no harsh shadows /
- * clutter / excessive brightness. Rim/specular stay below full
- * white; the only shadow is a contact strip under the thumb.
- *
- * Cost (MEDIUM tier = Redmi Note 13 class): ONE drawBehind pass, no
- * backdrop blur/lens shader, no shadow layer, no child boxes.
- * fraction/press/squash are read only in the draw phase, so spring
- * and drag frames never recompose. Every tier draws the SAME clear
- * thumb (same silhouette, same alpha caps); FULL only swaps the flat
- * fill for a vertical gradient. The filled-oval look was therefore
- * never a MEDIUM fallback -- the core/rim/specular paint was shared
- * by all tiers, which is why it appeared unchanged on the phone.
+ * The one global toggle: copper track when ON, tonal gray OFF.
+ * iOS 26 proportions: 63x28 track, 37x24 solid capsule thumb at
+ * rest (travel 22dp), swelling to ~58x38 while pressed/dragged,
+ * squash-stretch toward the finger, spring snap on release.
+ * Thumb is always solid opaque (switchThumbFillAlpha = 1f).
+ * Haptic on change, 81x52dp touch target, TalkBack Role.Switch,
+ * keyboard focus + Enter. Cost: ONE drawBehind pass, draw-phase
+ * reads only, no recomposition per spring/drag frame.
  */
 // Switch geometry (dp), shared by the composable and its unit test.
 internal const val SWITCH_CONTAINER_W = 81f
@@ -2590,7 +2532,7 @@ fun LikeHeartButton(
                 )
             }
         },
-        modifier = (if (anchored) modifier else modifier.liquidStretch())
+        modifier = (if (anchored) modifier else modifier.pressStretch())
             .drawBehind {
                 if (background != Color.Transparent) {
                     drawCircle(background, radius = size.minDimension / 2f)
@@ -2993,7 +2935,7 @@ fun MiniPlayer(
             // sibling of the transport buttons, not their ancestor, so
             // a heart/play/next tap can never also fire onOpen. A drag
             // that locks an axis consumes moves in Initial (above),
-            // which cancels this tap via glassTap's Final-pass check.
+            // which cancels this tap via pressTap's Final-pass check.
             val contentDensity = LocalDensity.current
             Row(
                 modifier = Modifier.weight(1f)
@@ -3013,9 +2955,9 @@ fun MiniPlayer(
                             with(contentDensity) { 30.dp.toPx() },
                         ) * (0.15f + 0.85f * enterProgress.value)
                     }
-                    // No liquidStretch: the slide above is the only
+                    // No pressStretch: the slide above is the only
                     // content transform (ref9); stretch double-moved it.
-                    .glassTap { onOpen() }
+                    .pressTap { onOpen() }
                     .testTag("mini_player_open"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3049,7 +2991,7 @@ fun MiniPlayer(
             } else {
                 IconButton(
                     onClick = onToggle,
-                    modifier = Modifier.liquidStretch().testTag("mini_player_toggle"),
+                    modifier = Modifier.pressStretch().testTag("mini_player_toggle"),
                 ) {
                     PlayPauseMorphIcon(
                         isPlaying = isPlaying, tint = Color.White,
@@ -3062,7 +3004,7 @@ fun MiniPlayer(
             var nextPresses by remember { mutableIntStateOf(0) }
             IconButton(
                 onClick = { nextPresses++; onNext() },
-                modifier = Modifier.liquidStretch().testTag("mini_player_next"),
+                modifier = Modifier.pressStretch().testTag("mini_player_next"),
             ) {
                 SkipMorphIcon(
                     next = true, trigger = nextPresses, tint = Color.White,
@@ -3181,7 +3123,7 @@ fun DynamicIslandPill(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.liquidStretch()
+        modifier = modifier.pressStretch()
             // Flat tint, NO backdrop blur: the pill is 88% black, so
             // the blur behind it was invisible -- but it re-ran on
             // every karaoke frame (the island sits over Now Playing
@@ -3189,7 +3131,7 @@ fun DynamicIslandPill(
             // time. That was a whole blur pass per frame for nothing.
             .tonalSurface(shape = LensShape, tint = Color.Black.copy(alpha = 0.88f))
             .clip(Capsule())
-            .glassTap { onOpen() }
+            .pressTap { onOpen() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag("dynamic_island"),
         verticalAlignment = Alignment.CenterVertically,

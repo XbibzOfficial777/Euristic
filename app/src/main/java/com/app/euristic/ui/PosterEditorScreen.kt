@@ -467,7 +467,7 @@ fun PosterEditorScreen(
                         .shadow(18.dp, RoundedCornerShape(22.dp))
                         .clip(RoundedCornerShape(22.dp))
                         .background(
-                            Color.White.copy(alpha = 0.10f + state.glassIntensity * 0.22f),
+                            Color.White.copy(alpha = 0.10f + state.tonalIntensity * 0.22f),
                         )
                         .border(
                             width = if (index == state.selectedIndex) 2.dp else 1.dp,
@@ -637,7 +637,7 @@ fun PosterEditorScreen(
                             ) {
                                 PosterState.PRESET_SEEDS.forEach { seed ->
                                     Box(
-                                        Modifier.liquidStretch().size(42.dp)
+                                        Modifier.pressStretch().size(42.dp)
                                             .clip(CircleShape)
                                             .background(Color(seed))
                                             .border(
@@ -653,7 +653,7 @@ fun PosterEditorScreen(
                                                 },
                                                 shape = CircleShape,
                                             )
-                                            .glassTap {
+                                            .pressTap {
                                                 edit(state.copy(backgroundSeed = seed))
                                             }
                                             .testTag("poster_seed_$seed"),
@@ -971,10 +971,10 @@ fun PosterEditorScreen(
                         PosterTool.GLASS -> {
                             LabeledSlider(
                                 stringResource(R.string.poster_glass),
-                                "%.0f%%".format(state.glassIntensity * 100),
-                                state.glassIntensity, 0f..1f, "poster_glass",
+                                "%.0f%%".format(state.tonalIntensity * 100),
+                                state.tonalIntensity, 0f..1f, "poster_glass",
                                 onValueChange = { value ->
-                                    liveEdit(state.copy(glassIntensity = value))
+                                    liveEdit(state.copy(tonalIntensity = value))
                                 },
                                 onValueChangeFinished = { finishLiveEdit() },
                             )
@@ -1028,7 +1028,7 @@ fun PosterEditorScreen(
                                     Text(
                                         sticker,
                                         fontSize = 30.sp,
-                                        modifier = Modifier.liquidStretch().glassTap {
+                                        modifier = Modifier.pressStretch().pressTap {
                                             edit(
                                                 state.copy(
                                                     stickers = state.stickers + sticker,
@@ -1247,8 +1247,8 @@ private fun PosterToolbar(tool: PosterTool, onSelect: (PosterTool) -> Unit) {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
             Column(
-                Modifier.weight(1f).liquidStretch()
-                    .glassTap { onSelect(entry) }
+                Modifier.weight(1f).pressStretch()
+                    .pressTap { onSelect(entry) }
                     .padding(vertical = 4.dp)
                     .testTag("poster_tool_" + entry.name),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1289,7 +1289,7 @@ private fun PresetThumbnail(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(64.dp).liquidStretch()
+            Modifier.size(64.dp).pressStretch()
                 .border(
                     width = if (selected) 3.dp else 1.dp,
                     color = if (selected) {
@@ -1306,7 +1306,7 @@ private fun PresetThumbnail(
                         listOf(Color(preset.seed), Color(0xFF120A06)),
                     ),
                 )
-                .glassTap { onClick() }
+                .pressTap { onClick() }
                 .testTag("poster_preset_" + preset.name),
             contentAlignment = Alignment.Center,
         ) {
@@ -1389,7 +1389,7 @@ private fun LayoutThumbnail(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(64.dp).liquidStretch()
+            Modifier.size(64.dp).pressStretch()
                 .border(
                     width = if (selected) 3.dp else 1.dp,
                     color = if (selected) {
@@ -1402,7 +1402,7 @@ private fun LayoutThumbnail(
                 .padding(if (selected) 3.dp else 1.dp)
                 .clip(RoundedCornerShape(17.dp))
                 .background(Color(0xFF232326))
-                .glassTap { onClick() }
+                .pressTap { onClick() }
                 .testTag("poster_layout_" + layout.name),
         ) {
             Canvas(Modifier.fillMaxSize().padding(5.dp)) {
@@ -1673,7 +1673,7 @@ internal fun drawPosterFrame(
         // Dark glass body + bright rim.
         // Liquid-glass body: translucent gradient (backdrop shows through,
         // darker at the base like submerged glass), not a flat dark panel.
-        val bodyAlpha = (105 + state.glassIntensity * 80).toInt().coerceIn(0, 235)
+        val bodyAlpha = (105 + state.tonalIntensity * 80).toInt().coerceIn(0, 235)
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = android.graphics.LinearGradient(
                 rect.left, rect.top, rect.right, rect.bottom,
