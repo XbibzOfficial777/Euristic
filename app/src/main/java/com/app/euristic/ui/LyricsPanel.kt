@@ -246,7 +246,7 @@ fun LyricsAdjustPanel(
     initialTab: LyricsPanelTab,
     onDismiss: () -> Unit,
 ) {
-    var tab by remember { mutableStateOf(initialTab) }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = PanelShape,
@@ -264,7 +264,6 @@ fun LyricsAdjustPanel(
                         Modifier.weight(1f).clip(RoundedCornerShape(50))
                             .background(TonalSurfaceHigh)
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         listOf(
                             LyricsPanelTab.BAHASA to R.string.lyrics_tab_language,
@@ -278,12 +277,15 @@ fun LyricsAdjustPanel(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) TonalInk else TonalMuted,
-                                modifier = Modifier.clip(RoundedCornerShape(50))
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(50))
                                     .background(
                                         if (selected) TonalSurfaceHighest else Color.Transparent,
                                     )
                                     .clickable { tab = value }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
                                     .testTag("lyrics_tab_" + value.name.lowercase()),
                             )
                         }
