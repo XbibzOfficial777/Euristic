@@ -61,9 +61,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -894,9 +891,6 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
                         vm.updateSettings { it.copy(lyricsAlignment = value) }
                     }
                     .testTag("lyrics_align_" + value)
-                    .semantics(mergeDescendants = true) {
-                        this.selected = selected
-                    }
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1014,10 +1008,6 @@ private fun StyleCard(
         modifier.clip(TileShape)
             .selectable(selected = selected, role = Role.RadioButton) { onClick() }
             .testTag(testTag)
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                contentDescription = label
-            }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
