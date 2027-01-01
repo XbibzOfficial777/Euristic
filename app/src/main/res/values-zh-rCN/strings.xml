@@ -1411,11 +1411,9 @@
     <string name="lyrics_version_none_fit">都不合适？</string>
     <string name="lyrics_version_search_other">换个关键词搜索</string>
     <string name="lyrics_version_write">编写歌词</string>
-    <string name="lyrics_version_count">%1$d 个歌词版本</string>
     <string name="lyrics_version_reconnect">重新连接</string>
     <string name="lyrics_version_loading">正在联系歌词来源…</string>
     <string name="lyrics_version_empty">尚无版本响应。点按重新连接。</string>
-    <string name="lyrics_version_lines">%1$d 行</string>
     <string name="lyrics_version_use">使用此版本</string>
     <string name="lyrics_version_current">使用中</string>
     <string name="lyrics_search_title_hint">其他标题</string>
@@ -1436,7 +1434,6 @@
     <string name="lyrics_fullscreen_tile">全屏</string>
     <string name="lyrics_chords_tile">显示和弦</string>
     <string name="lyrics_chords_none">这些歌词没有和弦</string>
-    <string name="lyrics_chords_found">%1$d 行带和弦</string>
     <string name="lyrics_adjust_tile">调整歌词</string>
     <string name="lyrics_adjust_body">来源、时间、翻译…</string>
     <string name="lyrics_reading_tile">阅读方式</string>
@@ -1448,4 +1445,13 @@
     <string name="lyrics_reading_line">逐句</string>
     <string name="lyrics_done">完成</string>
     <string name="lyrics_cancel">取消</string>
+    <plurals name="lyrics_version_count">
+        <item quantity="other">%d 个歌词版本</item>
+    </plurals>
+    <plurals name="lyrics_version_lines">
+        <item quantity="other">%d 行</item>
+    </plurals>
+    <plurals name="lyrics_chords_found">
+        <item quantity="other">%d 行带和弦</item>
+    </plurals>
 </resources>

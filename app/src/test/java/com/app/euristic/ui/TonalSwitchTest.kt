@@ -69,11 +69,11 @@ class TonalSwitchTest {
     @Test fun pressInflatesThumbAndDragStretchesIt() {
         assertEquals(1f, switchThumbScaleX(0f, 0f), 0.001f)
         assertEquals(1f, switchThumbScaleY(0f, 0f), 0.001f)
-        // Full press swells to the reference ~58x38 clear lens,
-        // overhanging the 63x28 track on every side.
-        assertEquals(58f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
-        assertEquals(38f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
-        assertTrue(SWITCH_THUMB_H * switchThumbScaleY(1f, 0f) > SWITCH_TRACK_H)
+        // Full press swells only modestly (~42x28): the old 58x38
+        // lens plus shadow/rim trailed as ghosting during animation
+        // (verdict HP 2027-01-01), so the thumb stays tidy.
+        assertEquals(42f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
+        assertEquals(28f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
         // Drag squash stretches X and pinches Y.
         assertTrue(switchThumbScaleX(1f, 0.14f) > switchThumbScaleX(1f, 0f))
         assertTrue(switchThumbScaleY(1f, 0.14f) < switchThumbScaleY(1f, 0f))
@@ -112,8 +112,7 @@ class TonalSwitchTest {
         val onCenter = offCenter + SWITCH_THUMB_TRAVEL
         assertTrue(offCenter - pressedW / 2f >= 0f)
         assertTrue(onCenter + pressedW / 2f <= SWITCH_CONTAINER_W)
-        assertTrue(offCenter - pressedW / 2f < trackLeft)
-        assertTrue(pressedH > SWITCH_TRACK_H)
+        assertTrue(pressedH <= SWITCH_TRACK_H + 1f)
         assertTrue(pressedH < 52f)
     }
 }

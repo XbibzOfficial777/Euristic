@@ -1427,11 +1427,9 @@
     <string name="lyrics_version_none_fit">None of these fit?</string>
     <string name="lyrics_version_search_other">Search with other words</string>
     <string name="lyrics_version_write">Write lyrics</string>
-    <string name="lyrics_version_count">%1$d lyric versions</string>
     <string name="lyrics_version_reconnect">Reconnect</string>
     <string name="lyrics_version_loading">Contacting lyric sources…</string>
     <string name="lyrics_version_empty">No version answered yet. Tap Reconnect.</string>
-    <string name="lyrics_version_lines">%1$d lines</string>
     <string name="lyrics_version_use">Use this version</string>
     <string name="lyrics_version_current">In use</string>
     <string name="lyrics_search_title_hint">Other title</string>
@@ -1452,7 +1450,6 @@
     <string name="lyrics_fullscreen_tile">Fullscreen</string>
     <string name="lyrics_chords_tile">Show chords</string>
     <string name="lyrics_chords_none">No chords in these lyrics</string>
-    <string name="lyrics_chords_found">%1$d lines with chords</string>
     <string name="lyrics_adjust_tile">Adjust lyrics</string>
     <string name="lyrics_adjust_body">Source, timing, translation…</string>
     <string name="lyrics_reading_tile">Reading mode</string>
@@ -1464,4 +1461,16 @@
     <string name="lyrics_reading_line">Per sentence</string>
     <string name="lyrics_done">Done</string>
     <string name="lyrics_cancel">Cancel</string>
+    <plurals name="lyrics_version_count">
+        <item quantity="one">%d lyric version</item>
+        <item quantity="other">%d lyric versions</item>
+    </plurals>
+    <plurals name="lyrics_version_lines">
+        <item quantity="one">%d line</item>
+        <item quantity="other">%d lines</item>
+    </plurals>
+    <plurals name="lyrics_chords_found">
+        <item quantity="one">%d line with chords</item>
+        <item quantity="other">%d lines with chords</item>
+    </plurals>
 </resources>

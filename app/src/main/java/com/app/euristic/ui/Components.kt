@@ -2029,10 +2029,10 @@ internal fun switchRubberFraction(raw: Float): Float = when {
  *  than wide, like the reference), drag squash stretches X and
  *  pinches Y. */
 internal fun switchThumbScaleX(press: Float, squash: Float): Float =
-    1f + 0.57f * press + squash
+    1f + 0.14f * press + squash * 0.5f
 
 internal fun switchThumbScaleY(press: Float, squash: Float): Float =
-    1f + 0.60f * press - squash * 0.5f
+    1f + 0.16f * press - squash * 0.25f
 
 /** Solid tonal switch: thumb is opaque at rest AND pressed (no clear
  *  glass); press only grows it. Unit-tested opaque contract. */
@@ -2066,7 +2066,7 @@ fun TonalSwitch(
     var dragSquash by remember { mutableFloatStateOf(0f) }
     var focused by remember { mutableStateOf(false) }
     // ~300ms settle with a slight overshoot (reference toggle timing).
-    val settle = spring<Float>(dampingRatio = 0.72f, stiffness = 420f)
+    val settle = spring<Float>(dampingRatio = 0.92f, stiffness = 520f)
 
     LaunchedEffect(checked) {
         // External/tap change: spring to the new side. Drag release
@@ -2245,13 +2245,6 @@ fun TonalSwitch(
                     size = Size(trackW, trackH),
                     cornerRadius = trackRadius,
                 )
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.12f),
-                    topLeft = Offset(trackLeft + 0.5.dp.toPx(), trackTop + 0.5.dp.toPx()),
-                    size = Size(trackW - 1.dp.toPx(), trackH - 1.dp.toPx()),
-                    cornerRadius = trackRadius,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
                 // Thumb geometry: grows + stretches under the finger.
                 val thumbW = SWITCH_THUMB_W.dp.toPx() * switchThumbScaleX(p, squash)
                 val thumbH = SWITCH_THUMB_H.dp.toPx() * switchThumbScaleY(p, squash)
@@ -2261,20 +2254,9 @@ fun TonalSwitch(
                 val thumbLeft = centerX - thumbW / 2f
                 val thumbTop = (size.height - thumbH) / 2f
                 val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
-                // Contact shadow ONLY under the bottom edge: a
-                // full-size shadow capsule behind a clear thumb
-                // shows through its interior as a dark crescent
-                // (device screenshot), so the shadow stays below
-                // the silhouette.
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.16f - 0.06f * p),
-                    topLeft = Offset(
-                        centerX - thumbW * 0.39f,
-                        thumbTop + thumbH - 3.5.dp.toPx(),
-                    ),
-                    size = Size(thumbW * 0.78f, 7.dp.toPx()),
-                    cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx()),
-                )
+                // No contact shadow / rim: both trailed behind the
+                // moving thumb as visible ghosting (verdict HP
+                // 2027-01-01 toggle ada bayangan saat animasi).
                 // Solid opaque thumb (liquid glass removed): ink capsule
                 // with a hairline edge, grows under the finger.
                 drawRoundRect(

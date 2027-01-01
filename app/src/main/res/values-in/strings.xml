@@ -1411,11 +1411,9 @@
     <string name="lyrics_version_none_fit">Tidak ada yang cocok?</string>
     <string name="lyrics_version_search_other">Cari dengan kata lain</string>
     <string name="lyrics_version_write">Tulis lirik</string>
-    <string name="lyrics_version_count">%1$d versi lirik</string>
     <string name="lyrics_version_reconnect">Hubungi lagi</string>
     <string name="lyrics_version_loading">Menghubungi sumber lirik…</string>
     <string name="lyrics_version_empty">Belum ada versi yang menjawab. Ketuk Hubungi lagi.</string>
-    <string name="lyrics_version_lines">%1$d baris</string>
     <string name="lyrics_version_use">Pakai versi ini</string>
     <string name="lyrics_version_current">Sedang dipakai</string>
     <string name="lyrics_search_title_hint">Judul lain</string>
@@ -1436,7 +1434,6 @@
     <string name="lyrics_fullscreen_tile">Layar penuh</string>
     <string name="lyrics_chords_tile">Tampilkan akor</string>
     <string name="lyrics_chords_none">Tidak ada akor di lirik ini</string>
-    <string name="lyrics_chords_found">%1$d baris berakor</string>
     <string name="lyrics_adjust_tile">Atur lirik</string>
     <string name="lyrics_adjust_body">Sumber, waktu, terjemahan…</string>
     <string name="lyrics_reading_tile">Cara baca</string>
@@ -1448,4 +1445,13 @@
     <string name="lyrics_reading_line">Per kalimat</string>
     <string name="lyrics_done">Selesai</string>
     <string name="lyrics_cancel">Batal</string>
+    <plurals name="lyrics_version_count">
+        <item quantity="other">%d versi lirik</item>
+    </plurals>
+    <plurals name="lyrics_version_lines">
+        <item quantity="other">%d baris</item>
+    </plurals>
+    <plurals name="lyrics_chords_found">
+        <item quantity="other">%d baris berakor</item>
+    </plurals>
 </resources>

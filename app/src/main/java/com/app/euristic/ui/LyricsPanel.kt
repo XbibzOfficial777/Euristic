@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -142,7 +143,7 @@ fun LyricsSheet(
                     title = stringResource(R.string.lyrics_chords_tile),
                     subtitle = when {
                         chordLines > 0 ->
-                            stringResource(R.string.lyrics_chords_found, chordLines)
+                            pluralStringResource(R.plurals.lyrics_chords_found, chordLines, chordLines)
                         settings.lyricsShowChords ->
                             stringResource(R.string.lyrics_chords_none)
                         else -> stringResource(R.string.lyrics_off)
@@ -703,7 +704,7 @@ private fun VersiTab(vm: AppViewModel, lyrics: LyricsResult?) {
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            stringResource(R.string.lyrics_version_count, versions.size),
+            pluralStringResource(R.plurals.lyrics_version_count, versions.size, versions.size),
             style = MaterialTheme.typography.bodyLarge,
             color = TonalMuted,
             modifier = Modifier.weight(1f),
@@ -796,8 +797,9 @@ private fun VersiTab(vm: AppViewModel, lyrics: LyricsResult?) {
                                 LyricsSync.LINE -> R.string.lyrics_per_line
                                 LyricsSync.PLAIN -> R.string.lyrics_plain_label
                             },
-                        ) + " · " + stringResource(
-                            R.string.lyrics_version_lines, version.lines.size,
+                        ) + " · " + pluralStringResource(
+                            R.plurals.lyrics_version_lines,
+                            version.lines.size, version.lines.size,
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TonalMuted,
