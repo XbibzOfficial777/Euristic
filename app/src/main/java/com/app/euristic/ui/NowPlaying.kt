@@ -937,11 +937,16 @@ fun NowPlayingScreen(
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Stable artwork base: never alternates with the
-                    // surface (flicker verdict). Video crossfades in
-                    // over it once a frame rendered; Coming Soon
-                    // crossfades over it only when settled unavailable.
-                    Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                    // NO opaque artwork base under the surface: a
+                    // SurfaceView renders in a layer BELOW the window
+                    // and punches a hole in it, so any opaque Compose
+                    // content at the same rect (even composed before
+                    // the AndroidView) fills the hole and hides the
+                    // picture behind static artwork while the chip
+                    // already reads Video 1080p (verdict 2027-01-01).
+                    // The crossfade overlay below is the only artwork:
+                    // it fades out once a frame renders, revealing
+                    // the surface through the hole.
                     val videoAlpha by animateFloatAsState(
                         targetValue = if (state.isVideoEnabled &&
                             state.videoFrameRendered
@@ -2725,7 +2730,13 @@ fun rememberInterpolatedPositionState(
                 } else {
                     base
                 }
-                if (kotlin.math.abs(base - expected) > 250L || anchorFrame < 0) {
+                // 50ms, not 250: a sub-250ms anchor error was never
+                // corrected, so lyrics ran permanently late by that
+                // much (verdict 2027-01-01: delay tidak sinkron).
+                // Re-anchoring to the player's real position each
+                // tick keeps karaoke realtime; the correction is at
+                // most one tick of quantization.
+                if (kotlin.math.abs(base - expected) > 50L || anchorFrame < 0) {
                     anchorMs = base
                     anchorFrame = lastFrame
                     if (lastFrame >= 0) position.longValue = base

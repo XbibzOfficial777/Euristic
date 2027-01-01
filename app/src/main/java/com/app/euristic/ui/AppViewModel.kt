@@ -387,12 +387,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 player.tick()
-                // Position only moves while playing (500ms anchor for
+                // Position only moves while playing (250ms anchor for
                 // mini-player progress + lyric interpolation). Paused,
                 // tick() changes nothing and redraws nothing -- player
                 // listener events drive state -- so it is only a 10s
                 // safety net, matching the lockscreen-lyrics idle poll.
-                delay(if (playerState.value.isPlaying) 500 else 10_000)
+                delay(if (playerState.value.isPlaying) 250 else 10_000)
             }
         }
         viewModelScope.launch {

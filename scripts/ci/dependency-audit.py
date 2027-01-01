@@ -70,6 +70,7 @@ IMPORT_HINTS: dict[str, list[str]] = {
     "camera": ["androidx.camera"],
     "zxing": ["com.google.zxing"],
     "webkit": ["androidx.webkit"],
+    "browser": ["androidx.browser"],
     "concentus": ["concentus"],
     "materialkolor": ["com.materialkolor"],
     "material-color-utilities": ["com.google.android.material.color", "materialcolor"],
