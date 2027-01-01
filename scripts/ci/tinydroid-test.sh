@@ -274,18 +274,18 @@ fixture_screen 35h_lyrics_panel_tampilan lyrics-panel-tampilan 'lyrics_style_lin
 # Panel Tampilan opsi HARUS bisa dipilih (verdict HP 2027-01-01):
 # tap Chat + rata tengah, semantics selected=true sesudah tap.
 dump="$(dump_ui 35h_tampilan_tap)"
-coords="$(node_center "$dump" 'lyrics_style_chat' || true)"
+coords="$(node_center "$dump" '^Chat$' || true)"
 if [ -n "$coords" ]; then
   adb shell input tap $coords >/dev/null 2>&1; sleep 1
   shot 35h_tampilan_chat_selected >/dev/null
   dump="$(dump_ui 35h_tampilan_chat_selected)"
-  if grep 'lyrics_style_chat' "$dump" | grep -q 'selected="true"'; then
+  if grep 'Chat' "$dump" | grep -q 'selected="true"'; then
     record lyrics-tampilan-select PASS "tap Chat -> selected=true"
   else
     record lyrics-tampilan-select FAIL "tap Chat tidak mengubah seleksi"
   fi
 else
-  record lyrics-tampilan-select FAIL "lyrics_style_chat tidak ketemu"
+  record lyrics-tampilan-select FAIL "opsi Chat tidak ketemu"
 fi
 
 # Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,

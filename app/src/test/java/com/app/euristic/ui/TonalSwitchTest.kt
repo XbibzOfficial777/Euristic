@@ -112,7 +112,7 @@ class TonalSwitchTest {
         val onCenter = offCenter + SWITCH_THUMB_TRAVEL
         assertTrue(offCenter - pressedW / 2f >= 0f)
         assertTrue(onCenter + pressedW / 2f <= SWITCH_CONTAINER_W)
-        assertTrue(pressedH <= SWITCH_TRACK_H + 1f)
+        assertTrue(pressedH > SWITCH_TRACK_H) // melar overhangs track
         assertTrue(pressedH < 52f)
     }
 }

@@ -249,12 +249,17 @@ fun LyricsAdjustPanel(
     onDismiss: () -> Unit,
 ) {
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
         Surface(
             shape = PanelShape,
             color = TonalSurfaceContainer,
             contentColor = TonalInk,
-            modifier = Modifier.fillMaxWidth().testTag("lyrics_panel"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("lyrics_panel"),
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -886,7 +891,9 @@ private fun TampilanTab(vm: AppViewModel, settings: EuristicSettings) {
                         vm.updateSettings { it.copy(lyricsAlignment = value) }
                     }
                     .testTag("lyrics_align_" + value)
-                    .semantics { this.selected = selected }
+                    .semantics(mergeDescendants = true) {
+                        this.selected = selected
+                    }
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1002,7 +1009,10 @@ private fun StyleCard(
 ) {
     Column(
         modifier.clip(TileShape).clickable { onClick() }.testTag(testTag)
-            .semantics { this.selected = selected }
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                contentDescription = label
+            }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
