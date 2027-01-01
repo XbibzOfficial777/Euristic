@@ -836,7 +836,7 @@ internal fun RichHomeScreen(
                                         title = entry.title,
                                         modifier = Modifier.fillMaxWidth()
                                             .aspectRatio(16f / 9f),
-                                        corner = 16, requestPx = 512,
+                                        corner = 16, requestPx = 384,
                                     )
                                     if (busyEntryId == entry.id) {
                                         CircularProgressIndicator(

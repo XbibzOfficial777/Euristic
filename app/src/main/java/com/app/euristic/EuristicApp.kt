@@ -101,6 +101,7 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val cacheDir = File(cacheDir, "artwork").apply { mkdirs() }
         return ImageLoader.Builder(context)
@@ -109,16 +110,33 @@ class EuristicApp : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.12)
+                    // 20% (was 12): scroll-back hits instead of
+                    // re-decoding covers evicted mid-fling.
+                    .maxSizePercent(context, 0.20)
                     .build()
             }
+            // Ordered image pipeline (user verdict 2027-01-01: covers
+            // render "all at once, not in sequence" and the app lags).
+            // Coil defaults fetch/decode with wide parallelism, so a
+            // home screen enqueues 30+ covers that download+decode
+            // simultaneously, saturating the Helio G99 cores and
+            // bunching GPU texture uploads into the scroll frames.
+            // Cap fetch at 4 / decode at 2: covers arrive roughly in
+            // enqueue (top-to-bottom) order and two cores stay free
+            // for composition/render.
+            .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(4))
+            .decoderCoroutineContext(Dispatchers.Default.limitedParallelism(2))
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.toOkioPath())
                     .maxSizeBytes(graph.cachePolicy().imageCacheBytes())
                     .build()
             }
-            .crossfade(120)
+            // No crossfade: every cover arrival animated alpha for
+            // 120ms, so a batch of images kept the whole screen
+            // redrawing while scrolling (Artwork already opted out;
+            // HomeArtwork and plain AsyncImage inherited this).
+            .crossfade(false)
             .build()
     }
 }

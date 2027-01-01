@@ -1672,11 +1672,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fetchArtworkSeed(song: Song): Color? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val request = okhttp3.Request.Builder().url(song.artworkUrl).build()
+                // Seed color needs a thumbnail, not the cover: the
+                // old path downloaded the full artworkUrl and decoded
+                // it full-res (1200px+ = ~6MB bitmap) per song plus
+                // both swipe neighbours.
+                val url = com.app.euristic.data.RendererParser
+                    .resizeArtwork(song.artworkUrl, 128)
+                val request = okhttp3.Request.Builder().url(url).build()
                 com.app.euristic.util.Http.cachedClient(appContext, settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
                         val bytes = response.body?.bytes() ?: return@use null
-                        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        val bounds = android.graphics.BitmapFactory.Options()
+                            .apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory
+                            .decodeByteArray(bytes, 0, bytes.size, bounds)
+                        val options = android.graphics.BitmapFactory.Options()
+                            .apply {
+                                inSampleSize = artworkSampleSize(
+                                    bounds.outWidth, bounds.outHeight, 128,
+                                )
+                            }
+                        val bitmap = android.graphics.BitmapFactory
+                            .decodeByteArray(bytes, 0, bytes.size, options)
                             ?: return@use null
                         // MaterialKolor ranks theme-suitable colors from the
                         // artwork (quantize + score internally); the top color

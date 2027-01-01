@@ -1204,7 +1204,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             state = pagerState,
                             modifier = Modifier.fillMaxSize().statusBarsPadding()
                                 .testTag("main_pager"),
-                            beyondViewportPageCount = 1,
+                            // 0, not 1: the neighbour tab stayed
+                            // composed, so its covers downloaded+
+                            // decoded alongside the visible tab
+                            // (user: images render all at once).
+                            // Swipe composes the next page on demand.
+                            beyondViewportPageCount = 0,
                         ) { page ->
                             // Opaque page, no alpha/scale depth: the
                             // old 0.82-alpha + shrink made both tabs'

@@ -420,7 +420,7 @@ fun SongCard(
             .testTag("song_card_${song.id}"),
     ) {
         Box {
-            Artwork(song, Modifier.size(136.dp), corner = 20, requestPx = 448)
+            Artwork(song, Modifier.size(136.dp), corner = 20, requestPx = 384)
             if (isCurrent) {
                 Surface(
                     shape = Capsule(),
