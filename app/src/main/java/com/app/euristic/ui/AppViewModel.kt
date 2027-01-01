@@ -621,6 +621,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         _searchEntries.value = entries
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Chip switch / retype cancels the previous search job;
+                // that is not a failure and must never snackbar
+                // "gagal" over the new search (podcast verdict).
+                throw e
             } catch (e: Exception) {
                 if (lastSearchQuery == query) {
                     _message.value = UiMessage(
