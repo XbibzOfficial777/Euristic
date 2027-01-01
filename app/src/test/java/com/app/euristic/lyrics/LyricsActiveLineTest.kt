@@ -62,4 +62,13 @@ class LyricsActiveLineTest {
         assertEquals(0f, LyricsMotion.blurDpFor(0))
         assertEquals(1f, LyricsMotion.scaleFor(0))
     }
+
+    @Test
+    fun `continuous alpha interpolates between distance stops`() {
+        assertEquals(1f, LyricsMotion.alphaForDistance(0f))
+        assertEquals(0.42f, LyricsMotion.alphaForDistance(1f))
+        assertEquals(0.71f, LyricsMotion.alphaForDistance(0.5f), 0.001f)
+        assertEquals(0.12f, LyricsMotion.alphaForDistance(9f))
+        assertEquals(0.86f, LyricsMotion.alphaForDistance(0.5f, dimOthers = false), 0.001f)
+    }
 }

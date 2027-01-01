@@ -203,6 +203,25 @@ object LyricsMotion {
      *  (karaoke fill, scroll), and farther lines sit at alpha <= 0.20
      *  where blur is invisible -- they were ~half the blur passes on
      *  screen for no visible difference. */
+    /** Continuous alpha from a fractional distance to the animated
+     *  focus line: every line's dimming is driven by ONE springing
+     *  focus value, so all lines brighten/dim together in a single
+     *  motion instead of per-line springs racing each other
+     *  (concept studied from Mochy Music's focus-driven lyrics;
+     *  implementation Euristic-original). */
+    fun alphaForDistance(distance: Float, dimOthers: Boolean = true): Float {
+        if (distance <= 0f) return 1f
+        if (!dimOthers) {
+            val t = distance.coerceAtMost(1f)
+            return 1f + (0.72f - 1f) * t
+        }
+        val stops = floatArrayOf(1f, 0.42f, 0.28f, 0.18f, 0.12f)
+        val lower = distance.toInt().coerceAtMost(stops.lastIndex)
+        val upper = (lower + 1).coerceAtMost(stops.lastIndex)
+        val t = (distance - lower).coerceIn(0f, 1f)
+        return stops[lower] + (stops[upper] - stops[lower]) * t
+    }
+
     fun blurDpFor(distance: Int): Float = when (distance) {
         2 -> 2f
         3 -> 3f

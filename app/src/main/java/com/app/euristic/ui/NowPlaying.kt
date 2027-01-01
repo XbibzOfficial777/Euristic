@@ -3157,6 +3157,30 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 val activeIndex by remember(result) {
                     derivedStateOf { result.activeIndexAt(positionState.value) }
                 }
+                // ONE animated focus (fractional line index) drives
+                // every line's alpha: on a sentence change the whole
+                // block brightens/dims in a single spring motion,
+                // velocity preserved on retarget -- no per-line
+                // springs, no line racing ahead of the others
+                // (concept studied from Mochy Music; original code).
+                val lyricFocus = remember(result) {
+                    androidx.compose.animation.core.Animatable(
+                        activeIndex.coerceAtLeast(0).toFloat(),
+                    )
+                }
+                LaunchedEffect(activeIndex, reduceMotion) {
+                    if (activeIndex < 0) return@LaunchedEffect
+                    if (reduceMotion) {
+                        lyricFocus.snapTo(activeIndex.toFloat())
+                    } else {
+                        lyricFocus.animateTo(
+                            activeIndex.toFloat(),
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = 0.9f, stiffness = 340f,
+                            ),
+                        )
+                    }
+                }
                 val listState = rememberLazyListState()
                 // Manual takeover is a FINGER drag only. The old code
                 // keyed off isScrollInProgress, so every programmatic
@@ -3178,6 +3202,12 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // apart from programmatic ones.
                 var programmaticScroll by remember(song?.id) {
                     mutableStateOf(false)
+                }
+                // Scroll spring velocity, kept across retargets so a
+                // line change mid-glide continues the same motion
+                // instead of restarting from zero (kaku) or jumping.
+                var glideVelocityPx by remember(song?.id) {
+                    mutableFloatStateOf(0f)
                 }
                 val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
@@ -3256,35 +3286,60 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         // long soft landing, never a snap; line-to-
                         // line follow a shorter glide. A fresh drag
                         // interrupts it instead of fighting.
-                        suspend fun glideBy(
-                            deltaPx: Float,
-                            durationMs: Int,
-                            // Follow glide uses FastOutSlowIn, NOT the
-                            // emphasized decelerate (0.2,0,0,1): its
-                            // jump-then-creep made lines spread apart
-                            // then squeeze back together and the
-                            // active line landed late (verdict
-                            // 2027-01-01: merenggang lalu merapat).
-                            easing: androidx.compose.animation.core.Easing =
-                                androidx.compose.animation.core.CubicBezierEasing(
-                                    0.4f, 0f, 0.2f, 1f,
-                                ),
-                        ) {
-                            if (kotlin.math.abs(deltaPx) < 1f) return
-                            var applied = 0f
-                            val startMs = withFrameMillis { it }
+                        // Critically-damped spring glide: velocity
+                        // carries across line changes, the whole
+                        // block moves as one, no overshoot and no
+                        // spread-then-squeeze (merenggang-merapat).
+                        suspend fun glideBy(deltaPx: Float, gentle: Boolean) {
+                            if (kotlin.math.abs(deltaPx) < 1f &&
+                                kotlin.math.abs(glideVelocityPx) < 20f
+                            ) {
+                                glideVelocityPx = 0f
+                                return
+                            }
+                            val stiffness = if (gentle) 55f else 190f
+                            val damping = 2f * kotlin.math.sqrt(stiffness)
+                            var remaining = deltaPx
+                            var velocity = glideVelocityPx
+                            var lastMs = withFrameMillis { it }
                             while (true) {
                                 val nowMs = withFrameMillis { it }
-                                if (draggedState.value) return
-                                val fraction = ((nowMs - startMs).toFloat() /
-                                    durationMs).coerceIn(0f, 1f)
-                                val eased = easing.transform(fraction)
-                                val current = deltaPx * eased
-                                listState.scroll(MutatePriority.PreventUserInput) {
-                                    scrollBy(current - applied)
+                                if (draggedState.value) {
+                                    glideVelocityPx = 0f
+                                    return
                                 }
-                                applied = current
-                                if (fraction >= 1f) return
+                                val dt = ((nowMs - lastMs)
+                                    .coerceIn(1L, 50L)) / 1000f
+                                lastMs = nowMs
+                                val accel = stiffness * remaining -
+                                    damping * velocity
+                                velocity += accel * dt
+                                var step = velocity * dt
+                                if (kotlin.math.abs(step) >=
+                                    kotlin.math.abs(remaining) &&
+                                    step * remaining > 0f
+                                ) {
+                                    step = remaining
+                                    velocity = 0f
+                                }
+                                if (step != 0f) {
+                                    listState.scroll(
+                                        MutatePriority.PreventUserInput,
+                                    ) { scrollBy(step) }
+                                    remaining -= step
+                                }
+                                glideVelocityPx = velocity
+                                if (kotlin.math.abs(remaining) < 0.5f &&
+                                    kotlin.math.abs(velocity) < 20f
+                                ) {
+                                    if (remaining != 0f) {
+                                        listState.scroll(
+                                            MutatePriority.PreventUserInput,
+                                        ) { scrollBy(remaining) }
+                                    }
+                                    glideVelocityPx = 0f
+                                    return
+                                }
                             }
                         }
                         val minTopRoomPx = with(lyricsDensity) { 12.dp.toPx() }
@@ -3309,20 +3364,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             }
                             else -> 0f
                         }
-                        // Follow duration scales with distance:
-                        // one line (~90dp) glides in ~220ms so the
-                        // active line is realtime and neighbours
-                        // follow as one block, no spread/squeeze.
-                        val followMs = (kotlin.math.abs(delta) /
-                            lyricsDensity.density * 2.4f).toInt()
-                            .coerceIn(180, 300)
-                        glideBy(
-                            delta,
-                            if (gentleReturn) 950 else followMs,
-                            if (gentleReturn) EuristicMotion.easing
-                            else androidx.compose.animation.core
-                                .CubicBezierEasing(0.4f, 0f, 0.2f, 1f),
-                        )
+                        glideBy(delta, gentleReturn)
                         // Settle only if a noticeable residual remains
                         // (avoids a jittery double-glide on every line change).
                         val settled = listState.layoutInfo.visibleItemsInfo
@@ -3336,7 +3378,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             val residual = settled.offset - desiredTopPx(settled.size)
                             val settleThreshold = with(lyricsDensity) { 16.dp.toPx() }
                             if (kotlin.math.abs(residual) > settleThreshold) {
-                                glideBy(residual, 240)
+                                glideBy(residual, gentle = false)
                             }
                         }
                     } else {
@@ -3436,27 +3478,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         contentType = { _, _ -> "lyric_line" },
                     ) { index, line ->
                         val isActive = index == activeIndex
-                        val distance = if (activeIndex < 0) 0 else kotlin.math.abs(index - activeIndex)
-                        val targetAlpha = if (result.sync == LyricsSync.PLAIN) {
-                            0.92f
-                          } else {
-                            LyricsMotion.alphaFor(distance, settings.lyricsDimOthers)
-                        }
-                        // The active line reaches full white/sharp
-                        // fast (stiff spring); neighbours ease. A slow
-                        // fade-in left the active line grey/blurred-
-                        // looking right after a line change.
-                        val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = targetAlpha,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                0.9f, 600f,
-                            ),
-                            label = "lyricAlpha",
-                        )
-                        // No per-line scale: neighbours scaling
-                        // 0.96<->1 on a slow spring read as lines
-                        // spreading then squeezing (merenggang-
-                        // merapat). Alpha alone carries distance.
+                        // Alpha from the ONE animated focus in the
+                        // graphics layer below: all lines move
+                        // together, no per-line spring/scale.
                         val duetSide = settings.lyricsDuet && index % 2 == 1
                         val textAlign = when {
                             duetSide -> TextAlign.End
@@ -3467,7 +3491,18 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         Box(
                             Modifier.fillMaxWidth()
                                 .graphicsLayer {
-                                    alpha = lineAlpha
+                                    alpha = if (
+                                        result.sync == LyricsSync.PLAIN
+                                    ) {
+                                        0.92f
+                                    } else {
+                                        LyricsMotion.alphaForDistance(
+                                            kotlin.math.abs(
+                                                index - lyricFocus.value,
+                                            ),
+                                            settings.lyricsDimOthers,
+                                        )
+                                    }
                                 }
                                 // Per-line blur removed: razor-sharp tonal dimming via alpha only.
                                 .clip(RoundedRectangle(14.dp))
