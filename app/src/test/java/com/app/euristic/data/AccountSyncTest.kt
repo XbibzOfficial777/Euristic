@@ -140,6 +140,42 @@ class AccountSyncTest {
         assertEquals(null, appleMediaUserToken("media-user-token="))
     }
 
+    // ---- followed-artist notification sync ----
+
+    @Test
+    fun `same artist from both providers is followed once`() {
+        val existing = listOf(FollowedArtist("UC1", "Raim Laode"))
+        val incoming = listOf(
+            FollowedArtist("UC1", "Raim Laode"), // same browseId (YouTube)
+            FollowedArtist("UC9", "raim  laode"), // same name (Apple-resolved)
+            FollowedArtist("UC2", "The Jansen"),
+            FollowedArtist("UC3", "THE JANSEN"), // duplicate within batch
+            FollowedArtist("", "No Id"),
+        )
+        val fresh = newFollowedArtists(existing, incoming)
+        assertEquals(listOf("UC2"), fresh.map { it.browseId })
+    }
+
+    @Test
+    fun `artist name normalization strips diacritics and punctuation`() {
+        assertEquals("beyonce", normalizedArtistName("Beyoncé"))
+        assertEquals("ac dc", normalizedArtistName("AC/DC"))
+    }
+
+    @Test
+    fun `apple artists page parses names and next`() {
+        val json = JSONObject(
+            """{"data":[{"id":"1","attributes":{"name":"Raim Laode"}},
+            {"id":"2","attributes":{"name":""}}],"next":"/v1/me/library/artists?offset=100"}""",
+        )
+        val (names, next) = parseAppleArtistsPage(json)
+        assertEquals(listOf("Raim Laode"), names)
+        assertEquals(
+            "https://amp-api.music.apple.com/v1/me/library/artists?offset=100",
+            next,
+        )
+    }
+
     // ---- error mapping ----
 
     @Test

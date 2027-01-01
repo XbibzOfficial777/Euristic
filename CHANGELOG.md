@@ -36,6 +36,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Import cancel confirmation with wavy Material 3 Expressive
   progress; QR scan preview no longer covers its subtitle.
 - Kilas Balik recap hero and story viewer in the copper palette.
+- Followed-artist release notifications now sync from the connected
+  Apple Music / YouTube Music accounts; the same artist on both
+  providers is followed once (dedupe by id and normalized name), and
+  syncing never notifies for old releases.
 
 ### Changed
 - Spotify login removed; importing a playlist from a Spotify URL

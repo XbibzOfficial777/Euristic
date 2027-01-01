@@ -49,6 +49,8 @@ data class SyncOutcome(
     val songs: Int,
     val failedPlaylists: Int = 0,
     val favoritesAdded: Int = 0,
+    /** Newly followed artists synced for release notifications. */
+    val artistsFollowed: Int = 0,
 )
 
 /** Sync cannot run for a reason retrying will not fix (shown honestly). */
@@ -109,6 +111,48 @@ fun isYoutubeLikedPlaylistId(sourcePlaylistId: String): Boolean =
 fun mergeFavorites(existing: List<Song>, liked: List<Song>): List<Song> {
     val seen = existing.mapTo(mutableSetOf()) { it.id }
     return existing + liked.filter { seen.add(it.id) }
+}
+
+/** Normalized artist identity for cross-provider duplicate handling. */
+fun normalizedArtistName(name: String): String =
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+
+/**
+ * Pure followed-artist merge for notification sync: an incoming artist
+ * is a duplicate when its browseId OR normalized name matches an
+ * existing (or already-accepted) artist, so the same artist followed
+ * on both YouTube Music and Apple Music is followed once. Existing
+ * rows (with their release baselines) are never modified.
+ */
+fun newFollowedArtists(
+    existing: List<FollowedArtist>,
+    incoming: List<FollowedArtist>,
+): List<FollowedArtist> {
+    val ids = existing.mapTo(mutableSetOf()) { it.browseId }
+    val names = existing.mapTo(mutableSetOf()) { normalizedArtistName(it.name) }
+    return incoming.filter { artist ->
+        artist.browseId.isNotBlank() && artist.name.isNotBlank() &&
+            ids.add(artist.browseId) &&
+            names.add(normalizedArtistName(artist.name))
+    }
+}
+
+/** Apple Music library artists page: names only (no browseId). */
+fun parseAppleArtistsPage(json: JSONObject): Pair<List<String>, String?> {
+    val data = json.optJSONArray("data") ?: return emptyList<String>() to null
+    val names = mutableListOf<String>()
+    for (i in 0 until data.length()) {
+        val name = data.optJSONObject(i)?.optJSONObject("attributes")
+            ?.optString("name")?.trim().orEmpty()
+        if (name.isNotBlank()) names += name
+    }
+    val next = json.optString("next").takeIf { it.isNotBlank() }
+        ?.let { if (it.startsWith("http")) it else "https://amp-api.music.apple.com$it" }
+    return names to next
 }
 
 /** Stable UI error code for a sync failure. Raw server text never shows. */
@@ -277,7 +321,33 @@ class AccountSyncEngine(
         }
 
         if (playlists == 0 && failed > 0 && firstError != null) throw firstError
-        return SyncOutcome(playlists, songs, failed, favoritesAdded)
+        val artists = runCatching { syncYouTubeArtists() }.getOrDefault(0)
+        return SyncOutcome(playlists, songs, failed, favoritesAdded, artists)
+    }
+
+    /**
+     * Followed-artist sync for release notifications: subscribed /
+     * library artists on the connected account become followed artists
+     * (baseline captured on first check, so syncing never notifies for
+     * old releases). Duplicates by browseId or normalized name — the
+     * same artist on both providers — are followed once.
+     */
+    private suspend fun syncYouTubeArtists(): Int {
+        val incoming = innerTube.libraryArtists().map { entry ->
+            FollowedArtist(
+                browseId = entry.id,
+                name = entry.title,
+                artworkUrl = entry.artworkUrl,
+                followedAt = System.currentTimeMillis(),
+            )
+        }
+        return followNewArtists(incoming)
+    }
+
+    private fun followNewArtists(incoming: List<FollowedArtist>): Int {
+        val fresh = newFollowedArtists(library.followedArtists.value, incoming)
+        fresh.forEach { library.followArtist(it) }
+        return fresh.size
     }
 
     // ---------------------------------------------------------------- Apple
@@ -338,7 +408,44 @@ class AccountSyncEngine(
             }
         }
         if (playlists == 0 && failed > 0 && firstError != null) throw firstError
-        return SyncOutcome(playlists, songs, failed)
+        val artists = runCatching { syncAppleArtists(userToken) }.getOrDefault(0)
+        return SyncOutcome(playlists, songs, failed, artistsFollowed = artists)
+    }
+
+    /**
+     * Apple library artists carry no YouTube browseId, so each name is
+     * resolved to an artist entry first; names already followed (from
+     * either provider) are skipped before searching, and the merge
+     * dedupes by browseId + normalized name again.
+     */
+    private suspend fun syncAppleArtists(userToken: String): Int {
+        val names = mutableListOf<String>()
+        var next: String? =
+            "https://amp-api.music.apple.com/v1/me/library/artists?limit=100"
+        while (next != null && names.size < MAX_SYNC_PLAYLISTS) {
+            val parsed = parseAppleArtistsPage(appleGet(next, userToken))
+            names += parsed.first
+            next = parsed.second
+        }
+        val known = library.followedArtists.value
+            .mapTo(mutableSetOf()) { normalizedArtistName(it.name) }
+        val incoming = mutableListOf<FollowedArtist>()
+        for (name in names.distinctBy { normalizedArtistName(it) }) {
+            if (normalizedArtistName(name) in known) continue
+            val match = runCatching {
+                innerTube.searchEntries(name, InnerTube.SearchFilter.ARTISTS)
+            }.getOrDefault(emptyList())
+                .firstOrNull {
+                    normalizedArtistName(it.title) == normalizedArtistName(name)
+                } ?: continue
+            incoming += FollowedArtist(
+                browseId = match.id,
+                name = match.title,
+                artworkUrl = match.artworkUrl,
+                followedAt = System.currentTimeMillis(),
+            )
+        }
+        return followNewArtists(incoming)
     }
 
     private suspend fun appleGet(url: String, userToken: String): JSONObject =
