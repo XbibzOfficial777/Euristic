@@ -9,6 +9,9 @@ import com.app.euristic.util.Http
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -192,6 +195,9 @@ class LyricsRepository(context: Context) {
                 romanization = o.optString("ro"),
                 backgroundText = o.optString("bg"),
                 agent = o.optString("ag"),
+                chords = o.optJSONArray("ch")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { arr.optString(it).ifBlank { null } }
+                } ?: emptyList(),
             )
         }
         if (lines.isEmpty()) return null
@@ -220,6 +226,7 @@ class LyricsRepository(context: Context) {
                             JSONObject().put("s", line.startMs).put("e", line.endMs).put("t", line.text)
                                 .put("tr", line.translation).put("ro", line.romanization)
                                 .put("bg", line.backgroundText).put("ag", line.agent)
+                                .put("ch", JSONArray(line.chords))
                                 .put("words", JSONArray().also { w ->
                                     line.words.forEach { word ->
                                         w.put(
@@ -279,6 +286,54 @@ class LyricsRepository(context: Context) {
         val _ = runCatching { fetch(song) }
     }
 
+    private fun providerCalls(song: Song): List<Pair<String, suspend () -> LyricsResult?>> =
+        listOf(
+            "Unison" to { unison(song) },
+            "lrc.red" to { lrcRed(song) },
+            "Better Lyrics" to { betterLyrics(song) },
+            "Paxsenix" to { paxsenix(song) },
+            "LyricsPlus" to { lyricsPlus(song) },
+            "SimpMusic" to { simpMusic(song) },
+            "LRCLib" to { lrcLib(song) },
+        )
+
+    /**
+     * Every version the chain can find for [song], one per provider that
+     * answered, best sync first. Powers the Versi tab: the count and the
+     * chips are the real answers, never placeholders. [titleOverride] /
+     * [artistOverride] implement "cari dengan kata lain".
+     */
+    suspend fun fetchAllVersions(
+        song: Song,
+        titleOverride: String = "",
+        artistOverride: String = "",
+    ): List<LyricsResult> {
+        val query = song.copy(
+            title = titleOverride.ifBlank { song.title },
+            artist = artistOverride.ifBlank { song.artist },
+        )
+        val timeout = DataSaverPolicy.lyricsTimeoutMs(dataSaverActive)
+        val results = coroutineScope {
+            providerCalls(query).map { (_, call) ->
+                async {
+                    runCatching { withTimeoutOrNull(timeout) { call() } }.getOrNull()
+                }
+            }.awaitAll()
+        }.filterNotNull().filter { it.lines.isNotEmpty() }
+        return results.sortedWith(
+            compareBy<LyricsResult> {
+                when (it.sync) {
+                    LyricsSync.WORD -> 0
+                    LyricsSync.LINE -> 1
+                    LyricsSync.PLAIN -> 2
+                }
+            }.thenByDescending { it.lines.size },
+        ).map(::withJapaneseHook)
+    }
+
+    /** Persist a user-chosen version (Versi tab / written lyrics) as THE cache. */
+    suspend fun saveVersion(song: Song, result: LyricsResult) = store(song, result)
+
     suspend fun fetch(song: Song, forceProvider: String? = null): LyricsResult? {
         // KVM fixture (debug builds only, same gate as MainActivity fixture
         // routing): deterministic word/line/plain lyrics, never cached and
@@ -291,20 +346,10 @@ class LyricsRepository(context: Context) {
             val negativeExpiry = negativeUntil[cacheKey(song)] ?: 0L
             if (System.currentTimeMillis() < negativeExpiry) return null
         }
-        val providers: List<suspend () -> LyricsResult?> = listOf(
-            { unison(song) },
-            { lrcRed(song) },
-            { betterLyrics(song) },
-            { paxsenix(song) },
-            { lyricsPlus(song) },
-            { simpMusic(song) },
-            { lrcLib(song) },
-        )
-        val names = providerNames
         var bestLine: LyricsResult? = null
         var bestPlain: LyricsResult? = null
-        for ((index, provider) in providers.withIndex()) {
-            if (forceProvider != null && names[index] != forceProvider) continue
+        for ((name, provider) in providerCalls(song)) {
+            if (forceProvider != null && name != forceProvider) continue
             val result = runCatching {
                 withTimeoutOrNull(DataSaverPolicy.lyricsTimeoutMs(dataSaverActive)) { provider() }
             }.getOrNull() ?: continue

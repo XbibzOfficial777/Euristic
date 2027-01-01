@@ -936,7 +936,7 @@ fun NowPlayingScreen(
             modifier = contentModifier,
         ) { mode ->
             when (mode) {
-                "lyrics" -> LyricsView(vm)
+                "lyrics" -> LyricsView(vm, onOpenEqualizer = onOpenEqualizer)
                 "video" -> Box(
                     Modifier.fillMaxSize().clip(RoundedRectangle(26.dp))
                         .background(Color.Black).testTag("np_video_surface"),
@@ -2849,7 +2849,7 @@ fun rememberInterpolatedPositionState(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
+fun LyricsView(vm: AppViewModel, positionMs: Long? = null, onOpenEqualizer: () -> Unit = {}) {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val loading by vm.lyricsLoading.collectAsStateWithLifecycle()
     val translationLoading by vm.lyricsTranslationLoading.collectAsStateWithLifecycle()
@@ -2872,7 +2872,8 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val song = state.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
-    var providerMenu by remember { mutableStateOf(false) }
+    var showLyricsSheet by remember { mutableStateOf(false) }
+    var lyricsPanelTab by remember { mutableStateOf<LyricsPanelTab?>(null) }
     // Perf: position is State, never read directly in this panel's body.
     // Reading the per-frame interpolated Long here recomposed the whole
     // lyrics panel (header + every visible line) 60x/s while playing.
@@ -3023,111 +3024,19 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // No label: keep Aa pinned to the end as before.
                 Spacer(Modifier.weight(1f))
             }
-            Box {
-                TextButton(
-                    onClick = { providerMenu = true },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.widthIn(min = 56.dp).pressStretch()
-                        .testTag("lyrics_source"),
-                ) {
-                    Text(
-                        "Aa",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
-                        onClick = {}, enabled = false,
-                    )
-                    listOf(
-                        LyricsTranslationMode.ORIGINAL to R.string.lyrics_tr_mode_original,
-                        LyricsTranslationMode.TRANSLATED to R.string.lyrics_tr_mode_translated,
-                        LyricsTranslationMode.BOTH to R.string.lyrics_tr_mode_both,
-                    ).forEach { (mode, labelRes) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (translationMode == mode) "✓ " else "") +
-                                        stringResource(labelRes),
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsTranslationMode = mode.storageValue)
-                                }
-                            },
-                            modifier = Modifier.pressStretch()
-                                .testTag("lyrics_translation_mode_" + mode.storageValue),
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_tr_menu_language)) },
-                        onClick = {}, enabled = false,
-                    )
-                    LyricsTranslationLanguages.options.forEach { (code, name) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (translationLanguage == code) "✓ " else "") + name,
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsTranslationLanguage = code)
-                                }
-                            },
-                            modifier = Modifier.pressStretch()
-                                .testTag("lyrics_translation_lang_" + code),
-                        )
-                    }
-                    // Default highlight mode, same setting as Pengaturan
-                    // Lirik: per kata (fill sweeps word by word) or per
-                    // kalimat (whole line lights). Text is always whole
-                    // words either way.
-                    listOf(
-                        "word" to R.string.lyrics_per_word,
-                        "line" to R.string.lyrics_highlight_sentence,
-                    ).forEach { (value, labelRes) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (settings.lyricsHighlightMode == value) "✓ " else "") +
-                                        stringResource(labelRes),
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsHighlightMode = value)
-                                }
-                            },
-                            modifier = Modifier.pressStretch()
-                                .testTag("lyrics_highlight_mode_" + value),
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_auto)) },
-                        onClick = {
-                            providerMenu = false
-                            song?.let { vm.loadLyrics(it) }
-                        }, modifier = Modifier.pressStretch()
-                    )
-                    LyricsRepository.providerNames.forEach { provider ->
-                        DropdownMenuItem(
-                            text = { Text(provider) },
-                            onClick = {
-                                providerMenu = false
-                                song?.let { vm.loadLyrics(it, forceProvider = provider) }
-                            }, modifier = Modifier.pressStretch()
-                        )
-                    }
-                }
+            TextButton(
+                onClick = { showLyricsSheet = true },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.widthIn(min = 56.dp).pressStretch()
+                    .testTag("lyrics_source"),
+            ) {
+                Text(
+                    "Aa",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
         when {
@@ -3153,7 +3062,23 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             }
             lyrics == null -> EmptyState(stringResource(R.string.lyrics), stringResource(R.string.lyrics_none))
             else -> {
-                val result = lyrics ?: return@Column
+                val rawResult = lyrics ?: return@Column
+                // User timing corrections + ChordPro extraction, applied
+                // to a copy: provider timings stay untouched in cache.
+                val result = remember(
+                    rawResult, song?.id,
+                    settings.lyricsTimingOffsetsCsv,
+                    settings.lyricsLineCorrectionsCsv,
+                ) {
+                    com.app.euristic.lyrics.LyricsTiming.adjust(
+                        rawResult,
+                        com.app.euristic.lyrics.LyricsTiming
+                            .parseOffsets(settings.lyricsTimingOffsetsCsv)[song?.id] ?: 0L,
+                        com.app.euristic.lyrics.LyricsTiming
+                            .parseLineCorrections(settings.lyricsLineCorrectionsCsv)[song?.id]
+                            ?: emptyMap(),
+                    )
+                }
                 val activeIndex by remember(result) {
                     derivedStateOf { result.activeIndexAt(positionState.value) }
                 }
@@ -3481,7 +3406,14 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         // Alpha from the ONE animated focus in the
                         // graphics layer below: all lines move
                         // together, no per-line spring/scale.
-                        val duetSide = settings.lyricsDuet && index % 2 == 1
+                        val agents = remember(result) {
+                            result.lines.map { it.agent }.filter { it.isNotBlank() }.distinct()
+                        }
+                        val duetSide = settings.lyricsDuet && if (agents.size > 1) {
+                            line.agent == agents[1]
+                        } else {
+                            index % 2 == 1
+                        }
                         val textAlign = when {
                             duetSide -> TextAlign.End
                             alignCenter -> TextAlign.Center
@@ -3507,9 +3439,12 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 // Per-line blur removed: razor-sharp tonal dimming via alpha only.
                                 .clip(RoundedRectangle(14.dp))
                                 .background(
-                                    if (chatStyle && isActive)
-                                        Color.White.copy(alpha = 0.14f)
-                                    else Color.Transparent,
+                                    when {
+                                        chatStyle && isActive ->
+                                            TonalCopper.copy(alpha = 0.28f)
+                                        chatStyle -> TonalSurfaceHigh.copy(alpha = 0.85f)
+                                        else -> Color.Transparent
+                                    },
                                 )
                                 .clickable(enabled = settings.lyricsTapSeek && result.sync != LyricsSync.PLAIN) {
                                     vm.player.seekTo(line.startMs)
@@ -3518,6 +3453,18 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 .testTag("lyric_line_$index"),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
+                                if (settings.lyricsShowChords && line.chords.isNotEmpty()) {
+                                    Text(
+                                        line.chords.joinToString("   "),
+                                        fontFamily = lyricsFont,
+                                        fontSize = (fontSize * 0.55f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TonalCopper,
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .testTag("lyric_line_chords_$index"),
+                                    )
+                                }
                                 // Translation mode: TRANSLATED swaps the
                                 // primary line (word timings belong to the
                                 // original language, so no karaoke fill is
@@ -3597,6 +3544,33 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 }
             }
         }
+    }
+    if (showLyricsSheet) {
+        LyricsSheet(
+            vm = vm,
+            settings = settings,
+            lyrics = lyrics,
+            onAdjust = { tab ->
+                showLyricsSheet = false
+                lyricsPanelTab = tab
+            },
+            onSound = {
+                showLyricsSheet = false
+                onOpenEqualizer()
+            },
+            onDismiss = { showLyricsSheet = false },
+        )
+    }
+    lyricsPanelTab?.let { tab ->
+        LyricsAdjustPanel(
+            vm = vm,
+            settings = settings,
+            song = song,
+            lyrics = lyrics,
+            positionState = positionState,
+            initialTab = tab,
+            onDismiss = { lyricsPanelTab = null },
+        )
     }
 }
 

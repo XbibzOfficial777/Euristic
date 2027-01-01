@@ -45,6 +45,8 @@ data class LyricLine(
     val backgroundText: String = "",
     /** Duet/agent marker from TTML (`ttm:agent`), e.g. `v1`/`v2`; empty if none. */
     val agent: String = "",
+    /** Real chord markers carried by this line (ChordPro `[Am]`), if any. */
+    val chords: List<String> = emptyList(),
 ) {
     /** Word active at [positionMs], for word highlight + tap-to-seek. */
     fun wordAt(positionMs: Long): LyricWord? =
@@ -826,4 +828,124 @@ object LyricsFixture {
             )
         }
     }
+}
+
+
+/**
+ * User timing corrections + ChordPro chord markers. Pure and unit-tested.
+ *
+ * Offset semantics: a positive offset means the lyrics were late, so every
+ * line start moves EARLIER by that amount (the line lights up sooner).
+ * Per-line corrections store the same signed shift for one line only,
+ * captured by "tap when this line starts".
+ */
+object LyricsTiming {
+    private val chordMarker =
+        Regex("""\[([A-G][#b]?(?:maj|min|dim|aug|sus|add|m)?\d*(?:/[A-G][#b]?)?)\]""")
+
+    /** Chord names embedded in [text] as ChordPro markers, in order. */
+    fun chordsOf(text: String): List<String> =
+        chordMarker.findAll(text).map { it.groupValues[1] }.toList()
+
+    /** [text] with ChordPro markers removed (markers are not sung words). */
+    fun stripChords(text: String): String =
+        text.replace(chordMarker, "").replace(Regex("[ \\t]{2,}"), " ").trim()
+
+    /** True when the lyric letters are (mostly) Latin script. */
+    fun isLatin(text: String): Boolean {
+        var latin = 0
+        var other = 0
+        for (ch in text) {
+            if (!ch.isLetter()) continue
+            if (ch.code < 0x250) latin++ else other++
+        }
+        return other == 0 || latin >= other * 4
+    }
+
+    /** "songId=ms;songId=ms" -> map. Malformed entries are dropped. */
+    fun parseOffsets(csv: String): Map<String, Long> =
+        csv.split(';').mapNotNull { entry ->
+            val id = entry.substringBefore('=', "").trim()
+            val ms = entry.substringAfter('=', "").trim().toLongOrNull()
+            if (id.isBlank() || ms == null || ms == 0L) null else id to ms
+        }.toMap()
+
+    fun encodeOffsets(map: Map<String, Long>): String =
+        map.entries.filter { it.value != 0L }.takeLast(200)
+            .joinToString(";") { "${it.key}=${it.value}" }
+
+    fun withOffset(csv: String, songId: String, offsetMs: Long): String {
+        val map = LinkedHashMap(parseOffsets(csv))
+        if (offsetMs == 0L) map.remove(songId) else map[songId] = offsetMs
+        return encodeOffsets(map)
+    }
+
+    /** "songId:index=delta;..." -> songId -> (lineIndex -> deltaMs). */
+    fun parseLineCorrections(csv: String): Map<String, Map<Int, Long>> {
+        val out = LinkedHashMap<String, MutableMap<Int, Long>>()
+        for (entry in csv.split(';')) {
+            val key = entry.substringBefore('=', "").trim()
+            val delta = entry.substringAfter('=', "").trim().toLongOrNull() ?: continue
+            val songId = key.substringBeforeLast(':', "")
+            val index = key.substringAfterLast(':', "").toIntOrNull() ?: continue
+            if (songId.isBlank() || delta == 0L) continue
+            out.getOrPut(songId) { LinkedHashMap() }[index] = delta
+        }
+        return out
+    }
+
+    fun encodeLineCorrections(map: Map<String, Map<Int, Long>>): String =
+        map.entries.flatMap { (songId, lines) ->
+            lines.entries.filter { it.value != 0L }.map { "$songId:${it.key}=${it.value}" }
+        }.takeLast(400).joinToString(";")
+
+    fun withLineCorrection(
+        csv: String,
+        songId: String,
+        lineIndex: Int,
+        deltaMs: Long,
+    ): String {
+        val map = parseLineCorrections(csv)
+            .mapValues { LinkedHashMap(it.value) }.toMutableMap()
+        val lines = map.getOrPut(songId) { LinkedHashMap() }
+        if (deltaMs == 0L) lines.remove(lineIndex) else lines[lineIndex] = deltaMs
+        if (lines.isEmpty()) map.remove(songId)
+        return encodeLineCorrections(map)
+    }
+
+    /**
+     * Apply the user's global [offsetMs] + per-line [corrections] and
+     * extract ChordPro chords. Lines stay sorted; word timings shift with
+     * their line. A no-op adjustment returns [result] unchanged apart from
+     * chord extraction when markers are present.
+     */
+    fun adjust(
+        result: LyricsResult,
+        offsetMs: Long,
+        corrections: Map<Int, Long>,
+    ): LyricsResult {
+        val hasChords = result.lines.any { it.chords.isNotEmpty() || chordsOf(it.text).isNotEmpty() }
+        if (offsetMs == 0L && corrections.isEmpty() && !hasChords) return result
+        val lines = result.lines.mapIndexed { index, line ->
+            val shift = -(offsetMs + (corrections[index] ?: 0L))
+            val chords = line.chords.ifEmpty { chordsOf(line.text) }
+            line.copy(
+                startMs = (line.startMs + shift).coerceAtLeast(0),
+                endMs = (line.endMs + shift).coerceAtLeast(1),
+                text = if (chords.isEmpty()) line.text else stripChords(line.text),
+                words = if (shift == 0L) line.words else line.words.map { word ->
+                    word.copy(
+                        startMs = (word.startMs + shift).coerceAtLeast(0),
+                        endMs = (word.endMs + shift).coerceAtLeast(1),
+                    )
+                },
+                chords = chords,
+            )
+        }.sortedBy { it.startMs }
+        return result.copy(lines = lines)
+    }
+
+    /** User-written lyrics: LRC when timestamps exist, plain otherwise. */
+    fun parseCustom(text: String, provider: String): LyricsResult? =
+        LyricsParser.parseLrc(text, provider) ?: LyricsParser.parsePlain(text, provider)
 }

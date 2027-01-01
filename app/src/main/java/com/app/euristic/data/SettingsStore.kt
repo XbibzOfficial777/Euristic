@@ -205,6 +205,12 @@ data class EuristicSettings(
     val lyricsTranslationMode: String = "both",
     /** Translation target language; Indonesian by default. */
     val lyricsTranslationLanguage: String = "id",
+    /** Show real ChordPro chord markers above lyric lines when present. */
+    val lyricsShowChords: Boolean = false,
+    /** Per-song timing offset "songId=ms;..." (see LyricsTiming). */
+    val lyricsTimingOffsetsCsv: String = "",
+    /** Per-line timing corrections "songId:index=delta;...". */
+    val lyricsLineCorrectionsCsv: String = "",
     val showStreak: Boolean = true,
     val streakAnimation: Boolean = true,
     val dynamicIsland: Boolean = false,
@@ -343,6 +349,9 @@ class SettingsStore(private val context: Context) {
         val lyricsOtherLanguage = booleanPreferencesKey("lyrics_other_language")
         val lyricsTranslationMode = stringPreferencesKey("lyrics_translation_mode")
         val lyricsTranslationLanguage = stringPreferencesKey("lyrics_translation_language")
+        val lyricsShowChords = booleanPreferencesKey("lyrics_show_chords")
+        val lyricsTimingOffsetsCsv = stringPreferencesKey("lyrics_timing_offsets")
+        val lyricsLineCorrectionsCsv = stringPreferencesKey("lyrics_line_corrections")
         val showStreak = booleanPreferencesKey("show_streak")
         val streakAnimation = booleanPreferencesKey("streak_animation")
         val dynamicIsland = booleanPreferencesKey("dynamic_island")
@@ -498,6 +507,9 @@ class SettingsStore(private val context: Context) {
         lyricsOtherLanguage = this[Keys.lyricsOtherLanguage] ?: false,
         lyricsTranslationMode = this[Keys.lyricsTranslationMode] ?: "both",
         lyricsTranslationLanguage = this[Keys.lyricsTranslationLanguage] ?: "id",
+        lyricsShowChords = this[Keys.lyricsShowChords] ?: false,
+        lyricsTimingOffsetsCsv = this[Keys.lyricsTimingOffsetsCsv] ?: "",
+        lyricsLineCorrectionsCsv = this[Keys.lyricsLineCorrectionsCsv] ?: "",
         showStreak = this[Keys.showStreak] ?: true,
         streakAnimation = this[Keys.streakAnimation] ?: true,
         dynamicIsland = if (this[Keys.dynamicIslandExplicit] == true) {
@@ -611,6 +623,9 @@ class SettingsStore(private val context: Context) {
                 p[Keys.lyricsOtherLanguage] = next.lyricsOtherLanguage
                 p[Keys.lyricsTranslationMode] = next.lyricsTranslationMode
                 p[Keys.lyricsTranslationLanguage] = next.lyricsTranslationLanguage
+                p[Keys.lyricsShowChords] = next.lyricsShowChords
+                p[Keys.lyricsTimingOffsetsCsv] = next.lyricsTimingOffsetsCsv
+                p[Keys.lyricsLineCorrectionsCsv] = next.lyricsLineCorrectionsCsv
                 p[Keys.showStreak] = next.showStreak
                 p[Keys.streakAnimation] = next.streakAnimation
                 p[Keys.dynamicIsland] = next.dynamicIsland

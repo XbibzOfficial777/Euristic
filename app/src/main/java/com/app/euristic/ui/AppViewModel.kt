@@ -34,6 +34,7 @@ import com.app.euristic.lyrics.LyricsTranslationMode
 import com.app.euristic.lyrics.LyricsTranslationRepository
 import com.app.euristic.lyrics.lyricsTranslationModeOf
 import com.app.euristic.lyrics.LyricsResult
+import com.app.euristic.lyrics.LyricsTiming
 import com.app.euristic.listen.ListenTogetherClient
 import com.app.euristic.listen.TasteProfile
 import com.app.euristic.playback.PlayerController
@@ -262,6 +263,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * song+language, so the UI labels it instead of silently showing the
      * original as if it were translated.
      */
+    /** Real per-provider versions for the Versi tab (empty until loaded). */
+    private val _lyricsVersions = MutableStateFlow<List<LyricsResult>>(emptyList())
+    val lyricsVersions: StateFlow<List<LyricsResult>> = _lyricsVersions.asStateFlow()
+    private val _lyricsVersionsLoading = MutableStateFlow(false)
+    val lyricsVersionsLoading: StateFlow<Boolean> = _lyricsVersionsLoading.asStateFlow()
+    private var lyricsVersionsJob: Job? = null
+
     private val _lyricsTranslationUnavailable = MutableStateFlow(false)
     val lyricsTranslationUnavailable: StateFlow<Boolean> =
         _lyricsTranslationUnavailable.asStateFlow()
@@ -306,6 +314,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
+
+    companion object { const val CUSTOM_LYRICS_PROVIDER = "Tulis sendiri" }
     private var lyricsTranslationJob: Job? = null
     private var lastLyricsSongId: String = ""
     private var lyricsPrefetchJob: Job? = null
@@ -1430,6 +1440,54 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _lyricsLoading.value = false
             }
         }
+    }
+
+    /** Load every provider version for the Versi tab (real answers only). */
+    fun loadLyricsVersions(titleOverride: String = "", artistOverride: String = "") {
+        val song = playerState.value.current ?: return
+        syncLyricsRepositoryFlags()
+        lyricsVersionsJob?.cancel()
+        _lyricsVersionsLoading.value = true
+        lyricsVersionsJob = viewModelScope.launch {
+            try {
+                val versions = lyricsRepository.fetchAllVersions(
+                    song, titleOverride.trim(), artistOverride.trim(),
+                )
+                if (playerState.value.current?.id == song.id) {
+                    _lyricsVersions.value = versions
+                }
+            } finally {
+                _lyricsVersionsLoading.value = false
+            }
+        }
+    }
+
+    /** Make [version] the lyrics for the current song and persist it. */
+    fun applyLyricsVersion(version: LyricsResult) {
+        val song = playerState.value.current ?: return
+        lyricsJob?.cancel()
+        lyricsTranslationJob?.cancel()
+        baseLyrics = version
+        baseLyricsSongId = song.id
+        baseLyricsLoaded = true
+        translationResolvedKey = ""
+        _lyrics.value = version
+        _lyricsLoading.value = false
+        viewModelScope.launch { lyricsRepository.saveVersion(song, version) }
+    }
+
+    /**
+     * Save user-written lyrics (LRC / plain / ChordPro) for the current
+     * song. Returns false when the text carries no lyric lines at all.
+     */
+    fun saveCustomLyrics(text: String): Boolean {
+        val song = playerState.value.current ?: return false
+        val parsed = LyricsTiming.parseCustom(text, CUSTOM_LYRICS_PROVIDER)
+            ?: return false
+        applyLyricsVersion(parsed)
+        _lyricsVersions.value = listOf(parsed) +
+            _lyricsVersions.value.filter { it.provider != CUSTOM_LYRICS_PROVIDER }
+        return true
     }
 
     /**
