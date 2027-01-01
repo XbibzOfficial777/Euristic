@@ -77,6 +77,8 @@ class VideoSession(
 
     private var player: ExoPlayer? = null
     private var surface: TextureView? = null
+    private val layoutWatched: MutableSet<TextureView> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap())
 
     private var songId: String = ""
     private var stream: InnerTube.StreamInfo? = null
@@ -299,6 +301,26 @@ class VideoSession(
         // recomputes the scaling transform for the new size.
         surface = view
         player?.setVideoTextureView(view)
+        // Rotation / inline<->fullscreen resize: ExoPlayer computes the
+        // TextureView transform from the view size AT ATTACH TIME. If
+        // the view is resized afterwards (portrait -> landscape), the
+        // stale transform leaves the picture small in the left corner
+        // or black (verdict HP 2027-01-01 fullscreen mengecil/hitam).
+        // Re-bind on every real size change so the transform is always
+        // computed for the current bounds.
+        if (layoutWatched.add(view)) {
+            view.addOnLayoutChangeListener { v, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom ->
+                val w = right - left
+                val h = bottom - top
+                if (w > 0 && h > 0 &&
+                    (w != oldRight - oldLeft || h != oldBottom - oldTop) &&
+                    surface === v
+                ) {
+                    player?.setVideoTextureView(view)
+                }
+            }
+        }
     }
 
     fun detachSurface(view: TextureView) {

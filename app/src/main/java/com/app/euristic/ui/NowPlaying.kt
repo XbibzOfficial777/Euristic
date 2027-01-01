@@ -963,7 +963,13 @@ fun NowPlayingScreen(
                         ),
                         label = "videoCrossfade",
                     )
-                    if (state.isVideoEnabled) {
+                    // SINGLE OWNER: while fullscreen is up, the inline
+                    // box must not compose the shared TextureView at
+                    // all. Both composing fought over the one view
+                    // (factory removeView stealing it back and forth),
+                    // leaving fullscreen small/black and inline empty
+                    // (verdict HP 2027-01-01).
+                    if (state.isVideoEnabled && !videoFullscreen) {
                         BoxWithConstraints(
                             Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -973,29 +979,23 @@ fun NowPlayingScreen(
                             } else {
                                 Modifier.fillMaxHeight().aspectRatio(videoAspect)
                             }
-                            // key(): leaving fullscreen re-runs the factory
-                            // so the shared surface moves back inline.
-                            androidx.compose.runtime.key(videoFullscreen) {
-                                AndroidView(
-                                    factory = {
-                                        val surface = videoSurface()
-                                        (surface.parent as? android.view.ViewGroup)
-                                            ?.removeView(surface)
-                                        vm.player.attachVideoSurface(surface)
-                                        surface
-                                    },
-                                    // Crossfade on the artwork
-                                    // overlay above.
-                                    modifier = surfaceModifier,
-                                    // Re-attach on recompose: leaving
-                                    // fullscreen moves this same surface
-                                    // back inline, and the controller
-                                    // guard makes repeat attaches no-ops.
-                                    update = { surface ->
-                                        vm.player.attachVideoSurface(surface)
-                                    },
-                                )
-                            }
+                            AndroidView(
+                                factory = {
+                                    val surface = videoSurface()
+                                    (surface.parent as? android.view.ViewGroup)
+                                        ?.removeView(surface)
+                                    vm.player.attachVideoSurface(surface)
+                                    surface
+                                },
+                                modifier = surfaceModifier.onSizeChanged {
+                                    if (it.width > 0 && it.height > 0) {
+                                        vm.player.attachVideoSurface(videoSurface())
+                                    }
+                                },
+                                update = { surface ->
+                                    vm.player.attachVideoSurface(surface)
+                                },
+                            )
                         }
                       }
                     if (videoAlpha < 0.99f) {
@@ -2117,88 +2117,79 @@ fun NowPlayingScreen(
     }
 
     if (videoFullscreen && videoMode) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { videoFullscreen = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            val activity = npContext as? Activity
-            DisposableEffect(activity, videoAspect) {
-                // Fullscreen fills the screen: wide video rotates to
-                // landscape (YouTube-style) instead of a small 16:9
-                // strip between huge black bars in portrait.
-                val previousOrientation = activity?.requestedOrientation
-                if (videoAspect > 1f) {
-                    activity?.requestedOrientation =
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
-                // WindowCompat: works below API 30 too (the platform
-                // insetsController needs API 30, minSdk is 26).
-                val window = activity?.window
-                val controller = window?.let {
-                    WindowCompat.getInsetsController(it, it.decorView)
-                }
-                controller?.hide(WindowInsetsCompat.Type.systemBars())
-                controller?.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                onDispose {
-                    controller?.show(WindowInsetsCompat.Type.systemBars())
-                    if (previousOrientation != null) {
-                        activity.requestedOrientation = previousOrientation
-                    }
+        // Fullscreen is an overlay in the SAME window, not a Dialog:
+        // a Dialog window kept its portrait bounds across the forced
+        // landscape rotation, so the video rendered small in the left
+        // corner or total black (verdict HP 2027-01-01). Same-window
+        // overlay resizes with the activity configuration, so the
+        // surface truly fills the screen after rotation.
+        BackHandler { videoFullscreen = false }
+        val activity = npContext as? Activity
+        DisposableEffect(activity, videoAspect) {
+            val previousOrientation = activity?.requestedOrientation
+            if (videoAspect > 1f) {
+                activity?.requestedOrientation =
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            val window = activity?.window
+            val controller = window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+            }
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            onDispose {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+                if (previousOrientation != null) {
+                    activity.requestedOrientation = previousOrientation
                 }
             }
-            Box(
-                Modifier.fillMaxSize().background(Color.Black)
-                    .testTag("np_video_fullscreen_surface"),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.isVideoEnabled) {
-                    BoxWithConstraints(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
-                            Modifier.fillMaxWidth().aspectRatio(videoAspect)
-                        } else {
-                            Modifier.fillMaxHeight().aspectRatio(videoAspect)
+        }
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .testTag("np_video_fullscreen_surface"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (state.isVideoEnabled) {
+                // fillMaxSize: ExoPlayer's TextureView transform fits
+                // the picture inside the view preserving aspect, and
+                // VideoSession re-binds on every layout change, so
+                // rotation recomputes it for the landscape bounds.
+                AndroidView(
+                    factory = {
+                        val surface = videoSurface()
+                        (surface.parent as? android.view.ViewGroup)
+                            ?.removeView(surface)
+                        vm.player.attachVideoSurface(surface)
+                        surface
+                    },
+                    modifier = Modifier.fillMaxSize().onSizeChanged {
+                        if (it.width > 0 && it.height > 0) {
+                            vm.player.attachVideoSurface(videoSurface())
                         }
-                        AndroidView(
-                            factory = {
-                                val surface = videoSurface()
-                                (surface.parent as? android.view.ViewGroup)
-                                    ?.removeView(surface)
-                                vm.player.attachVideoSurface(surface)
-                                surface
-                            },
-                            modifier = surfaceModifier,
-                            update = { surface ->
-                                vm.player.attachVideoSurface(surface)
-                            },
-                        )
-                    }
-                } else {
-                    // Debug fixture layout preview only.
-                    Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
-                }
-                IconButton(
-                    onClick = { videoFullscreen = false },
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(18.dp).pressStretch()
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .testTag("np_video_exit_fullscreen"),
-                ) {
-                    Icon(
-                        Icons.Rounded.FullscreenExit,
-                        contentDescription = stringResource(
-                            R.string.np_video_exit_fullscreen,
-                        ),
-                        tint = Color.White,
-                    )
-                }
+                    },
+                    update = { surface ->
+                        vm.player.attachVideoSurface(surface)
+                    },
+                )
+            } else {
+                Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
+            }
+            IconButton(
+                onClick = { videoFullscreen = false },
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(18.dp).pressStretch()
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .testTag("np_video_exit_fullscreen"),
+            ) {
+                Icon(
+                    Icons.Rounded.FullscreenExit,
+                    contentDescription = stringResource(
+                        R.string.np_video_exit_fullscreen,
+                    ),
+                    tint = Color.White,
+                )
             }
         }
     }
