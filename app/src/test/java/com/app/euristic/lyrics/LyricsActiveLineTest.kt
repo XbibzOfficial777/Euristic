@@ -38,20 +38,21 @@ class LyricsActiveLineTest {
     }
 
     @Test
-    fun `active block anchors upper-middle by measured height`() {
+    fun `active block anchors near top by measured height`() {
         // Verdict 2026-12-29 19:12: active line far too low.
         // scrollToItem offsets are relative to the content-padding
         // start, so item top = topPadding - offset. Anchor centre
-        // = 38% of a 1000px viewport = 380px.
-        // h=100: top 330, offset = 312 - 330 = -18 (312 = 120dp
+        // = 24% of a 1000px viewport = 240px (reference 2027-01-01:
+        // active line syncs near the TOP, not middle/bottom).
+        // h=100: top 190, offset = 250 - 190 = 60 (250 = 96dp
         // at density 2.6, the user's Redmi class).
-        assertEquals(-18, LyricsMotion.anchorScrollOffsetPx(1000, 100, 312))
-        // h=300 (multi-line + translation block): top 230.
-        assertEquals(82, LyricsMotion.anchorScrollOffsetPx(1000, 300, 312))
-        // h=600: top 80.
-        assertEquals(232, LyricsMotion.anchorScrollOffsetPx(1000, 600, 312))
+        assertEquals(60, LyricsMotion.anchorScrollOffsetPx(1000, 100, 250))
+        // h=300 (multi-line + translation block): top 90.
+        assertEquals(160, LyricsMotion.anchorScrollOffsetPx(1000, 300, 250))
+        // h=600: top -60.
+        assertEquals(310, LyricsMotion.anchorScrollOffsetPx(1000, 600, 250))
         // No padding: offset is just -desiredTop.
-        assertEquals(-330, LyricsMotion.anchorScrollOffsetPx(1000, 100, 0))
+        assertEquals(-190, LyricsMotion.anchorScrollOffsetPx(1000, 100, 0))
     }
 
     @Test
@@ -60,5 +61,14 @@ class LyricsActiveLineTest {
         assertEquals(1f, LyricsMotion.alphaFor(0, dimOthers = false))
         assertEquals(0f, LyricsMotion.blurDpFor(0))
         assertEquals(1f, LyricsMotion.scaleFor(0))
+    }
+
+    @Test
+    fun `continuous alpha interpolates between distance stops`() {
+        assertEquals(1f, LyricsMotion.alphaForDistance(0f))
+        assertEquals(0.42f, LyricsMotion.alphaForDistance(1f))
+        assertEquals(0.71f, LyricsMotion.alphaForDistance(0.5f), 0.001f)
+        assertEquals(0.12f, LyricsMotion.alphaForDistance(9f))
+        assertEquals(0.86f, LyricsMotion.alphaForDistance(0.5f, dimOthers = false), 0.001f)
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -40,8 +41,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -249,7 +252,7 @@ internal fun contextMenuPanelOffset(
 
 /**
  * Source side: tap = [onClick], long-press = [onOpenMenu] plus the
- * drag session above. Replaces combinedClickable/glassTap on items that
+ * drag session above. Replaces combinedClickable/pressTap on items that
  * own a context menu. Scroll/pager takeover before the long press
  * cancels cleanly (moves are not consumed until the menu is open, then
  * they are, so the list cannot scroll under the open menu). TalkBack
@@ -267,10 +270,11 @@ fun Modifier.longPressDragMenu(
     val haptics = LocalHapticFeedback.current
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
-    var itemWindowPos by remember { mutableStateOf(Offset.Zero) }
+    val itemCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    fun itemWindowPos(): Offset = itemCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
 
     var result = this
-        .onGloballyPositioned { itemWindowPos = it.positionInWindow() }
+        .onPlaced { itemCoords[0] = it }
         .semantics {
             role = Role.Button
             onClick {
@@ -349,7 +353,7 @@ fun Modifier.longPressDragMenu(
 
                 if (!timedOut) {
                     // Tap (or scroll/cancel, which fire nothing). Same
-                    // accuracy contract as glassTap: small drag still
+                    // accuracy contract as pressTap: small drag still
                     // taps, release outside never does.
                     val up = upPos
                     if (up != null && !cancelled && !scrollTookOver &&
@@ -389,7 +393,7 @@ fun Modifier.longPressDragMenu(
                 // and keep owning the pointer; moves are consumed from
                 // here so the list/pager cannot scroll under the menu.
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                state?.begin(itemWindowPos + lastPos)
+                state?.begin(itemWindowPos() + lastPos)
                 currentOnOpenMenu()
                 var released = false
                 while (!released) {
@@ -401,7 +405,7 @@ fun Modifier.longPressDragMenu(
                     if (change.pressed) {
                         change.consume()
                         val changed = state?.updatePointer(
-                            windowPos = itemWindowPos + change.position,
+                            windowPos = itemWindowPos() + change.position,
                             excursionPx = excursion,
                             armExcursionPx = viewConfiguration.touchSlop,
                         ) ?: false
@@ -581,6 +585,13 @@ fun ContextMenuOverlay(
     // header button instead of right-centred, so its scale+fade can
     // grow out of (and shrink back into) that button's point.
     anchorTopRight: Boolean = false,
+    // Reference menu (Auvalys screenshot 2027-01-01): the whole
+    // background is heavily blurred artwork colour, panel is dark
+    // translucent glass over it. ONE static full-screen backdrop
+    // blur while the menu is open (content behind is paused by
+    // the overlay; HWUI caches the layer), and the panels drop
+    // their own backdrop passes (tonalPanel tint-only), so
+    // total blur passes go down, not up.
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val state = LocalContextDrag.current
@@ -596,27 +607,30 @@ fun ContextMenuOverlay(
     val anchor = state?.anchor
     val statusTop = WindowInsets.statusBars.getTop(density)
     val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val wideLandscape = rememberWideLandscape()
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { windowSize = it }
-            .drawBehind {
-                // Deep scrim: at 0.38 the page text behind the menu
-                // stayed readable around/through the panel
-                // (double-exposure); 0.55 dims it below readability
-                // while the opaque panel carries the menu text.
-                drawRect(
-                    Color.Black.copy(
-                        alpha = (if (strongScrim) 0.68f else 0.55f) *
-                            scrimAlpha(),
-                    ),
-                )
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { currentOnDismiss() }
             .semantics { dialog() },
     ) {
+        // Solid warm espresso-charcoal scrim (all tiers; zero backdrop blur).
+        Box(
+            Modifier.fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        TonalSurfaceLowest.copy(
+                            alpha = (if (strongScrim) 0.78f else 0.70f) *
+                                scrimAlpha(),
+                        ),
+                    )
+                }
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                ) { currentOnDismiss() },
+        )
         val placement = if (anchor != null) {
             Modifier.align(Alignment.TopStart)
                 .offset {
@@ -642,7 +656,7 @@ fun ContextMenuOverlay(
             Modifier.align(Alignment.TopEnd)
                 .offset {
                     with(density) {
-                        val wantedTop = statusTop + 64.dp.roundToPx()
+                        val wantedTop = statusTop + (if (wideLandscape) 12 else 64).dp.roundToPx()
                         val maxTop = if (panelSize.height == 0 ||
                             windowSize.height == 0
                         ) {
@@ -680,13 +694,13 @@ fun MenuHeaderPanel(
     if (aboveAnchor) {
         panel()
         androidx.compose.foundation.layout.Spacer(
-            Modifier.height(8.dp),
+            Modifier.height(12.dp),
         )
         header()
     } else {
         header()
         androidx.compose.foundation.layout.Spacer(
-            Modifier.height(8.dp),
+            Modifier.height(12.dp),
         )
         panel()
     }

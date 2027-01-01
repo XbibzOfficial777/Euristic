@@ -505,7 +505,7 @@ class PlayerController(
      */
     private var videoWanted = false
     /** Last Now Playing surface, re-attached after a reconnect. */
-    private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.SurfaceView>? =
+    private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.TextureView>? =
         null
     /**
      * Video apply bookkeeping for the state machine: which song an
@@ -655,12 +655,17 @@ class PlayerController(
             applyEffectiveVolume()
             mediaItem?.let { item ->
                 val song = SongMediaItem.toSong(item)
-                // PLAYLIST_CHANGED is our own Audio<->Video / quality
-                // swap of the same track, not a new track: re-applying
-                // video here looped replace->transition->replace, so
-                // playback restarted at the captured position forever
-                // and the play was counted again each time.
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                // PLAYLIST_CHANGED with the SAME song is our own
+                // quality swap of the current track, not a new track:
+                // re-applying video there looped replace->transition.
+                // But play() also lands here (setMediaItems) with a
+                // DIFFERENT song -- blanket-returning kept the old
+                // song's picture playing over the new song (verdict
+                // 2027-01-01: video sama padahal sudah ganti lagu).
+                // A different id falls through as a new track below.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                    song.id == videoPhaseSongId
+                ) {
                     return@let
                 }
                 recordRecent(song.id)
@@ -2030,13 +2035,13 @@ class PlayerController(
      * UI may re-assert it on every recompose (inline <-> fullscreen
      * moves of the one shared surface).
      */
-    fun attachVideoSurface(view: android.view.SurfaceView) {
+    fun attachVideoSurface(view: android.view.TextureView) {
         videoSurfaceRef = java.lang.ref.WeakReference(view)
         videoSession?.attachSurface(view)
         syncVideoSession()
     }
 
-    fun detachVideoSurface(view: android.view.SurfaceView) {
+    fun detachVideoSurface(view: android.view.TextureView) {
         if (videoSurfaceRef?.get() === view) videoSurfaceRef = null
         videoSession?.detachSurface(view)
         // No surface: pause the decoder instead of rendering unseen.

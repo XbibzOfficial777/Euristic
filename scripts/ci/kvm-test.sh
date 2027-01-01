@@ -921,11 +921,6 @@ trap 'record "kvm-interrupted" FAIL "script terminated at elapsed=$(elapsed_s)s 
 echo "Euristic KVM test: API $API_LEVEL, mode=$MODE, suite=$SUITE, locales=$LOCALES, depth=$LOCALE_DEPTH, budget=${KVM_BUDGET_MINUTES}m"
 phase_begin install
 wait_for_stable_boot
-if [[ "$API_LEVEL" -ge 31 ]]; then
-  record "liquid-glass-path" WARN "API $API_LEVEL >= 31: AGSL path expected"
-else
-  record "liquid-glass-path" WARN "API $API_LEVEL < 31: fallback (no AGSL) path expected"
-fi
 
 # --- install ---------------------------------------------------------------
 install_ok=0
@@ -1370,10 +1365,10 @@ run_locale() {
     'import_save|Simpan sebagai playlist|Save as playlist|保存为播放列表' 6 notap
   fi
   # Direct login: Sambungkan must open the provider sign-in page itself
-  # (Google / Spotify / Apple), no intermediate screen. Host proof comes
+  # (Google / Apple; no Spotify login), no intermediate screen. Host proof comes
   # from the login_host label + EuristicLogin logcat (no credentials).
   if [ "$locale" = "id-ID" ]; then
-    for svc in "login-ytm:accounts.google.com" "login-spotify:accounts.spotify.com" "login-apple:apple.com"; do
+    for svc in "login-ytm:accounts.google.com" "login-apple:apple.com"; do
       fixture="${svc%%:*}"; want_host="${svc##*:}"
       adb shell am start -a android.intent.action.VIEW \
         -d "euristic://fixture/$fixture" -n "$ACTIVITY" >/dev/null 2>&1 || true

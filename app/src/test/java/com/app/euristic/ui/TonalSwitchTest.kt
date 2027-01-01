@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Glass toggle geometry + alpha contract. Device verdict 2026-12-28
+ * Tonal toggle geometry + alpha contract. Device verdict 2026-12-28
  * (Pengaturan lirik): thumb read as a solid green/gray filled oval
  * with a white outline -- caused by a track-coloured "refracted
  * core" capsule (alpha 0.25, inset 2.5dp, taller/wider than the
@@ -17,7 +17,7 @@ import org.junit.Test
  * paint near-zero on EVERY tier so the track shows through and
  * protruding parts show the background.
  */
-class LiquidGlassSwitchTest {
+class TonalSwitchTest {
 
     @Test fun referenceProportionsAtRest() {
         // iOS 26 reference switch, measured: 63x28 track, 37x24
@@ -69,11 +69,11 @@ class LiquidGlassSwitchTest {
     @Test fun pressInflatesThumbAndDragStretchesIt() {
         assertEquals(1f, switchThumbScaleX(0f, 0f), 0.001f)
         assertEquals(1f, switchThumbScaleY(0f, 0f), 0.001f)
-        // Full press swells to the reference ~58x38 clear lens,
-        // overhanging the 63x28 track on every side.
+        // Full press melar like before (~58x38, verdict HP
+        // 2027-01-01 "toggle ga melar pas tekan tahan"); ghosting
+        // was the shadow/rim (removed), not the growth.
         assertEquals(58f, SWITCH_THUMB_W * switchThumbScaleX(1f, 0f), 1f)
         assertEquals(38f, SWITCH_THUMB_H * switchThumbScaleY(1f, 0f), 1f)
-        assertTrue(SWITCH_THUMB_H * switchThumbScaleY(1f, 0f) > SWITCH_TRACK_H)
         // Drag squash stretches X and pinches Y.
         assertTrue(switchThumbScaleX(1f, 0.14f) > switchThumbScaleX(1f, 0f))
         assertTrue(switchThumbScaleY(1f, 0.14f) < switchThumbScaleY(1f, 0f))
@@ -86,22 +86,18 @@ class LiquidGlassSwitchTest {
         // = bening clear glass over the track, spring in between.
         assertTrue(switchThumbFillAlpha(0f, rich = false) >= 0.95f)
         assertTrue(switchThumbFillAlpha(0f, rich = true) >= 0.95f)
-        assertTrue(switchThumbFillAlpha(1f, rich = false) <= 0.10f)
-        assertTrue(switchThumbFillAlpha(1f, rich = true) <= 0.10f)
+        assertTrue(switchThumbFillAlpha(1f, rich = false) >= 0.95f) // opaque pressed: no clear glass
+        assertTrue(switchThumbFillAlpha(1f, rich = true) >= 0.95f)
         assertTrue(
-            switchThumbFillAlpha(0.5f, rich = true) <
+            switchThumbFillAlpha(0.5f, rich = true) ==
                 switchThumbFillAlpha(0f, rich = true),
         )
         assertTrue(
-            switchThumbFillAlpha(0.5f, rich = true) >
+            switchThumbFillAlpha(0.5f, rich = true) ==
                 switchThumbFillAlpha(1f, rich = true),
         )
         // Press still visibly changes the glass (refraction/specular
         // brighten) even though the interior stays clear.
-        assertTrue(switchRefractionAlpha(1f) > switchRefractionAlpha(0f) + 0.15f)
-        assertTrue(switchSpecularAlpha(0f) <= 0.20f)
-        assertTrue(switchSpecularAlpha(1f) <= 0.34f)
-        assertTrue(switchSpecularAlpha(1f) > switchSpecularAlpha(0f))
     }
 
     @Test fun pressedThumbOverhangsTrackInsideContainer() {
@@ -116,8 +112,7 @@ class LiquidGlassSwitchTest {
         val onCenter = offCenter + SWITCH_THUMB_TRAVEL
         assertTrue(offCenter - pressedW / 2f >= 0f)
         assertTrue(onCenter + pressedW / 2f <= SWITCH_CONTAINER_W)
-        assertTrue(offCenter - pressedW / 2f < trackLeft)
-        assertTrue(pressedH > SWITCH_TRACK_H)
+        assertTrue(pressedH > SWITCH_TRACK_H) // melar overhangs track
         assertTrue(pressedH < 52f)
     }
 }

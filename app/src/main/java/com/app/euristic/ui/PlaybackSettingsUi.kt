@@ -76,8 +76,8 @@ import androidx.compose.ui.window.PopupProperties
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
-/** One choice in a [GlassDropdownRow] / sheet. */
-data class GlassOption<T>(
+/** One choice in a [TonalDropdownRow] / sheet. */
+data class TonalOption<T>(
     val value: T,
     val label: String,
     val body: String = "",
@@ -109,7 +109,7 @@ fun PlaybackValueRow(
     Row(
         Modifier.fillMaxWidth()
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -166,7 +166,7 @@ fun PlaybackSwitchRow(
                 )
             }
         }
-        LiquidGlassSwitch(checked, onCheckedChange, testTag = testTag)
+        TonalSwitch(checked, onCheckedChange, testTag = testTag)
     }
 }
 
@@ -182,10 +182,10 @@ private val MenuWidth = 308.dp
  * the row is a button that opens the menu, items are clickable.
  */
 @Composable
-fun <T> GlassDropdownRow(
+fun <T> TonalDropdownRow(
     icon: ImageVector,
     title: String,
-    options: List<GlassOption<T>>,
+    options: List<TonalOption<T>>,
     selected: T,
     testTag: String,
     body: String = "",
@@ -393,7 +393,7 @@ fun <T> GlassDropdownRow(
                                                 alpha = 0.10f * highlightAlpha,
                                             ),
                                         )
-                                        .glassTap {
+                                        .pressTap {
                                             onSelect(option.value)
                                             open = false
                                         }
@@ -476,9 +476,9 @@ fun QualityBars(level: Int, active: Boolean, modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun <T> GlassChoiceSheet(
+fun <T> TonalChoiceSheet(
     title: String,
-    options: List<GlassOption<T>>,
+    options: List<TonalOption<T>>,
     selected: T,
     testTag: String,
     onDismiss: () -> Unit,
@@ -492,11 +492,11 @@ fun <T> GlassChoiceSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        containerColor = glassSheetContainerColor(),
-        shape = GlassSheetShape,
+        containerColor = tonalSheetContainerColor(),
+        shape = TonalSheetShape,
         modifier = Modifier.testTag(testTag),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -513,7 +513,7 @@ fun <T> GlassChoiceSheet(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedRectangle(16.dp))
-                        .glassTap {
+                        .pressTap {
                             onSelect(option.value)
                             onDismiss()
                         }

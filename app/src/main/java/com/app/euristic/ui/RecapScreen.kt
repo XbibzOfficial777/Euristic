@@ -83,6 +83,8 @@ import com.app.euristic.share.ShareRender
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,7 +188,7 @@ fun RecapScreen(
         ) {
             item(key = "header") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("recap_back")) {
+                    IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("recap_back")) {
                         Icon(
                             CupertinoBackIcon,
                             contentDescription = stringResource(R.string.back),
@@ -197,7 +199,7 @@ fun RecapScreen(
                         style = MaterialTheme.typography.headlineLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    GlassIconButton(
+                    TonalIconButton(
                         description = stringResource(R.string.recap_share),
                         testTag = "recap_share",
                         glyph = CupertinoShareIcon,
@@ -231,7 +233,7 @@ fun RecapScreen(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
-                                modifier = Modifier.liquidStretch()
+                                modifier = Modifier.pressStretch()
                                     .testTag("recap_period_${value.name.lowercase()}"),
                             )
                         }
@@ -243,7 +245,7 @@ fun RecapScreen(
                         IconButton(
                             onClick = { if (offset > -120) offset-- },
                             enabled = period != RecapPeriod.ALL && offset > -120,
-                            modifier = Modifier.liquidStretch(enabled = period != RecapPeriod.ALL && offset > -120).testTag("recap_prev"),
+                            modifier = Modifier.pressStretch(enabled = period != RecapPeriod.ALL && offset > -120).testTag("recap_prev"),
                         ) {
                             Icon(
                                 CupertinoChevronLeftIcon,
@@ -259,7 +261,7 @@ fun RecapScreen(
                         IconButton(
                             onClick = { if (offset < 0) offset++ },
                             enabled = period != RecapPeriod.ALL && offset < 0,
-                            modifier = Modifier.liquidStretch(enabled = period != RecapPeriod.ALL && offset < 0).testTag("recap_next"),
+                            modifier = Modifier.pressStretch(enabled = period != RecapPeriod.ALL && offset < 0).testTag("recap_next"),
                         ) {
                             Icon(
                                 CupertinoChevronRightIcon,
@@ -415,7 +417,7 @@ fun RecapScreen(
                                 onClick = { topArtistsMode = false },
                                 label = { Text(stringResource(R.string.recap_top_songs)) },
                                 shape = Capsule(),
-                                modifier = Modifier.liquidStretch().testTag("recap_top_toggle_songs"),
+                                modifier = Modifier.pressStretch().testTag("recap_top_toggle_songs"),
                             )
                             Spacer(Modifier.width(8.dp))
                             FilterChip(
@@ -423,7 +425,7 @@ fun RecapScreen(
                                 onClick = { topArtistsMode = true },
                                 label = { Text(stringResource(R.string.recap_top_artists)) },
                                 shape = Capsule(),
-                                modifier = Modifier.liquidStretch().testTag("recap_top_toggle_artists"),
+                                modifier = Modifier.pressStretch().testTag("recap_top_toggle_artists"),
                             )
                         }
                         if (!topArtistsMode) {
@@ -451,7 +453,7 @@ fun RecapScreen(
                                 onClick = {
                                     vm.play(summary.topSongs.map { it.entry.song }, 0)
                                 },
-                                modifier = Modifier.liquidStretch().fillMaxWidth().testTag("recap_play_all"),
+                                modifier = Modifier.pressStretch().fillMaxWidth().testTag("recap_play_all"),
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -490,7 +492,7 @@ fun RecapScreen(
                                     }
                                 },
                                 enabled = topArtist != null,
-                                modifier = Modifier.liquidStretch(enabled = topArtist != null).fillMaxWidth()
+                                modifier = Modifier.pressStretch(enabled = topArtist != null).fillMaxWidth()
                                     .testTag("recap_play_artist_songs"),
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -577,9 +579,12 @@ private fun RecapHero(
             else spring(dampingRatio = 0.9f, stiffness = 90f),
         label = "recapMinutes",
     )
+    val heroBrush = remember {
+        Brush.linearGradient(listOf(Color(0xFF6E2411), TonalSurfaceContainer, TonalGround))
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
-            .background(Color(0xFFFD3B2F))
+            .background(heroBrush)
             .padding(20.dp)
             .testTag("recap_hero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -590,13 +595,13 @@ private fun RecapHero(
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontSize = 56.sp, lineHeight = 60.sp,
                 ),
-                color = Color.Black, fontWeight = FontWeight.ExtraBold,
+                color = TonalInk, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.testTag("recap_minutes"),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.recap_minutes_label),
-                style = MaterialTheme.typography.titleMedium, color = Color.Black,
+                style = MaterialTheme.typography.titleMedium, color = TonalCopper,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
         }
@@ -612,7 +617,7 @@ private fun RecapHero(
                 "recap_stat_days")
         }
         Surface(
-            shape = Capsule(), color = Color.Black.copy(alpha = 0.18f),
+            shape = Capsule(), color = Color.White.copy(alpha = 0.10f),
             modifier = Modifier.testTag("recap_streak_chip"),
         ) {
             Row(
@@ -622,11 +627,11 @@ private fun RecapHero(
             ) {
                 Icon(
                     Icons.Rounded.LocalFireDepartment, contentDescription = null,
-                    tint = Color.Black, modifier = Modifier.size(18.dp),
+                    tint = TonalCopper, modifier = Modifier.size(18.dp),
                 )
                 Text(
                     stringResource(R.string.streak_days, streakCurrent),
-                    style = MaterialTheme.typography.labelLarge, color = Color.Black,
+                    style = MaterialTheme.typography.labelLarge, color = TonalInk,
                 )
             }
         }
@@ -635,9 +640,9 @@ private fun RecapHero(
                 onClick = onPlayStory,
                 enabled = !summary.isEmpty,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.Black, contentColor = Color.White,
+                    containerColor = TonalCopper, contentColor = TonalOnCopper,
                 ),
-                modifier = Modifier.liquidStretch(enabled = !summary.isEmpty).weight(1f).testTag("recap_play_story"),
+                modifier = Modifier.pressStretch(enabled = !summary.isEmpty).weight(1f).testTag("recap_play_story"),
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -645,8 +650,8 @@ private fun RecapHero(
             }
             OutlinedButton(
                 onClick = onShare,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black),
-                modifier = Modifier.liquidStretch().weight(1f).testTag("recap_share_button"),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TonalInk),
+                modifier = Modifier.pressStretch().weight(1f).testTag("recap_share_button"),
             ) {
                 Icon(CupertinoShareIcon, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -661,9 +666,9 @@ private fun HeroStat(value: String, label: String, testTag: String) {
     Column(Modifier.testTag(testTag)) {
         Text(
             value, style = MaterialTheme.typography.headlineMedium,
-            color = Color.Black, fontWeight = FontWeight.ExtraBold,
+            color = TonalInk, fontWeight = FontWeight.ExtraBold,
         )
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = TonalMuted)
     }
 }
 
@@ -691,8 +696,8 @@ private fun MomentRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(
-            Modifier.liquidStretch().weight(1f).clip(RoundedRectangle(18.dp))
-                .glassTap { onClick() }
+            Modifier.pressStretch().weight(1f).clip(RoundedRectangle(18.dp))
+                .pressTap { onClick() }
                 .padding(bottom = 14.dp)
                 .testTag("recap_moment_${moment.kind.name.lowercase()}"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -806,8 +811,8 @@ private fun TopRow(
     onClick: () -> Unit,
 ) {
     Column(
-        Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(18.dp))
-            .glassTap { onClick() }
+        Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(18.dp))
+            .pressTap { onClick() }
             .padding(vertical = 6.dp)
             .testTag(testTag),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -864,7 +869,7 @@ private fun RecapStory(
     val genre = summary.genres.firstOrNull()
     val momentLabels = mutableListOf<String>()
     for (moment in summary.moments) momentLabels += stringResource(momentLabelRes(moment.kind))
-    val slides = listOf(
+    val slides: ImmutableList<StorySlide> = listOf(
         StorySlide(
             title = periodLabel,
             headline = stringResource(
@@ -900,7 +905,7 @@ private fun RecapStory(
                 )
             }.orEmpty(),
         ),
-    )
+    ).toImmutableList()
     var slideIndex by rememberSaveable { mutableIntStateOf(0) }
     val prevDescription = stringResource(R.string.previous)
     val nextDescription = stringResource(R.string.next)
@@ -911,9 +916,14 @@ private fun RecapStory(
         }
     }
 
+    val storyPalette = listOf(Color(0xFF6E2411), Color(0xFF4A2410), TonalSurfaceHigh, Color(0xFF3A1E12))
+    val slideAccentBg = storyPalette[slideIndex % storyPalette.size]
+    val storyBrush = remember(slideAccentBg) {
+        Brush.verticalGradient(listOf(slideAccentBg, TonalGround))
+    }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
+            .background(storyBrush)
             .statusBarsPadding()
             .testTag("recap_story"),
     ) {
@@ -941,14 +951,14 @@ private fun RecapStory(
                     style = MaterialTheme.typography.titleLarge, color = Color.White,
                     fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onShare, modifier = Modifier.liquidStretch().testTag("recap_story_share")) {
+                IconButton(onClick = onShare, modifier = Modifier.pressStretch().testTag("recap_story_share")) {
                     Icon(
                         CupertinoShareIcon,
                         contentDescription = stringResource(R.string.recap_share),
                         tint = Color.White,
                     )
                 }
-                IconButton(onClick = onClose, modifier = Modifier.liquidStretch().testTag("recap_story_close")) {
+                IconButton(onClick = onClose, modifier = Modifier.pressStretch().testTag("recap_story_close")) {
                     Icon(
                         CupertinoCloseIcon, contentDescription = stringResource(R.string.close),
                         tint = Color.White,
@@ -1003,8 +1013,8 @@ private fun RecapStory(
         // Tap zones: left = previous, right = next.
         Row(Modifier.fillMaxSize().padding(top = 150.dp, bottom = 70.dp)) {
             Box(
-                Modifier.liquidStretch().weight(1f).fillMaxSize()
-                    .glassTap {
+                Modifier.pressStretch().weight(1f).fillMaxSize()
+                    .pressTap {
                         if (slideIndex > 0) slideIndex--
                     }
                     .semantics {
@@ -1013,8 +1023,8 @@ private fun RecapStory(
                     .testTag("recap_story_prev"),
             )
             Box(
-                Modifier.liquidStretch().weight(1f).fillMaxSize()
-                    .glassTap {
+                Modifier.pressStretch().weight(1f).fillMaxSize()
+                    .pressTap {
                         if (slideIndex < slides.lastIndex) slideIndex++ else onClose()
                     }
                     .semantics {

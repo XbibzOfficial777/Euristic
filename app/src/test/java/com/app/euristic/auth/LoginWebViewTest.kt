@@ -34,7 +34,7 @@ class LoginWebViewTest {
         // Captcha/auth iframes on other hosts must load (blank-page bug).
         assertTrue(
             isAllowedLoginNavigation(
-                MusicService.SPOTIFY, "https", "newassets.hcaptcha.com", false,
+                MusicService.YOUTUBE_MUSIC, "https", "newassets.hcaptcha.com", false,
             ),
         )
         assertTrue(
@@ -46,19 +46,14 @@ class LoginWebViewTest {
                 MusicService.YOUTUBE_MUSIC, "https", "accounts.google.com", true,
             ),
         )
-        assertTrue(
+        assertFalse(
             isAllowedLoginNavigation(
-                MusicService.SPOTIFY, "https", "accounts.google.com", true,
+                MusicService.YOUTUBE_MUSIC, "https", "evil.example.com", true,
             ),
         )
         assertFalse(
             isAllowedLoginNavigation(
-                MusicService.SPOTIFY, "https", "evil.example.com", true,
-            ),
-        )
-        assertFalse(
-            isAllowedLoginNavigation(
-                MusicService.SPOTIFY, "http", "accounts.spotify.com", true,
+                MusicService.YOUTUBE_MUSIC, "http", "accounts.google.com", true,
             ),
         )
         assertFalse(
@@ -69,53 +64,25 @@ class LoginWebViewTest {
     }
 
     @Test
-    fun `spotify uses desktop ua and accounts root not web player`() {
+    fun `no spotify login service and mobile ua for all`() {
+        // Spotify login removed 2027-01-01; URL playlist import only.
+        assertTrue(MusicService.entries.none { it.name.contains("SPOTIFY") })
         val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
             "Chrome/124.0.6367.82 Mobile Safari/537.36"
-        val ua = loginUserAgent(MusicService.SPOTIFY, defaultUa)
-        assertEquals(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.6367.82 Safari/537.36",
-            ua,
-        )
-        assertFalse(ua.contains("Mobile"))
-        assertFalse(ua.contains("Android"))
-        // Google/Apple keep the mobile Chrome UA.
-        assertTrue(loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa).contains("Mobile"))
-        assertTrue(loginUserAgent(MusicService.APPLE_MUSIC, defaultUa).contains("Mobile"))
-        // Root entry: no continue into the black web-player shell.
-        assertEquals("https://accounts.spotify.com/en/login", MusicService.SPOTIFY.loginUrl)
-        assertFalse(MusicService.SPOTIFY.loginUrl.contains("open.spotify.com"))
-    }
-
-    @Test
-    fun `spotify main frame allows idp and captcha challenge hosts`() {
-        listOf(
-            "accounts.spotify.com", "challenge.spotify.com",
-            "accounts.google.com", "myaccount.google.com",
-            "www.facebook.com", "m.facebook.com", "web.facebook.com",
-            "l.facebook.com", "appleid.apple.com",
-            "client-api.arkoselabs.com", "geo.captcha-delivery.com",
-            "www.google.com", "www.recaptcha.net",
-        ).forEach { host ->
-            assertTrue(
-                host,
-                isAllowedLoginNavigation(MusicService.SPOTIFY, "https", host, true),
-            )
+        MusicService.entries.forEach { service ->
+            val ua = loginUserAgent(service, defaultUa)
+            assertTrue(service.name, ua.contains("Mobile"))
+            assertFalse(service.name, ua.contains("wv"))
+            assertFalse(service.name, ua.contains("Version/4.0"))
         }
-        assertFalse(
-            isAllowedLoginNavigation(
-                MusicService.SPOTIFY, "https", "evil.example.com", true,
-            ),
-        )
     }
 
     @Test
     fun `blocked reporting only for https main frame`() {
         assertTrue(shouldReportBlockedNavigation("https", true, allowed = false))
-        // spotify:// app hand-off and subframes stay silent.
-        assertFalse(shouldReportBlockedNavigation("spotify", true, allowed = false))
+        // App hand-off schemes and subframes stay silent.
+        assertFalse(shouldReportBlockedNavigation("app", true, allowed = false))
         assertFalse(shouldReportBlockedNavigation("https", false, allowed = false))
         assertFalse(shouldReportBlockedNavigation("https", true, allowed = true))
     }
@@ -144,52 +111,40 @@ class LoginWebViewTest {
 
     @Test
     fun `blank probe parse threshold and reload then fail`() {
-        assertEquals(123, parseLoginProbeScore("123"))
-        assertEquals(0, parseLoginProbeScore("0"))
+        assertEquals(123, parseLoginProbeScore("\"123|complete|2|9\""))
+        assertEquals(0, parseLoginProbeScore("\"0|loading|0|3\""))
         assertEquals(-1, parseLoginProbeScore("null"))
         assertEquals(-1, parseLoginProbeScore(null))
+        val probe = parseLoginProbe("\"542|complete|3|12\"")
+        assertEquals(542, probe.score)
+        assertEquals("complete", probe.readyState)
+        assertEquals(3, probe.bodyChildren)
+        assertEquals(12, probe.scripts)
         assertTrue(isLoginPageBlank(0))
         assertTrue(isLoginPageBlank(20))
         assertFalse(isLoginPageBlank(21))
         // Probe failure must not count as blank.
         assertFalse(isLoginPageBlank(-1))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(1, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(4, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(5, alreadyReloaded = false))
-        assertEquals(LoginBlankAction.WAIT, loginBlankAction(5, alreadyReloaded = true))
+        // Patience: form needed ~13s even on fast CI network.
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(11, alreadyReloaded = false))
+        assertEquals(LoginBlankAction.RELOAD, loginBlankAction(12, alreadyReloaded = false))
         assertEquals(LoginBlankAction.WAIT, loginBlankAction(12, alreadyReloaded = true))
+        assertEquals(LoginBlankAction.WAIT, loginBlankAction(29, alreadyReloaded = true))
         // Primary config blank after reload: switch rendering path
         // once before erroring; only the fallback may FAIL.
         assertEquals(
             LoginBlankAction.FALLBACK,
-            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = false),
+            loginBlankAction(30, alreadyReloaded = true, alreadyFallback = false),
         )
         assertEquals(
             LoginBlankAction.FAIL,
-            loginBlankAction(13, alreadyReloaded = true, alreadyFallback = true),
+            loginBlankAction(30, alreadyReloaded = true, alreadyFallback = true),
         )
     }
 
     @Test
-    fun `fallback config is mobile ua and software layer primary is desktop`() {
-        val defaultUa = "Mozilla/5.0 (Linux; Android 14; 23124RA7EO Build/UP1A; wv) " +
-            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
-            "Chrome/124.0.6367.82 Mobile Safari/537.36"
-        // Spotify fallback: standard mobile Chrome UA, no WebView markers.
-        val fallbackUa = loginUserAgent(MusicService.SPOTIFY, defaultUa, fallback = true)
-        assertTrue(fallbackUa.contains("Android 14"))
-        assertTrue(fallbackUa.contains("Mobile Safari"))
-        assertFalse(fallbackUa.contains("wv"))
-        assertFalse(fallbackUa.contains("Version/4.0"))
-        assertTrue(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = false))
-        assertFalse(loginUsesDesktopUa(MusicService.SPOTIFY, fallback = true))
-        assertFalse(loginUsesDesktopUa(MusicService.YOUTUBE_MUSIC, fallback = false))
-        // Other services keep the mobile UA on both paths.
-        assertEquals(
-            loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa),
-            loginUserAgent(MusicService.YOUTUBE_MUSIC, defaultUa, fallback = true),
-        )
-        // Paint path: primary untouched, fallback software.
+    fun `fallback config is software layer only`() {
         assertEquals(android.view.View.LAYER_TYPE_NONE, loginLayerType(fallback = false))
         assertEquals(
             android.view.View.LAYER_TYPE_SOFTWARE, loginLayerType(fallback = true),
@@ -200,47 +155,47 @@ class LoginWebViewTest {
     fun `protected media granted only to service https hosts`() {
         val eme = android.webkit.PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
         val mic = android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE
-        // Spotify's own host probing Widevine: grant EME only.
+        // Service's own host probing Widevine: grant EME only.
         assertEquals(
             listOf(eme),
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "accounts.spotify.com",
+                MusicService.YOUTUBE_MUSIC, "https", "music.youtube.com",
                 arrayOf(eme, mic),
             ),
         )
         assertEquals(
             listOf(eme),
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "open.spotify.com", arrayOf(eme),
+                MusicService.YOUTUBE_MUSIC, "https", "www.youtube.com", arrayOf(eme),
             ),
         )
         // Captcha/IdP hosts and unknown hosts get nothing, even
         // though navigation to them is allowed.
         assertTrue(
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "accounts.google.com", arrayOf(eme),
+                MusicService.YOUTUBE_MUSIC, "https", "accounts.google.com", arrayOf(eme),
             ).isEmpty(),
         )
         assertTrue(
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "challenge.spotify.com.evil.com",
+                MusicService.YOUTUBE_MUSIC, "https", "music.youtube.com.evil.com",
                 arrayOf(eme),
             ).isEmpty(),
         )
         assertTrue(
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "evil.example.com", arrayOf(eme),
+                MusicService.YOUTUBE_MUSIC, "https", "evil.example.com", arrayOf(eme),
             ).isEmpty(),
         )
         assertTrue(
             grantedLoginResources(
-                MusicService.SPOTIFY, "http", "accounts.spotify.com", arrayOf(eme),
+                MusicService.YOUTUBE_MUSIC, "http", "accounts.google.com", arrayOf(eme),
             ).isEmpty(),
         )
         // Mic/camera are never granted, even on the service host.
         assertTrue(
             grantedLoginResources(
-                MusicService.SPOTIFY, "https", "accounts.spotify.com",
+                MusicService.YOUTUBE_MUSIC, "https", "music.youtube.com",
                 arrayOf(mic),
             ).isEmpty(),
         )
@@ -248,67 +203,82 @@ class LoginWebViewTest {
 
     @Test
     fun `stale session does not capture on the form fresh or post-login does`() {
-        val stale = sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=old; sp_t=x")
+        val stale = sessionFingerprintOf(MusicService.YOUTUBE_MUSIC, "SAPISID=old; SID=x")
         assertTrue(stale.isNotBlank())
         // Same cookie, login form: keep showing the form.
         assertFalse(
             shouldCaptureSession(
-                MusicService.SPOTIFY, stale, stale,
-                "accounts.spotify.com", "/en/login",
+                MusicService.YOUTUBE_MUSIC, stale, stale,
+                "accounts.google.com", "/ServiceLogin",
             ),
         )
         assertFalse(
             shouldCaptureSession(
-                MusicService.SPOTIFY, stale, stale,
-                "accounts.spotify.com", "/",
+                MusicService.YOUTUBE_MUSIC, stale, stale,
+                "accounts.google.com", "/",
             ),
         )
         // Same cookie, post-login surface: session is alive.
         assertTrue(
             shouldCaptureSession(
-                MusicService.SPOTIFY, stale, stale,
-                "accounts.spotify.com", "/en/status",
-            ),
-        )
-        assertTrue(
-            shouldCaptureSession(
-                MusicService.SPOTIFY, stale, stale,
-                "open.spotify.com", "/",
+                MusicService.YOUTUBE_MUSIC, stale, stale,
+                "music.youtube.com", "/",
             ),
         )
         // Changed cookie anywhere: fresh login.
-        val fresh = sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=new")
+        val fresh = sessionFingerprintOf(MusicService.YOUTUBE_MUSIC, "SAPISID=new")
         assertTrue(
             shouldCaptureSession(
-                MusicService.SPOTIFY, stale, fresh,
-                "accounts.spotify.com", "/en/login",
+                MusicService.YOUTUBE_MUSIC, stale, fresh,
+                "accounts.google.com", "/ServiceLogin",
             ),
         )
         // No session never captures; fingerprint ignores non-session cookies.
         assertFalse(
             shouldCaptureSession(
-                MusicService.SPOTIFY, "", "", "open.spotify.com", "/",
+                MusicService.YOUTUBE_MUSIC, "", "", "music.youtube.com", "/",
             ),
         )
         assertEquals(
             stale,
-            sessionFingerprintOf(MusicService.SPOTIFY, "sp_dc=old; _ga=zzz"),
+            sessionFingerprintOf(MusicService.YOUTUBE_MUSIC, "SAPISID=old; _ga=zzz"),
         )
         assertEquals(
             "",
-            sessionFingerprintOf(MusicService.SPOTIFY, "sp_key=only"),
+            sessionFingerprintOf(MusicService.YOUTUBE_MUSIC, "SID=only"),
         )
     }
 
     @Test
-    fun `cookie expiry covers domain cookies like sp_dc`() {
-        val headers = cookieExpiryHeaders("sp_dc", "accounts.spotify.com")
-        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/"))
-        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/; Domain=accounts.spotify.com"))
-        assertTrue(headers.contains("sp_dc=; Max-Age=0; Path=/; Domain=.spotify.com"))
+    fun `cookie expiry covers domain cookies`() {
+        val headers = cookieExpiryHeaders("SAPISID", "music.youtube.com")
+        assertTrue(headers.contains("SAPISID=; Max-Age=0; Path=/"))
+        assertTrue(headers.contains("SAPISID=; Max-Age=0; Path=/; Domain=music.youtube.com"))
+        assertTrue(headers.contains("SAPISID=; Max-Age=0; Path=/; Domain=.youtube.com"))
         assertEquals(
-            listOf("sp_dc=; Max-Age=0; Path=/"),
-            cookieExpiryHeaders("sp_dc", ""),
+            listOf("SAPISID=; Max-Age=0; Path=/"),
+            cookieExpiryHeaders("SAPISID", ""),
         )
     }
+
+    @Test
+    fun `mixed content never always allow`() {
+        // Google/Apple credential pages: fully https, block downgrade.
+        assertEquals(
+            android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,
+            loginMixedContentMode(MusicService.YOUTUBE_MUSIC),
+        )
+        assertEquals(
+            android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,
+            loginMixedContentMode(MusicService.APPLE_MUSIC),
+        )
+        MusicService.entries.forEach { service ->
+            assertFalse(
+                service.name,
+                loginMixedContentMode(service) ==
+                    android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW,
+            )
+        }
+    }
+
 }

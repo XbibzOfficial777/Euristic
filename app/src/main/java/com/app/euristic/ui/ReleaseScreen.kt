@@ -100,7 +100,7 @@ fun ReleaseScreen(
         ) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.liquidStretch().testTag("release_back"),
+                modifier = Modifier.pressStretch().testTag("release_back"),
             ) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
@@ -189,7 +189,7 @@ fun ReleaseScreen(
                         Button(
                             onClick = { vm.play(songs, 0) },
                             enabled = songs.isNotEmpty(),
-                            modifier = Modifier.liquidStretch().testTag("release_play"),
+                            modifier = Modifier.pressStretch().testTag("release_play"),
                         ) {
                             Icon(
                                 Icons.Rounded.PlayArrow,
@@ -209,7 +209,7 @@ fun ReleaseScreen(
                                 }
                             },
                             enabled = songs.isNotEmpty(),
-                            modifier = Modifier.liquidStretch().testTag("release_shuffle"),
+                            modifier = Modifier.pressStretch().testTag("release_shuffle"),
                         ) {
                             Icon(
                                 Icons.Rounded.Shuffle,
@@ -255,7 +255,7 @@ fun ReleaseScreen(
                         Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = { vm.loadRelease(candidate, force = true) },
-                            modifier = Modifier.liquidStretch().testTag("release_retry"),
+                            modifier = Modifier.pressStretch().testTag("release_retry"),
                         ) {
                             Text(stringResource(R.string.retry))
                         }

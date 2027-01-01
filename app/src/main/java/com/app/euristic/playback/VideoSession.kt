@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -76,7 +76,9 @@ class VideoSession(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var player: ExoPlayer? = null
-    private var surface: SurfaceView? = null
+    private var surface: TextureView? = null
+    private val layoutWatched: MutableSet<TextureView> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap())
 
     private var songId: String = ""
     private var stream: InnerTube.StreamInfo? = null
@@ -130,10 +132,15 @@ class VideoSession(
             val rotated = videoSize.unappliedRotationDegrees == 90 ||
                 videoSize.unappliedRotationDegrees == 270
             if (songId.isNotBlank()) {
+                // Anamorphic streams carry non-square pixels; without
+                // pixelWidthHeightRatio the fitted box is gepeng.
+                val displayWidth = (videoSize.width *
+                    videoSize.pixelWidthHeightRatio).toInt()
+                    .coerceAtLeast(1)
                 listener.onVideoSize(
                     songId,
-                    if (rotated) videoSize.height else videoSize.width,
-                    if (rotated) videoSize.width else videoSize.height,
+                    if (rotated) videoSize.height else displayWidth,
+                    if (rotated) displayWidth else videoSize.height,
                 )
             }
         }
@@ -287,15 +294,43 @@ class VideoSession(
         }
     }
 
-    fun attachSurface(view: SurfaceView) {
-        if (surface === view && player != null) return
+    fun attachSurface(view: TextureView) {
+        // NEVER early-return for the same view: rotating to
+        // landscape (or inline<->fullscreen) detaches the
+        // TextureView from the window and destroys its
+        // SurfaceTexture; the same view instance comes back with a
+        // fresh texture the player is not bound to, so the picture
+        // stayed black or kept the stale portrait transform
+        // (mengecil di kiri) in landscape (verdict 2027-01-01).
+        // setVideoTextureView re-binds the current texture and
+        // recomputes the scaling transform for the new size.
         surface = view
-        player?.setVideoSurfaceView(view)
+        player?.setVideoTextureView(view)
+        // Rotation / inline<->fullscreen resize: ExoPlayer computes the
+        // TextureView transform from the view size AT ATTACH TIME. If
+        // the view is resized afterwards (portrait -> landscape), the
+        // stale transform leaves the picture small in the left corner
+        // or black (verdict HP 2027-01-01 fullscreen mengecil/hitam).
+        // Re-bind on every real size change so the transform is always
+        // computed for the current bounds.
+        if (layoutWatched.add(view)) {
+            view.addOnLayoutChangeListener { v, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom ->
+                val w = right - left
+                val h = bottom - top
+                if (w > 0 && h > 0 &&
+                    (w != oldRight - oldLeft || h != oldBottom - oldTop) &&
+                    surface === v
+                ) {
+                    player?.setVideoTextureView(view)
+                }
+            }
+        }
     }
 
-    fun detachSurface(view: SurfaceView) {
+    fun detachSurface(view: TextureView) {
         if (surface === view) surface = null
-        player?.clearVideoSurfaceView(view)
+        player?.clearVideoTextureView(view)
     }
 
     val hasSurface: Boolean get() = surface != null
@@ -347,7 +382,7 @@ class VideoSession(
         exo.prepare()
         exo.setPlaybackSpeed(speed.coerceIn(0.5f, 2f))
         exo.playWhenReady = playing
-        surface?.let { exo.setVideoSurfaceView(it) }
+        surface?.let { exo.setVideoTextureView(it) }
         mainHandler.removeCallbacks(watchdog)
         mainHandler.postDelayed(watchdog, FIRST_FRAME_TIMEOUT_MS)
         Log.i(TAG, "video stage song=$songId cap=$currentCap " +
@@ -508,7 +543,7 @@ class VideoSession(
                 setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
                 addListener(playerListener)
                 addAnalyticsListener(droppedFrames)
-                surface?.let { setVideoSurfaceView(it) }
+                surface?.let { setVideoTextureView(it) }
             }
     }
 

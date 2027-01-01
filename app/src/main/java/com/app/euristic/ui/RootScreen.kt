@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,8 +87,6 @@ import com.app.euristic.R
 import com.app.euristic.data.Playlist
 import com.app.euristic.data.Song
 import com.app.euristic.data.SongSource
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import compose.icons.LucideIcons
 import compose.icons.lucideicons.Download
@@ -105,7 +105,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.pow
 
 /** One-shot navigation request from MainActivity intents / deep links. */
 data class RootIntent(
@@ -300,7 +299,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // Perf (verdict 18:32, menu kaca ngelag): the root must NOT collect the
     // whole PlayerState -- its position ticks 2x/s while playing and used to
     // recompose the entire tree (pager pages, navbar, mini-player and any
-    // open menu/sheet) plus re-record the full-screen layerBackdrop.
+    // open menu/sheet).
     // Root only needs the current song; position/isPlaying/progress are
     // read in leaf composables (MiniPlayerLeaf / IslandLeaf) below.
     val current by remember(vm) {
@@ -311,10 +310,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val background = MaterialTheme.colorScheme.background
-    val backdrop = rememberLayerBackdrop {
-        drawRect(background)
-        drawContent()
-    }
 
     var route by rememberSaveable(stateSaver = RouteSaver) { mutableStateOf<Route>(Route.Main) }
     // Explicit back stack (verdict 18:52 audit): before this, every detail
@@ -375,6 +370,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // Pengaturan (tinydroid API 30 has no real predictive gesture).
     var fixturePredictiveBack by remember { mutableStateOf(false) }
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
+    var fixtureLyricsPanel by rememberSaveable { mutableStateOf("") }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
     var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -410,7 +406,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
-    // Wide landscape shell: rail + bottom-right capsule + crossfade
+    // Wide landscape shell: rail + full-width mini bar + crossfade
     // tabs (no pager neighbours composed, no navbar glass). Portrait
     // keeps the pager + liquid navbar exactly as before.
     val wideLandscape = rememberWideLandscape()
@@ -572,6 +568,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureHomeRich = false
                 fixtureIsland = false
                 fixtureLyrics = false
+                fixtureLyricsPanel = ""
                 fixtureDiagnostics = false
                 fixtureSettings = null
                 fixturePredictiveBack = false
@@ -588,6 +585,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         "nowplaying", "now-playing", "now-playing-video",
                         "now-playing-love",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
+                        "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu",
+                        "lyrics-panel-versi", "lyrics-panel-tampilan",
                         "local-playback", "stream-playback", "queue",
                         "queue-edit", "queue-confirm", "queue-clear",
                     )
@@ -716,11 +715,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             "ytm_cookie_avatar",
                             "https://github.com/XbibzOfficial777.png",
                         )
-                        vm.secureStore.put("spotify_cookie_name", "Xbibz Official")
-                        vm.secureStore.put(
-                            "spotify_cookie_avatar",
-                            "https://github.com/XbibzOfficial777.png",
-                        )
                         route = Route.Settings
                     }
                     "cache" -> route = Route.Feature(SettingsEntry.CACHE)
@@ -728,9 +722,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)
                     "login-ytm", "login-youtube" -> route = Route.Feature(
                         SettingsEntry.ACCOUNTS, initialLogin = "YOUTUBE_MUSIC",
-                    )
-                    "login-spotify" -> route = Route.Feature(
-                        SettingsEntry.ACCOUNTS, initialLogin = "SPOTIFY",
                     )
                     "login-apple" -> route = Route.Feature(
                         SettingsEntry.ACCOUNTS, initialLogin = "APPLE_MUSIC",
@@ -829,7 +820,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "feedback" -> route = Route.Feedback
-                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -837,6 +828,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             }
                         }
                         fixtureLyrics = request.fixture.lowercase().startsWith("lyrics")
+                        fixtureLyricsPanel = when (request.fixture.lowercase()) {
+                            "lyrics-sheet" -> "sheet"
+                            "lyrics-panel-bahasa" -> "bahasa"
+                            "lyrics-panel-waktu" -> "waktu"
+                            "lyrics-panel-versi" -> "versi"
+                            "lyrics-panel-tampilan" -> "tampilan"
+                            else -> ""
+                        }
                         fixtureVideo =
                             request.fixture.equals("now-playing-video", ignoreCase = true)
                         fixtureLove =
@@ -1029,7 +1028,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
 
     // Chrome height = navigationBars inset + 8dp pad + navbar 64dp
-    // (72dp at fontScale > 1.3, matching LiquidGlassNavbar) +
+    // (72dp at fontScale > 1.3, matching TonalSliderNavbar) +
     // mini-player 62dp + 7dp gap when a song is loaded (ref9: capsule
     // sits 6-8dp above the navbar). Content
     // padding must clear ALL of that plus the lens: it protrudes
@@ -1040,22 +1039,28 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // above the chrome at rest, lens and shadow included.
     val navBarInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
-    val navbarExtra =
-        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) {
-            8.dp
-        } else {
-            0.dp
-        }
+    val currentFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val navbarExtra = if (currentFontScale > 1.3f) 8.dp else 0.dp
+    // Wide landscape mini-player visibility matches MiniPlayerLeaf AnimatedVisibility below.
+    // Reserving this height on CleanDetailNav itself prevents the docked capsule from
+    // ever overlapping visible page content (e.g. Kamu streak card / Terakhir Diputar).
+    val landscapeMiniVisible = wideLandscape &&
+        (!showNowPlaying || npMorphActive) &&
+        route != Route.Ambient &&
+        current != null
+    val landscapeMiniDock = if (landscapeMiniVisible) {
+        navBarInset + landscapeMiniPlayerDockDp(
+            hasMiniPlayer = true,
+            fontScale = currentFontScale,
+        ).dp
+    } else {
+        0.dp
+    }
     val bottomPadding = PaddingValues(
         bottom = if (wideLandscape) {
-            // No bottom navbar: only the bottom-right capsule (62dp +
-            // margins) needs clearing, and only on the right side.
-            // 112 (was 96): the capsule + its shadow still covered the
-            // last landscape card (screenshot verdict 2026-12-28).
-            // While the NP morph runs the tab behind it must already
-            // clear the mini capsule it is merging into, otherwise the
-            // revealed content jumps when the morph settles.
-            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 152.dp else 28.dp
+            // When the mini-player dock is reserved on CleanDetailNav itself,
+            // scroll content only needs clean breathing room above the dock edge.
+            if (landscapeMiniVisible) 20.dp else navBarInset + 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -1072,22 +1077,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             }
         },
     )
-    // One glass surface at a time: while a menu/sheet/dialog overlay is
-    // open, navbar + mini-player + island drop their backdrop blur/lens
-    // (tint fallback, dimmed under the overlay scrim anyway) so the open
-    // panel is the only backdrop effect on screen. This was the main
-    // menu-open jank: 6-7 simultaneous blur+lens surfaces (navbar bar,
-    // hidden accent copy, lens, search circle, mini-player, island, menu)
-    // each sampling the full-screen recorded layer.
-    val overlayOpen = menuSong != null || menuPlaylist != null ||
-        menuArtist != null || menuEntry != null ||
-        homeCardMenu != null || shareSong != null || infoSong != null ||
-        showOutput || fixtureQueue != null
-    // Same rule during the NP morph: mini + navbar are fading in
-    // over a moving card, and their two backdrop-blur passes would
-    // re-sample the full-screen layer every morph frame (120Hz =
-    // 8.3ms budget). Flat tint for ~300ms, glass returns at settle.
-    val chromeBackdrop = if (overlayOpen || npMorphActive) null else backdrop
+    // Solid tonal chrome: no backdrop sampling at any tier (2027-01-01).
 
     // Predictive back: Now Playing card follows the gesture over the
     // route underneath (already composed). Route pops are handled by
@@ -1103,31 +1093,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         showNowPlaying = false
     }
 
-    // v1.1.0 UI parity (video): flat near-black #0D1114 by default; the
-    // top wash is a dynamic tint of the currently playing artwork (brown
-    // after a warm cover), never a fixed maroon. Light mode stays flat.
-    val artworkBitmap = rememberArtworkBitmap(current, settings.imageCacheLimitMb, maxDimensionPx = 256)
-    val artworkSeed = remember(artworkBitmap) {
-        ArtworkColors.seedFromBitmapOrNull(artworkBitmap)
-    }
-    // Remembered: a fresh Brush every root recomposition invalidated the
-    // full-screen background draw even when nothing visual changed.
-    val topWash = remember(background, artworkSeed) {
-        if (background.luminanceIsDark() && artworkSeed != null) {
-            val tint = androidx.compose.ui.graphics.lerp(background, artworkSeed, 0.10f)
-            Brush.verticalGradient(
-                0f to tint,
-                0.35f to tint,
-                0.62f to background,
-                1f to background,
-            )
-        } else {
-            Brush.verticalGradient(listOf(background, background))
-        }
-    }
-    Box(Modifier.fillMaxSize().background(topWash)) {
-        // Recorded content layer: everything the glass refracts.
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+    // Plain dark background on Beranda/Pustaka/Kamu/Pencarian
+    // (user correction 2027-01-01 vs Auvalys screenshots): NO
+    // artwork tint wash, NO blur -- blur belongs to Now Playing,
+    // menus and dialogs only. Also drops the root artwork bitmap
+    // decode + seed extraction that fed the wash.
+    val topWash = remember(background) { SolidColor(background) }
+    Box(Modifier.fillMaxSize()) {
+        // Plain content layer: nothing samples or re-records it.
+        Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
             CleanDetailNav(
                 targetState = route,
@@ -1139,10 +1113,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 predictiveBackEnabled = route != Route.Main && !showNowPlaying,
                 onPredictiveBack = { goBack() },
                 fixturePredictiveProgress = if (fixturePredictiveBack) 0.55f else null,
-                // Wide landscape: content starts right of the rail
-                // (Now Playing below stays full-bleed).
+                // Wide landscape: content starts right of the rail AND ends above
+                // the docked mini-player slot when active (Now Playing stays full-bleed).
                 modifier = Modifier.fillMaxSize().padding(
                     start = if (wideLandscape) LANDSCAPE_RAIL_WIDTH_DP.dp else 0.dp,
+                    bottom = landscapeMiniDock,
                 ),
                 label = "rootNav",
             ) { currentRoute ->
@@ -1229,7 +1204,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 .testTag("main_crossfade"),
                             label = "tabCrossfade",
                         ) { page ->
-                            Box(Modifier.fillMaxSize().background(topWash)) {
+                            Box(Modifier.fillMaxSize()) {
                                 tabPage(page)
                             }
                         }
@@ -1238,7 +1213,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             state = pagerState,
                             modifier = Modifier.fillMaxSize().statusBarsPadding()
                                 .testTag("main_pager"),
-                            beyondViewportPageCount = 1,
+                            // 0, not 1: the neighbour tab stayed
+                            // composed, so its covers downloaded+
+                            // decoded alongside the visible tab
+                            // (user: images render all at once).
+                            // Swipe composes the next page on demand.
+                            beyondViewportPageCount = 0,
                         ) { page ->
                             // Opaque page, no alpha/scale depth: the
                             // old 0.82-alpha + shrink made both tabs'
@@ -1246,7 +1226,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // mid-slide. Pages now slide as solid
                             // sheets, edge to edge, lens in sync.
                             Box(
-                                Modifier.fillMaxSize().background(topWash),
+                                Modifier.fillMaxSize().background(background),
                             ) { tabPage(page) }
                         }
                     }
@@ -1503,15 +1483,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // Wide landscape capsule is bottom-right
                             // at 52% width; portrait capsule is
                             // centred at ~92% width.
-                            transformOrigin = TransformOrigin(
-                                if (wideLandscape) 0.74f else 0.5f, 1f,
-                            )
-                            scaleX = 1f - (if (wideLandscape) 0.48f else 0.08f) * q
-                            scaleY = 1f - 0.92f * q.pow(2.2f)
-                            // Down with the finger early (top edge
-                            // tracks ~1:1), then the bottom anchor
-                            // rises to the capsule's bottom edge.
-                            translationY = size.height * (0.55f * q - 0.65f * q * q)
+                            // Slide down as a sheet, uniform scale
+                            // only: the old scaleY 1->0.08 squash
+                            // gepeng-ed the whole NP into a flat
+                            // strip sitting on the navbar (verdict
+                            // HP 2027-01-01). Content never distorts;
+                            // the card exits below the screen and
+                            // chrome swaps in at the merge point.
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            val uniform = 1f - 0.04f * q
+                            scaleX = uniform
+                            scaleY = uniform
+                            translationY = size.height * q
                             // Opaque sequential (double-exposure
                             // verdict): the card never fades, so NP
                             // text and the screen under it are never
@@ -1545,7 +1528,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                             it.pressed && !it.previousPressed
                                         } ?: continue
                                     // Per-gesture: rotation-safe.
-                                    val collapsePx = size.height * 0.65f
+                                    val collapsePx = size.height.toFloat()
                                     val zoneLimit = size.height *
                                         if (lyricsOpenNow) 0.18f else 0.62f
                                     if (down.position.y > zoneLimit || reduceMotionNow) {
@@ -1641,7 +1624,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             navigate(Route.Feature(SettingsEntry.EQUALIZER))
                         },
                         onShare = { shareSong = it },
-                        backdrop = backdrop,
+                        // MEDIUM/LOW: queue sheet tint-only, no
+                        // full-screen recording while NP/lyrics tick.
                         onOpenOutput = { showOutput = true },
                         onOpenAmbient = {
                             showNowPlaying = false
@@ -1653,6 +1637,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             openArtist(song)
                         },
                         fixtureLyrics = fixtureLyrics,
+                        fixtureLyricsPanel = fixtureLyricsPanel,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
                         fixtureLove = fixtureLove,
@@ -1687,7 +1672,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         ) {
             IslandLeaf(
                 vm = vm,
-                backdrop = chromeBackdrop,
                 fixtureIsland = fixtureIsland,
                 fixtureTitle = fixtureTitle,
                 currentTitle = current?.title.orEmpty(),
@@ -1711,7 +1695,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
         val reduceMotionChrome by rememberUpdatedState(settings.reduceMotion)
         val miniDragUp = Modifier.pointerInput(screenHeightPx) {
-            val collapsePx = screenHeightPx * 0.65f
+            val collapsePx = screenHeightPx.toFloat()
             val thresholdPx = 56.dp.toPx()
             val flingPxPerSec = 700.dp.toPx()
             awaitPointerEventScope {
@@ -1847,7 +1831,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             current?.let { currentSong ->
                 MiniPlayerLeaf(
                     vm = vm,
-                    backdrop = null,
                     song = currentSong,
                     onOpen = { showNowPlaying = true },
                     modifier = Modifier
@@ -1859,10 +1842,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             WindowInsets.safeDrawing.only(WindowInsetsSides.End),
                         )
                         .navigationBarsPadding()
-                        .padding(end = 20.dp, bottom = 16.dp)
-                        // Proportional clamped width (340-480dp):
-                        // phone landscape compact, tablet capped.
-                        .width(miniCapsuleWidthDp(windowWidthDp).dp),
+                        .padding(end = 20.dp, bottom = 10.dp)
+                        // Long bar: full content width right of the
+                        // rail (verdict 2027-01-01), not a short
+                        // bottom-right capsule.
+                        .width(landscapeMiniPlayerWidthDp(windowWidthDp).dp),
                 )
             }
           }
@@ -1908,14 +1892,12 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     Box(Modifier.fillMaxWidth().then(miniMorphAlpha).then(miniDragUp)) {
                         MiniPlayerLeaf(
                             vm = vm,
-                            backdrop = chromeBackdrop,
                             song = currentSong,
                             onOpen = { showNowPlaying = true },
                         )
                     }
                 }
-                LiquidGlassNavbar(
-                    backdrop = chromeBackdrop,
+                TonalSliderNavbar(
                     pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     selectedIndex = pagerState.currentPage,
                     onSelect = { goTab(it) },
@@ -1961,7 +1943,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // clear the mini-player + navbar (or navbar alone).
                     bottom = when {
                         showNowPlaying -> 14.dp
-                        wideLandscape && current != null -> 92.dp
+                        landscapeMiniVisible -> landscapeMiniPlayerDockDp(
+                            hasMiniPlayer = true,
+                            fontScale = currentFontScale,
+                        ).dp + 8.dp
                         wideLandscape -> 20.dp
                         current != null -> 190.dp
                         else -> 118.dp
@@ -1974,7 +1959,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // ---- Overlays / sheets ----
     menuSong?.let { song ->
         SongContextMenu(
-            vm = vm, song = song, backdrop = backdrop,
+            vm = vm, song = song,
             reduceMotion = settings.reduceMotion,
             fromNowPlaying = menuFromNowPlaying,
             onDismiss = { menuSong = null },
@@ -2017,7 +2002,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     menuPlaylist?.let { playlist ->
         PlaylistContextMenu(
-            vm = vm, playlist = playlist, backdrop = backdrop,
+            vm = vm, playlist = playlist,
             reduceMotion = settings.reduceMotion,
             favoritesPreview = playlist.id == "favorites",
             onDismiss = { menuPlaylist = null },
@@ -2034,7 +2019,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     menuArtist?.let { target ->
         ArtistContextMenu(
-            vm = vm, target = target, backdrop = backdrop,
+            vm = vm, target = target,
             reduceMotion = settings.reduceMotion,
             onDismiss = { menuArtist = null },
             onOpenArtist = { entry ->
@@ -2045,7 +2030,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     menuEntry?.let { entry ->
         EntryContextMenu(
-            vm = vm, entry = entry, backdrop = backdrop,
+            vm = vm, entry = entry,
             reduceMotion = settings.reduceMotion,
             onDismiss = { menuEntry = null },
             onOpenEntry = { opened ->
@@ -2108,7 +2093,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     fixtureQueue?.let { mode ->
         QueueSheet(
-            vm = vm, backdrop = backdrop,
+            vm = vm,
             onDismiss = { fixtureQueue = null },
             onOpenAmbient = { fixtureQueue = null; navigate(Route.Ambient) },
             // Overlay menu would sit behind the sheet dialog; close it.
@@ -2394,7 +2379,6 @@ private fun PlaylistRoute(
 @Composable
 private fun MiniPlayerLeaf(
     vm: AppViewModel,
-    backdrop: com.kyant.backdrop.Backdrop?,
     song: Song,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2419,7 +2403,6 @@ private fun MiniPlayerLeaf(
     val isFavorite = remember(favorites, song.id) { favorites.any { it.id == song.id } }
     MiniPlayer(
         modifier = modifier,
-        backdrop = backdrop,
         song = song,
         isPlaying = transport.first,
         resolving = transport.second,
@@ -2439,7 +2422,6 @@ private fun MiniPlayerLeaf(
 @Composable
 private fun IslandLeaf(
     vm: AppViewModel,
-    backdrop: com.kyant.backdrop.Backdrop?,
     fixtureIsland: Boolean,
     fixtureTitle: String,
     currentTitle: String,
@@ -2465,7 +2447,6 @@ private fun IslandLeaf(
     }
     if (islandText.isBlank()) return
     DynamicIslandPill(
-        backdrop = backdrop,
         lyricLine = islandText,
         isPlaying = islandState.second,
         onOpen = onOpen,
@@ -2473,36 +2454,23 @@ private fun IslandLeaf(
     )
 }
 
-/**
- * Panel surface for menus: REAL frosted liquid glass (verdict
- * 2026-12-29 23:27: "menu konteks NP tidak liquid glass, panel
- * pekat"). Kyant0 backdrop blur + vibrancy of the content behind
- * (artwork colours show through, blurred), translucent tint, fine
- * highlight rim. No lens refraction pass (that is the expensive
- * half and unreadable at panel size); blur radius follows
- * DeviceTier. Below API 31 / no backdrop: translucent tint +
- * specular gradient, still see-through, never opaque.
- * Readability: tint alpha keeps menu text contrast over bright
- * artwork while the blurred colours remain visible.
- */
+/** Panel surface for menus: solid tonal, 1dp hairline. */
 @Composable
-internal fun Modifier.cheapPanelGlass(
-    backdrop: com.kyant.backdrop.Backdrop?,
-): Modifier = liquidGlass(
-    backdrop = backdrop,
-    shape = RoundedRectangle(28.dp),
-    tint = Color(0xFF101214).copy(alpha = 0.58f),
-    chromatic = false,
-    // Large panel: lens refraction over the whole menu area was the
-    // stutter (cedat-cedut vs Auvalys). Blur+vibrancy+rim highlight
-    // still reads liquid glass; blur capped so open/close spring
-    // holds frame rate on G99-class GPUs.
-    refract = false,
-    lensAmountDp = 0f,
-    blurCapDp = 16f,
-)
+internal fun Modifier.tonalPanel(): Modifier {
+    // Solid warm espresso-charcoal tonal menu panel (reference screenshot):
+    // zero liquid glass, zero blur, zero sheen wash, crisp 1dp hairline border.
+    val panelShape = remember { RoundedRectangle(20.dp) }
+    return this
+        .clip(panelShape)
+        .background(TonalSurfaceContainer, panelShape)
+        .border(
+            width = 1.dp,
+            color = TonalHairline,
+            shape = panelShape,
+        )
+}
 
-/** Floating glass song context menu, right-aligned panel over blurred page. */
+/** Floating tonal song context menu, right-aligned panel. */
 @Composable
 private fun HeaderLine(
     text: String,
@@ -2515,7 +2483,7 @@ private fun HeaderLine(
     Row(
         Modifier.fillMaxWidth().clip(RoundedRectangle(10.dp))
             .contextDragTarget(testTag) { onClick() }
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(vertical = 3.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -2558,7 +2526,6 @@ fun SongContextMenu(
     onOpenAlbum: () -> Unit = {},
     onPoster: () -> Unit,
     onInfo: () -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
     // Opened from the Now Playing titik-tiga button: anchor top-right
     // and grow from that button's point (see ContextMenuOverlay).
@@ -2619,7 +2586,7 @@ fun SongContextMenu(
     // right edge for list menus, touch side for drag menus), capped
     // settle ~300ms. Both values are State read ONLY inside
     // graphicsLayer below, so animation frames never recompose the
-    // panel; the glass is cheapPanelGlass (no per-frame backdrop
+    // panel; the glass is tonalPanel (no per-frame backdrop
     // re-sample beyond its reduced blur/lens).
     val panelScale = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appeared && !closing) 1f else 0.88f,
@@ -2656,7 +2623,7 @@ fun SongContextMenu(
     ) { placement ->
             Column(
                 placement
-                    .width(332.dp)
+                    .width(if (rememberWideLandscape()) 348.dp else 304.dp)
                     .graphicsLayer {
                         // No panel alpha fade: an opaque panel that only
                         // scales can never show both screens' text at
@@ -2685,17 +2652,15 @@ fun SongContextMenu(
                     .contextMenuDragSelect()
                     .testTag("song_context_menu"),
             ) {
-                // Header: artwork + title/artist/album, chevron to info.
-                MenuHeaderPanel(
-                    aboveAnchor = menuAboveAnchor(),
-                    header = {
+                // Reusable header content: merged inside the panel for NP,
+                // detached below/above the panel for regular song menus.
+                val headerContent: @Composable (Modifier) -> Unit = { headerMod ->
                 // Each header line is its own target (verdict
                 // 2026-12-29): title -> song card/info, artist ->
                 // artist page, album -> album page, chevron per line.
                 Row(
-                    Modifier.fillMaxWidth()
-                        .cheapPanelGlass(backdrop)
-                        .clip(RoundedRectangle(28.dp))
+                    headerMod
+                        .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("context_header"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2703,9 +2668,9 @@ fun SongContextMenu(
                     // Own drag key: sharing "context_header_song" with
                     // the title line made the two targets overwrite
                     // each other's bounds/action registration.
-                    Artwork(song, Modifier.size(52.dp)
+                    Artwork(song, Modifier.size(60.dp)
                         .contextDragTarget("context_header_artwork") { onInfo() }
-                        .glassTap { onInfo() }, corner = 13, requestPx = 192)
+                        .pressTap { onInfo() }, corner = 13, requestPx = 192)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         HeaderLine(song.title, "context_header_song",
@@ -2721,8 +2686,8 @@ fun SongContextMenu(
                         }
                     }
                 }
-                    },
-                    panel = {
+                }
+                val panelContent: @Composable () -> Unit = {
                 // Scrollable + height-capped like the playlist menu:
                 // with the playlist picker expanded this panel is
                 // taller than the screen, and without scroll the
@@ -2730,12 +2695,25 @@ fun SongContextMenu(
                 // sat off-screen unreachable (verdict HP 2026-12-31).
                 Column(
                     Modifier.fillMaxWidth()
-                        .heightIn(max = 640.dp)
-                        .cheapPanelGlass(backdrop)
+                        .heightIn(
+                        max = if (rememberWideLandscape()) {
+                            with(androidx.compose.ui.platform.LocalDensity.current) {
+                                androidx.compose.ui.platform.LocalWindowInfo.current
+                                    .containerSize.height.toDp() - 24.dp
+                            }
+                        } else {
+                            640.dp
+                        },
+                    )
+                        .tonalPanel()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
                 ) {
+                if (fromNowPlaying) {
+                    headerContent(Modifier)
+                    ContextDivider()
+                }
                 if (showPlaybackRows) {
                     ContextRow(LucideIcons.SlidersHorizontal, stringResource(R.string.menu_sound),
                         "context_sound") { onOpenEqualizer() }
@@ -2770,8 +2748,6 @@ fun SongContextMenu(
                 if (!song.isPodcastEpisode) {
                     ContextRow(LucideIcons.Sparkles, stringResource(R.string.menu_similar),
                         "context_similar") { vm.playSimilar(song); onDismiss() }
-                    ContextRow(Icons.Rounded.LibraryMusic, stringResource(R.string.artist_view),
-                        "context_artist") { onOpenArtist() }
                 }
                 ContextRow(
                     LucideIcons.ListMusic, stringResource(R.string.add_to_playlist),
@@ -2785,12 +2761,12 @@ fun SongContextMenu(
                     // tap looked dead (verdict HP 2026-12-31).
                     Column(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.liquidStretch().fillMaxWidth()
+                            Modifier.pressStretch().fillMaxWidth()
                                 .clip(RoundedRectangle(14.dp))
                                 .contextDragTarget("context_playlist_new") {
                                     showCreatePlaylist = true
                                 }
-                                .glassTap { showCreatePlaylist = true }
+                                .pressTap { showCreatePlaylist = true }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                                 .testTag("context_playlist_new"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2810,12 +2786,12 @@ fun SongContextMenu(
                         }
                         playlists.forEach { playlist ->
                             Row(
-                                Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
                                     .contextDragTarget("context_playlist_${playlist.id}") {
                                         vm.addSongsToPlaylist(playlist.id, listOf(song))
                                         onDismiss()
                                     }
-                                    .glassTap {
+                                    .pressTap {
                                         vm.addSongsToPlaylist(playlist.id, listOf(song))
                                         onDismiss()
                                     }
@@ -2845,7 +2821,7 @@ fun SongContextMenu(
                     else -> 0
                 }
                 Row(
-                    Modifier.liquidStretch(enabled = true).fillMaxWidth()
+                    Modifier.pressStretch(enabled = true).fillMaxWidth()
                         .clip(RoundedRectangle(14.dp))
                         .contextDragTarget("context_download") {
                             when (downloadState) {
@@ -2854,7 +2830,7 @@ fun SongContextMenu(
                                 else -> vm.download(song)
                             }
                         }
-                        .glassTap {
+                        .pressTap {
                             when (downloadState) {
                                 2 -> showDeleteDownload = true
                                 1 -> vm.downloads.pause(song.id)
@@ -2989,17 +2965,33 @@ fun SongContextMenu(
                 ContextDivider()
                 ContextRow(CupertinoShareIcon, stringResource(R.string.menu_share_song),
                     "context_share") { onShare() }
-                ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
-                    "context_poster") { onPoster() }
+                if (fromNowPlaying) {
+                    ContextRow(LucideIcons.Image, stringResource(R.string.menu_poster),
+                        "context_poster") { onPoster() }
                 }
-                    },
-                )
+                }
+                }
+                if (fromNowPlaying) {
+                    panelContent()
+                } else {
+                    MenuHeaderPanel(
+                        aboveAnchor = if (dragAnchor != null) menuAboveAnchor() else true,
+                        header = {
+                            headerContent(
+                                Modifier
+                                    .tonalPanel()
+                                    .clip(RoundedRectangle(28.dp)),
+                            )
+                        },
+                        panel = panelContent,
+                    )
+                }
             }
     }
     if (showCreatePlaylist) {
         // "Playlist baru" from the picker: creates the playlist with
         // this song already in it, same dialog as Pustaka's +.
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
             title = {
                 Text(
@@ -3056,7 +3048,7 @@ fun SongContextMenu(
         } else {
             "0 MB"
         }
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showDeleteDownload = false },
             title = {
                 Text(
@@ -3117,11 +3109,11 @@ internal fun ContextMiniAction(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier.liquidStretch(enabled = enabled)
+        // Plain icon+label, no pill background (reference menu).
+        modifier.pressStretch(enabled = enabled)
             .clip(RoundedRectangle(16.dp))
-            .background(Color.White.copy(alpha = if (enabled) 0.07f else 0.03f))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
-            .glassTap(enabled = enabled) { onClick() }
+            .pressTap(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -3154,9 +3146,9 @@ internal fun ContextCheckRow(
         Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
             .then(
                 if (clickable) {
-                    Modifier.liquidStretch()
+                    Modifier.pressStretch()
                         .contextDragTarget(testTag) { onClick() }
-                        .glassTap { onClick() }
+                        .pressTap { onClick() }
                 } else {
                     Modifier
                 },
@@ -3165,15 +3157,13 @@ internal fun ContextCheckRow(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Leading check slot (reference: "✓ Pustaka"); empty when unchecked
-        // so labels stay aligned under the "Ada di" eyebrow.
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (checked) {
-                Icon(CupertinoCheckIcon, contentDescription = label,
-                    tint = Color.White, modifier = Modifier.size(19.dp))
-            }
+        // Label flush with the other rows (reference); the check
+        // appears before it only when checked.
+        if (checked) {
+            Icon(CupertinoCheckIcon, contentDescription = label,
+                tint = Color.White, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
         Text(label, Modifier.weight(1f), color = Color.White,
             style = MaterialTheme.typography.bodyLarge)
         Icon(trailingIcon, contentDescription = null,
@@ -3194,9 +3184,9 @@ internal fun ContextRow(
     val base = if (destructive) Color(0xFFFF453A) else Color.White
     val color = base.copy(alpha = if (enabled) 1f else 0.35f)
     Row(
-        Modifier.liquidStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
+        Modifier.pressStretch(enabled = enabled).fillMaxWidth().clip(RoundedRectangle(14.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
-            .glassTap(enabled = enabled) { onClick() }
+            .pressTap(enabled = enabled) { onClick() }
             .padding(horizontal = 18.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

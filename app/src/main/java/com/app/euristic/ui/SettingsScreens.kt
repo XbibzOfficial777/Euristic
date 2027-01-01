@@ -174,10 +174,10 @@ fun SettingsRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.liquidStretch().fillMaxWidth()
+        Modifier.pressStretch().fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +221,7 @@ fun SettingsSwitchRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        LiquidGlassSwitch(checked, onCheckedChange, testTag = testTag)
+        TonalSwitch(checked, onCheckedChange, testTag = testTag)
     }
 }
 
@@ -264,8 +264,8 @@ fun SourceRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.liquidStretch().fillMaxWidth()
-            .glassTap { onClick() }
+        Modifier.pressStretch().fillMaxWidth()
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -313,8 +313,8 @@ fun SourceRow(
             Surface(
                 shape = Capsule(),
                 color = Color.White,
-                modifier = Modifier.liquidStretch()
-                    .glassTap(contentDescription = stringResource(R.string.source_connect)) {
+                modifier = Modifier.pressStretch()
+                    .pressTap(contentDescription = stringResource(R.string.source_connect)) {
                         onClick()
                     },
             ) {
@@ -483,9 +483,9 @@ fun SettingsScreen(
         item {
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Box(
-                    Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    Modifier.pressStretch().size(44.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .glassTap { if (shownSection != null) section = null else onBack() }
+                        .pressTap { if (shownSection != null) section = null else onBack() }
                         .testTag("settings_back"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -597,7 +597,7 @@ fun SettingsScreen(
                         results
                             .forEach { (key, label) ->
                                 Row(
-                                    Modifier.liquidStretch().fillMaxWidth().glassTap { section = key }
+                                    Modifier.pressStretch().fillMaxWidth().pressTap { section = key }
                                         .padding(horizontal = 8.dp, vertical = 12.dp)
                                         .testTag("settings_search_${key}_$label"),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -619,7 +619,7 @@ fun SettingsScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                 ) {
                     Row(
-                        Modifier.liquidStretch().fillMaxWidth().glassTap { onNavigate(SettingsEntry.ACCOUNTS) }
+                        Modifier.pressStretch().fillMaxWidth().pressTap { onNavigate(SettingsEntry.ACCOUNTS) }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("settings_account_profile"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -743,7 +743,7 @@ fun SettingsScreen(
                     presets.forEachIndexed { index, (preset, labelRes) ->
                         val active = settings.qualityPreset == preset
                         Column(
-                            Modifier.weight(1f).liquidStretch()
+                            Modifier.weight(1f).pressStretch()
                                 .clip(RoundedRectangle(16.dp))
                                 .background(
                                     if (active) {
@@ -763,7 +763,7 @@ fun SettingsScreen(
                                         Modifier
                                     },
                                 )
-                                .glassTap {
+                                .pressTap {
                                     vm.updateSettings { it.copy(qualityPreset = preset) }
                                 }
                                 .padding(vertical = 12.dp)
@@ -807,32 +807,32 @@ fun SettingsScreen(
         }
         item {
             val netOptions = listOf(
-                GlassOption(
+                TonalOption(
                     NetworkQuality.OTOMATIS,
                     stringResource(R.string.pb_net_auto),
                     stringResource(R.string.pb_net_auto_body),
                 ),
-                GlassOption(
+                TonalOption(
                     NetworkQuality.HEMAT_DATA,
                     stringResource(R.string.pb_net_hemat),
                     stringResource(R.string.pb_net_hemat_body),
                 ),
-                GlassOption(
+                TonalOption(
                     NetworkQuality.SEDANG,
                     stringResource(R.string.pb_net_sedang),
                     stringResource(R.string.pb_net_sedang_body),
                 ),
-                GlassOption(
+                TonalOption(
                     NetworkQuality.TINGGI,
                     stringResource(R.string.pb_net_tinggi),
                     stringResource(R.string.pb_net_tinggi_body),
                 ),
-                GlassOption(
+                TonalOption(
                     NetworkQuality.HI_FI_256,
                     stringResource(R.string.pb_net_hifi256),
                     stringResource(R.string.pb_net_hifi256_body),
                 ),
-                GlassOption(
+                TonalOption(
                     NetworkQuality.HI_FI_320,
                     stringResource(R.string.pb_net_hifi320),
                     stringResource(R.string.pb_net_hifi320_body),
@@ -848,7 +848,7 @@ fun SettingsScreen(
                     vm.updateSettings { it.copy(qualityPreset = QualityPreset.KUSTOM) }
                 }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Wifi,
                     title = stringResource(R.string.pb_on_wifi),
                     options = netOptions,
@@ -861,7 +861,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Smartphone,
                     title = stringResource(R.string.pb_on_cellular),
                     options = netOptions,
@@ -904,16 +904,16 @@ fun SettingsScreen(
                     testTag = "settings_between",
                 ) { betweenSheet = true }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = LucideIcons.ListMusic,
                     title = stringResource(R.string.pb_queued),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             QueuedSongAction.MOVE,
                             stringResource(R.string.pb_queued_move),
                             stringResource(R.string.pb_queued_move_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             QueuedSongAction.ADD_AGAIN,
                             stringResource(R.string.pb_queued_add),
                             stringResource(R.string.pb_queued_add_body),
@@ -923,16 +923,16 @@ fun SettingsScreen(
                     testTag = "settings_queued",
                 ) { value -> vm.updateSettings { it.copy(queuedSongAction = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Shuffle,
                     title = stringResource(R.string.pb_shuffle_order),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             ShuffleOrderMode.SMART,
                             stringResource(R.string.pb_shuffle_smart),
                             stringResource(R.string.pb_shuffle_smart_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             ShuffleOrderMode.PLAIN,
                             stringResource(R.string.pb_shuffle_plain),
                             stringResource(R.string.pb_shuffle_plain_body),
@@ -943,20 +943,20 @@ fun SettingsScreen(
                 ) { value -> vm.updateSettings { it.copy(shuffleOrderMode = value) } }
             }
             if (betweenSheet) {
-                GlassChoiceSheet(
+                TonalChoiceSheet(
                     title = stringResource(R.string.pb_between),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             BetweenSongs.INSTANT,
                             stringResource(R.string.pb_between_instant),
                             stringResource(R.string.pb_between_instant_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             BetweenSongs.TIGHT,
                             stringResource(R.string.pb_between_tight),
                             stringResource(R.string.pb_between_tight_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             BetweenSongs.BLEND,
                             stringResource(R.string.pb_between_blend),
                             stringResource(R.string.pb_between_blend_body),
@@ -1050,26 +1050,26 @@ fun SettingsScreen(
                     value = "", testTag = "settings_equalizer",
                 ) { onNavigate(SettingsEntry.EQUALIZER) }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.AutoMirrored.Rounded.VolumeUp,
                     title = stringResource(R.string.pb_loudness),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             LoudnessMode.ORIGINAL,
                             stringResource(R.string.pb_loudness_original),
                             stringResource(R.string.pb_loudness_original_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             LoudnessMode.STANDARD,
                             stringResource(R.string.pb_loudness_standard),
                             stringResource(R.string.pb_loudness_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             LoudnessMode.QUIET,
                             stringResource(R.string.pb_loudness_quiet),
                             stringResource(R.string.pb_loudness_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             LoudnessMode.NIGHT,
                             stringResource(R.string.pb_loudness_night),
                             stringResource(R.string.pb_loudness_body),
@@ -1079,16 +1079,16 @@ fun SettingsScreen(
                     testTag = "settings_loudness",
                 ) { value -> vm.updateSettings { it.copy(loudnessMode = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.GraphicEq,
                     title = stringResource(R.string.pb_precision),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             PlaybackPrecision.BIT16,
                             stringResource(R.string.pb_precision_16),
                             stringResource(R.string.pb_precision_16_body),
                         ),
-                        GlassOption(
+                        TonalOption(
                             PlaybackPrecision.FLOAT32,
                             stringResource(R.string.pb_precision_float),
                             stringResource(R.string.pb_precision_float_body),
@@ -1119,15 +1119,15 @@ fun SettingsScreen(
         }
         item {
             PlaybackGroup(stringResource(R.string.pb_section_start), "section_start") {
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Schedule,
                     title = stringResource(R.string.pb_app_open),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             AppOpenAction.RESUME_QUEUE,
                             stringResource(R.string.pb_app_open_resume),
                         ),
-                        GlassOption(
+                        TonalOption(
                             AppOpenAction.WAIT,
                             stringResource(R.string.pb_app_open_wait),
                         ),
@@ -1136,15 +1136,15 @@ fun SettingsScreen(
                     testTag = "settings_app_open",
                 ) { value -> vm.updateSettings { it.copy(appOpenAction = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Bluetooth,
                     title = stringResource(R.string.pb_bluetooth),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             BluetoothAction.WAIT,
                             stringResource(R.string.pb_app_open_wait),
                         ),
-                        GlassOption(
+                        TonalOption(
                             BluetoothAction.PLAY,
                             stringResource(R.string.pb_bluetooth_play),
                         ),
@@ -1162,15 +1162,15 @@ fun SettingsScreen(
                 ((end - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
             }
             PlaybackGroup(stringResource(R.string.pb_section_stop), "section_stop") {
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Layers,
                     title = stringResource(R.string.pb_queue_end),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             QueueEndAction.SIMILAR,
                             stringResource(R.string.pb_queue_end_similar),
                         ),
-                        GlassOption(
+                        TonalOption(
                             QueueEndAction.STOP,
                             stringResource(R.string.pb_queue_end_stop),
                         ),
@@ -1179,15 +1179,15 @@ fun SettingsScreen(
                     testTag = "settings_queue_end",
                 ) { value -> vm.updateSettings { it.copy(queueEndAction = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Pause,
                     title = stringResource(R.string.pb_other_app),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             OtherAppAudio.KEEP_PLAYING,
                             stringResource(R.string.pb_keep_playing),
                         ),
-                        GlassOption(
+                        TonalOption(
                             OtherAppAudio.PAUSE,
                             stringResource(R.string.pb_pause),
                         ),
@@ -1196,15 +1196,15 @@ fun SettingsScreen(
                     testTag = "settings_other_app",
                 ) { value -> vm.updateSettings { it.copy(otherAppAudio = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = Icons.Rounded.Close,
                     title = stringResource(R.string.pb_app_closed),
                     options = listOf(
-                        GlassOption(
+                        TonalOption(
                             AppClosedAction.KEEP_PLAYING,
                             stringResource(R.string.pb_keep_playing),
                         ),
-                        GlassOption(
+                        TonalOption(
                             AppClosedAction.STOP,
                             stringResource(R.string.pb_stop_music),
                         ),
@@ -1213,11 +1213,11 @@ fun SettingsScreen(
                     testTag = "settings_app_closed",
                 ) { value -> vm.updateSettings { it.copy(appClosedAction = value) } }
                 SettingsDivider()
-                GlassDropdownRow(
+                TonalDropdownRow(
                     icon = LucideIcons.Moon,
                     title = stringResource(R.string.pb_sleep_timer),
                     options = listOf(0, 15, 30, 45, 60).map { minutes ->
-                        GlassOption(
+                        TonalOption(
                             minutes,
                             if (minutes == 0) {
                                 stringResource(R.string.pb_sleep_off)
@@ -1408,7 +1408,7 @@ fun SettingsScreen(
                                                 Modifier
                                             },
                                         )
-                                        .glassTap {
+                                        .pressTap {
                                             val applied =
                                                 com.app.euristic.util.AppIcon.apply(
                                                     context, variant.id,
@@ -1606,7 +1606,7 @@ fun SettingsScreen(
                         )
                         Button(
                             onClick = { requestNotificationPermission() },
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .testTag("settings_release_notif_allow"),
                         ) {
                             Text(stringResource(R.string.settings_release_notif_allow))
@@ -1696,7 +1696,7 @@ fun SettingsScreen(
                     Button(
                         onClick = { exportLauncher.launch(BackupArchive.FILE_NAME) },
                         enabled = !backupBusy,
-                        modifier = Modifier.weight(1f).liquidStretch()
+                        modifier = Modifier.weight(1f).pressStretch()
                             .testTag("backup_export"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
@@ -1712,7 +1712,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { importLauncher.launch(arrayOf("*/*")) },
                         enabled = !backupBusy,
-                        modifier = Modifier.weight(1f).liquidStretch()
+                        modifier = Modifier.weight(1f).pressStretch()
                             .testTag("backup_import"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
@@ -1785,7 +1785,7 @@ fun SettingsScreen(
                         )
                         copied = true
                     },
-                    modifier = Modifier.liquidStretch().testTag("diagnostics_copy"),
+                    modifier = Modifier.pressStretch().testTag("diagnostics_copy"),
                 ) {
                     Text(stringResource(
                         if (copied) R.string.diagnostics_copied else R.string.diagnostics_copy,
@@ -1801,8 +1801,6 @@ fun SettingsScreen(
         item {
             val ytmName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
             val ytmAvatar = remember { vm.secureStore.get("ytm_cookie_avatar").orEmpty() }
-            val spotifyName = remember { vm.secureStore.get("spotify_cookie_name").orEmpty() }
-            val spotifyAvatar = remember { vm.secureStore.get("spotify_cookie_avatar").orEmpty() }
             val appleName = remember { vm.secureStore.get("apple_cookie_name").orEmpty() }
             val appleAvatar = remember { vm.secureStore.get("apple_cookie_avatar").orEmpty() }
             Column(
@@ -1826,20 +1824,15 @@ fun SettingsScreen(
                     }
                 }
                 SettingsDivider()
+                // No Spotify login: this row opens playlist import
+                // from a public Spotify URL (Akun & impor).
                 SourceRow(
                     title = stringResource(R.string.source_spotify),
                     subtitle = stringResource(R.string.source_spotify_subtitle),
                     testTag = "source_spotify",
                     brandIcon = SimpleIcons.Spotify, brandColor = Color(0xFF1DB954),
-                    avatarUrl = spotifyAvatar,
-                    accountName = spotifyName,
-                    showConnect = true,
                 ) {
-                    if (spotifyName.isBlank()) {
-                        onConnectService(com.app.euristic.auth.MusicService.SPOTIFY)
-                    } else {
-                        onNavigate(SettingsEntry.ACCOUNTS)
-                    }
+                    onNavigate(SettingsEntry.ACCOUNTS)
                 }
                 SettingsDivider()
                 SourceRow(
@@ -1908,7 +1901,7 @@ private fun SettingsIndexGroup(entries: List<SettingsIndexEntry>) {
                 )
             }
             Row(
-                Modifier.liquidStretch().fillMaxWidth().glassTap { entry.onClick() }
+                Modifier.pressStretch().fillMaxWidth().pressTap { entry.onClick() }
                     .padding(horizontal = 14.dp, vertical = 13.dp)
                     .testTag(entry.testTag),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2000,7 +1993,7 @@ private fun <T> ChoiceRow(
                         selectedLabelColor = MaterialTheme.colorScheme.surface,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
-                    modifier = Modifier.liquidStretch().testTag("${testTag}_$value"),
+                    modifier = Modifier.pressStretch().testTag("${testTag}_$value"),
                 )
             }
         }
@@ -2028,7 +2021,7 @@ fun AboutScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("about_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("about_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.headlineMedium)
@@ -2287,7 +2280,7 @@ fun AboutScreen(
                 onClick = {
                     openUrl(profile?.htmlUrl ?: DeveloperProfileStore.PROFILE_URL)
                 },
-                modifier = Modifier.liquidStretch().fillMaxWidth()
+                modifier = Modifier.pressStretch().fillMaxWidth()
                     .height(50.dp).testTag("about_developer_github"),
             ) {
                 Icon(

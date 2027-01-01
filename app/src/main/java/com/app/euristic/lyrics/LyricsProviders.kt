@@ -9,6 +9,9 @@ import com.app.euristic.util.Http
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -109,13 +112,14 @@ class LyricsRepository(context: Context) {
          * the same video id re-uploaded or a local file reusing an id must
          * not inherit another recording's lyrics.
          */
-        val providerNames = listOf("Unison", "lrc.red", "Better Lyrics", "LyricsPlus", "SimpMusic", "LRCLib")
+        val providerNames = listOf("Unison", "lrc.red", "Better Lyrics", "Paxsenix", "LyricsPlus", "SimpMusic", "LRCLib")
 
         /** Attribution shown in Licenses / Now Playing for each provider. */
         val providerAttribution: Map<String, String> = mapOf(
             "Unison" to "https://unison.betterlyrics.org",
             "lrc.red" to "https://lrc.red",
             "Better Lyrics" to "https://betterlyrics.org",
+            "Paxsenix" to "https://lyrics.paxsenix.org",
             "LyricsPlus" to "https://github.com/ibratabian17/LyricsPlus",
             "SimpMusic" to "https://simpmusic.org",
             "LRCLib" to "https://lrclib.net",
@@ -191,6 +195,9 @@ class LyricsRepository(context: Context) {
                 romanization = o.optString("ro"),
                 backgroundText = o.optString("bg"),
                 agent = o.optString("ag"),
+                chords = o.optJSONArray("ch")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { arr.optString(it).ifBlank { null } }
+                } ?: emptyList(),
             )
         }
         if (lines.isEmpty()) return null
@@ -219,6 +226,7 @@ class LyricsRepository(context: Context) {
                             JSONObject().put("s", line.startMs).put("e", line.endMs).put("t", line.text)
                                 .put("tr", line.translation).put("ro", line.romanization)
                                 .put("bg", line.backgroundText).put("ag", line.agent)
+                                .put("ch", JSONArray(line.chords))
                                 .put("words", JSONArray().also { w ->
                                     line.words.forEach { word ->
                                         w.put(
@@ -278,6 +286,54 @@ class LyricsRepository(context: Context) {
         val _ = runCatching { fetch(song) }
     }
 
+    private fun providerCalls(song: Song): List<Pair<String, suspend () -> LyricsResult?>> =
+        listOf(
+            "Unison" to { unison(song) },
+            "lrc.red" to { lrcRed(song) },
+            "Better Lyrics" to { betterLyrics(song) },
+            "Paxsenix" to { paxsenix(song) },
+            "LyricsPlus" to { lyricsPlus(song) },
+            "SimpMusic" to { simpMusic(song) },
+            "LRCLib" to { lrcLib(song) },
+        )
+
+    /**
+     * Every version the chain can find for [song], one per provider that
+     * answered, best sync first. Powers the Versi tab: the count and the
+     * chips are the real answers, never placeholders. [titleOverride] /
+     * [artistOverride] implement "cari dengan kata lain".
+     */
+    suspend fun fetchAllVersions(
+        song: Song,
+        titleOverride: String = "",
+        artistOverride: String = "",
+    ): List<LyricsResult> {
+        val query = song.copy(
+            title = titleOverride.ifBlank { song.title },
+            artist = artistOverride.ifBlank { song.artist },
+        )
+        val timeout = DataSaverPolicy.lyricsTimeoutMs(dataSaverActive)
+        val results = coroutineScope {
+            providerCalls(query).map { (_, call) ->
+                async {
+                    runCatching { withTimeoutOrNull(timeout) { call() } }.getOrNull()
+                }
+            }.awaitAll()
+        }.filterNotNull().filter { it.lines.isNotEmpty() }
+        return results.sortedWith(
+            compareBy<LyricsResult> {
+                when (it.sync) {
+                    LyricsSync.WORD -> 0
+                    LyricsSync.LINE -> 1
+                    LyricsSync.PLAIN -> 2
+                }
+            }.thenByDescending { it.lines.size },
+        ).map(::withJapaneseHook)
+    }
+
+    /** Persist a user-chosen version (Versi tab / written lyrics) as THE cache. */
+    suspend fun saveVersion(song: Song, result: LyricsResult) = store(song, result)
+
     suspend fun fetch(song: Song, forceProvider: String? = null): LyricsResult? {
         // KVM fixture (debug builds only, same gate as MainActivity fixture
         // routing): deterministic word/line/plain lyrics, never cached and
@@ -290,19 +346,10 @@ class LyricsRepository(context: Context) {
             val negativeExpiry = negativeUntil[cacheKey(song)] ?: 0L
             if (System.currentTimeMillis() < negativeExpiry) return null
         }
-        val providers: List<suspend () -> LyricsResult?> = listOf(
-            { unison(song) },
-            { lrcRed(song) },
-            { betterLyrics(song) },
-            { lyricsPlus(song) },
-            { simpMusic(song) },
-            { lrcLib(song) },
-        )
-        val names = listOf("Unison", "lrc.red", "Better Lyrics", "LyricsPlus", "SimpMusic", "LRCLib")
         var bestLine: LyricsResult? = null
         var bestPlain: LyricsResult? = null
-        for ((index, provider) in providers.withIndex()) {
-            if (forceProvider != null && names[index] != forceProvider) continue
+        for ((name, provider) in providerCalls(song)) {
+            if (forceProvider != null && name != forceProvider) continue
             val result = runCatching {
                 withTimeoutOrNull(DataSaverPolicy.lyricsTimeoutMs(dataSaverActive)) { provider() }
             }.getOrNull() ?: continue
@@ -361,6 +408,7 @@ class LyricsRepository(context: Context) {
     /** lrc.red: word-timed TTML by ISRC. Identity User-Agent + credit link required. */
     private suspend fun lrcRed(song: Song): LyricsResult? {
         var isrc = song.isrc
+        if (isrc.isBlank()) isrc = deezerIsrc(song)
         if (isrc.isBlank()) {
             val query = enc("${song.title} ${song.artist}")
             val body = get("https://lrc.red/search.json?q=$query") ?: return null
@@ -413,6 +461,75 @@ class LyricsRepository(context: Context) {
             else -> null
         } ?: return null
         return parsed.copy(attribution = "Better Lyrics", attributionUrl = "https://betterlyrics.org")
+    }
+
+    /**
+     * Deezer catalog search (public, no key) purely to resolve an ISRC,
+     * which unlocks lrc.red word-timed TTML for songs whose YouTube
+     * metadata carries none. Verified live 2027-01-01: Menari-nari ->
+     * ISRC -> lrc.red Word TTML, first word 25.096s vs LRCLib line
+     * 24.97s. Strict title/artist/duration match only.
+     */
+    private suspend fun deezerIsrc(song: Song): String {
+        val query = enc("${song.artist} ${song.title}")
+        val body = get("https://api.deezer.com/search?limit=5&q=$query") ?: return ""
+        val data = runCatching { JSONObject(body).optJSONArray("data") }.getOrNull() ?: return ""
+        var bestIsrc = ""
+        var bestScore = -1
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val candidateIsrc = item.optString("isrc")
+            if (candidateIsrc.isBlank()) continue
+            val score = TrackMatch.score(
+                ImportTrackLike(song.title, song.artist, song.durationMs),
+                ImportTrackLike(
+                    item.optString("title"),
+                    item.optJSONObject("artist")?.optString("name").orEmpty(),
+                    item.optLong("duration") * 1000,
+                ),
+            )
+            if (score > bestScore) {
+                bestScore = score
+                bestIsrc = candidateIsrc
+            }
+        }
+        return if (bestScore >= 70) bestIsrc else ""
+    }
+
+    /**
+     * Paxsenix NetEase proxy: word-timed karaoke rows. Public routes
+     * (lyrics.paxsenix.org/netease/search + /netease/lyrics?word=true);
+     * a miss/403 is just a miss and the chain falls through. Strict
+     * title/artist/duration match before fetching.
+     */
+    private suspend fun paxsenix(song: Song): LyricsResult? {
+        val query = enc("${song.title} ${song.artist}")
+        val searchBody = get("https://lyrics.paxsenix.org/netease/search?q=$query") ?: return null
+        val songs = runCatching {
+            JSONObject(searchBody).optJSONObject("result")?.optJSONArray("songs")
+        }.getOrNull() ?: return null
+        var bestId = 0L
+        var bestScore = -1
+        for (i in 0 until songs.length()) {
+            val item = songs.optJSONObject(i) ?: continue
+            val artists = item.optJSONArray("artists")?.let { arr ->
+                (0 until arr.length()).joinToString(" ") {
+                    arr.optJSONObject(it)?.optString("name").orEmpty()
+                }
+            }.orEmpty()
+            val score = TrackMatch.score(
+                ImportTrackLike(song.title, song.artist, song.durationMs),
+                ImportTrackLike(item.optString("name"), artists, item.optLong("duration")),
+            )
+            if (score > bestScore) {
+                bestScore = score
+                bestId = item.optLong("id")
+            }
+        }
+        if (bestId == 0L || bestScore < 70) return null
+        val body = get("https://lyrics.paxsenix.org/netease/lyrics?id=$bestId&word=true")
+            ?: return null
+        return PaxsenixParser.parse(body)
     }
 
     /** LyricsPlus community instance: word-timed JSON. Optional, lower priority. */
@@ -540,4 +657,47 @@ object TrackMatch {
             com.app.euristic.shared.TrackRef(source.title, source.artist, source.durationMs),
             com.app.euristic.shared.TrackRef(candidate.title, candidate.artist, candidate.durationMs),
         )
+}
+
+/** Pure parser for Paxsenix NetEase word rows; unit-tested. */
+object PaxsenixParser {
+    fun parse(body: String): LyricsResult? {
+        val rows = runCatching { JSONArray(body) }.getOrNull() ?: return null
+        val lines = mutableListOf<LyricLine>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optBoolean("background")) continue
+            val start = row.optLong("timestamp")
+            val wordsArray = row.optJSONArray("text") ?: continue
+            val rawWords = mutableListOf<LyricWord>()
+            for (j in 0 until wordsArray.length()) {
+                val w = wordsArray.optJSONObject(j) ?: continue
+                val text = w.optString("text")
+                if (text.isBlank()) continue
+                rawWords += LyricWord(text.trim(), w.optLong("timestamp", start), 0L)
+            }
+            if (rawWords.isEmpty()) continue
+            val words = rawWords.mapIndexed { index, word ->
+                val next = rawWords.getOrNull(index + 1)?.startMs
+                word.copy(endMs = if (next != null && next > word.startMs) next else word.startMs + 400)
+            }
+            lines += LyricLine(
+                start,
+                words.maxOf { it.endMs },
+                words.joinToString(" ") { it.text },
+                words,
+            )
+        }
+        if (lines.isEmpty()) return null
+        val ordered = lines.sortedBy { it.startMs }
+        val sorted = ordered.mapIndexed { index, line ->
+            val next = ordered.getOrNull(index + 1)?.startMs
+            if (next != null && next > line.startMs) line.copy(endMs = next) else line
+        }
+        val sync = if (sorted.any { it.words.size > 1 }) LyricsSync.WORD else LyricsSync.LINE
+        return LyricsResult(
+            sorted, sync, "Paxsenix",
+            attribution = "Paxsenix", attributionUrl = "https://lyrics.paxsenix.org",
+        )
+    }
 }

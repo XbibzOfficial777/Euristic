@@ -6,6 +6,12 @@ name: Preview APK (nightly, draft delivery)
 # bisa penuh dan upload-artifact gagal padahal build hijau.
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "debug (fast) or previewRelease (R8/minify, fair lag judgement)"
+        type: choice
+        options: [debug, previewRelease]
+        default: debug
 
 permissions:
   contents: write
@@ -41,10 +47,15 @@ jobs:
           EURISTIC_PREVIEW_KEY_ALIAS: ${{ secrets.EURISTIC_PREVIEW_KEY_ALIAS }}
           EURISTIC_PREVIEW_KEY_PASSWORD: ${{ secrets.EURISTIC_PREVIEW_KEY_PASSWORD }}
         run: bash scripts/ci/decode-keystore.sh
-      - name: Assemble debug APK (fast, no R8)
+      - name: Assemble preview APK
         run: |
-          ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false
-          cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" "/tmp/Euristic-preview-${GITHUB_SHA::7}-debug.apk"
+          if [ "${{ inputs.variant }}" = "previewRelease" ]; then
+            ./gradlew --console=plain --warning-mode=summary assemblePreviewRelease -PabiSplits=false
+            cp "$(find app/build/outputs/apk/previewRelease -name '*.apk' | head -n1)" "/tmp/Euristic-preview-${GITHUB_SHA::7}-release.apk"
+          else
+            ./gradlew --console=plain --warning-mode=summary assembleDebug -PabiSplits=false
+            cp "$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)" "/tmp/Euristic-preview-${GITHUB_SHA::7}-debug.apk"
+          fi
           ls -la /tmp/Euristic-preview-*.apk
           sha256sum /tmp/Euristic-preview-*.apk
       - name: Deliver via draft release asset (not a public release)

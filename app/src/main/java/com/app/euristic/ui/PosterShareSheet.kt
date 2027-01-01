@@ -319,10 +319,10 @@ fun PosterShareSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF141618).copy(alpha = 0.82f),
-        shape = GlassSheetShape,
+        shape = TonalSheetShape,
         modifier = Modifier.testTag("poster_share_sheet"),
     ) {
-        GlassWindowEffect(dimAmount = 0f)
+        TonalWindowEffect(dimAmount = 0f)
         // Cap the sheet height and keep the primary action in a sticky
         // footer. Without the cap the tall Video tab measures taller
         // than the screen: the scroll viewport becomes the full content
@@ -397,10 +397,10 @@ fun PosterShareSheet(
                             // Song picker chip (artist) + start-from slider
                             // with the big glass capsule thumb.
                             Box(
-                                Modifier.liquidStretch(enabled = !busy)
+                                Modifier.pressStretch(enabled = !busy)
                                     .clip(RoundedCornerShape(50))
                                     .background(Color.White.copy(alpha = 0.16f))
-                                    .glassTap(enabled = !busy) {
+                                    .pressTap(enabled = !busy) {
                                         songPickerOpen = !songPickerOpen
                                     }
                                     .padding(horizontal = 18.dp, vertical = 12.dp)
@@ -634,7 +634,7 @@ fun PosterShareSheet(
                                 contentColor = Color.Black,
                             ),
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .height(54.dp)
                                 .testTag("poster_whatsapp_status"),
                         ) {
@@ -650,7 +650,7 @@ fun PosterShareSheet(
                                 contentColor = Color.White,
                             ),
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.liquidStretch()
+                            modifier = Modifier.pressStretch()
                                 .height(54.dp)
                                 .testTag("poster_whatsapp_business"),
                         ) {
@@ -695,8 +695,8 @@ fun PosterShareSheet(
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.liquidStretch()
-                            .glassTap { ready = null }
+                        modifier = Modifier.pressStretch()
+                            .pressTap { ready = null }
                             .padding(vertical = 8.dp)
                             .testTag("poster_make_again"),
                     )
@@ -751,7 +751,7 @@ private fun MakeButton(
             disabledContentColor = Color.Black.copy(alpha = 0.5f),
         ),
         shape = RoundedCornerShape(50),
-        modifier = Modifier.liquidStretch(enabled = enabled)
+        modifier = Modifier.pressStretch(enabled = enabled)
             .fillMaxWidth()
             .height(60.dp)
             .testTag(testTag),
@@ -780,7 +780,7 @@ private fun <T> PosterSegmented(
             val isSelected = value == selected
             Box(
                 Modifier.weight(1f)
-                    .liquidStretch(enabled = enabled)
+                    .pressStretch(enabled = enabled)
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (isSelected) {
@@ -789,7 +789,7 @@ private fun <T> PosterSegmented(
                             Color.Transparent
                         },
                     )
-                    .glassTap(enabled = enabled) { onSelect(value) }
+                    .pressTap(enabled = enabled) { onSelect(value) }
                     .padding(vertical = 12.dp)
                     .testTag(testTagPrefix + "_" + value.toString().lowercase()),
                 contentAlignment = Alignment.Center,

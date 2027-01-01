@@ -33,13 +33,31 @@ import com.github.ajalt.colormath.transform.interpolate
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-val EmberRed = Color(0xFFFF2D00)
-val EmberOrange = Color(0xFFFF6D00)
-val EmberAmber = Color(0xFFFFA000)
-val EmberYellow = Color(0xFFFFC400)
-val GlassGreen = Color(0xFF34C759)
+// Solid Tonal Espresso / Copper design system (reference: menu screenshot)
+val TonalCopper = Color(0xFFE67E45)
+val TonalOnCopper = Color(0xFF1C0B03)
+val TonalGround = Color(0xFF120E0C)
+val TonalInk = Color(0xFFF4EFEA)
+val TonalMuted = Color(0xFFAFA49C)
+val TonalSurfaceLowest = Color(0xFF0C0908)
+val TonalSurfaceLow = Color(0xFF181311)
+val TonalSurfaceContainer = Color(0xFF211C19)
+val TonalSurfaceHigh = Color(0xFF2B2420)
+val TonalSurfaceHighest = Color(0xFF352D28)
+val TonalOutline = Color(0xFF544841)
+val TonalHairline = Color(0xFF302925)
+val TonalSuccess = Color(0xFF4CAF7D)
+val TonalWarning = Color(0xFFE5A93C)
+val TonalError = Color(0xFFE85D4A)
 
-val EmberBrush: Brush = Brush.horizontalGradient(listOf(EmberRed, EmberOrange, EmberAmber))
+// Legacy aliases retained so existing callers keep compiling cleanly.
+val EmberRed = TonalCopper
+val EmberOrange = Color(0xFFD96A32)
+val EmberAmber = Color(0xFFE5A93C)
+val EmberYellow = Color(0xFFFFD4BD)
+val TonalGreen = TonalSuccess
+
+val EmberBrush: Brush = Brush.horizontalGradient(listOf(TonalCopper, EmberAmber))
 
 /** Bundled UI font. CJK glyphs fall back to the system font automatically. */
 val EuristicFontFamily = FontFamily(
@@ -53,26 +71,25 @@ val EuristicFontFamily = FontFamily(
 val LocalReduceMotion = compositionLocalOf { false }
 
 private val DarkScheme = darkColorScheme(
-    // v1.1.0 UI parity (video pixel sampling): near-black blue-gray
-    // #0D1114 background, #171B1E-#1C2023 cards, white text. Brown/maroon
-    // appears only as dynamic artwork tint painted by RootScreen.
-    primary = Color.White, onPrimary = Color.Black,
-    primaryContainer = Color(0xFF3A3A3C), onPrimaryContainer = Color.White,
-    secondary = Color(0xFFE5E5EA), onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFF2F2F7),
-    tertiary = Color(0xFF9AA0A6), onTertiary = Color.Black,
-    tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFF2F2F7),
-    error = Color(0xFFFF453A), onError = Color.White,
+    // Solid warm espresso-charcoal tonal palette matching the menu reference:
+    // zero liquid glass, zero neon, calm hierarchy with muted copper accent.
+    primary = TonalCopper, onPrimary = TonalOnCopper,
+    primaryContainer = Color(0xFF3B1E11), onPrimaryContainer = Color(0xFFFFD4BD),
+    secondary = Color(0xFFD7CCC4), onSecondary = Color(0xFF231D1A),
+    secondaryContainer = Color(0xFF2B2420), onSecondaryContainer = Color(0xFFEAE1DA),
+    tertiary = TonalMuted, onTertiary = Color(0xFF231D1A),
+    tertiaryContainer = Color(0xFF2B2420), onTertiaryContainer = Color(0xFFEAE1DA),
+    error = TonalError, onError = Color(0xFF290703),
     errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
-    background = Color(0xFF0D1114), onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF0D1114), onSurface = Color(0xFFF5F5F5),
-    surfaceVariant = Color(0xFF23282D), onSurfaceVariant = Color(0xFF9AA0A6),
-    surfaceContainerLowest = Color(0xFF090C0E), surfaceContainerLow = Color(0xFF12161A),
-    surfaceContainer = Color(0xFF171B1E), surfaceContainerHigh = Color(0xFF1C2023),
-    surfaceContainerHighest = Color(0xFF23282D), surfaceBright = Color(0xFF2E343A),
-    surfaceDim = Color(0xFF0D1114), inverseSurface = Color(0xFFF2F2F7),
-    inverseOnSurface = Color(0xFF1C1C1E), inversePrimary = Color.Black,
-    outline = Color(0xFF3A4147), outlineVariant = Color(0xFF23282D), scrim = Color.Black,
+    background = TonalGround, onBackground = TonalInk,
+    surface = TonalGround, onSurface = TonalInk,
+    surfaceVariant = TonalSurfaceHighest, onSurfaceVariant = TonalMuted,
+    surfaceContainerLowest = TonalSurfaceLowest, surfaceContainerLow = TonalSurfaceLow,
+    surfaceContainer = TonalSurfaceContainer, surfaceContainerHigh = TonalSurfaceHigh,
+    surfaceContainerHighest = TonalSurfaceHighest, surfaceBright = Color(0xFF3E3530),
+    surfaceDim = TonalGround, inverseSurface = TonalInk,
+    inverseOnSurface = Color(0xFF231D1A), inversePrimary = Color(0xFF8C3F19),
+    outline = TonalOutline, outlineVariant = TonalHairline, scrim = TonalSurfaceLowest,
 )
 
 // Light scheme with real contrast (verdict: tema terang pucat):
@@ -80,23 +97,24 @@ private val DarkScheme = darkColorScheme(
 // #55565C (~7:1 on the background, was #6E6E73 ~4.6:1), outlines and
 // container steps darkened so hairlines/chips stay visible outdoors.
 private val LightScheme = lightColorScheme(
-    primary = Color.Black, onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9DAE0), onPrimaryContainer = Color(0xFF111114),
-    secondary = Color(0xFF3A3A3C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3E4EA), onSecondaryContainer = Color(0xFF111114),
-    tertiary = Color(0xFFB33E00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE3E4EA), onTertiaryContainer = Color(0xFF111114),
-    error = Color(0xFFC4000F), onError = Color.White,
+    // Warm parchment tonal light counterpart (solid, no glass).
+    primary = Color(0xFFC25E2B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDEC9), onPrimaryContainer = Color(0xFF3B1E11),
+    secondary = Color(0xFF594D46), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFECE4DC), onSecondaryContainer = Color(0xFF1F1916),
+    tertiary = Color(0xFF7D5A47), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECE4DC), onTertiaryContainer = Color(0xFF1F1916),
+    error = Color(0xFFC43D2D), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFE9EAF0), onBackground = Color(0xFF000000),
-    surface = Color(0xFFE9EAF0), onSurface = Color(0xFF000000),
-    surfaceVariant = Color(0xFFD9DAE0), onSurfaceVariant = Color(0xFF55565C),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7FA),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0F0F5),
-    surfaceContainerHighest = Color(0xFFDEDFE6), surfaceBright = Color.White,
-    surfaceDim = Color(0xFFD9DAE0), inverseSurface = Color(0xFF1C1C1E),
-    inverseOnSurface = Color(0xFFF2F2F7), inversePrimary = Color.Black,
-    outline = Color(0xFF8E8E93), outlineVariant = Color(0xFFC2C3CC), scrim = Color.Black,
+    background = Color(0xFFF5F0EB), onBackground = Color(0xFF1C1512),
+    surface = Color(0xFFF5F0EB), onSurface = Color(0xFF1C1512),
+    surfaceVariant = Color(0xFFE6DDD4), onSurfaceVariant = Color(0xFF665A52),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAF6F2),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0EAE3),
+    surfaceContainerHighest = Color(0xFFE4DBD2), surfaceBright = Color.White,
+    surfaceDim = Color(0xFFE6DDD4), inverseSurface = Color(0xFF28211D),
+    inverseOnSurface = TonalInk, inversePrimary = TonalCopper,
+    outline = Color(0xFF8F8278), outlineVariant = Color(0xFFD6CCC2), scrim = Color.Black,
 )
 
 /**
@@ -158,11 +176,11 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
  * [LensShape]).
  */
 private val EuristicShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable
@@ -212,5 +230,5 @@ fun EuristicTheme(
     }
 }
 
-/** CornerBasedShape required by backdrop lens() SDF (Kyant shapes unsupported there). */
+/** Capsule pill shape used by navbar, buttons, and compact tonal controls. */
 val LensShape = RoundedCornerShape(percent = 50)

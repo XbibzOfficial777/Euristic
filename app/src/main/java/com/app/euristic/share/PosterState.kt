@@ -55,7 +55,7 @@ data class PosterState(
     val layout: PosterLayout = PosterLayout.HERO,
     val preset: PosterPreset = PosterPreset.EURISTIC,
     val cards: List<PosterCard> = emptyList(),
-    val glassIntensity: Float = 0.6f,
+    val tonalIntensity: Float = 0.6f,
     val lightIntensity: Float = 0.5f,
     val filmGrain: Float = 0.25f,
     val backgroundSeed: Int = 0xFFFF6D00.toInt(),
@@ -101,37 +101,37 @@ data class PosterState(
         val base = when (newPreset) {
             PosterPreset.RANDOM -> copy(
                 layout = PosterLayout.entries[random.nextInt(PosterLayout.entries.size)],
-                glassIntensity = random.nextFloat(),
+                tonalIntensity = random.nextFloat(),
                 lightIntensity = random.nextFloat(),
                 filmGrain = random.nextFloat() * 0.6f,
                 backgroundSeed = PRESET_SEEDS[random.nextInt(PRESET_SEEDS.size)],
             )
             PosterPreset.CONCERT -> copy(
-                layout = PosterLayout.TOWER, glassIntensity = 0.35f,
+                layout = PosterLayout.TOWER, tonalIntensity = 0.35f,
                 lightIntensity = 0.9f, filmGrain = 0.45f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.ROOM -> copy(
-                layout = PosterLayout.SHELF, glassIntensity = 0.5f,
+                layout = PosterLayout.SHELF, tonalIntensity = 0.5f,
                 lightIntensity = 0.35f, filmGrain = 0.2f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.RAIN -> copy(
-                layout = PosterLayout.RIBBON, glassIntensity = 0.85f,
+                layout = PosterLayout.RIBBON, tonalIntensity = 0.85f,
                 lightIntensity = 0.25f, filmGrain = 0.3f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.CITY -> copy(
-                layout = PosterLayout.GRID, glassIntensity = 0.55f,
+                layout = PosterLayout.GRID, tonalIntensity = 0.55f,
                 lightIntensity = 0.6f, filmGrain = 0.35f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.SUNSET -> copy(
-                layout = PosterLayout.CIRCLE, glassIntensity = 0.65f,
+                layout = PosterLayout.CIRCLE, tonalIntensity = 0.65f,
                 lightIntensity = 0.8f, filmGrain = 0.15f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.GALLERY -> copy(
-                layout = PosterLayout.GRID, glassIntensity = 0.25f,
+                layout = PosterLayout.GRID, tonalIntensity = 0.25f,
                 lightIntensity = 0.45f, filmGrain = 0.05f, backgroundSeed = newPreset.seed,
             )
             PosterPreset.EURISTIC -> copy(
-                layout = PosterLayout.HERO, glassIntensity = 0.6f,
+                layout = PosterLayout.HERO, tonalIntensity = 0.6f,
                 lightIntensity = 0.5f, filmGrain = 0.25f, backgroundSeed = newPreset.seed,
             )
         }

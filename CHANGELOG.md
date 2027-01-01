@@ -5,6 +5,77 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [1.1.8] - 2027-01-01
+
+### Added
+- Nocturnal Vinyl Copper design: warm espresso/copper palette, serif
+  display type, solid tonal surfaces and hairlines. Liquid glass is
+  removed entirely; the navbar slider stays draggable as a solid
+  copper pill. Beranda/Pustaka/Kamu/Pencarian keep plain dark
+  backgrounds with no blur.
+- Landscape layouts: left rail navigation, full-width mini-player
+  bar with a dock that never overlaps content, two-panel Now Playing
+  (artwork/lyrics/video left, controls right), centered queue sheet,
+  right-side song menu, aligned "Selera kamu" cards.
+- Lyrics settings panel (Aa): Lirik sheet plus Atur lirik tabs —
+  Bahasa (translation toggle, target language, romanization), Waktu
+  (per-song timing offset ruler, tap-when-line-starts correction,
+  per-line timing repair), Versi (real version count across all
+  providers, pick a version, search with other words, write your own
+  lyrics, reconnect), Tampilan (Baris/Chat style, left/center/right
+  alignment, duet on two sides, per-word/per-line, font size).
+  Everything is real, no simulated options.
+- More lyrics sources, per-word first with automatic per-line/plain
+  fallback: Paxsenix NetEase word karaoke and a Deezer ISRC resolver
+  that unlocks lrc.red word-timed TTML for songs whose YouTube
+  metadata has no ISRC (e.g. Menari-nari now gets per-word lyrics).
+- Fullscreen video controls: double-tap left/right seeks -/+5
+  seconds with an indicator, tap shows/hides controls (auto-hide
+  after 3 seconds, exit button included), big center play/pause,
+  video settings (quality) top-right.
+- Import cancel confirmation with wavy Material 3 Expressive
+  progress; QR scan preview no longer covers its subtitle.
+- Kilas Balik recap hero and story viewer in the copper palette.
+- Followed-artist release notifications now sync from the connected
+  Apple Music / YouTube Music accounts; the same artist on both
+  providers is followed once (dedupe by id and normalized name), and
+  syncing never notifies for old releases.
+
+### Changed
+- Spotify login removed; importing a playlist from a Spotify URL
+  still works without login.
+- Lyrics animation rebuilt around one animated focus value (Mochi
+  Music concept, original implementation): every line brightens,
+  dims and glides together in a single spring motion — no
+  stretch-then-catch-up, no stiff slide. Active line sits near the
+  top.
+- Toggle thumb stretches again when pressed and held, without the
+  shadow/ghosting behind it.
+- Now Playing minimize/predictive-back slides down as a sheet
+  following the finger instead of squashing flat over the navbar.
+
+### Fixed
+- Video actually shows inline (artwork/background no longer cover
+  the picture), follows track changes instead of keeping the
+  previous song's video, and fullscreen truly fills the screen
+  after rotation with the correct aspect ratio — no squashed
+  (gepeng) picture, anamorphic pixel ratio honored.
+- Lyrics sync is realtime: position drift correction tightened
+  (250ms to 16ms), no snap-back to stale ticks, 150ms output lead;
+  per-line and per-word timing verified across multiple songs and
+  providers (consistent within 200ms).
+- Lag reduced: image pipeline bounded (fetch/decode caps, no
+  crossfade, smaller card/seed decoding, pager neighbours not
+  composed), per-row render layers and pointer trackers removed,
+  overdraw trimmed, chrome no longer samples a full-screen backdrop
+  on MEDIUM/LOW tiers.
+- Search: cancelling a search (chip switch/retype) no longer shows
+  a failure snackbar; all search categories verified live including
+  podcasts.
+- Anti-mod warning screen redesigned in solid tonal copper.
+- Dead code and dead naming swept (liquid-glass/Atelier leftovers);
+  only genuinely used libraries remain.
+
 ## [1.1.7] - 2026-12-31
 
 ### Added

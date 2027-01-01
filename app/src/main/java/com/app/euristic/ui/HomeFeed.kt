@@ -399,7 +399,7 @@ internal fun RichHomeScreen(
                     )
                     Button(
                         onClick = { reloadKey++ },
-                        modifier = Modifier.liquidStretch().testTag("home_retry"),
+                        modifier = Modifier.pressStretch().testTag("home_retry"),
                     ) { Text(stringResource(R.string.retry)) }
                 }
             }
@@ -416,7 +416,10 @@ internal fun RichHomeScreen(
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom,
+                    // All three tiles share one height/top edge
+                    // (verdict 2027-01-01 landscape: selected tile
+                    // rose above its neighbours).
+                    verticalAlignment = Alignment.Top,
                 ) {
                     val tiles = listOf(
                         Triple(R.string.home_taste_familiar, pools.familiar, 0),
@@ -426,11 +429,15 @@ internal fun RichHomeScreen(
                     tiles.forEach { (labelRes, songs, mode) ->
                         val selected = tasteMode == mode
                         Column(
-                            Modifier.liquidStretch().weight(1f)
-                                .heightIn(min = if (selected) 118.dp else 92.dp)
+                            Modifier.pressStretch().weight(1f)
+                                // One height for selected and idle:
+                                // aligned tops, and the shorter row
+                                // lifts the list header + play-all
+                                // button clear of the mini-player.
+                                .height(92.dp)
                                 .clip(RoundedRectangle(20.dp))
                                 .background(
-                                    if (selected) Color.White
+                                    if (selected) MaterialTheme.colorScheme.secondary
                                     else MaterialTheme.colorScheme.surfaceContainer,
                                 )
                                 .longPressDragMenu(
@@ -448,7 +455,7 @@ internal fun RichHomeScreen(
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = MaterialTheme.colorScheme.onSecondary,
                                     modifier = Modifier.size(20.dp)
                                         .align(Alignment.End),
                                 )
@@ -456,7 +463,7 @@ internal fun RichHomeScreen(
                             }
                             Text(
                                 stringResource(labelRes),
-                                color = if (selected) Color.Black else Color.White,
+                                color = if (selected) MaterialTheme.colorScheme.onSecondary else TonalInk,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -516,7 +523,7 @@ internal fun RichHomeScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
-                        Modifier.liquidStretch().fillMaxWidth()
+                        Modifier.pressStretch().fillMaxWidth()
                             .clip(RoundedRectangle(20.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainer)
                             .longPressDragMenu(
@@ -586,7 +593,7 @@ internal fun RichHomeScreen(
                         Spacer(Modifier.width(10.dp))
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
-                                .background(Color.White),
+                                .background(TonalCopper),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -602,7 +609,7 @@ internal fun RichHomeScreen(
                                         R.string.play
                                     },
                                 ),
-                                tint = Color.Black,
+                                tint = TonalOnCopper,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -777,7 +784,7 @@ internal fun RichHomeScreen(
                             onClick = {
                                 if (fixture == null) vm.play(section.songs, 0)
                             },
-                            modifier = Modifier.liquidStretch(),
+                            modifier = Modifier.pressStretch(),
                         ) {
                             Icon(
                                 Icons.Rounded.PlayArrow,
@@ -819,7 +826,7 @@ internal fun RichHomeScreen(
                     ) {
                         items(feed.stations, key = { it.id }, contentType = { "home_station" }) { entry ->
                             Column(
-                                Modifier.liquidStretch().width(300.dp)
+                                Modifier.pressStretch().width(300.dp)
                                     .clip(RoundedRectangle(16.dp))
                                     .longPressDragMenu(
                                         longClickLabel = stringResource(
@@ -836,7 +843,7 @@ internal fun RichHomeScreen(
                                         title = entry.title,
                                         modifier = Modifier.fillMaxWidth()
                                             .aspectRatio(16f / 9f),
-                                        corner = 16, requestPx = 512,
+                                        corner = 16, requestPx = 384,
                                     )
                                     if (busyEntryId == entry.id) {
                                         CircularProgressIndicator(
@@ -1008,9 +1015,9 @@ internal fun RichHomeScreen(
             Surface(
                 shape = Capsule(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.liquidStretch()
+                modifier = Modifier.pressStretch()
                     .clip(Capsule())
-                    .glassTap {
+                    .pressTap {
                         val pool = (pools.mixed + feed.kenalan)
                             .distinctBy { it.id }
                         if (pool.isEmpty()) {
@@ -1090,7 +1097,7 @@ private fun HomeSectionHeader(
             if (onPlayAll != null) {
                 IconButton(
                     onClick = onPlayAll,
-                    modifier = Modifier.liquidStretch().size(40.dp),
+                    modifier = Modifier.pressStretch().size(40.dp),
                 ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
@@ -1202,21 +1209,21 @@ private fun HomeSongListCard(
                 )
             }
             Box(
-                Modifier.size(48.dp).clip(CircleShape).background(Color.White)
-                    .glassTap { onPlayAll() },
+                Modifier.size(48.dp).clip(CircleShape).background(TonalCopper)
+                    .pressTap { onPlayAll() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.play),
-                    tint = Color.Black,
+                    tint = TonalOnCopper,
                     modifier = Modifier.size(28.dp),
                 )
             }
         }
         visible.forEachIndexed { index, song ->
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
+                Modifier.pressStretch().fillMaxWidth()
                     .clip(RoundedRectangle(14.dp))
                     // Long-press-drag into the song menu (ContextDrag.kt).
                     .longPressDragMenu(
@@ -1261,7 +1268,7 @@ private fun HomeSongListCard(
                 }
                 IconButton(
                     onClick = { onSongMenu(song) },
-                    modifier = Modifier.liquidStretch().size(36.dp)
+                    modifier = Modifier.pressStretch().size(36.dp)
                         .testTag("home_song_more_${song.id}"),
                 ) {
                     Icon(
@@ -1275,7 +1282,7 @@ private fun HomeSongListCard(
         if (songs.size > initialVisible) {
             Row(
                 Modifier.fillMaxWidth()
-                    .glassTap { expanded = !expanded }
+                    .pressTap { expanded = !expanded }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("${testTag}_expand"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1322,7 +1329,7 @@ private fun HomeEntryListCard(
     ) {
         visible.forEach { entry ->
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
+                Modifier.pressStretch().fillMaxWidth()
                     .clip(RoundedRectangle(14.dp))
                     .longPressDragMenu(
                         longClickLabel = stringResource(
@@ -1361,7 +1368,7 @@ private fun HomeEntryListCard(
         if (entries.size > 3) {
             Row(
                 Modifier.fillMaxWidth()
-                    .glassTap { expanded = !expanded }
+                    .pressTap { expanded = !expanded }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("${testTag}_expand"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1396,7 +1403,7 @@ private fun HomeEntryCard(
     onLongClick: () -> Unit,
 ) {
     Column(
-        Modifier.liquidStretch().width(width)
+        Modifier.pressStretch().width(width)
             .clip(RoundedRectangle(16.dp))
             // Long-press-drag into the entry menu; the round play
             // button inside keeps its own tap (it consumes the down
@@ -1416,19 +1423,19 @@ private fun HomeEntryCard(
             )
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                    .size(44.dp).clip(CircleShape).background(Color.White)
-                    .glassTap { onPlay() },
+                    .size(44.dp).clip(CircleShape).background(TonalCopper)
+                    .pressTap { onPlay() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
                     CircularProgressIndicator(
-                        Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.Black,
+                        Modifier.size(22.dp), strokeWidth = 2.dp, color = TonalOnCopper,
                     )
                 } else {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.play),
-                        tint = Color.Black,
+                        tint = TonalOnCopper,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -1602,7 +1609,7 @@ private data class HomeMenuCheckRow(
 )
 
 /**
- * Glass context menu for Beranda cards without a song/playlist menu
+ * Tonal context menu for Beranda cards without a song/playlist menu
  * (browse entries, taste tiles, streak): same panel, rows, spring
  * and long-press-drag-select as the song/playlist menus
  * (ContextDrag.kt), but tint glass with no backdrop blur pass, so
@@ -1610,7 +1617,7 @@ private data class HomeMenuCheckRow(
  * slide the still-down finger onto a row and release to run it.
  */
 @Composable
-private fun HomeGlassMenu(
+private fun HomeTonalMenu(
     title: String,
     subtitle: String,
     artworkUrl: String,
@@ -1685,7 +1692,7 @@ private fun HomeGlassMenu(
                         else -> TransformOrigin(0.5f, 1f)
                     }
                 }
-                .cheapPanelGlass(null)
+                .tonalPanel()
                 .clip(RoundedRectangle(28.dp))
                 .clickable(
                     interactionSource = remember {
@@ -1700,9 +1707,9 @@ private fun HomeGlassMenu(
                 .testTag(testTag),
         ) {
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
+                Modifier.pressStretch().fillMaxWidth()
                     .contextDragTarget("home_menu_header") { onHeaderClick() }
-                    .glassTap { onHeaderClick() }
+                    .pressTap { onHeaderClick() }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("home_menu_header"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1797,10 +1804,10 @@ private fun HomeMenuPlayAction(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.liquidStretch()
+        modifier.pressStretch()
             .clip(RoundedRectangle(16.dp))
             .contextDragTarget(testTag) { onClick() }
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 10.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -1926,7 +1933,7 @@ internal fun HomeCardContextMenu(
         val saved = playlists.any {
             it.sourcePlaylistId == entry.id && entry.id.isNotBlank()
         }
-        HomeGlassMenu(
+        HomeTonalMenu(
             title = displayTitle,
             subtitle = entry.subtitle,
             artworkUrl = entry.artworkUrl,
@@ -2060,7 +2067,7 @@ internal fun HomeCardContextMenu(
                 else -> R.string.home_taste_mix
             },
         )
-        HomeGlassMenu(
+        HomeTonalMenu(
             title = label,
             subtitle = pluralStringResource(
                 R.plurals.songs_count_plurals, songs.size, songs.size,
@@ -2127,7 +2134,7 @@ internal fun HomeCardContextMenu(
         )
     }
     if (menu is HomeCardMenu.Streak) {
-        HomeGlassMenu(
+        HomeTonalMenu(
             title = pluralStringResource(
                 R.plurals.streak_days_plurals, menu.current, menu.current,
             ),

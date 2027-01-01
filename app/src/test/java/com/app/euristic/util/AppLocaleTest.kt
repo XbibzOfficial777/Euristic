@@ -107,4 +107,17 @@ class AppLocaleTest {
         assertTrue(AppLocale.isApplied(listOf("zh"), "zh-CN"))
         assertFalse(AppLocale.isApplied(emptyList(), "id"))
     }
+
+    @Test
+    fun `apply generation moves so stale startup apply can skip`() {
+        // EuristicApp captures the generation before its async
+        // DataStore read and only applies if it is unchanged; every
+        // apply() bumps it via nextApplyGeneration, so a picker /
+        // MainActivity apply landing in between invalidates the
+        // stale startup value instead of being overwritten by it.
+        val atStart = AppLocale.applyGeneration()
+        assertEquals(atStart, AppLocale.applyGeneration())
+        AppLocale.nextApplyGeneration()
+        assertTrue(AppLocale.applyGeneration() != atStart)
+    }
 }

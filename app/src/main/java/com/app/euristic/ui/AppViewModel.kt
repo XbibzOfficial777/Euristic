@@ -34,6 +34,7 @@ import com.app.euristic.lyrics.LyricsTranslationMode
 import com.app.euristic.lyrics.LyricsTranslationRepository
 import com.app.euristic.lyrics.lyricsTranslationModeOf
 import com.app.euristic.lyrics.LyricsResult
+import com.app.euristic.lyrics.LyricsTiming
 import com.app.euristic.listen.ListenTogetherClient
 import com.app.euristic.listen.TasteProfile
 import com.app.euristic.playback.PlayerController
@@ -136,7 +137,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         displayNameProvider = {
             com.app.euristic.data.YouLocalStore.profile(appContext).name
                 .ifBlank { secureStore.get("ytm_cookie_name").orEmpty() }
-                .ifBlank { secureStore.get("spotify_cookie_name").orEmpty() }
                 .ifBlank { secureStore.get("apple_cookie_name").orEmpty() }
         },
         tasteProvider = { TasteProfile.fromHistory(library.history.value) },
@@ -263,6 +263,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * song+language, so the UI labels it instead of silently showing the
      * original as if it were translated.
      */
+    /** Real per-provider versions for the Versi tab (empty until loaded). */
+    private val _lyricsVersions = MutableStateFlow<List<LyricsResult>>(emptyList())
+    val lyricsVersions: StateFlow<List<LyricsResult>> = _lyricsVersions.asStateFlow()
+    private val _lyricsVersionsLoading = MutableStateFlow(false)
+    val lyricsVersionsLoading: StateFlow<Boolean> = _lyricsVersionsLoading.asStateFlow()
+    private var lyricsVersionsJob: Job? = null
+
     private val _lyricsTranslationUnavailable = MutableStateFlow(false)
     val lyricsTranslationUnavailable: StateFlow<Boolean> =
         _lyricsTranslationUnavailable.asStateFlow()
@@ -307,6 +314,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
+
+    companion object { const val CUSTOM_LYRICS_PROVIDER = "Tulis sendiri" }
     private var lyricsTranslationJob: Job? = null
     private var lastLyricsSongId: String = ""
     private var lyricsPrefetchJob: Job? = null
@@ -387,12 +396,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 player.tick()
-                // Position only moves while playing (500ms anchor for
-                // mini-player progress + lyric interpolation). Paused,
+                // Position only moves while playing (100ms anchor for
+                // mini-player progress + lyric interpolation; 250ms
+                // left lyrics a beat late). Paused,
                 // tick() changes nothing and redraws nothing -- player
                 // listener events drive state -- so it is only a 10s
                 // safety net, matching the lockscreen-lyrics idle poll.
-                delay(if (playerState.value.isPlaying) 500 else 10_000)
+                delay(if (playerState.value.isPlaying) 100 else 10_000)
             }
         }
         viewModelScope.launch {
@@ -621,6 +631,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         _searchEntries.value = entries
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Chip switch / retype cancels the previous search job;
+                // that is not a failure and must never snackbar
+                // "gagal" over the new search (podcast verdict).
+                throw e
             } catch (e: Exception) {
                 if (lastSearchQuery == query) {
                     _message.value = UiMessage(
@@ -1427,6 +1442,54 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Load every provider version for the Versi tab (real answers only). */
+    fun loadLyricsVersions(titleOverride: String = "", artistOverride: String = "") {
+        val song = playerState.value.current ?: return
+        syncLyricsRepositoryFlags()
+        lyricsVersionsJob?.cancel()
+        _lyricsVersionsLoading.value = true
+        lyricsVersionsJob = viewModelScope.launch {
+            try {
+                val versions = lyricsRepository.fetchAllVersions(
+                    song, titleOverride.trim(), artistOverride.trim(),
+                )
+                if (playerState.value.current?.id == song.id) {
+                    _lyricsVersions.value = versions
+                }
+            } finally {
+                _lyricsVersionsLoading.value = false
+            }
+        }
+    }
+
+    /** Make [version] the lyrics for the current song and persist it. */
+    fun applyLyricsVersion(version: LyricsResult) {
+        val song = playerState.value.current ?: return
+        lyricsJob?.cancel()
+        lyricsTranslationJob?.cancel()
+        baseLyrics = version
+        baseLyricsSongId = song.id
+        baseLyricsLoaded = true
+        translationResolvedKey = ""
+        _lyrics.value = version
+        _lyricsLoading.value = false
+        viewModelScope.launch { lyricsRepository.saveVersion(song, version) }
+    }
+
+    /**
+     * Save user-written lyrics (LRC / plain / ChordPro) for the current
+     * song. Returns false when the text carries no lyric lines at all.
+     */
+    fun saveCustomLyrics(text: String): Boolean {
+        val song = playerState.value.current ?: return false
+        val parsed = LyricsTiming.parseCustom(text, CUSTOM_LYRICS_PROVIDER)
+            ?: return false
+        applyLyricsVersion(parsed)
+        _lyricsVersions.value = listOf(parsed) +
+            _lyricsVersions.value.filter { it.provider != CUSTOM_LYRICS_PROVIDER }
+        return true
+    }
+
     /**
      * Lazily resolve the translation for the current song. Called when the
      * lyrics view (or lyrics settings) is actually open, so songs never
@@ -1672,11 +1735,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fetchArtworkSeed(song: Song): Color? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val request = okhttp3.Request.Builder().url(song.artworkUrl).build()
+                // Seed color needs a thumbnail, not the cover: the
+                // old path downloaded the full artworkUrl and decoded
+                // it full-res (1200px+ = ~6MB bitmap) per song plus
+                // both swipe neighbours.
+                val url = com.app.euristic.data.RendererParser
+                    .resizeArtwork(song.artworkUrl, 128)
+                val request = okhttp3.Request.Builder().url(url).build()
                 com.app.euristic.util.Http.cachedClient(appContext, settings.value.imageCacheLimitMb)
                     .newCall(request).execute().use { response ->
                         val bytes = response.body?.bytes() ?: return@use null
-                        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        val bounds = android.graphics.BitmapFactory.Options()
+                            .apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory
+                            .decodeByteArray(bytes, 0, bytes.size, bounds)
+                        val options = android.graphics.BitmapFactory.Options()
+                            .apply {
+                                inSampleSize = artworkSampleSize(
+                                    bounds.outWidth, bounds.outHeight, 128,
+                                )
+                            }
+                        val bitmap = android.graphics.BitmapFactory
+                            .decodeByteArray(bytes, 0, bytes.size, options)
                             ?: return@use null
                         // MaterialKolor ranks theme-suitable colors from the
                         // artwork (quantize + score internally); the top color
@@ -1764,14 +1844,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun serviceFor(source: ImportSource): MusicService? = when (source) {
         ImportSource.YOUTUBE -> MusicService.YOUTUBE_MUSIC
-        ImportSource.SPOTIFY -> MusicService.SPOTIFY
+        ImportSource.SPOTIFY -> null // URL import only, no login
         ImportSource.APPLE -> MusicService.APPLE_MUSIC
         ImportSource.UNKNOWN -> null
     }
 
     fun sourceFor(service: MusicService): ImportSource = when (service) {
         MusicService.YOUTUBE_MUSIC -> ImportSource.YOUTUBE
-        MusicService.SPOTIFY -> ImportSource.SPOTIFY
         MusicService.APPLE_MUSIC -> ImportSource.APPLE
     }
 
@@ -1788,6 +1867,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun refreshConnectedSourcesIo() {
         _connectedSources.value = withContext(Dispatchers.IO) {
+            // Spotify login removed: purge any stored session/profile.
+            secureStore.remove("spotify_cookie")
+            secureStore.remove("spotify_cookie_name")
+            secureStore.remove("spotify_cookie_avatar")
             MusicService.entries
                 .filter { AccountSessions.hasSession(it, secureStore.get(it.secureKey)) }
                 .map { sourceFor(it) }
@@ -1944,15 +2027,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!BuildConfig.DEBUG) return
         val now = System.currentTimeMillis()
         _connectedSources.value = setOf(
-            ImportSource.YOUTUBE, ImportSource.SPOTIFY, ImportSource.APPLE,
+            ImportSource.YOUTUBE, ImportSource.APPLE,
         )
         _syncStates.value = _syncStates.value + mapOf(
             ImportSource.YOUTUBE to ProviderSyncState(
                 ImportSource.YOUTUBE, SyncStatus.SUCCESS, now,
-                playlistCount = 1, songCount = 1,
-            ),
-            ImportSource.SPOTIFY to ProviderSyncState(
-                ImportSource.SPOTIFY, SyncStatus.SUCCESS, now,
                 playlistCount = 1, songCount = 1,
             ),
             ImportSource.APPLE to ProviderSyncState(

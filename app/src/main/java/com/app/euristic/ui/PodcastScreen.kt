@@ -83,7 +83,7 @@ fun PodcastScreen(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("podcast_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("podcast_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             Text(
@@ -122,7 +122,7 @@ fun PodcastScreen(
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = { vm.loadPodcast(browseId, force = true) },
-                    modifier = Modifier.liquidStretch().testTag("podcast_retry"),
+                    modifier = Modifier.pressStretch().testTag("podcast_retry"),
                 ) {
                     Text(stringResource(R.string.retry))
                 }
@@ -208,7 +208,7 @@ private fun PodcastContent(
                 }
                 Button(
                     onClick = { vm.play(detail.episodes, 0) },
-                    modifier = Modifier.liquidStretch().testTag("podcast_play_all"),
+                    modifier = Modifier.pressStretch().testTag("podcast_play_all"),
                 ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
@@ -244,11 +244,11 @@ private fun EpisodeRow(
 ) {
     Row(
         modifier = Modifier
-            .liquidStretch()
+            .pressStretch()
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .glassTap { onClick() }
+            .pressTap { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("podcast_episode_${episode.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -314,7 +314,7 @@ private fun EpisodeRow(
         }
         IconButton(
             onClick = onMore,
-            modifier = Modifier.liquidStretch().testTag("podcast_episode_more_${episode.id}"),
+            modifier = Modifier.pressStretch().testTag("podcast_episode_more_${episode.id}"),
         ) {
             Icon(
                 CupertinoMoreIcon,

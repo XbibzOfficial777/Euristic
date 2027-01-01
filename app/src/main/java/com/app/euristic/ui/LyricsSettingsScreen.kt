@@ -337,10 +337,10 @@ fun LyricsSettingsScreen(
             // Active font, named, with a live Aa in that font. A full-width
             // row (not a pale outlined button) so it reads as tappable.
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
+                Modifier.pressStretch().fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .glassTap(
+                    .pressTap(
                         contentDescription = stringResource(R.string.lyrics_set_font) +
                             ": " + (fontItem?.name ?: settings.lyricsFontId),
                     ) { fontPickerOpen = true }
@@ -430,7 +430,7 @@ fun LyricsSettingsScreen(
             }
         }
 
-        // ---- Toggles: one global LiquidGlassSwitch via ToggleRow ----
+        // ---- Toggles: one global TonalSwitch via ToggleRow ----
         SectionCard {
             ToggleRow(
                 stringResource(R.string.lyrics_set_duet),
@@ -522,7 +522,7 @@ private fun HighlightModeRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.liquidStretch().fillMaxWidth()
+        Modifier.pressStretch().fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(
                 if (selected) {
@@ -540,7 +540,7 @@ private fun HighlightModeRow(
                 },
                 shape = RoundedCornerShape(16.dp),
             )
-            .glassTap(contentDescription = "$title. $body") { onClick() }
+            .pressTap(contentDescription = "$title. $body") { onClick() }
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected

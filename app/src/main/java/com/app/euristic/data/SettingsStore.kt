@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
@@ -204,6 +205,12 @@ data class EuristicSettings(
     val lyricsTranslationMode: String = "both",
     /** Translation target language; Indonesian by default. */
     val lyricsTranslationLanguage: String = "id",
+    /** Show real ChordPro chord markers above lyric lines when present. */
+    val lyricsShowChords: Boolean = false,
+    /** Per-song timing offset "songId=ms;..." (see LyricsTiming). */
+    val lyricsTimingOffsetsCsv: String = "",
+    /** Per-line timing corrections "songId:index=delta;...". */
+    val lyricsLineCorrectionsCsv: String = "",
     val showStreak: Boolean = true,
     val streakAnimation: Boolean = true,
     val dynamicIsland: Boolean = false,
@@ -342,6 +349,9 @@ class SettingsStore(private val context: Context) {
         val lyricsOtherLanguage = booleanPreferencesKey("lyrics_other_language")
         val lyricsTranslationMode = stringPreferencesKey("lyrics_translation_mode")
         val lyricsTranslationLanguage = stringPreferencesKey("lyrics_translation_language")
+        val lyricsShowChords = booleanPreferencesKey("lyrics_show_chords")
+        val lyricsTimingOffsetsCsv = stringPreferencesKey("lyrics_timing_offsets")
+        val lyricsLineCorrectionsCsv = stringPreferencesKey("lyrics_line_corrections")
         val showStreak = booleanPreferencesKey("show_streak")
         val streakAnimation = booleanPreferencesKey("streak_animation")
         val dynamicIsland = booleanPreferencesKey("dynamic_island")
@@ -381,6 +391,61 @@ class SettingsStore(private val context: Context) {
             if (e is IOException) emit(emptyPreferences()) else throw e
         }
         .map { p -> p.toSettings() }
+        .onEach {
+            cachedSettings = it
+            mirrorPlaybackFloat32(context, it.playbackPrecision)
+        }
+
+    companion object {
+        /** Last settings any collector saw. PlaybackService reads this
+         *  instead of runBlocking DataStore on the main thread at
+         *  service start (Gemini audit 2027-01-01). */
+        @Volatile
+        var cachedSettings: EuristicSettings? = null
+
+        // Synchronous mirror of the one setting PlaybackService must
+        // know before building its renderers (float output is a
+        // construction-time flag). Cold service start (Android Auto /
+        // media resumption, no UI collector yet in this process) used
+        // to runBlocking DataStore up to 150 ms on the main thread;
+        // this tiny prefs file is the same pattern as the locale /
+        // splash mirrors. Written on every settings emission and
+        // update, deduped per process so collectors do not churn it.
+        private const val MIRROR_PREFS = "euristic_settings_mirror"
+        private const val KEY_PLAYBACK_FLOAT32 = "playback_float32"
+
+        @Volatile
+        private var lastMirroredFloat32: Boolean? = null
+
+        internal fun mirrorPlaybackFloat32(
+            context: Context,
+            precision: PlaybackPrecision,
+        ) {
+            val float32 = precision == PlaybackPrecision.FLOAT32
+            if (lastMirroredFloat32 == float32) return
+            val _ = runCatching {
+                context.applicationContext
+                    .getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_PLAYBACK_FLOAT32, float32).apply()
+                // Only dedupe after a successful write, so a failed
+                // mirror retries on the next emission.
+                lastMirroredFloat32 = float32
+            }
+        }
+
+        /** Float-output choice readable synchronously at cold service
+         *  start: in-process cache wins, then the prefs mirror, then
+         *  the BIT16 default (mirror absent = never picked / pre-mirror
+         *  install whose settings have not been collected yet). */
+        fun cachedPlaybackFloat32(context: Context): Boolean =
+            cachedSettings?.let {
+                it.playbackPrecision == PlaybackPrecision.FLOAT32
+            } ?: runCatching {
+                context.applicationContext
+                    .getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_PLAYBACK_FLOAT32, false)
+            }.getOrDefault(false)
+    }
 
     /** Structured proto snapshot, rewritten on every [update]. */
     val settingsProto: Flow<SettingsProto> = context.settingsProtoStore.data
@@ -442,6 +507,9 @@ class SettingsStore(private val context: Context) {
         lyricsOtherLanguage = this[Keys.lyricsOtherLanguage] ?: false,
         lyricsTranslationMode = this[Keys.lyricsTranslationMode] ?: "both",
         lyricsTranslationLanguage = this[Keys.lyricsTranslationLanguage] ?: "id",
+        lyricsShowChords = this[Keys.lyricsShowChords] ?: false,
+        lyricsTimingOffsetsCsv = this[Keys.lyricsTimingOffsetsCsv] ?: "",
+        lyricsLineCorrectionsCsv = this[Keys.lyricsLineCorrectionsCsv] ?: "",
         showStreak = this[Keys.showStreak] ?: true,
         streakAnimation = this[Keys.streakAnimation] ?: true,
         dynamicIsland = if (this[Keys.dynamicIslandExplicit] == true) {
@@ -555,6 +623,9 @@ class SettingsStore(private val context: Context) {
                 p[Keys.lyricsOtherLanguage] = next.lyricsOtherLanguage
                 p[Keys.lyricsTranslationMode] = next.lyricsTranslationMode
                 p[Keys.lyricsTranslationLanguage] = next.lyricsTranslationLanguage
+                p[Keys.lyricsShowChords] = next.lyricsShowChords
+                p[Keys.lyricsTimingOffsetsCsv] = next.lyricsTimingOffsetsCsv
+                p[Keys.lyricsLineCorrectionsCsv] = next.lyricsLineCorrectionsCsv
                 p[Keys.showStreak] = next.showStreak
                 p[Keys.streakAnimation] = next.streakAnimation
                 p[Keys.dynamicIsland] = next.dynamicIsland
@@ -589,6 +660,9 @@ class SettingsStore(private val context: Context) {
                 p[Keys.appIconId] = next.appIconId
             }
             context.settingsProtoStore.updateData { next.toProto() }
+            // Keep the cold-start mirror in step even when no
+            // collector is active to emit the new value.
+            mirrorPlaybackFloat32(context, next.playbackPrecision)
         }
     }
 

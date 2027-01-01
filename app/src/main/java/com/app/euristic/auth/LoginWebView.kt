@@ -57,38 +57,6 @@ enum class MusicService(
         sessionCookies = listOf("SAPISID", "__Secure-3PAPISID"),
         secureKey = "ytm_cookie",
     ),
-    SPOTIFY(
-        displayName = "Spotify",
-        // Direct login form (user order 2026-12-30), NOT
-        // /login?continue=open.spotify.com: the
-        // continue target is the heavy web-player shell, which renders
-        // as an empty black page inside a WebView (and a half-finished
-        // session cookie in the profile redirects straight into it,
-        // before any form). The root lands on the login form, or on
-        // the account/status page when already signed in; either way
-        // sp_dc is set on accounts.spotify.com and capture sees it.
-        // This is also the entry point Spotube's working Android
-        // Spotify login uses.
-        loginUrl = "https://accounts.spotify.com/en/login",
-        cookieUrls = listOf("https://open.spotify.com", "https://accounts.spotify.com"),
-        allowedHosts = setOf(
-            "open.spotify.com", "accounts.spotify.com", "www.spotify.com",
-            "spotify.com", "challenge.spotify.com", "www.google.com",
-            "www.gstatic.com", "www.recaptcha.net", "hcaptcha.com",
-            // Bot-challenge providers Spotify may redirect the main
-            // frame through; blocking one left a silent black page.
-            "arkoselabs.com", "captcha-delivery.com",
-            // "Continue with Google / Facebook / Apple" identity providers.
-            // facebook.com (suffix match) covers www/m/web/business/l.
-            "accounts.google.com", "myaccount.google.com", "facebook.com",
-            "appleid.apple.com", "idmsa.apple.com",
-        ),
-        // sp_dc is the session; sp_key alone is a device/key cookie
-        // that survives logout and must never read as "connected"
-        // (it is still kept by filterCookies for the token exchange).
-        sessionCookies = listOf("sp_dc"),
-        secureKey = "spotify_cookie",
-    ),
     APPLE_MUSIC(
         displayName = "Apple Music",
         loginUrl = "https://music.apple.com/login",
@@ -123,8 +91,7 @@ object AccountSessions {
         val keep = service.sessionCookies.toSet() + setOf(
             "HSID", "SSID", "APISID", "__Secure-1PAPISID", "__Secure-3PSID",
             "SID", "LOGIN_INFO", "PREF", "VISITOR_INFO1_LIVE", "YSC",
-            "sp_key", "sp_t", "sp_landing", "sp_m", "OptanonConsent",
-            "itctx", "dslang", "geo", "acn",
+            "OptanonConsent", "itctx", "dslang", "geo", "acn",
         )
         return cookieHeader.split(";")
             .map { it.trim() }
@@ -149,8 +116,8 @@ object AccountSessions {
     /**
      * Expire every cookie in the service's WebView profile (and the
      * default profile: see [allCookieManagers]). Also the recovery
-     * for a poisoned half-session (partial cookies that make Spotify
-     * redirect past the form into a blank page on every retry): the
+     * for a poisoned half-session (partial cookies that redirect
+     * past the form into a blank page on every retry): the
      * login error state offers it as "hapus sesi tersimpan".
      */
     fun clearWebViewCookies(context: Context, service: MusicService) {
@@ -162,13 +129,30 @@ object AccountSessions {
         // plus the default jar, same reasoning as allCookieManagers;
         // other services' session *cookies* are untouched, only
         // storage their login pages rebuild on next open.
+        // Per-origin, NEVER deleteAllData: that call is async in
+        // the browser process and can land AFTER the rebuilt
+        // WebView's fresh page has written its bootstrap storage,
+        // wiping it mid-load and blanking the very retry the user
+        // was told to try ("hapus sesi" verdict 2027-01-01: still
+        // blank). Deleting only the service's own origins, before
+        // the rebuild, removes the poison without the race.
+        val origins = service.cookieUrls + service.allowedHosts
+            .map { "https://$it" }
         val _ = runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                androidx.webkit.ProfileStore.getInstance()
+                val storage = androidx.webkit.ProfileStore.getInstance()
                     .getOrCreateProfile("euristic_" + service.name.lowercase())
-                    .webStorage.deleteAllData()
+                    .webStorage
+                origins.forEach { origin ->
+                    val _ = runCatching { storage.deleteOrigin(origin) }
+                }
             }
-            WebStorage.getInstance().deleteAllData()
+            @Suppress("DEPRECATION")
+            origins.forEach { origin ->
+                val _ = runCatching {
+                    WebStorage.getInstance().deleteOrigin(origin)
+                }
+            }
         }
         allCookieManagers(context, service).forEach { manager ->
             val _ = runCatching {
@@ -295,10 +279,6 @@ internal fun shouldCaptureSession(
     val h = host?.lowercase().orEmpty()
     val p = path?.lowercase().orEmpty()
     return when (service) {
-        MusicService.SPOTIFY ->
-            h == "open.spotify.com" ||
-                (h == "accounts.spotify.com" &&
-                    ("/status" in p || "/account" in p || "/overview" in p))
         MusicService.YOUTUBE_MUSIC -> h == "music.youtube.com"
         MusicService.APPLE_MUSIC -> h == "music.apple.com" && "/login" !in p
     }
@@ -311,6 +291,12 @@ internal fun shouldCaptureSession(
  * "Version/4.0". Stripping only "; wv" (the old code) left "Version/4.0"
  * behind, so the login pages still saw an embedded WebView.
  */
+/** Mobile Chrome UA for every login service (no Spotify login). */
+internal fun loginUserAgent(
+    @Suppress("UNUSED_PARAMETER") service: MusicService,
+    defaultUserAgent: String?,
+): String = chromeMobileUserAgent(defaultUserAgent)
+
 internal fun chromeMobileUserAgent(defaultUserAgent: String?): String {
     val chromeVersion = Regex("""Chrome/([0-9]+(?:\.[0-9]+){3})""")
         .find(defaultUserAgent.orEmpty())?.groupValues?.get(1) ?: "120.0.0.0"
@@ -322,48 +308,6 @@ internal fun chromeMobileUserAgent(defaultUserAgent: String?): String {
 }
 
 /**
- * Desktop Chrome UA (same Chrome version as the WebView) for Spotify.
- * With a mobile UA, accounts.spotify.com serves the mobile flow that
- * tries to hand off to the Spotify app / mobile web player and stays
- * an empty black page in an embedded WebView; the desktop flow renders
- * the plain login form. Spotube's Android Spotify login ships exactly
- * this recipe (desktop UA + accounts root). Google/Apple keep the
- * mobile UA above, which their sign-in pages accept.
- */
-internal fun chromeDesktopUserAgent(defaultUserAgent: String?): String {
-    val chromeVersion = Regex("""Chrome/([0-9]+(?:\.[0-9]+){3})""")
-        .find(defaultUserAgent.orEmpty())?.groupValues?.get(1) ?: "120.0.0.0"
-    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-        "AppleWebKit/537.36 (KHTML, like Gecko) " +
-        "Chrome/$chromeVersion Safari/537.36"
-}
-
-/**
- * [fallback] is the second rendering path, used automatically when
- * the primary config stays blank on a real device (the emulator
- * renders the form, the phone does not — provider version, GPU
- * paint path, Widevine and saved profile state all differ, and
- * which one bites is not knowable from here). Spotify falls back
- * from the desktop UA to a standard mobile Chrome UA; the other
- * services keep their mobile UA (a desktop UA makes Google reject
- * the sign-in) and only change the paint path (software layer).
- */
-internal fun loginUserAgent(
-    service: MusicService,
-    defaultUserAgent: String?,
-    fallback: Boolean = false,
-): String =
-    if (service == MusicService.SPOTIFY && !fallback) {
-        chromeDesktopUserAgent(defaultUserAgent)
-    } else {
-        chromeMobileUserAgent(defaultUserAgent)
-    }
-
-/** Desktop UA (and Windows client hints) only on Spotify's primary path. */
-internal fun loginUsesDesktopUa(service: MusicService, fallback: Boolean): Boolean =
-    service == MusicService.SPOTIFY && !fallback
-
-/**
  * Paint path per attempt: primary leaves the layer type alone
  * (hardware-accelerated compositor); fallback forces software
  * rendering, the standard workaround for WebViews that commit a
@@ -373,8 +317,26 @@ internal fun loginUsesDesktopUa(service: MusicService, fallback: Boolean): Boole
 internal fun loginLayerType(fallback: Boolean): Int =
     if (fallback) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE
 
+
 /**
- * Resources a login page may be granted. Spotify's page probes
+ * Mixed-content policy per provider — never ALWAYS_ALLOW, and not one
+ * global mode for all three. Google (YTM) and Apple sign-in pages are
+ * fully https (main frame is pinned to https allowed hosts), so any
+ * http subresource on a credential page is a downgrade/tracker and
+ * stays blocked: NEVER_ALLOW. Spotify keeps COMPATIBILITY (Chrome's
+ * own default: active mixed content blocked, passive allowed) — its
+ * login/captcha bootstrap is the one with the blank-form history
+ * where a blocked passive subresource silently killed the script-
+ * built form, so it is not tightened blind. Child popup windows go
+ * through createLoginWebView with the same service, so they inherit
+ * exactly this policy.
+ */
+internal fun loginMixedContentMode(
+    @Suppress("UNUSED_PARAMETER") service: MusicService,
+): Int = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+/**
+ * Resources a login page may be granted. Login pages may probe
  * Widevine/EME (protected media) while bootstrapping; with no
  * onPermissionRequest override the request is denied and the
  * bootstrap can stall on an empty black page — on a real device
@@ -409,8 +371,8 @@ internal fun grantedLoginResources(
 /**
  * Set-Cookie expiry variants for [name] on [host]: host-only, the host
  * as Domain, and the registrable parent as Domain. Session cookies
- * like sp_dc are set for .spotify.com, so expiring only the host-only
- * variant (the old code) left them alive.
+ * set for a parent domain, so expiring only the host-only
+ * variant would leave them alive.
  */
 internal fun cookieExpiryHeaders(name: String, host: String): List<String> {
     val base = "$name=; Max-Age=0; Path=/"
@@ -430,6 +392,10 @@ data class LoginLoadError(
     val kind: LoginErrorKind,
     val code: Int = 0,
     val host: String = "",
+    // Counts/config only (probe score, readyState, fallback,
+    // provider version): shown in the diagnostic so a user
+    // screenshot names the actual failure instead of "kode 0".
+    val detail: String = "",
 )
 
 /** WebViewClient ERROR_* code -> diagnostic kind. */
@@ -452,7 +418,7 @@ internal fun isLoginHttpError(statusCode: Int): Boolean =
 
 /**
  * Only blocked https main-frame navigations are a user-visible problem
- * (an unlisted identity/captcha host). Blocked spotify://-style deep
+ * (an unlisted identity/captcha host). Blocked app://-style deep
  * links are the page trying to open its app: expected, stay silent.
  */
 internal fun shouldReportBlockedNavigation(
@@ -467,11 +433,11 @@ internal fun shouldReportBlockedNavigation(
  * died before paint still has hidden inputs in the DOM; counting
  * those read as "content" while the user stared at black).
  * Counts only — never form values.
- * Spotify's login is script-built, so a finished page whose body stays
- * near-empty is the reported "kosong hitam", not a slow form.
+ * A script-built login page that stays near-empty is the reported
+ * "kosong hitam", not a slow form.
  */
 internal const val LOGIN_BLANK_PROBE_JS: String =
-    "(function(){try{var b=document.body;if(!b)return 0;" +
+    "(function(){try{var b=document.body;if(!b)return '0|nobody|0|0';" +
         "var t=(b.innerText||'').trim().length;" +
         "var els=b.querySelectorAll('input,button,a,[role=\"button\"]');" +
         "var n=0;for(var i=0;i<els.length&&i<200;i++){var e=els[i];" +
@@ -479,11 +445,36 @@ internal const val LOGIN_BLANK_PROBE_JS: String =
         "var cs=getComputedStyle(e);" +
         "if(cs.display==='none'||cs.visibility==='hidden'||" +
         "parseFloat(cs.opacity||'1')<0.05)continue;n++;}" +
-        "return t+n*40;}catch(e){return -1;}})()"
+        "return (t+n*40)+'|'+document.readyState+'|'+" +
+        "b.childElementCount+'|'+" +
+        "document.scripts.length;}catch(e){return '-1|error|0|0';}})()"
 
-/** evaluateJavascript hands back e.g. "123", "null", or null. */
+/**
+ * Probe result: visible-content [score] plus the facts that
+ * separate the blank causes — readyState "loading" is a slow
+ * network, "complete" with scripts but no children is JS that
+ * died/was blocked, children with score 0 is hidden content.
+ */
+data class LoginProbe(
+    val score: Int,
+    val readyState: String = "",
+    val bodyChildren: Int = 0,
+    val scripts: Int = 0,
+)
+
+/** evaluateJavascript hands back e.g. "\"542|complete|3|12\"". */
+internal fun parseLoginProbe(raw: String?): LoginProbe {
+    val parts = raw?.trim()?.trim('"')?.split("|").orEmpty()
+    return LoginProbe(
+        score = parts.getOrNull(0)?.toIntOrNull() ?: -1,
+        readyState = parts.getOrNull(1).orEmpty(),
+        bodyChildren = parts.getOrNull(2)?.toIntOrNull() ?: 0,
+        scripts = parts.getOrNull(3)?.toIntOrNull() ?: 0,
+    )
+}
+
 internal fun parseLoginProbeScore(raw: String?): Int =
-    raw?.trim()?.trim('"')?.toIntOrNull() ?: -1
+    parseLoginProbe(raw).score
 
 /** -1 means the probe itself failed; never punish the page for that. */
 internal fun isLoginPageBlank(score: Int): Boolean = score in 0..20
@@ -504,9 +495,15 @@ internal fun loginBlankAction(
     alreadyFallback: Boolean = false,
 ): LoginBlankAction =
     when {
-        emptyProbes < 5 -> LoginBlankAction.WAIT
+        // Patience is the fix, not a nicety: even on CI's fast
+        // network a script-built form needed ~13s to commit, and
+        // the old 5-probe reload (with cache cleared) restarted
+        // the JS bundle download on the phone's slow link every
+        // few seconds, so the form could never finish. Reload
+        // once at ~12s blank, escalate at ~30s.
+        emptyProbes < 12 -> LoginBlankAction.WAIT
         !alreadyReloaded -> LoginBlankAction.RELOAD
-        emptyProbes < 13 -> LoginBlankAction.WAIT
+        emptyProbes < 30 -> LoginBlankAction.WAIT
         !alreadyFallback -> LoginBlankAction.FALLBACK
         else -> LoginBlankAction.FAIL
     }
@@ -539,12 +536,11 @@ internal fun isAllowedLoginNavigation(
 /**
  * Match the UA client hints to the UA string ([loginUserAgent]): by
  * default Sec-CH-UA still brands the browser "Android WebView", which
- * Google's and Spotify's bot checks read even when the UA looks like
- * Chrome. The hints must agree with the UA — desktop UA with Android /
- * mobile hints (or the reverse) is itself a bot signal, so Spotify's
- * desktop UA gets Windows, non-mobile hints with no model.
+ * Google's bot checks read even when the UA looks like
+ * Chrome. The hints must agree with the UA or that mismatch is
+ * itself a bot signal.
  */
-private fun applyChromeClientHints(webView: WebView, chromeVersion: String, desktop: Boolean) {
+private fun applyChromeClientHints(webView: WebView, chromeVersion: String) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
     val major = chromeVersion.substringBefore(".")
     fun brand(name: String, majorVersion: String, fullVersion: String) =
@@ -562,16 +558,10 @@ private fun applyChromeClientHints(webView: WebView, chromeVersion: String, desk
             )
             .setFullVersion(chromeVersion)
             .setWow64(false)
-        if (desktop) {
-            builder.setPlatform("Windows")
-                .setPlatformVersion("15.0.0")
-                .setMobile(false)
-        } else {
-            builder.setPlatform("Android")
-                .setPlatformVersion(Build.VERSION.RELEASE.orEmpty())
-                .setModel(Build.MODEL.orEmpty())
-                .setMobile(true)
-        }
+        builder.setPlatform("Android")
+            .setPlatformVersion(Build.VERSION.RELEASE.orEmpty())
+            .setModel(Build.MODEL.orEmpty())
+            .setMobile(true)
         WebSettingsCompat.setUserAgentMetadata(webView.settings, builder.build())
     }
 }
@@ -582,7 +572,7 @@ private fun applyChromeClientHints(webView: WebView, chromeVersion: String, desk
  * (plus its identity provider), no JS bridges at all. Popup windows get
  * a real child WebView (same profile/settings/clients) handed to
  * [onChildWindow] for display; reusing the opener WebView as its own
- * popup left Spotify on a blank black about:blank page. Every failure
+ * popup left a blank black about:blank page. Every failure
  * path (network, HTTP bot-wall, SSL, blocked host, renderer death)
  * reports a [LoginLoadError] so the host can show a diagnostic + retry
  * instead of a silent blank page.
@@ -601,7 +591,16 @@ fun createLoginWebView(
     onChildWindow: (WebView) -> Unit = {},
     onCloseChildWindow: () -> Unit = {},
 ): WebView {
-    val webView = WebView(context)
+    val webView = WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        visibility = View.VISIBLE
+        alpha = 1f
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
         val _ = runCatching {
             WebViewCompat.setProfile(webView, "euristic_" + service.name.lowercase())
@@ -616,18 +615,20 @@ fun createLoginWebView(
         allowFileAccessFromFileURLs = false
         @Suppress("DEPRECATION")
         allowUniversalAccessFromFileURLs = false
-        // Chrome's own default: active mixed content still blocked, but
-        // a passive http subresource no longer silently kills the whole
-        // script-built login form into a blank page (NEVER_ALLOW did).
-        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        // Spotify's login (and its captcha challenge) opens windows and
-        // stays a blank black page without multiple-window support.
+        // NEVER_ALLOW (see loginMixedContentMode), never ALWAYS_ALLOW.
+        mixedContentMode = loginMixedContentMode(service)
+        // Login/captcha flows open windows; without multiple-window
+        // support they stay a blank black page.
         setSupportMultipleWindows(true)
         javaScriptCanOpenWindowsAutomatically = true
         @Suppress("DEPRECATION") // WebSQL storage flag; harmless on new WebView, kept for login persistence
         databaseEnabled = true
-        loadWithOverviewMode = true
+        // Responsive viewport: wide viewport meta support without
+        // overview shrink, so the mobile login form lays out at
+        // device width instead of a zoomed-out desktop page.
+        loadWithOverviewMode = false
         useWideViewPort = true
+        textZoom = 100
         mediaPlaybackRequiresUserGesture = false
         cacheMode = WebSettings.LOAD_DEFAULT
         // Explicit, same for every provider: nothing here may silently
@@ -641,14 +642,20 @@ fun createLoginWebView(
         builtInZoomControls = false
         displayZoomControls = false
         setGeolocationEnabled(false)
-        // Pre-raster only on the primary path; the fallback exists
-        // for paint-path failures, so it changes that variable too.
-        offscreenPreRaster = !fallbackConfig
+        // Pre-raster off on fallback: offscreen pre-raster is a
+        // known black-frame cause on OEM GPU stacks for
+        // script-built pages; the login dialog is foreground anyway.
+offscreenPreRaster = !fallbackConfig
         @Suppress("DEPRECATION") // form-data persistence off: credentials never stored
         saveFormData = false
-        userAgentString = loginUserAgent(service, userAgentString, fallbackConfig)
+        userAgentString = loginUserAgent(service, userAgentString)
     }
     webView.setLayerType(loginLayerType(fallbackConfig), null)
+    // Ensure timers and rendering pipeline are active even if another WebView paused them.
+    val _ = runCatching {
+        webView.onResume()
+        webView.resumeTimers()
+    }
     // Foreground login dialog: keep the renderer important so an
     // aggressive OEM memory manager does not kill it mid-form
     // (waived as soon as the view is not visible).
@@ -679,10 +686,7 @@ fun createLoginWebView(
     val chromeVersion = Regex("""Chrome/([0-9.]+)""")
         .find(webView.settings.userAgentString.orEmpty())?.groupValues?.get(1)
         ?: "120.0.0.0"
-    applyChromeClientHints(
-        webView, chromeVersion,
-        desktop = loginUsesDesktopUa(service, fallbackConfig),
-    )
+applyChromeClientHints(webView, chromeVersion)
     // Accept on BOTH jars (profile + default): if setProfile failed
     // above, the page writes to the default jar and capture reads
     // both, so third-party (captcha/IdP) cookies must be allowed
@@ -729,7 +733,7 @@ fun createLoginWebView(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             // Never let a stray http page render inside the login view,
             // but about:blank (popup/React bootstrap) must not be stopped.
-            // Other schemes (spotify:// app hand-off) stop silently: the
+            // Other schemes (app hand-off) stop silently: the
             // form behind them is still usable. An http downgrade of the
             // login itself is a real failure, so it is reported.
             val uri = url.toUri()
@@ -751,12 +755,16 @@ fun createLoginWebView(
             // only and capture/polling missed a completed login.
             AccountSessions.allCookieManagers(view.context, service)
                 .forEach { manager -> val _ = runCatching { manager.flush() } }
+            view.visibility = View.VISIBLE
+            view.postInvalidate()
             onPageFinished(url)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             // First paint committed (host only): separates "DOM
             // never built" from "painted but black" in a device log.
+            view.visibility = View.VISIBLE
+            view.postInvalidate()
             android.util.Log.i(
                 "EuristicLogin",
                 "service=${service.name} commitVisible " +
@@ -818,6 +826,16 @@ fun createLoginWebView(
                         host = request.url.host.orEmpty(),
                     ),
                 )
+            } else if (!request.isForMainFrame && error.errorCode != -3) {
+                // A blocked/failed JS bundle host is exactly how a
+                // script-built form stays blank with a clean main
+                // frame; host + code only, never the URL.
+                android.util.Log.w(
+                    "EuristicLogin",
+                    "service=${service.name} subresourceError " +
+                        "code=${error.errorCode} " +
+                        "host=${request.url.host.orEmpty()}",
+                )
             }
         }
 
@@ -874,7 +892,7 @@ fun createLoginWebView(
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            // See grantedLoginResources: Spotify probes Widevine
+            // See grantedLoginResources: pages may probe Widevine
             // while bootstrapping and a denied/absent answer can
             // stall it on black. Grant protected-media to the
             // service's own https hosts only; deny everything else

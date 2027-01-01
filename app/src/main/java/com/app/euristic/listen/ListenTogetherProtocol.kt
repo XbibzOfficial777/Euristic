@@ -334,9 +334,7 @@ data class RoomBlend(
             val count = when {
                 o.has("participants") && o.opt("participants") is Number ->
                     o.optInt("participants")
-                o.optJSONArray("participants") != null ->
-                    o.optJSONArray("participants")!!.length()
-                else -> 0
+                else -> o.optJSONArray("participants")?.length() ?: 0
             }
             return RoomBlend(artists = sorted(artists), participantCount = count)
         }

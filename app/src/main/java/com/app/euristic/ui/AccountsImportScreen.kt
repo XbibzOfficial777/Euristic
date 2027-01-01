@@ -1,12 +1,11 @@
 package com.app.euristic.ui
 
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.core.net.toUri
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +39,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -82,11 +84,12 @@ import com.app.euristic.auth.LOGIN_BLANK_PROBE_JS
 import com.app.euristic.auth.LoginBlankAction
 import com.app.euristic.auth.LoginErrorKind
 import com.app.euristic.auth.LoginLoadError
+import com.app.euristic.auth.LoginProbe
 import com.app.euristic.auth.MusicService
 import com.app.euristic.auth.createLoginWebView
 import com.app.euristic.auth.isLoginPageBlank
 import com.app.euristic.auth.loginBlankAction
-import com.app.euristic.auth.parseLoginProbeScore
+import com.app.euristic.auth.parseLoginProbe
 import com.app.euristic.auth.shouldCaptureSession
 import com.app.euristic.data.ImportPreview
 import com.app.euristic.data.ImportSource
@@ -110,13 +113,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun serviceIcon(service: MusicService): ImageVector = when (service) {
-    MusicService.SPOTIFY -> SimpleIcons.Spotify
     MusicService.APPLE_MUSIC -> SimpleIcons.Applemusic
     MusicService.YOUTUBE_MUSIC -> SimpleIcons.Youtubemusic
 }
 
 private fun serviceColor(service: MusicService): Color = when (service) {
-    MusicService.SPOTIFY -> Color(0xFF1DB954)
     MusicService.APPLE_MUSIC -> Color(0xFFFA2D48)
     MusicService.YOUTUBE_MUSIC -> Color(0xFFFF0000)
 }
@@ -206,7 +207,6 @@ internal fun syncErrorMessageRes(code: String): Int = when (code) {
     "rate_limited" -> R.string.sync_error_rate_limited
     "forbidden" -> R.string.sync_error_forbidden
     "not_connected" -> R.string.sync_unavailable_not_connected
-    "spotify_no_token" -> R.string.sync_unavailable_spotify_token
     "apple_no_token" -> R.string.sync_unavailable_apple_token
     "apple_needs_developer_token" -> R.string.sync_unavailable_apple_dev_token
     else -> R.string.sync_error_generic
@@ -387,6 +387,7 @@ fun AccountsImportScreen(
     // Disconnect always asks first (glass verification dialog); tapping
     // Putuskan never disconnects immediately.
     var disconnectService by remember { mutableStateOf<MusicService?>(null) }
+    var confirmCancelImport by remember { mutableStateOf(false) }
     // Preview row index being fixed by manual search, rows the user
     // already replaced by hand, and whether all preview rows are shown.
     var manualMatchIndex by remember { mutableStateOf<Int?>(null) }
@@ -395,58 +396,6 @@ fun AccountsImportScreen(
     val importer = remember(vm) { PlaylistImporter(vm.innerTube) }
 
     fun verify(service: MusicService) {
-        if (service == MusicService.SPOTIFY) {
-            scope.launch {
-                // Real profile photo + name from the user's own
-                // session, classified: only a fetched profile marks
-                // the session verified. A session Spotify no longer
-                // honours is EXPIRED (re-login offered); an endpoint
-                // or network failure leaves the previous verdict
-                // untouched instead of the old behaviour — any sp_dc
-                // present read as "connected" with no name/photo and
-                // a dead session could never be re-logged-in.
-                when (val outcome = com.app.euristic.auth.SpotifyProfile
-                    .fetchResult(vm.secureStore.get(service.secureKey))) {
-                    is com.app.euristic.auth.SpotifyProfile.Result.Success -> {
-                        val profile = outcome.profile
-                        verified = verified + (service to true)
-                        accountNames = if (profile.name.isBlank()) {
-                            accountNames - service
-                        } else {
-                            accountNames + (service to profile.name)
-                        }
-                        AccountState.recordVerification(
-                            vm.secureStore, service, true,
-                            accountName = profile.name,
-                            avatarUrl = profile.avatarUrl,
-                        )
-                        statusVersion++
-                        // Connected: auto-sync account playlists (6h
-                        // gate inside; the connect path forces via
-                        // onAccountConnected).
-                        vm.syncAccount(vm.sourceFor(service), force = false)
-                    }
-                    com.app.euristic.auth.SpotifyProfile.Result.Expired -> {
-                        verified = verified + (service to false)
-                        AccountState.recordVerification(
-                            vm.secureStore, service, false,
-                        )
-                        statusVersion++
-                        android.util.Log.w(
-                            "EuristicLogin", "spotify session expired",
-                        )
-                    }
-                    is com.app.euristic.auth.SpotifyProfile.Result.Unavailable -> {
-                        statusVersion++
-                        android.util.Log.w(
-                            "EuristicLogin",
-                            "spotify verify unavailable code=${outcome.code}",
-                        )
-                    }
-                }
-            }
-            return
-        }
         if (service != MusicService.YOUTUBE_MUSIC) {
             val ok = AccountSessions.hasSession(
                 service, vm.secureStore.get(service.secureKey),
@@ -607,7 +556,6 @@ fun AccountsImportScreen(
                             modifier = Modifier.testTag(
                                 when (service) {
                                     MusicService.YOUTUBE_MUSIC -> "import_ytm"
-                                    MusicService.SPOTIFY -> "import_spotify"
                                     MusicService.APPLE_MUSIC -> "import_apple"
                                 },
                             ),
@@ -615,8 +563,6 @@ fun AccountsImportScreen(
                         Text(
                             when {
                                 name.isNotBlank() -> name
-                                service == MusicService.SPOTIFY ->
-                                    stringResource(R.string.source_spotify_body)
                                 service == MusicService.APPLE_MUSIC ->
                                     stringResource(R.string.source_apple_body)
                                 else -> stringResource(R.string.source_youtube_body)
@@ -650,9 +596,6 @@ fun AccountsImportScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                if (service == MusicService.SPOTIFY && status == AccountStatus.CONNECTED) {
-                    SpotifyCanvas(preview)
                 }
                 ProviderSyncRow(
                     state = syncStates[vm.sourceFor(service)],
@@ -773,17 +716,15 @@ fun AccountsImportScreen(
                     stringResource(R.string.import_matching, done, total),
                     modifier = Modifier.testTag("import_progress"),
                 )
-                LinearProgressIndicator(
+                @OptIn(ExperimentalMaterial3Api::class)
+                LinearWavyProgressIndicator(
                     progress = { if (total > 0) done.toFloat() / total else 0f },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SecondaryAction(
                     text = stringResource(R.string.cancel),
                     testTag = "import_cancel",
-                ) {
-                    importJob?.cancel()
-                    progress = null
-                }
+                ) { confirmCancelImport = true }
             } else {
                 PrimaryAction(
                     text = stringResource(R.string.import_fetch),
@@ -984,6 +925,36 @@ fun AccountsImportScreen(
         )
     }
 
+    if (confirmCancelImport) {
+        TonalAlertDialog(
+            onDismissRequest = { confirmCancelImport = false },
+            title = { Text(stringResource(R.string.import_cancel_title)) },
+            text = { Text(stringResource(R.string.import_cancel_body)) },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { confirmCancelImport = false },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .testTag("import_cancel_keep"),
+                ) { Text(stringResource(R.string.import_cancel_keep)) }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmCancelImport = false
+                        importJob?.cancel()
+                        progress = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF3B30),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .testTag("import_cancel_confirm"),
+                ) { Text(stringResource(R.string.import_cancel)) }
+            },
+        )
+    }
+
     val manualIndex = manualMatchIndex
     val currentPreview = preview
     if (manualIndex != null && currentPreview != null) {
@@ -1009,7 +980,7 @@ fun AccountsImportScreen(
 }
 
 /**
- * Glass verification before disconnecting any provider: synced/imported
+ * Tonal verification before disconnecting any provider: synced/imported
  * playlists stay in Euristic, only the session is removed. Batal keeps
  * the connection; Putuskan (red) is the only path that disconnects.
  */
@@ -1020,10 +991,10 @@ private fun DisconnectDialog(
     onConfirm: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        GlassWindowEffect()
+        TonalWindowEffect()
         Column(
             Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .glassDialogSurface()
+                .tonalDialogSurface()
                 .padding(22.dp)
                 .testTag("account_disconnect_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1129,10 +1100,10 @@ private fun ManualMatchDialog(
     LaunchedEffect(track) { runSearch() }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassWindowEffect()
+        TonalWindowEffect()
         Column(
             Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .glassDialogSurface()
+                .tonalDialogSurface()
                 .padding(22.dp)
                 .testTag("import_manual_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1269,48 +1240,6 @@ private fun ManualMatchDialog(
     }
 }
 
-/** Animated Spotify-style canvas strip from matched artwork (local only). */
-@Composable
-private fun SpotifyCanvas(preview: ImportPreview?) {
-    val artworks = remember(preview) {
-        preview?.matched?.mapNotNull { it.second?.artworkUrl }
-            ?.filter { it.isNotBlank() }?.take(4).orEmpty()
-    }
-    if (artworks.isEmpty()) return
-    // Slow Ken Burns drift, read in graphicsLayer only: the old
-    // .scale(scale) read the phase in composition and recomposed the
-    // row + all images every frame forever. Reduce-motion: static.
-    val reduceMotion = LocalReduceMotion.current
-    val scaleState = if (reduceMotion) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    } else {
-        val transition = rememberInfiniteTransition(label = "spotify_canvas")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
-            label = "canvas_scale",
-        )
-    }
-    Row(
-        Modifier.fillMaxWidth().height(96.dp).testTag("spotify_canvas"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        artworks.forEach { url ->
-            AsyncImage(
-                model = com.app.euristic.data.RendererParser.resizeArtwork(url, 384),
-                contentDescription = null,
-                modifier = Modifier.weight(1f).height(96.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .graphicsLayer {
-                        scaleX = scaleState.value
-                        scaleY = scaleState.value
-                    },
-            )
-        }
-    }
-}
-
 /**
  * Full-screen login for every provider, same chrome: title + host,
  * Tutup, a determinate progress bar plus a centered "Memuat…"
@@ -1367,10 +1296,9 @@ private fun LoginDialog(
     // first load); retrying on the same view reproduced blank pages
     // from a dead renderer or poisoned cache/profile state.
     var webViewGeneration by remember { mutableIntStateOf(0) }
-    // Second rendering path (mobile UA for Spotify + software
-    // layer), switched on automatically when the primary config
-    // stays blank, or by the header retry button when the DOM is
-    // fine but the paint is black (the probe cannot see that).
+    // Second rendering path (software layer, same UA), switched
+    // on automatically when the primary config stays blank, or by
+    // the header retry button if the revealed page paints black.
     // Manual retry keeps it: it was reached because primary failed.
     var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
@@ -1386,6 +1314,7 @@ private fun LoginDialog(
                 "code=${error.code} host=${error.host}",
         )
     }
+
 
     fun tryCapture() {
         if (captured) return
@@ -1406,13 +1335,13 @@ private fun LoginDialog(
         }
     }
 
+    val scope = rememberCoroutineScope()
     fun retry(clearSavedSession: Boolean = false) {
-        if (clearSavedSession) {
-            AccountSessions.clearWebViewCookies(context, service)
-            // The next session cookie is by definition a fresh login.
-            snapshotFingerprint = ""
-        }
-        val _ = runCatching { webView?.clearCache(true) }
+        // No clearCache: wiping the HTTP cache forces the whole
+        // JS bundle to re-download on the phone's slow link and
+        // was part of why the form never finished. A fresh
+        // WebView + cache-free NAVIGATION is not needed; the
+        // bundle is versioned by the provider.
         loadError = null
         loading = true
         firstPageFinished = false
@@ -1421,7 +1350,22 @@ private fun LoginDialog(
         progress = 0
         childWebView = null
         captured = false
-        webViewGeneration++
+        if (clearSavedSession) {
+            AccountSessions.clearWebViewCookies(context, service)
+            // The next session cookie is by definition a fresh login.
+            snapshotFingerprint = ""
+            // Cookie expiry + storage deletion are async in the
+            // browser process; rebuilding instantly let them land
+            // on the fresh page's new cookies/storage and blank
+            // it again. Give them a beat behind the loading
+            // overlay before the new WebView loads anything.
+            scope.launch {
+                delay(1_200)
+                webViewGeneration++
+            }
+        } else {
+            webViewGeneration++
+        }
     }
 
     /** Blank on the primary config: rebuild on the fallback path. */
@@ -1484,8 +1428,10 @@ private fun LoginDialog(
         var alreadyReloaded = false
         var probeFailures = 0
         var nullProbes = 0
+        var loadingProbes = 0
         var probedView: WebView? = null
-        var probeScore: Int? = null
+        var probe: LoginProbe? = null
+        var lastProbe = LoginProbe(-1)
         while (true) {
             val child = childWebView
             val view = child ?: webView ?: break
@@ -1497,10 +1443,10 @@ private fun LoginDialog(
                 probeFailures = 0
                 nullProbes = 0
             }
-            probeScore = null
+            probe = null
             val _ = runCatching {
                 view.evaluateJavascript(LOGIN_BLANK_PROBE_JS) { raw ->
-                    probeScore = parseLoginProbeScore(raw)
+                    probe = parseLoginProbe(raw)
                 }
             }
             delay(1_000)
@@ -1510,13 +1456,29 @@ private fun LoginDialog(
             // JS context) used to loop here forever behind the
             // loading overlay: no reload, no fallback, no error.
             // Five silent probes count as a blank episode instead.
-            if (probeScore == null) {
+            if (probe == null) {
                 nullProbes++
                 if (nullProbes < 5) continue
             } else {
                 nullProbes = 0
             }
-            val score = probeScore ?: 0
+            val currentProbe = probe ?: LoginProbe(0)
+            lastProbe = currentProbe
+            val score = currentProbe.score
+            // Still downloading (progress < 100 or document not
+            // complete): a blank body is expected, not a failure.
+            // Counting these probes is what reload-looped the
+            // form on a slow link. Only a COMPLETE document with
+            // no visible content counts toward blank.
+            if (isLoginPageBlank(score) &&
+                (progress in 1..99 || currentProbe.readyState == "loading" ||
+                    currentProbe.readyState == "interactive")
+            ) {
+                loadingProbes++
+                if (loadingProbes < 45) continue
+            } else {
+                loadingProbes = 0
+            }
             if (score < 0) {
                 // Probe itself failed (JS error): never punish the
                 // page, and never trap the user behind the loading
@@ -1530,6 +1492,14 @@ private fun LoginDialog(
             }
             probeFailures = 0
             if (!isLoginPageBlank(score)) {
+                // DOM score is the reveal signal. Do NOT gate the
+                // overlay on sampling view.draw() pixels: a hardware-
+                // accelerated WebView draws black into a software
+                // canvas even when the page is painted (phone verdict
+                // 2027-01-01: score=609, fallback=true, still 'black'),
+                // so that probe kept the loading/error overlay over a
+                // live form forever. Reveal on DOM; the header refresh
+                // remains the escape if paint truly fails.
                 emptyProbes = 0
                 alreadyReloaded = false
                 if (child != null) {
@@ -1570,7 +1540,9 @@ private fun LoginDialog(
                         "service=${service.name} blank page, reloading " +
                             "host=$currentHost child=${child != null}",
                     )
-                    val _ = runCatching { view.clearCache(true) }
+                    // Reload WITHOUT clearing cache: the JS
+                    // bundle stays downloaded, only the document
+                    // is re-requested.
                     view.loadUrl(
                         if (child != null) {
                             view.url?.takeIf { it.startsWith("https://") }
@@ -1606,12 +1578,22 @@ private fun LoginDialog(
                         reportError(
                             LoginLoadError(
                                 LoginErrorKind.BLANK_PAGE, host = currentHost,
+                                detail = "score=${lastProbe.score} " +
+                                "state=${lastProbe.readyState} " +
+                                "anak=${lastProbe.bodyChildren} " +
+                                "skrip=${lastProbe.scripts} " +
+                                "fallback=$useFallbackConfig",
                             ),
                         )
                     } else {
                         reportError(
                             LoginLoadError(
                                 LoginErrorKind.BLANK_PAGE, host = currentHost,
+                                detail = "score=${lastProbe.score} " +
+                                "state=${lastProbe.readyState} " +
+                                "anak=${lastProbe.bodyChildren} " +
+                                "skrip=${lastProbe.scripts} " +
+                                "fallback=$useFallbackConfig",
                             ),
                         )
                         break
@@ -1622,10 +1604,17 @@ private fun LoginDialog(
     }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(12.dp)
+                .testTag("login_webview"),
             shape = RoundedCornerShape(24.dp),
         ) {
             BackHandler {
@@ -1651,7 +1640,6 @@ private fun LoginDialog(
                             modifier = Modifier.testTag(
                                 when (service) {
                                     MusicService.YOUTUBE_MUSIC -> "import_ytm"
-                                    MusicService.SPOTIFY -> "import_spotify"
                                     MusicService.APPLE_MUSIC -> "import_apple"
                                 },
                             ),
@@ -1865,7 +1853,18 @@ private fun LoginDialog(
                                     Modifier.fillMaxWidth().weight(1f),
                                 ) {
                                     AndroidView(
-                                        factory = { child },
+                                        factory = {
+                                            child.apply {
+                                                layoutParams = ViewGroup.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                )
+                                                visibility = View.VISIBLE
+                                                alpha = 1f
+                                                onResume()
+                                                resumeTimers()
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                         onRelease = { view ->
                                             view.stopLoading()
@@ -1935,6 +1934,14 @@ private fun LoginErrorContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("login_error_detail"),
+            )
+        }
+        if (error.detail.isNotBlank()) {
+            Text(
+                error.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("login_error_probe"),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -42,36 +42,20 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.kyant.shapes.Capsule
 
 /**
- * iOS 26 liquid-glass dialogs (Auvalys reference screenshot
- * 2026-12-31: "Mengunduh pembaruan" -- big 34dp radius, dark
- * translucent glass with the page blurred behind it, hairline
- * specular rim, centred bold title, full-width pill button).
- *
- * A dialog/sheet is its own window, so the Kyant backdrop of the
- * main window cannot be sampled from inside it. The cheap correct
- * blur is the platform window blur-behind (API 31+): ONE compositor
- * pass over the static window behind, no Compose layer re-record,
- * no AGSL shader in the app process. Radius is tiered
- * ([DeviceTierPolicy.dialogBlurDp]); LOW / API < 31 / cross-window
- * blur disabled by the user all fall back to a near-opaque tint, so
- * text never double-exposes over a sharp page.
- *
- * Animation budget, deliberately single: the platform window
- * animation is switched OFF and the only motion is one spring on a
- * graphicsLayer (scale + alpha, layer phase, no recomposition).
- * The old stack ran window fade/scale + Material surface + a
- * liquidStretch pointer tracker on every button at once.
+ * Solid tonal dialogs (Nocturnal Vinyl): 34dp radius, opaque
+ * surfaceContainer, 1dp hairline, centred bold title, pill
+ * buttons. Dim only -- no blur-behind, no backdrop sampling.
+ * One motion: a spring on graphicsLayer (scale + alpha); the
+ * platform window animation is switched OFF.
  */
 
-val GlassDialogShape = RoundedCornerShape(34.dp)
-val GlassSheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
-val GlassMenuShape = RoundedCornerShape(20.dp)
+val TonalDialogShape = RoundedCornerShape(34.dp)
+val TonalSheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+val TonalMenuShape = RoundedCornerShape(20.dp)
 
-/** Hairline rim for glass dropdown menus (draw-only, no blur:
- *  menus are small and short-lived, a blur pass would cost more
- *  than the menu). */
+/** Hairline rim for tonal dropdown menus. */
 @Composable
-fun glassMenuBorder(): androidx.compose.foundation.BorderStroke {
+fun tonalMenuBorder(): androidx.compose.foundation.BorderStroke {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     return androidx.compose.foundation.BorderStroke(
         0.8.dp,
@@ -80,28 +64,18 @@ fun glassMenuBorder(): androidx.compose.foundation.BorderStroke {
     )
 }
 
-/** True when the window blur-behind will actually run. */
-@Composable
-private fun dialogBlurActive(): Boolean {
-    val tier = DeviceTierDetector.tier(LocalContext.current)
-    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        DeviceTierPolicy.dialogBlurDp(tier) > 0f
-}
 
 /**
- * Applies blur-behind + dim to the enclosing dialog/sheet window
+ * Applies dim to the enclosing dialog/sheet window
  * and kills the platform window animation (the Compose spring in
- * [GlassAlertDialog] / the sheet's own slide is the one motion).
+ * [TonalAlertDialog] / the sheet's own slide is the one motion).
  * Call as the first thing inside a Dialog or ModalBottomSheet
  * content. No-op outside a dialog window.
  */
 @Composable
-fun GlassWindowEffect(dimAmount: Float = 0.36f) {
+fun TonalWindowEffect(dimAmount: Float = 0.36f) {
+    // Solid tonal dialogs: dim only, NO window blur-behind (2027-01-01).
     val view = LocalView.current
-    val tier = DeviceTierDetector.tier(LocalContext.current)
-    val blurPx = with(LocalDensity.current) {
-        DeviceTierPolicy.dialogBlurDp(tier).dp.roundToPx()
-    }
     SideEffect {
         var parent = view.parent
         while (parent != null && parent !is DialogWindowProvider) {
@@ -113,72 +87,34 @@ fun GlassWindowEffect(dimAmount: Float = 0.36f) {
         attrs.windowAnimations = 0
         attrs.dimAmount = dimAmount
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0) {
-            attrs.blurBehindRadius = blurPx
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        }
         window.attributes = attrs
     }
 }
 
-/**
- * Glass surface for a dialog container: translucent tint (alpha
- * follows whether blur-behind is really running), specular top
- * light, hairline rim. Draw-only -- no backdrop pass, no shader.
- */
+/** Solid tonal surface for a dialog container. */
 @Composable
-fun Modifier.glassDialogSurface(shape: RoundedCornerShape = GlassDialogShape): Modifier {
-    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
-    val blur = dialogBlurActive()
-    val tint = if (dark) {
-        Color(0xFF101214).copy(alpha = if (blur) 0.66f else 0.94f)
-    } else {
-        Color(0xFFF4F4F6).copy(alpha = if (blur) 0.72f else 0.96f)
-    }
-    val specular = remember(dark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.13f else 0.45f),
-            0.4f to Color.Transparent,
-            1f to Color.Black.copy(alpha = if (dark) 0.16f else 0.05f),
-        )
-    }
-    return this
-        .shadow(24.dp, shape, clip = false)
+fun Modifier.tonalDialogSurface(shape: RoundedCornerShape = TonalDialogShape): Modifier =
+    this
         .clip(shape)
-        .background(tint)
-        .background(specular)
-        .border(
-            0.8.dp,
-            if (dark) Color.White.copy(alpha = 0.22f)
-            else Color.White.copy(alpha = 0.65f),
-            shape,
-        )
-}
+        .background(MaterialTheme.colorScheme.surfaceContainer, shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
 
 /** Container colour for ModalBottomSheet so the sheet matches the
  *  dialog glass (alpha follows blur availability, like above). */
 @Composable
-fun glassSheetContainerColor(): Color {
-    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
-    val blur = dialogBlurActive()
-    return if (dark) {
-        Color(0xFF101214).copy(alpha = if (blur) 0.72f else 0.94f)
-    } else {
-        Color(0xFFF4F4F6).copy(alpha = if (blur) 0.78f else 0.96f)
-    }
-}
+fun tonalSheetContainerColor(): Color =
+    MaterialTheme.colorScheme.surfaceContainer
 
 /**
- * Drop-in replacement for Material3 AlertDialog with the iOS 26
- * glass look: centred title/body, pill buttons (side by side, or
+ * Drop-in replacement for Material3 AlertDialog, tonal look: centred title/body, pill buttons (side by side, or
  * one full-width pill like the reference "Batal"). Button slots
  * keep their own click/enabled/testTag; give them
  * `Modifier.fillMaxWidth().heightIn(min = 52.dp)` so the whole
- * pill is the tap target. No liquidStretch here -- one feedback
+ * pill is the tap target. No pressStretch here -- one feedback
  * (the clipped ripple) is enough inside a dialog.
  */
 @Composable
-fun GlassAlertDialog(
+fun TonalAlertDialog(
     onDismissRequest: () -> Unit,
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -200,7 +136,7 @@ fun GlassAlertDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        GlassWindowEffect()
+        TonalWindowEffect()
         val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
         Column(
             modifier
@@ -215,7 +151,7 @@ fun GlassAlertDialog(
                     scaleX = scale
                     scaleY = scale
                 }
-                .glassDialogSurface()
+                .tonalDialogSurface()
                 .padding(horizontal = 22.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -254,16 +190,16 @@ fun GlassAlertDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (dismissButton != null) {
-                    GlassDialogPill(dark, Modifier.weight(1f)) { dismissButton() }
+                    TonalDialogPill(dark, Modifier.weight(1f)) { dismissButton() }
                 }
-                GlassDialogPill(dark, Modifier.weight(1f)) { confirmButton() }
+                TonalDialogPill(dark, Modifier.weight(1f)) { confirmButton() }
             }
         }
     }
 }
 
 @Composable
-private fun GlassDialogPill(
+private fun TonalDialogPill(
     dark: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,

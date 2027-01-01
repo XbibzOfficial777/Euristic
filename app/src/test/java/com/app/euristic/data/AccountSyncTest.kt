@@ -93,49 +93,6 @@ class AccountSyncTest {
         )
     }
 
-    // ---- Spotify parsing ----
-
-    @Test
-    fun `spotify playlists page parses refs and next`() {
-        val json = JSONObject(
-            """
-            {"items":[
-              {"id":"pl1","name":"Satu"},
-              {"id":"","name":"skip"},
-              {"id":"pl2"}
-            ],"next":"https://api.spotify.com/v1/me/playlists?offset=50"}
-            """.trimIndent(),
-        )
-        val (refs, next) = parseSpotifyPlaylistsPage(json)
-        assertEquals(listOf("pl1", "pl2"), refs.map { it.id })
-        assertEquals("Satu", refs[0].name)
-        assertEquals("https://api.spotify.com/v1/me/playlists?offset=50", next)
-    }
-
-    @Test
-    fun `spotify tracks page parses wrapped tracks and skips local or episode`() {
-        val json = JSONObject(
-            """
-            {"items":[
-              {"track":{"name":"Lagu","type":"track","duration_ms":210000,
-                "artists":[{"name":"Artis A"},{"name":"Artis B"}],
-                "album":{"name":"Album"},"external_ids":{"isrc":"IDXXX1234567"}}},
-              {"track":{"name":"Lokal","type":"track","is_local":true,"artists":[]}},
-              {"track":{"name":"Podcast","type":"episode","artists":[]}},
-              {"track":null},
-              {"added_at":"2026-01-01","track":{"name":"Dua","type":"track",
-                "duration_ms":1000,"artists":[{"name":"C"}]}}
-            ],"next":null}
-            """.trimIndent(),
-        )
-        val (tracks, next) = parseSpotifyTracksPage(json)
-        assertEquals(listOf("Lagu", "Dua"), tracks.map { it.title })
-        assertEquals("Artis A, Artis B", tracks[0].artist)
-        assertEquals(210_000L, tracks[0].durationMs)
-        assertEquals("IDXXX1234567", tracks[0].isrc)
-        assertEquals(null, next)
-    }
-
     // ---- Apple parsing ----
 
     @Test
@@ -181,6 +138,42 @@ class AccountSyncTest {
         assertEquals(null, appleMediaUserToken("itspod=x"))
         assertEquals(null, appleMediaUserToken(null))
         assertEquals(null, appleMediaUserToken("media-user-token="))
+    }
+
+    // ---- followed-artist notification sync ----
+
+    @Test
+    fun `same artist from both providers is followed once`() {
+        val existing = listOf(FollowedArtist("UC1", "Raim Laode"))
+        val incoming = listOf(
+            FollowedArtist("UC1", "Raim Laode"), // same browseId (YouTube)
+            FollowedArtist("UC9", "raim  laode"), // same name (Apple-resolved)
+            FollowedArtist("UC2", "The Jansen"),
+            FollowedArtist("UC3", "THE JANSEN"), // duplicate within batch
+            FollowedArtist("", "No Id"),
+        )
+        val fresh = newFollowedArtists(existing, incoming)
+        assertEquals(listOf("UC2"), fresh.map { it.browseId })
+    }
+
+    @Test
+    fun `artist name normalization strips diacritics and punctuation`() {
+        assertEquals("beyonce", normalizedArtistName("Beyoncé"))
+        assertEquals("ac dc", normalizedArtistName("AC/DC"))
+    }
+
+    @Test
+    fun `apple artists page parses names and next`() {
+        val json = JSONObject(
+            """{"data":[{"id":"1","attributes":{"name":"Raim Laode"}},
+            {"id":"2","attributes":{"name":""}}],"next":"/v1/me/library/artists?offset=100"}""",
+        )
+        val (names, next) = parseAppleArtistsPage(json)
+        assertEquals(listOf("Raim Laode"), names)
+        assertEquals(
+            "https://amp-api.music.apple.com/v1/me/library/artists?offset=100",
+            next,
+        )
     }
 
     // ---- error mapping ----

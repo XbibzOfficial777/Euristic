@@ -1,6 +1,5 @@
 package com.app.euristic.data
 
-import com.app.euristic.auth.SpotifyProfile
 import com.app.euristic.util.Http
 import com.app.euristic.util.SecureStore
 import kotlinx.coroutines.CancellationException
@@ -25,7 +24,7 @@ import java.net.UnknownHostException
  * [LibraryStore.upsertImportedPlaylist] keyed by (source,
  * sourcePlaylistId), so re-sync updates in place with the provider badge
  * and lastSyncedAt — never duplicates. Liked songs additionally merge
- * into Favorit. Spotify/Apple tracks are matched to playable streams
+ * into Favorit. Apple tracks are matched to playable streams
  * with the existing import matcher. Failures surface as stable error
  * codes the UI maps to id/en/zh strings; nothing fails silently.
  */
@@ -50,6 +49,8 @@ data class SyncOutcome(
     val songs: Int,
     val failedPlaylists: Int = 0,
     val favoritesAdded: Int = 0,
+    /** Newly followed artists synced for release notifications. */
+    val artistsFollowed: Int = 0,
 )
 
 /** Sync cannot run for a reason retrying will not fix (shown honestly). */
@@ -112,6 +113,48 @@ fun mergeFavorites(existing: List<Song>, liked: List<Song>): List<Song> {
     return existing + liked.filter { seen.add(it.id) }
 }
 
+/** Normalized artist identity for cross-provider duplicate handling. */
+fun normalizedArtistName(name: String): String =
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+
+/**
+ * Pure followed-artist merge for notification sync: an incoming artist
+ * is a duplicate when its browseId OR normalized name matches an
+ * existing (or already-accepted) artist, so the same artist followed
+ * on both YouTube Music and Apple Music is followed once. Existing
+ * rows (with their release baselines) are never modified.
+ */
+fun newFollowedArtists(
+    existing: List<FollowedArtist>,
+    incoming: List<FollowedArtist>,
+): List<FollowedArtist> {
+    val ids = existing.mapTo(mutableSetOf()) { it.browseId }
+    val names = existing.mapTo(mutableSetOf()) { normalizedArtistName(it.name) }
+    return incoming.filter { artist ->
+        artist.browseId.isNotBlank() && artist.name.isNotBlank() &&
+            ids.add(artist.browseId) &&
+            names.add(normalizedArtistName(artist.name))
+    }
+}
+
+/** Apple Music library artists page: names only (no browseId). */
+fun parseAppleArtistsPage(json: JSONObject): Pair<List<String>, String?> {
+    val data = json.optJSONArray("data") ?: return emptyList<String>() to null
+    val names = mutableListOf<String>()
+    for (i in 0 until data.length()) {
+        val name = data.optJSONObject(i)?.optJSONObject("attributes")
+            ?.optString("name")?.trim().orEmpty()
+        if (name.isNotBlank()) names += name
+    }
+    val next = json.optString("next").takeIf { it.isNotBlank() }
+        ?.let { if (it.startsWith("http")) it else "https://amp-api.music.apple.com$it" }
+    return names to next
+}
+
 /** Stable UI error code for a sync failure. Raw server text never shows. */
 fun syncErrorCode(error: Throwable): String = when (error) {
     is SyncUnavailableException -> error.code
@@ -139,58 +182,6 @@ fun syncHttpErrorCode(httpCode: Int): String = when (httpCode) {
 
 /** One remote playlist header (id + name) before tracks are fetched. */
 data class RemotePlaylistRef(val id: String, val name: String)
-
-/** Spotify /v1/me/playlists page: refs + absolute next-page URL. */
-fun parseSpotifyPlaylistsPage(json: JSONObject): Pair<List<RemotePlaylistRef>, String?> {
-    val items = json.optJSONArray("items") ?: return emptyList<RemotePlaylistRef>() to null
-    val refs = mutableListOf<RemotePlaylistRef>()
-    for (i in 0 until items.length()) {
-        val item = items.optJSONObject(i) ?: continue
-        val id = item.optString("id").trim()
-        if (id.isBlank()) continue
-        refs += RemotePlaylistRef(id, item.optString("name").ifBlank { "Playlist Spotify" })
-    }
-    return refs to json.optString("next").takeIf { it.isNotBlank() }
-}
-
-/**
- * Spotify playlist-tracks / saved-tracks page. Both shapes wrap the track
- * in an item object ({"track": {...}}); local files and episodes (null or
- * non-track) are skipped because they can never match a stream.
- */
-fun parseSpotifyTracksPage(json: JSONObject): Pair<List<ImportTrack>, String?> {
-    val items = json.optJSONArray("items") ?: return emptyList<ImportTrack>() to null
-    val tracks = mutableListOf<ImportTrack>()
-    for (i in 0 until items.length()) {
-        val item = items.optJSONObject(i) ?: continue
-        val track = item.optJSONObject("track") ?: item
-        if (track.optBoolean("is_local")) continue
-        val type = track.optString("type")
-        if (type.isNotBlank() && type != "track") continue
-        val title = track.optString("name").trim()
-        if (title.isBlank()) continue
-        val artists = track.optJSONArray("artists")
-        val artist = buildString {
-            if (artists != null) {
-                for (a in 0 until artists.length()) {
-                    val name = artists.optJSONObject(a)?.optString("name").orEmpty()
-                    if (name.isNotBlank()) {
-                        if (isNotEmpty()) append(", ")
-                        append(name)
-                    }
-                }
-            }
-        }
-        tracks += ImportTrack(
-            title = title,
-            artist = artist,
-            album = track.optJSONObject("album")?.optString("name").orEmpty(),
-            durationMs = track.optLong("duration_ms"),
-            isrc = track.optJSONObject("external_ids")?.optString("isrc").orEmpty(),
-        )
-    }
-    return tracks to json.optString("next").takeIf { it.isNotBlank() }
-}
 
 /** Apple Music library playlists page (amp-api / MusicKit shape). */
 fun parseApplePlaylistsPage(json: JSONObject): Pair<List<RemotePlaylistRef>, String?> {
@@ -252,7 +243,9 @@ class AccountSyncEngine(
 ) {
     suspend fun sync(source: ImportSource): SyncOutcome = when (source) {
         ImportSource.YOUTUBE -> syncYouTube()
-        ImportSource.SPOTIFY -> syncSpotify()
+        // No Spotify login (removed 2027-01-01): playlist import
+        // from a public Spotify URL lives in PlaylistImporter.
+        ImportSource.SPOTIFY -> throw SyncUnavailableException("not_connected")
         ImportSource.APPLE -> syncApple()
         ImportSource.UNKNOWN -> throw SyncUnavailableException("not_connected")
     }
@@ -328,115 +321,34 @@ class AccountSyncEngine(
         }
 
         if (playlists == 0 && failed > 0 && firstError != null) throw firstError
-        return SyncOutcome(playlists, songs, failed, favoritesAdded)
+        val artists = runCatching { syncYouTubeArtists() }.getOrDefault(0)
+        return SyncOutcome(playlists, songs, failed, favoritesAdded, artists)
     }
 
-    // -------------------------------------------------------------- Spotify
-
-    private suspend fun syncSpotify(): SyncOutcome {
-        val cookie = secureStore.get("spotify_cookie")
-        if (SpotifyProfile.spDc(cookie) == null) {
-            throw SyncUnavailableException("spotify_no_token")
-        }
-        // Classified exchange: a session Spotify no longer honours
-        // is login_expired (re-login fixes it), an endpoint/network
-        // failure is spotify_no_token (retry later). Conflating them
-        // told users with a dead session to just retry forever.
-        val token = when (val outcome = SpotifyProfile.accessTokenResult(cookie)) {
-            is SpotifyProfile.TokenResult.Success -> outcome.token
-            SpotifyProfile.TokenResult.Expired ->
-                throw SyncUnavailableException("login_expired")
-            is SpotifyProfile.TokenResult.Unavailable ->
-                throw SyncUnavailableException("spotify_no_token")
-        }
-
-        val refs = mutableListOf<RemotePlaylistRef>()
-        var next: String? = "https://api.spotify.com/v1/me/playlists?limit=50"
-        while (next != null && refs.size < MAX_SYNC_PLAYLISTS) {
-            val (page, pageNext) = parseSpotifyPlaylistsPage(spotifyGet(next, token))
-            refs += page
-            next = pageNext
-        }
-
-        var playlists = 0
-        var songs = 0
-        var failed = 0
-        var firstError: Throwable? = null
-
-        for (ref in refs.distinctBy { it.id }.take(MAX_SYNC_PLAYLISTS)) {
-            try {
-                val tracks = spotifyTracks(
-                    "https://api.spotify.com/v1/playlists/${ref.id}/tracks?limit=100",
-                    token,
-                )
-                val matched = matchToSongs(tracks)
-                storePlaylist(ref.name, matched, ImportSource.SPOTIFY, ref.id)
-                playlists++
-                songs += matched.size
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (syncErrorCode(e) == "login_expired") throw e
-                failed++
-                if (firstError == null) firstError = e
-            }
-        }
-
-        var favoritesAdded = 0
-        try {
-            val likedTracks = spotifyTracks(
-                "https://api.spotify.com/v1/me/tracks?limit=50",
-                token,
+    /**
+     * Followed-artist sync for release notifications: subscribed /
+     * library artists on the connected account become followed artists
+     * (baseline captured on first check, so syncing never notifies for
+     * old releases). Duplicates by browseId or normalized name — the
+     * same artist on both providers — are followed once.
+     */
+    private suspend fun syncYouTubeArtists(): Int {
+        val incoming = innerTube.libraryArtists().map { entry ->
+            FollowedArtist(
+                browseId = entry.id,
+                name = entry.title,
+                artworkUrl = entry.artworkUrl,
+                followedAt = System.currentTimeMillis(),
             )
-            if (likedTracks.isNotEmpty()) {
-                val matched = matchToSongs(likedTracks)
-                favoritesAdded += applyLiked(
-                    name = favoritesPlaylistName(),
-                    songs = matched,
-                    origin = ImportSource.SPOTIFY.toOrigin(),
-                    sourcePlaylistId = "spotify-liked",
-                )
-                playlists++
-                songs += matched.size
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (syncErrorCode(e) == "login_expired") throw e
-            if (playlists == 0 && refs.isEmpty()) throw e
-            failed++
         }
-
-        if (playlists == 0 && failed > 0 && firstError != null) throw firstError
-        return SyncOutcome(playlists, songs, failed, favoritesAdded)
+        return followNewArtists(incoming)
     }
 
-    private suspend fun spotifyTracks(firstUrl: String, token: String): List<ImportTrack> {
-        val tracks = mutableListOf<ImportTrack>()
-        var next: String? = firstUrl
-        while (next != null && tracks.size < MAX_SYNC_TRACKS_PER_PLAYLIST) {
-            val (page, pageNext) = parseSpotifyTracksPage(spotifyGet(next, token))
-            tracks += page
-            next = pageNext
-        }
-        return tracks.take(MAX_SYNC_TRACKS_PER_PLAYLIST)
+    private fun followNewArtists(incoming: List<FollowedArtist>): Int {
+        val fresh = newFollowedArtists(library.followedArtists.value, incoming)
+        fresh.forEach { library.followArtist(it) }
+        return fresh.size
     }
-
-    private suspend fun spotifyGet(url: String, token: String): JSONObject =
-        withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .header("User-Agent", SpotifyProfile.WEB_USER_AGENT)
-                .header("Accept", "application/json")
-                .build()
-            Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw SyncHttpException(syncHttpErrorCode(response.code), response.code)
-                }
-                JSONObject(response.body?.string().orEmpty())
-            }
-        }
 
     // ---------------------------------------------------------------- Apple
 
@@ -496,7 +408,44 @@ class AccountSyncEngine(
             }
         }
         if (playlists == 0 && failed > 0 && firstError != null) throw firstError
-        return SyncOutcome(playlists, songs, failed)
+        val artists = runCatching { syncAppleArtists(userToken) }.getOrDefault(0)
+        return SyncOutcome(playlists, songs, failed, artistsFollowed = artists)
+    }
+
+    /**
+     * Apple library artists carry no YouTube browseId, so each name is
+     * resolved to an artist entry first; names already followed (from
+     * either provider) are skipped before searching, and the merge
+     * dedupes by browseId + normalized name again.
+     */
+    private suspend fun syncAppleArtists(userToken: String): Int {
+        val names = mutableListOf<String>()
+        var next: String? =
+            "https://amp-api.music.apple.com/v1/me/library/artists?limit=100"
+        while (next != null && names.size < MAX_SYNC_PLAYLISTS) {
+            val parsed = parseAppleArtistsPage(appleGet(next, userToken))
+            names += parsed.first
+            next = parsed.second
+        }
+        val known = library.followedArtists.value
+            .mapTo(mutableSetOf()) { normalizedArtistName(it.name) }
+        val incoming = mutableListOf<FollowedArtist>()
+        for (name in names.distinctBy { normalizedArtistName(it) }) {
+            if (normalizedArtistName(name) in known) continue
+            val match = runCatching {
+                innerTube.searchEntries(name, InnerTube.SearchFilter.ARTISTS)
+            }.getOrDefault(emptyList())
+                .firstOrNull {
+                    normalizedArtistName(it.title) == normalizedArtistName(name)
+                } ?: continue
+            incoming += FollowedArtist(
+                browseId = match.id,
+                name = match.title,
+                artworkUrl = match.artworkUrl,
+                followedAt = System.currentTimeMillis(),
+            )
+        }
+        return followNewArtists(incoming)
     }
 
     private suspend fun appleGet(url: String, userToken: String): JSONObject =

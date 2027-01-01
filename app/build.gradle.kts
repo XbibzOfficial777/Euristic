@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.poko)
 }
 
-val appVersionName = "1.1.7"
-val appVersionCode = 117
+val appVersionName = "1.1.8"
+val appVersionCode = 118
 
 android {
     namespace = "com.app.euristic"
@@ -94,6 +94,7 @@ android {
             )
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
             buildConfigField("int", "SPOOF_SDK_INT", "0")
+            buildConfigField("boolean", "PREVIEW_BUILD", "false")
         }
         debug {
             // Test builds are fast: no R8/minify/shrink/crunch (user rule
@@ -113,6 +114,21 @@ android {
                 "int", "SPOOF_SDK_INT",
                 providers.gradleProperty("spoofSdk").getOrElse("0"),
             )
+            buildConfigField("boolean", "PREVIEW_BUILD", "true")
+        }
+        // Release-mode preview (user verdict 2027-01-01: debug felt
+        // laggy, judge fairly): R8/minify/shrink/crunch ON like
+        // release, but .debug package + preview cert so it installs
+        // beside the release and the integrity gate allowlists it.
+        create("previewRelease") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-preview"
+            if (hasPreviewSigning) {
+                signingConfig = signingConfigs.getByName("preview")
+            }
+            buildConfigField("boolean", "PREVIEW_BUILD", "true")
         }
     }
 
@@ -298,6 +314,7 @@ dependencies {
     implementation(libs.androidx.sqlite.android)
     implementation(libs.material.components)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.protobuf)
     implementation(libs.atomicfu)
@@ -308,7 +325,6 @@ dependencies {
     implementation(libs.protobuf.kotlin.lite)
     implementation(libs.zxing.core)
     implementation(libs.accompanist.drawablepainter)
-    implementation(libs.backdrop)
     implementation(libs.shapes)
     implementation(libs.concentus)
     implementation(libs.material.kolor)

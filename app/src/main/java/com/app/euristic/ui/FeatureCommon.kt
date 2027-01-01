@@ -88,7 +88,7 @@ internal fun FeatureScaffold(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag(testTag + "_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag(testTag + "_back")) {
                 Icon(
                     CupertinoBackIcon,
                     contentDescription = stringResource(R.string.back),
@@ -156,7 +156,7 @@ internal fun ToggleRow(
                 )
             }
         }
-        LiquidGlassSwitch(
+        TonalSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
@@ -186,7 +186,7 @@ internal fun ChoiceChips(
                     selectedLabelColor = MaterialTheme.colorScheme.surface,
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                modifier = Modifier.liquidStretch().testTag(testTagPrefix + "_" + value),
+                modifier = Modifier.pressStretch().testTag(testTagPrefix + "_" + value),
             )
         }
     }
@@ -307,7 +307,7 @@ internal fun LabeledSlider(
 
 @Composable
 internal fun PrimaryAction(text: String, testTag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.pressStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
         Text(text)
     }
 }
@@ -318,7 +318,7 @@ internal fun PrimaryAction(text: String, testTag: String, enabled: Boolean = tru
  * yellow with warm artwork). Selected state inverts to onSurface.
  */
 @Composable
-internal fun NeutralGlassAction(
+internal fun NeutralTonalAction(
     text: String,
     testTag: String,
     enabled: Boolean = true,
@@ -342,7 +342,7 @@ internal fun NeutralGlassAction(
         border = androidx.compose.foundation.BorderStroke(
             1.dp, scheme.outlineVariant,
         ),
-        modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag),
+        modifier = Modifier.pressStretch(enabled = enabled).fillMaxWidth().testTag(testTag),
     ) {
         Text(text)
     }
@@ -350,7 +350,7 @@ internal fun NeutralGlassAction(
 
 @Composable
 internal fun SecondaryAction(text: String, testTag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.liquidStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.pressStretch(enabled = enabled).fillMaxWidth().testTag(testTag)) {
         Text(text)
     }
 }
@@ -413,7 +413,7 @@ internal fun rememberArtworkBitmap(
 }
 
 @Composable
-internal fun GlassPill(text: String, modifier: Modifier = Modifier) {
+internal fun TonalPill(text: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))

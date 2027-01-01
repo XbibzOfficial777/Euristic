@@ -7,7 +7,7 @@ import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import android.app.Activity
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -32,6 +32,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -82,6 +84,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -135,7 +138,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -211,7 +213,6 @@ import com.app.euristic.lyrics.LyricsTranslationLanguages
 import com.app.euristic.lyrics.LyricsTranslationMode
 import com.app.euristic.lyrics.LyricsTranslationSource
 import com.app.euristic.lyrics.lyricsTranslationModeOf
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
@@ -306,12 +307,12 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onShare: (Song) -> Unit,
-    backdrop: Backdrop? = null,
     onOpenOutput: () -> Unit = {},
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
     onOpenArtist: (Song) -> Unit = {},
     fixtureLyrics: Boolean = false,
+    fixtureLyricsPanel: String = "",
     fixtureVideo: Boolean = false,
     fixtureLove: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
@@ -429,14 +430,14 @@ fun NowPlayingScreen(
     // shown once per attempt (see VideoPlaybackPolicy).
     val videoPending = state.videoPhase == VideoPhase.LOADING
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
-    // One SurfaceView moved between the inline box and the fullscreen
+    // One TextureView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
     // Created lazily on first video use: audio-only listening (the
     // common case) allocates no surface at all.
     val npContext = LocalContext.current
-    val videoSurfaceState = remember { mutableStateOf<SurfaceView?>(null) }
-    fun videoSurface(): SurfaceView = videoSurfaceState.value
-        ?: SurfaceView(npContext).also { videoSurfaceState.value = it }
+    val videoSurfaceState = remember { mutableStateOf<TextureView?>(null) }
+    fun videoSurface(): TextureView = videoSurfaceState.value
+        ?: TextureView(npContext).also { videoSurfaceState.value = it }
     DisposableEffect(Unit) {
         onDispose {
             videoSurfaceState.value?.let { vm.player.detachVideoSurface(it) }
@@ -833,55 +834,67 @@ fun NowPlayingScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides Color.White,
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-    ) {
+    // Landscape two-pane (Auvalys refs 2027-01-01, NVC copper style,
+    // no liquid glass): artwork/lyrics/video left, header+controls
+    // right, up-next bar long full-width at the bottom. Portrait keeps
+    // the exact previous single column. Blocks are local composable
+    // lambdas so both shells share one implementation (no duplicate
+    // controls, state, or test tags).
+    val wideLandscape = rememberWideLandscape()
+    val npHeader: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.liquidStretch().testTag("np_close")) {
+            IconButton(onClick = onClose, modifier = Modifier.pressStretch().testTag("np_close")) {
                 Icon(CupertinoChevronDownIcon,
                     contentDescription = stringResource(R.string.close), modifier = Modifier.size(32.dp))
             }
-            // Header is ONLY "Lagu sekarang" (verdict 2026-12-30):
-            // the old second line (queue source / album) duplicated
-            // the view count already shown under the artist
-            // ("11 jt x ditonton" twice on one screen).
-            Text(
-                stringResource(R.string.np_header_now),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            // Header per Auvalys reference (2027-01-01): small
+            // "Lagu sekarang" over the bold album title.
+            Column(
+                Modifier.weight(1f)
                     .padding(start = 2.dp, end = 10.dp)
                     .testTag("np_header"),
-            )
+            ) {
+                Text(
+                    stringResource(R.string.np_header_now),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.85f), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (song.album.isNotBlank()) {
+                    Text(
+                        song.album,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = Color.White, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             // Output / share / menu glass capsule: three distinct
             // outline glyphs (cast arcs, share box+arrow, ellipsis) at
             // one size -- the old filled cast next to the share box read
             // as two identical cast icons.
             Row(
-                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f, fringeTint = null)
+                Modifier.tonalSurface(shape = LensShape)
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onOpenOutput, modifier = Modifier.liquidStretch().testTag("np_cast")) {
+                IconButton(onClick = onOpenOutput, modifier = Modifier.pressStretch().testTag("np_cast")) {
                     Icon(CupertinoCastIcon, contentDescription = stringResource(R.string.np_cast),
                         modifier = Modifier.size(23.dp))
                 }
-                IconButton(onClick = { onShare(song) }, modifier = Modifier.liquidStretch().testTag("np_share")) {
+                IconButton(onClick = { onShare(song) }, modifier = Modifier.pressStretch().testTag("np_share")) {
                     Icon(CupertinoShareIcon, contentDescription = stringResource(R.string.share),
                         modifier = Modifier.size(23.dp))
                 }
-                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.liquidStretch().testTag("np_menu")) {
+                IconButton(onClick = { onSongMenu(song) }, modifier = Modifier.pressStretch().testTag("np_menu")) {
                     Icon(CupertinoMoreIcon, contentDescription = stringResource(R.string.more_options),
                         modifier = Modifier.size(23.dp))
                 }
             }
         }
-
+    }
+    val npContent: @Composable (Modifier) -> Unit = { contentModifier ->
         AnimatedContent(
             targetState = when {
                 showLyrics -> "lyrics"
@@ -922,20 +935,26 @@ fun NowPlayingScreen(
                 }
             },
             label = "nowPlayingContent",
-            modifier = Modifier.weight(1f),
+            modifier = contentModifier,
         ) { mode ->
             when (mode) {
-                "lyrics" -> LyricsView(vm)
+                "lyrics" -> LyricsView(vm, onOpenEqualizer = onOpenEqualizer, fixturePanel = fixtureLyricsPanel)
                 "video" -> Box(
                     Modifier.fillMaxSize().clip(RoundedRectangle(26.dp))
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Stable artwork base: never alternates with the
-                    // surface (flicker verdict). Video crossfades in
-                    // over it once a frame rendered; Coming Soon
-                    // crossfades over it only when settled unavailable.
-                    Artwork(song, Modifier.fillMaxSize(), corner = 26, requestPx = 720)
+                    // TextureView, NOT SurfaceView (verdict HP
+                    // 2027-01-01 video tidak tampil inline): a
+                    // SurfaceView punches a hole in the window and
+                    // renders BELOW it, so the opaque full-bleed
+                    // artwork background + gradients behind this
+                    // column filled the hole and hid the picture
+                    // even after the in-box artwork base was removed
+                    // (d16ce58); fullscreen worked only as a separate
+                    // window with no background. TextureView renders
+                    // in the hierarchy: background, crossfade overlay,
+                    // badge and loading state compose above it.
                     val videoAlpha by animateFloatAsState(
                         targetValue = if (state.isVideoEnabled &&
                             state.videoFrameRendered
@@ -946,7 +965,13 @@ fun NowPlayingScreen(
                         ),
                         label = "videoCrossfade",
                     )
-                    if (state.isVideoEnabled) {
+                    // SINGLE OWNER: while fullscreen is up, the inline
+                    // box must not compose the shared TextureView at
+                    // all. Both composing fought over the one view
+                    // (factory removeView stealing it back and forth),
+                    // leaving fullscreen small/black and inline empty
+                    // (verdict HP 2027-01-01).
+                    if (state.isVideoEnabled && !videoFullscreen) {
                         BoxWithConstraints(
                             Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -956,31 +981,23 @@ fun NowPlayingScreen(
                             } else {
                                 Modifier.fillMaxHeight().aspectRatio(videoAspect)
                             }
-                            // key(): leaving fullscreen re-runs the factory
-                            // so the shared surface moves back inline.
-                            androidx.compose.runtime.key(videoFullscreen) {
-                                AndroidView(
-                                    factory = {
-                                        val surface = videoSurface()
-                                        (surface.parent as? android.view.ViewGroup)
-                                            ?.removeView(surface)
-                                        vm.player.attachVideoSurface(surface)
-                                        surface
-                                    },
-                                    // SurfaceView opaque: alpha/clip on
-                                    // it is unreliable (black hole /
-                                    // flicker). Crossfade happens on
-                                    // the artwork overlay above instead.
-                                    modifier = surfaceModifier,
-                                    // Re-attach on recompose: leaving
-                                    // fullscreen moves this same surface
-                                    // back inline, and the controller
-                                    // guard makes repeat attaches no-ops.
-                                    update = { surface ->
-                                        vm.player.attachVideoSurface(surface)
-                                    },
-                                )
-                            }
+                            AndroidView(
+                                factory = {
+                                    val surface = videoSurface()
+                                    (surface.parent as? android.view.ViewGroup)
+                                        ?.removeView(surface)
+                                    vm.player.attachVideoSurface(surface)
+                                    surface
+                                },
+                                modifier = surfaceModifier.onSizeChanged {
+                                    if (it.width > 0 && it.height > 0) {
+                                        vm.player.attachVideoSurface(videoSurface())
+                                    }
+                                },
+                                update = { surface ->
+                                    vm.player.attachVideoSurface(surface)
+                                },
+                            )
                         }
                       }
                     if (videoAlpha < 0.99f) {
@@ -999,7 +1016,7 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = { videoFullscreen = true },
                             modifier = Modifier.align(Alignment.BottomEnd)
-                                .padding(10.dp).liquidStretch()
+                                .padding(10.dp).pressStretch()
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.55f))
                                 .testTag("np_video_fullscreen"),
@@ -1088,7 +1105,7 @@ fun NowPlayingScreen(
                             Row(
                                 Modifier.clip(Capsule())
                                     .background(Color.White.copy(alpha = 0.16f))
-                                    .glassTap { vm.player.retryVideo() }
+                                    .pressTap { vm.player.retryVideo() }
                                     .padding(horizontal = 20.dp, vertical = 11.dp)
                                     .testTag("np_video_retry"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1375,6 +1392,22 @@ fun NowPlayingScreen(
                             }
                         },
                 ) {
+                    // Landscape (Auvalys ref 2027-01-01, NVC style):
+                    // square artwork card in the left pane instead of
+                    // the portrait full-bleed cover showing through.
+                    if (wideLandscape) {
+                        Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Artwork(
+                                song,
+                                Modifier.fillMaxHeight(0.94f).aspectRatio(1f)
+                                    .testTag("np_landscape_artwork"),
+                                corner = 24, requestPx = 720,
+                            )
+                        }
+                    }
                     // Double-tap anywhere on the artwork = love.
                     // The swipe handler above observes in Initial
                     // and consumes horizontal drags, so a swipe
@@ -1397,7 +1430,8 @@ fun NowPlayingScreen(
                 }
             }
         }
-
+    }
+    val npControls: @Composable () -> Unit = {
         Spacer(Modifier.height(14.dp))
         // Video button exists only for songs/episodes checked to
         // have playable video; it fades/expands in once the check
@@ -1535,7 +1569,7 @@ fun NowPlayingScreen(
                     Row(
                         Modifier.clip(Capsule())
                             .background(Color.White.copy(alpha = 0.14f))
-                            .glassTap { qualityMenuOpen = true }
+                            .pressTap { qualityMenuOpen = true }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .testTag("np_video_quality_chip"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1550,8 +1584,8 @@ fun NowPlayingScreen(
                         expanded = qualityMenuOpen,
                         onDismissRequest = { qualityMenuOpen = false },
                         containerColor = Color(0xFF14181B).copy(alpha = 0.88f),
-                        shape = GlassMenuShape,
-                        border = glassMenuBorder(),
+                        shape = TonalMenuShape,
+                        border = tonalMenuBorder(),
                         modifier = Modifier.testTag("np_video_quality_menu"),
                     ) {
                         // Otomatis (ABR adaptif jaringan) + daftar
@@ -1642,7 +1676,7 @@ fun NowPlayingScreen(
             Row(
                 Modifier.clip(Capsule())
                     .background(Color.White.copy(alpha = 0.14f))
-                    .glassTap {
+                    .pressTap {
                         val next = speeds.firstOrNull { it > state.speed + 0.01f }
                             ?: speeds.first()
                         vm.player.setSpeed(next)
@@ -1710,9 +1744,9 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.liquidStretch()
+                    modifier = Modifier.pressStretch()
                         .clip(RoundedRectangle(8.dp))
-                        .glassTap(enabled = swipeDir == 0) { onOpenArtist(song) }
+                        .pressTap(enabled = swipeDir == 0) { onOpenArtist(song) }
                         .padding(vertical = 2.dp)
                         .testTag("np_artist"),
                 )
@@ -1833,7 +1867,7 @@ fun NowPlayingScreen(
                 )
                 TextButton(
                     onClick = { vm.player.retryPlayback() },
-                    modifier = Modifier.liquidStretch().testTag("np_error_retry"),
+                    modifier = Modifier.pressStretch().testTag("np_error_retry"),
                 ) {
                     Text(stringResource(R.string.retry))
                 }
@@ -1851,7 +1885,7 @@ fun NowPlayingScreen(
                 Spacer(Modifier.size(48.dp))
             } else IconButton(
                 onClick = { showLyrics = !showLyrics },
-                modifier = Modifier.liquidStretch().size(48.dp).clip(CircleShape)
+                modifier = Modifier.pressStretch().size(48.dp).clip(CircleShape)
                     .background(if (showLyrics) Color.White else Color.Transparent)
                     .testTag("np_lyrics_toggle"),
             ) {
@@ -1867,38 +1901,38 @@ fun NowPlayingScreen(
             var nextPresses by remember { mutableIntStateOf(0) }
             IconButton(
                 onClick = { prevPresses++; vm.player.previous() },
-                modifier = Modifier.liquidStretch().testTag("np_previous"),
+                modifier = Modifier.pressStretch().testTag("np_previous"),
             ) {
                 SkipMorphIcon(next = false, trigger = prevPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
             Surface(
-                shape = CircleShape, color = Color.Transparent,
-                modifier = Modifier.liquidStretch().size(72.dp).clip(CircleShape)
-                    .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
+                shape = CircleShape, color = TonalCopper,
+                modifier = Modifier.pressStretch().size(68.dp).clip(CircleShape)
+                    .pressTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.resolving) {
                         CircularProgressIndicator(
-                            color = Color.White, modifier = Modifier.size(32.dp),
+                            color = TonalOnCopper, modifier = Modifier.size(28.dp),
                         )
                     } else {
                         PlayPauseMorphIcon(
                             isPlaying = state.isPlaying,
-                            tint = Color.White,
-                            modifier = Modifier.size(54.dp),
+                            tint = TonalOnCopper,
+                            modifier = Modifier.size(38.dp),
                         )
                     }
                 }
             }
             IconButton(
                 onClick = { nextPresses++; vm.player.next() },
-                modifier = Modifier.liquidStretch().testTag("np_next"),
+                modifier = Modifier.pressStretch().testTag("np_next"),
             ) {
                 SkipMorphIcon(next = true, trigger = nextPresses, tint = Color.White,
                     modifier = Modifier.size(40.dp))
             }
-            IconButton(onClick = onOpenEqualizer, modifier = Modifier.liquidStretch().testTag("np_equalizer")) {
+            IconButton(onClick = onOpenEqualizer, modifier = Modifier.pressStretch().testTag("np_equalizer")) {
                 Icon(
                     Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.equalizer),
@@ -1907,11 +1941,13 @@ fun NowPlayingScreen(
             }
         }
 
+    }
+    val npQueueBar: @Composable () -> Unit = {
         if (upNext != null) {
             Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
-                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = null)
+                Modifier.pressStretch().fillMaxWidth()
+                    .tonalSurface(shape = RoundedCornerShape(24.dp))
                     .clip(RoundedRectangle(24.dp))
                     .pointerInput(Unit) {
                         var velocityY = 0f
@@ -1939,7 +1975,7 @@ fun NowPlayingScreen(
                             dragQueueBy(dragAmount)
                         }
                     }
-                    .glassTap { settleQueue(true) }
+                    .pressTap { settleQueue(true) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .testTag("np_up_next"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1982,7 +2018,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.toggleShuffle() },
-                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    modifier = Modifier.pressStretch().size(44.dp).clip(CircleShape)
                         .background(if (state.shuffle) Color.White else Color.Transparent)
                         .testTag("np_shuffle"),
                 ) {
@@ -1993,7 +2029,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = { vm.player.cycleRepeat() },
-                    modifier = Modifier.liquidStretch().size(44.dp).clip(CircleShape)
+                    modifier = Modifier.pressStretch().size(44.dp).clip(CircleShape)
                         .background(
                             if (state.repeatMode != Player.REPEAT_MODE_OFF) Color.White
                             else Color.Transparent,
@@ -2007,6 +2043,42 @@ fun NowPlayingScreen(
                     )
                 }
             }
+        }
+    }
+    if (wideLandscape) {
+        Column(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .testTag("np_landscape"),
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1.05f).fillMaxHeight()) {
+                    npContent(Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.width(28.dp))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    npHeader()
+                    npControls()
+                }
+            }
+            npQueueBar()
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            npHeader()
+            npContent(Modifier.weight(1f))
+            npControls()
+            npQueueBar()
         }
     }
         loveFlight?.let { flight ->
@@ -2047,76 +2119,128 @@ fun NowPlayingScreen(
     }
 
     if (videoFullscreen && videoMode) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { videoFullscreen = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            val activity = npContext as? Activity
-            DisposableEffect(activity, videoAspect) {
-                // Fullscreen fills the screen: wide video rotates to
-                // landscape (YouTube-style) instead of a small 16:9
-                // strip between huge black bars in portrait.
-                val previousOrientation = activity?.requestedOrientation
-                if (videoAspect > 1f) {
-                    activity?.requestedOrientation =
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
-                // WindowCompat: works below API 30 too (the platform
-                // insetsController needs API 30, minSdk is 26).
-                val window = activity?.window
-                val controller = window?.let {
-                    WindowCompat.getInsetsController(it, it.decorView)
-                }
-                controller?.hide(WindowInsetsCompat.Type.systemBars())
-                controller?.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                onDispose {
-                    controller?.show(WindowInsetsCompat.Type.systemBars())
-                    if (previousOrientation != null) {
-                        activity.requestedOrientation = previousOrientation
-                    }
+        // Fullscreen is an overlay in the SAME window, not a Dialog:
+        // a Dialog window kept its portrait bounds across the forced
+        // landscape rotation, so the video rendered small in the left
+        // corner or total black (verdict HP 2027-01-01). Same-window
+        // overlay resizes with the activity configuration, so the
+        // surface truly fills the screen after rotation.
+        BackHandler { videoFullscreen = false }
+        val activity = npContext as? Activity
+        DisposableEffect(activity, videoAspect) {
+            val previousOrientation = activity?.requestedOrientation
+            if (videoAspect > 1f) {
+                activity?.requestedOrientation =
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            val window = activity?.window
+            val controller = window?.let {
+                WindowCompat.getInsetsController(it, it.decorView)
+            }
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            onDispose {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+                if (previousOrientation != null) {
+                    activity.requestedOrientation = previousOrientation
                 }
             }
-            Box(
-                Modifier.fillMaxSize().background(Color.Black)
-                    .testTag("np_video_fullscreen_surface"),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.isVideoEnabled) {
-                    BoxWithConstraints(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
-                            Modifier.fillMaxWidth().aspectRatio(videoAspect)
-                        } else {
-                            Modifier.fillMaxHeight().aspectRatio(videoAspect)
-                        }
-                        AndroidView(
-                            factory = {
-                                val surface = videoSurface()
-                                (surface.parent as? android.view.ViewGroup)
-                                    ?.removeView(surface)
-                                vm.player.attachVideoSurface(surface)
-                                surface
-                            },
-                            modifier = surfaceModifier,
-                            update = { surface ->
-                                vm.player.attachVideoSurface(surface)
-                            },
-                        )
-                    }
-                } else {
-                    // Debug fixture layout preview only.
-                    Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
+        }
+        var fsControls by remember(song.id) { mutableStateOf(true) }
+        var fsSettingsOpen by remember(song.id) { mutableStateOf(false) }
+        var fsSeekHint by remember(song.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(fsSeekHint) {
+            if (fsSeekHint != null) { delay(700); fsSeekHint = null }
+        }
+        LaunchedEffect(fsControls, state.isPlaying, fsSettingsOpen) {
+            if (fsControls && state.isPlaying && !fsSettingsOpen) {
+                delay(3000); fsControls = false
+            }
+        }
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .pointerInput(song.id) {
+                    detectTapGestures(
+                        onTap = { fsControls = !fsControls },
+                        onDoubleTap = { offset ->
+                            val player = vm.playerState.value
+                            val delta = if (offset.x < size.width / 2f) -5_000L else 5_000L
+                            val target = (player.positionMs + delta).coerceIn(
+                                0L,
+                                if (player.durationMs > 0) player.durationMs else Long.MAX_VALUE,
+                            )
+                            vm.player.seekTo(target)
+                            fsSeekHint = if (delta < 0) "back" else "forward"
+                            fsControls = true
+                        },
+                    )
                 }
+                .testTag("np_video_fullscreen_surface"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (state.isVideoEnabled) {
+                // Aspect-fit like inline: a raw TextureView stretches
+                // its picture to the view bounds, so fillMaxSize on a
+                // 20:9 phone squashed a 16:9 video (gepeng, verdict
+                // HP 2027-01-01). Fit the view to videoAspect inside
+                // the screen; black bars fill the rest.
+                BoxWithConstraints(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
+                        Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                    } else {
+                        Modifier.fillMaxHeight().aspectRatio(videoAspect)
+                    }
+                    AndroidView(
+                        factory = {
+                            val surface = videoSurface()
+                            (surface.parent as? android.view.ViewGroup)
+                                ?.removeView(surface)
+                            vm.player.attachVideoSurface(surface)
+                            surface
+                        },
+                        modifier = surfaceModifier.onSizeChanged {
+                            if (it.width > 0 && it.height > 0) {
+                                vm.player.attachVideoSurface(videoSurface())
+                            }
+                        },
+                        update = { surface ->
+                            vm.player.attachVideoSurface(surface)
+                        },
+                    )
+                }
+            } else {
+                Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
+            }
+            if (fsSeekHint != null) {
+                Text(
+                    stringResource(
+                        if (fsSeekHint == "back") R.string.np_video_seek_back
+                        else R.string.np_video_seek_forward,
+                    ),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.align(
+                        if (fsSeekHint == "back") Alignment.CenterStart
+                        else Alignment.CenterEnd,
+                    ).padding(horizontal = 48.dp)
+                        .clip(Capsule())
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag("np_video_seek_hint"),
+                )
+            }
+            if (fsControls) {
+                // Exit auto-hides with the rest of the controls so it
+                // never covers the video; any tap brings it back
+                // (verdict HP 2027-01-01).
                 IconButton(
                     onClick = { videoFullscreen = false },
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(18.dp).liquidStretch()
+                        .padding(18.dp).pressStretch()
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.55f))
                         .testTag("np_video_exit_fullscreen"),
@@ -2129,13 +2253,97 @@ fun NowPlayingScreen(
                         tint = Color.White,
                     )
                 }
+                IconButton(
+                    onClick = { vm.player.togglePlayPause() },
+                    modifier = Modifier.align(Alignment.Center).size(76.dp)
+                        .pressStretch().clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .testTag("np_video_fs_play_pause"),
+                ) {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause
+                        else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.widget_play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
+                    IconButton(
+                        onClick = { fsSettingsOpen = true },
+                        modifier = Modifier.pressStretch().clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .testTag("np_video_fs_settings"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.np_video_settings),
+                            tint = Color.White,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = fsSettingsOpen,
+                        onDismissRequest = { fsSettingsOpen = false },
+                        containerColor = Color(0xFF14181B).copy(alpha = 0.92f),
+                        shape = TonalMenuShape,
+                        border = tonalMenuBorder(),
+                        modifier = Modifier.testTag("np_video_fs_settings_menu"),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.pb_quality_auto)) },
+                            leadingIcon = {
+                                Icon(
+                                    if (state.videoQualityHeight == 0 &&
+                                        state.videoQuality.isAuto
+                                    ) Icons.Rounded.CheckCircle
+                                    else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                fsSettingsOpen = false
+                                vm.updateSettings {
+                                    it.copy(
+                                        videoQuality = VideoQuality.OTOMATIS,
+                                        videoQualityHeight = 0,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("np_video_fs_quality_OTOMATIS"),
+                        )
+                        state.availableVideoQualities.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (state.videoQualityHeight == option.height) {
+                                            Icons.Rounded.CheckCircle
+                                        } else {
+                                            Icons.Rounded.RadioButtonUnchecked
+                                        },
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    fsSettingsOpen = false
+                                    vm.updateSettings {
+                                        it.copy(videoQualityHeight = option.height)
+                                    }
+                                },
+                                modifier = Modifier.testTag(
+                                    "np_video_fs_quality_${option.height}p",
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     if (showQueue) {
         QueueSheet(
-            vm = vm, backdrop = backdrop,
+            vm = vm,
             progress = queueProgress.value,
             onDragDelta = { dragQueueBy(it) },
             onDragEnd = { velocityY ->
@@ -2178,8 +2386,8 @@ private fun AudioVideoSegment(
         label = "npAudioVideoFg",
     )
     Row(
-        Modifier.liquidStretch().clip(Capsule()).background(bg)
-            .glassTap { onClick() }
+        Modifier.pressStretch().clip(Capsule()).background(bg)
+            .pressTap { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -2273,7 +2481,7 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
     // track + clear-glass capsule thumb directly over the artwork,
     // times/badge below.
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        GlassSeekBar(
+        TonalSeekBar(
             positionState = positionState,
             durationMs = duration,
             onSeek = { targetMs -> vm.player.seekTo(targetMs) },
@@ -2298,20 +2506,6 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
 }
 
 
-/**
- * Clear-glass alpha caps for the seek thumb, mirroring the
- * liquid-glass toggle contract: interior stays BENING (<= 0.09 at
- * rest, <= 0.14 full press) so track/artwork read through it;
- * refraction/specular brighten under the finger, never opaque.
- */
-private fun seekThumbFillAlpha(press: Float): Float =
-    0.09f + 0.05f * press.coerceIn(0f, 1f)
-
-private fun seekRefractionAlpha(press: Float): Float =
-    0.10f + 0.22f * press.coerceIn(0f, 1f)
-
-private fun seekSpecularAlpha(press: Float): Float =
-    0.20f + 0.14f * press.coerceIn(0f, 1f)
 
 /**
  * Clear-glass capsule seekbar (verdict 2026-12-28 17:05: the old
@@ -2328,12 +2522,14 @@ private fun seekSpecularAlpha(press: Float): Float =
  * second. No blur, no backdrop, no child boxes in the track.
  */
 @Composable
-private fun GlassSeekBar(
+private fun TonalSeekBar(
     positionState: State<Long>,
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val copper = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
     val reduceMotion = LocalReduceMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
@@ -2343,6 +2539,7 @@ private fun GlassSeekBar(
     val scrubFraction = remember { mutableFloatStateOf(-1f) }
     var scrubbing by remember { mutableStateOf(false) }
     val press = remember { Animatable(0f) }
+    // Reused clip path: position/scrub frames rewind, never re-allocate.
     var focused by remember { mutableStateOf(false) }
     val interaction = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -2561,14 +2758,7 @@ private fun GlassSeekBar(
                     }
                     if (progressEnd > 0f) {
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.97f),
-                                    Color.White.copy(alpha = 0.86f),
-                                ),
-                                startY = centerY - trackH / 2f,
-                                endY = centerY + trackH / 2f,
-                            ),
+                            color = copper,
                             topLeft = Offset(
                                 if (rtl) centerX else 0f,
                                 centerY - trackH / 2f,
@@ -2580,17 +2770,6 @@ private fun GlassSeekBar(
                     val thumbLeft = centerX - thumbW / 2f
                     val thumbTop = centerY - thumbH / 2f
                     val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
-                    val thumbPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left = thumbLeft,
-                                top = thumbTop,
-                                right = thumbLeft + thumbW,
-                                bottom = thumbTop + thumbH,
-                                cornerRadius = thumbRadius,
-                            ),
-                        )
-                    }
                     // Contact shadow only under the bottom edge: a
                     // full shadow capsule would show through the
                     // clear interior as a dark crescent.
@@ -2603,104 +2782,12 @@ private fun GlassSeekBar(
                         size = Size(thumbW * 0.78f, 6.dp.toPx()),
                         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
                     )
-                    clipPath(thumbPath) {
-                        // BENING interior: the track/artwork behind
-                        // the capsule is its colour; alpha caps are
-                        // the toggle's unit-tested contract.
-                        val topAlpha = seekThumbFillAlpha(p)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = topAlpha),
-                                    Color.White.copy(alpha = 0.015f),
-                                    Color.White.copy(alpha = topAlpha * 0.55f),
-                                ),
-                                startY = thumbTop,
-                                endY = thumbTop + thumbH,
-                            ),
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                        )
-                        // Refraction band: perimeter stroke only.
-                        val inset = 1.6.dp.toPx()
-                        drawRoundRect(
-                            color = Color.White
-                                .copy(alpha = seekRefractionAlpha(p)),
-                            topLeft = Offset(thumbLeft + inset, thumbTop + inset),
-                            size = Size(
-                                thumbW - inset * 2f,
-                                thumbH - inset * 2f,
-                            ),
-                            cornerRadius = CornerRadius(
-                                (thumbH - inset * 2f) / 2f,
-                                (thumbH - inset * 2f) / 2f,
-                            ),
-                            style = Stroke(width = 2.4.dp.toPx()),
-                        )
-                        // Specular sheen along the top of the glass.
-                        drawRoundRect(
-                            color = Color.White
-                                .copy(alpha = seekSpecularAlpha(p)),
-                            topLeft = Offset(
-                                centerX - thumbW * 0.18f,
-                                thumbTop + 3.dp.toPx(),
-                            ),
-                            size = Size(thumbW * 0.36f, 3.dp.toPx()),
-                            cornerRadius = CornerRadius(
-                                1.5.dp.toPx(), 1.5.dp.toPx(),
-                            ),
-                        )
-                        // Bottom inner sheen: glass thickness.
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.10f + 0.08f * p),
-                            topLeft = Offset(
-                                centerX - thumbW * 0.20f,
-                                thumbTop + thumbH - 6.dp.toPx(),
-                            ),
-                            size = Size(thumbW * 0.40f, 2.5.dp.toPx()),
-                            cornerRadius = CornerRadius(
-                                1.25.dp.toPx(), 1.25.dp.toPx(),
-                            ),
-                        )
-                    }
-                    if (p > 0.02f) {
-                        // Chromatic fringe at the capsule ends while
-                        // pressed/scrubbing (toggle recipe).
-                        drawArc(
-                            color = Color(0xFF64D2FF).copy(alpha = 0.16f * p),
-                            startAngle = 105f,
-                            sweepAngle = 150f,
-                            useCenter = false,
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                            style = Stroke(width = 1.6.dp.toPx()),
-                        )
-                        drawArc(
-                            color = Color(0xFFFF6482).copy(alpha = 0.13f * p),
-                            startAngle = -75f,
-                            sweepAngle = 150f,
-                            useCenter = false,
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                            style = Stroke(width = 1.6.dp.toPx()),
-                        )
-                    }
-                    // Rim light: bright top, faint sides, softer
-                    // return at the bottom. Brightens on press.
+                    // Solid opaque thumb (liquid glass removed).
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.60f + 0.20f * p),
-                                Color.White.copy(alpha = 0.16f + 0.10f * p),
-                                Color.White.copy(alpha = 0.38f + 0.14f * p),
-                            ),
-                            startY = thumbTop,
-                            endY = thumbTop + thumbH,
-                        ),
+                        color = ink,
                         topLeft = Offset(thumbLeft, thumbTop),
                         size = Size(thumbW, thumbH),
                         cornerRadius = thumbRadius,
-                        style = Stroke(width = 1.1.dp.toPx()),
                     )
                     if (focused) {
                         drawRoundRect(
@@ -2732,7 +2819,8 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
     val positionState = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         transport.first, transport.second,
-        frameIntervalMs = 50L,
+        frameIntervalMs = 16L,
+        leadMs = 150L,
     )
     // Line changes are derived (recompose per line, not per frame);
     // the word fill reads a 50ms-bucketed position inside NpLyricLine,
@@ -2764,7 +2852,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
                 positionMs = fillPosition.value,
                 highlightMode = lyricsHighlightModeOf(settings.lyricsHighlightMode),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                    .liquidStretchClickable(contentDescription = line.text) { onOpenLyrics() }
+                    .pressStretchClickable(contentDescription = line.text) { onOpenLyrics() }
                     .testTag("np_lyric_line"),
             )
         }
@@ -2820,11 +2908,16 @@ fun rememberInterpolatedPositionState(
     // is still computed from the real frame time, so accuracy and
     // the anchor/drift logic are unchanged.
     frameIntervalMs: Long = 0L,
+    // Perceived-sync lead: tick base is already stale when it
+    // lands and audio output adds its own latency, so lyrics
+    // ran a beat behind the voice (verdict 2027-01-01). Lyrics
+    // callers pass a small lead; seek bar stays exact (0).
+    leadMs: Long = 0L,
 ): State<Long> {
     val position = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(baseFlow, isPlaying, speed, frameIntervalMs) {
+    LaunchedEffect(baseFlow, isPlaying, speed, frameIntervalMs, leadMs) {
         if (!isPlaying) {
-            baseFlow.collect { position.longValue = it }
+            baseFlow.collect { position.longValue = it + leadMs }
             return@LaunchedEffect
         }
         var anchorMs = position.longValue
@@ -2840,10 +2933,20 @@ fun rememberInterpolatedPositionState(
                 } else {
                     base
                 }
-                if (kotlin.math.abs(base - expected) > 250L || anchorFrame < 0) {
-                    anchorMs = base
+                // Re-anchor forward when the tick is ahead, and on
+                // a real seek back (>180ms). Never snap BACK by a
+                // small amount: the tick base is stale on arrival,
+                // so snapping to it every 100ms kept stepping the
+                // lyric clock backwards and line switches landed
+                // late (verdict 2027-01-01: per kalimat kurang
+                // sinkron realtime). Interpolation from the last
+                // true anchor is the more accurate clock between
+                // ticks; a genuine drift still corrects at 180ms.
+                val diffMs = base + leadMs - expected
+                if (diffMs > 16L || diffMs < -180L || anchorFrame < 0) {
+                    anchorMs = base + leadMs
                     anchorFrame = lastFrame
-                    if (lastFrame >= 0) position.longValue = base
+                    if (lastFrame >= 0) position.longValue = base + leadMs
                 }
             }
         }
@@ -2884,7 +2987,7 @@ fun rememberInterpolatedPositionState(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
+fun LyricsView(vm: AppViewModel, positionMs: Long? = null, onOpenEqualizer: () -> Unit = {}, fixturePanel: String = "") {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val loading by vm.lyricsLoading.collectAsStateWithLifecycle()
     val translationLoading by vm.lyricsTranslationLoading.collectAsStateWithLifecycle()
@@ -2907,7 +3010,20 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     val song = state.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
-    var providerMenu by remember { mutableStateOf(false) }
+    var showLyricsSheet by remember(fixturePanel) {
+        mutableStateOf(fixturePanel == "sheet")
+    }
+    var lyricsPanelTab by remember(fixturePanel) {
+        mutableStateOf(
+            when (fixturePanel) {
+                "bahasa" -> LyricsPanelTab.BAHASA
+                "waktu" -> LyricsPanelTab.WAKTU
+                "versi" -> LyricsPanelTab.VERSI
+                "tampilan" -> LyricsPanelTab.TAMPILAN
+                else -> null
+            },
+        )
+    }
     // Perf: position is State, never read directly in this panel's body.
     // Reading the per-frame interpolated Long here recomposed the whole
     // lyrics panel (header + every visible line) 60x/s while playing.
@@ -2918,7 +3034,9 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
         state.isPlaying, state.speed,
         frameIntervalMs = DeviceTierPolicy.positionFrameMs(
             DeviceTierDetector.tier(context),
+            DeviceTierDetector.refreshHz(context),
         ),
+        leadMs = 150L,
     )
     val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives
@@ -3056,111 +3174,19 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // No label: keep Aa pinned to the end as before.
                 Spacer(Modifier.weight(1f))
             }
-            Box {
-                TextButton(
-                    onClick = { providerMenu = true },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.widthIn(min = 56.dp).liquidStretch()
-                        .testTag("lyrics_source"),
-                ) {
-                    Text(
-                        "Aa",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_tr_menu_mode)) },
-                        onClick = {}, enabled = false,
-                    )
-                    listOf(
-                        LyricsTranslationMode.ORIGINAL to R.string.lyrics_tr_mode_original,
-                        LyricsTranslationMode.TRANSLATED to R.string.lyrics_tr_mode_translated,
-                        LyricsTranslationMode.BOTH to R.string.lyrics_tr_mode_both,
-                    ).forEach { (mode, labelRes) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (translationMode == mode) "✓ " else "") +
-                                        stringResource(labelRes),
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsTranslationMode = mode.storageValue)
-                                }
-                            },
-                            modifier = Modifier.liquidStretch()
-                                .testTag("lyrics_translation_mode_" + mode.storageValue),
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_tr_menu_language)) },
-                        onClick = {}, enabled = false,
-                    )
-                    LyricsTranslationLanguages.options.forEach { (code, name) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (translationLanguage == code) "✓ " else "") + name,
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsTranslationLanguage = code)
-                                }
-                            },
-                            modifier = Modifier.liquidStretch()
-                                .testTag("lyrics_translation_lang_" + code),
-                        )
-                    }
-                    // Default highlight mode, same setting as Pengaturan
-                    // Lirik: per kata (fill sweeps word by word) or per
-                    // kalimat (whole line lights). Text is always whole
-                    // words either way.
-                    listOf(
-                        "word" to R.string.lyrics_per_word,
-                        "line" to R.string.lyrics_highlight_sentence,
-                    ).forEach { (value, labelRes) ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (settings.lyricsHighlightMode == value) "✓ " else "") +
-                                        stringResource(labelRes),
-                                )
-                            },
-                            onClick = {
-                                providerMenu = false
-                                vm.updateSettings {
-                                    it.copy(lyricsHighlightMode = value)
-                                }
-                            },
-                            modifier = Modifier.liquidStretch()
-                                .testTag("lyrics_highlight_mode_" + value),
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.lyrics_auto)) },
-                        onClick = {
-                            providerMenu = false
-                            song?.let { vm.loadLyrics(it) }
-                        }, modifier = Modifier.liquidStretch()
-                    )
-                    LyricsRepository.providerNames.forEach { provider ->
-                        DropdownMenuItem(
-                            text = { Text(provider) },
-                            onClick = {
-                                providerMenu = false
-                                song?.let { vm.loadLyrics(it, forceProvider = provider) }
-                            }, modifier = Modifier.liquidStretch()
-                        )
-                    }
-                }
+            TextButton(
+                onClick = { showLyricsSheet = true },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.widthIn(min = 56.dp).pressStretch()
+                    .testTag("lyrics_source"),
+            ) {
+                Text(
+                    "Aa",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
         when {
@@ -3186,9 +3212,49 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             }
             lyrics == null -> EmptyState(stringResource(R.string.lyrics), stringResource(R.string.lyrics_none))
             else -> {
-                val result = lyrics ?: return@Column
+                val rawResult = lyrics ?: return@Column
+                // User timing corrections + ChordPro extraction, applied
+                // to a copy: provider timings stay untouched in cache.
+                val result = remember(
+                    rawResult, song?.id,
+                    settings.lyricsTimingOffsetsCsv,
+                    settings.lyricsLineCorrectionsCsv,
+                ) {
+                    com.app.euristic.lyrics.LyricsTiming.adjust(
+                        rawResult,
+                        com.app.euristic.lyrics.LyricsTiming
+                            .parseOffsets(settings.lyricsTimingOffsetsCsv)[song?.id] ?: 0L,
+                        com.app.euristic.lyrics.LyricsTiming
+                            .parseLineCorrections(settings.lyricsLineCorrectionsCsv)[song?.id]
+                            ?: emptyMap(),
+                    )
+                }
                 val activeIndex by remember(result) {
                     derivedStateOf { result.activeIndexAt(positionState.value) }
+                }
+                // ONE animated focus (fractional line index) drives
+                // every line's alpha: on a sentence change the whole
+                // block brightens/dims in a single spring motion,
+                // velocity preserved on retarget -- no per-line
+                // springs, no line racing ahead of the others
+                // (concept studied from Mochy Music; original code).
+                val lyricFocus = remember(result) {
+                    androidx.compose.animation.core.Animatable(
+                        activeIndex.coerceAtLeast(0).toFloat(),
+                    )
+                }
+                LaunchedEffect(activeIndex, reduceMotion) {
+                    if (activeIndex < 0) return@LaunchedEffect
+                    if (reduceMotion) {
+                        lyricFocus.snapTo(activeIndex.toFloat())
+                    } else {
+                        lyricFocus.animateTo(
+                            activeIndex.toFloat(),
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = 0.9f, stiffness = 340f,
+                            ),
+                        )
+                    }
                 }
                 val listState = rememberLazyListState()
                 // Manual takeover is a FINGER drag only. The old code
@@ -3211,6 +3277,12 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 // apart from programmatic ones.
                 var programmaticScroll by remember(song?.id) {
                     mutableStateOf(false)
+                }
+                // Scroll spring velocity, kept across retargets so a
+                // line change mid-glide continues the same motion
+                // instead of restarting from zero (kaku) or jumping.
+                var glideVelocityPx by remember(song?.id) {
+                    mutableFloatStateOf(0f)
                 }
                 val lyricsScope = rememberCoroutineScope()
                 LaunchedEffect(listState) {
@@ -3260,7 +3332,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                     // translation as one item), top content padding
                     // accounted for (verdict 2026-12-29 19:12: the
                     // white line sat a full 120dp too low).
-                    val topPaddingPx = with(lyricsDensity) { 120.dp.roundToPx() }
+                    val topPaddingPx = with(lyricsDensity) { 96.dp.roundToPx() }
                     fun measuredOffset(): Int? =
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
@@ -3289,28 +3361,66 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         // long soft landing, never a snap; line-to-
                         // line follow a shorter glide. A fresh drag
                         // interrupts it instead of fighting.
-                        suspend fun glideBy(deltaPx: Float, durationMs: Int) {
-                            if (kotlin.math.abs(deltaPx) < 1f) return
-                            var applied = 0f
-                            val startMs = withFrameMillis { it }
+                        // Critically-damped spring glide: velocity
+                        // carries across line changes, the whole
+                        // block moves as one, no overshoot and no
+                        // spread-then-squeeze (merenggang-merapat).
+                        suspend fun glideBy(deltaPx: Float, gentle: Boolean) {
+                            if (kotlin.math.abs(deltaPx) < 1f &&
+                                kotlin.math.abs(glideVelocityPx) < 20f
+                            ) {
+                                glideVelocityPx = 0f
+                                return
+                            }
+                            val stiffness = if (gentle) 55f else 190f
+                            val damping = 2f * kotlin.math.sqrt(stiffness)
+                            var remaining = deltaPx
+                            var velocity = glideVelocityPx
+                            var lastMs = withFrameMillis { it }
                             while (true) {
                                 val nowMs = withFrameMillis { it }
-                                if (draggedState.value) return
-                                val fraction = ((nowMs - startMs).toFloat() /
-                                    durationMs).coerceIn(0f, 1f)
-                                val eased = EuristicMotion.easing
-                                    .transform(fraction)
-                                val current = deltaPx * eased
-                                listState.scroll(MutatePriority.PreventUserInput) {
-                                    scrollBy(current - applied)
+                                if (draggedState.value) {
+                                    glideVelocityPx = 0f
+                                    return
                                 }
-                                applied = current
-                                if (fraction >= 1f) return
+                                val dt = ((nowMs - lastMs)
+                                    .coerceIn(1L, 50L)) / 1000f
+                                lastMs = nowMs
+                                val accel = stiffness * remaining -
+                                    damping * velocity
+                                velocity += accel * dt
+                                var step = velocity * dt
+                                if (kotlin.math.abs(step) >=
+                                    kotlin.math.abs(remaining) &&
+                                    step * remaining > 0f
+                                ) {
+                                    step = remaining
+                                    velocity = 0f
+                                }
+                                if (step != 0f) {
+                                    listState.scroll(
+                                        MutatePriority.PreventUserInput,
+                                    ) { scrollBy(step) }
+                                    remaining -= step
+                                }
+                                glideVelocityPx = velocity
+                                if (kotlin.math.abs(remaining) < 0.5f &&
+                                    kotlin.math.abs(velocity) < 20f
+                                ) {
+                                    if (remaining != 0f) {
+                                        listState.scroll(
+                                            MutatePriority.PreventUserInput,
+                                        ) { scrollBy(remaining) }
+                                    }
+                                    glideVelocityPx = 0f
+                                    return
+                                }
                             }
                         }
+                        val minTopRoomPx = with(lyricsDensity) { 12.dp.toPx() }
                         fun desiredTopPx(heightPx: Int): Float =
-                            viewport * LyricsMotion.ANCHOR_FRACTION -
-                                heightPx / 2f
+                            (viewport * LyricsMotion.ANCHOR_FRACTION - heightPx / 2f)
+                                .coerceAtLeast(minTopRoomPx)
                         val spacingPx = with(lyricsDensity) {
                             spacing.dp.toPx()
                         }
@@ -3329,16 +3439,22 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                             }
                             else -> 0f
                         }
-                        glideBy(delta, if (gentleReturn) 950 else 550)
-                        // Estimate/offset semantics may leave a
-                        // residual; settle it gently by measurement.
+                        glideBy(delta, gentleReturn)
+                        // Settle only if a noticeable residual remains
+                        // (avoids a jittery double-glide on every line change).
                         val settled = listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == target }
-                        if (settled != null && !draggedState.value) {
-                            glideBy(
-                                settled.offset - desiredTopPx(settled.size),
-                                280,
-                            )
+                        // No second settle glide when the target was
+                        // visible (delta was exact): that extra
+                        // 240ms creep was the merapat tail.
+                        if (targetItem == null && settled != null &&
+                            !draggedState.value
+                        ) {
+                            val residual = settled.offset - desiredTopPx(settled.size)
+                            val settleThreshold = with(lyricsDensity) { 16.dp.toPx() }
+                            if (kotlin.math.abs(residual) > settleThreshold) {
+                                glideBy(residual, gentle = false)
+                            }
                         }
                     } else {
                         listState.scrollToItem(target, offset)
@@ -3428,7 +3544,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 120.dp, bottom = 220.dp),
+                    contentPadding = PaddingValues(top = 96.dp, bottom = 220.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing.dp),
                 ) {
                     itemsIndexed(
@@ -3437,31 +3553,17 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         contentType = { _, _ -> "lyric_line" },
                     ) { index, line ->
                         val isActive = index == activeIndex
-                        val distance = if (activeIndex < 0) 0 else kotlin.math.abs(index - activeIndex)
-                        val targetAlpha = if (result.sync == LyricsSync.PLAIN) {
-                            0.92f
-                          } else {
-                            LyricsMotion.alphaFor(distance, settings.lyricsDimOthers)
+                        // Alpha from the ONE animated focus in the
+                        // graphics layer below: all lines move
+                        // together, no per-line spring/scale.
+                        val agents = remember(result) {
+                            result.lines.map { it.agent }.filter { it.isNotBlank() }.distinct()
                         }
-                        // The active line reaches full white/sharp
-                        // fast (stiff spring); neighbours ease. A slow
-                        // fade-in left the active line grey/blurred-
-                        // looking right after a line change.
-                        val lineAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = targetAlpha,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                0.9f, if (isActive) 700f else 160f,
-                            ),
-                            label = "lyricAlpha",
-                        )
-                        val lineScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (reduceMotion) 1f else LyricsMotion.scaleFor(distance),
-                            animationSpec = androidx.compose.animation.core.spring(
-                                0.9f, if (isActive) 700f else 160f,
-                            ),
-                            label = "lyricScale",
-                        )
-                        val duetSide = settings.lyricsDuet && index % 2 == 1
+                        val duetSide = settings.lyricsDuet && if (agents.size > 1) {
+                            line.agent == agents[1]
+                        } else {
+                            index % 2 == 1
+                        }
                         val textAlign = when {
                             duetSide -> TextAlign.End
                             alignCenter -> TextAlign.Center
@@ -3471,40 +3573,28 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                         Box(
                             Modifier.fillMaxWidth()
                                 .graphicsLayer {
-                                    alpha = lineAlpha
-                                    scaleX = lineScale
-                                    scaleY = lineScale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                                        if (alignCenter) 0.5f else 0f, 0.5f,
-                                    )
-                                }
-                                .then(
-                                    // Tier-scaled blur (see
-                                    // DeviceTierPolicy.lyricsBlurScale):
-                                    // FULL keeps the reference radius,
-                                    // MEDIUM blurs less, LOW none; the
-                                    // dimming alpha is unchanged.
-                                    if (!reduceMotion &&
-                                        LyricsMotion.blurDpFor(distance) > 0f &&
-                                        DeviceTierPolicy.lyricsBlurScale(
-                                            DeviceTierDetector.tier(context),
-                                        ) > 0f
+                                    alpha = if (
+                                        result.sync == LyricsSync.PLAIN
                                     ) {
-                                        Modifier.blur(
-                                            (LyricsMotion.blurDpFor(distance) *
-                                                DeviceTierPolicy.lyricsBlurScale(
-                                                    DeviceTierDetector.tier(context),
-                                                )).dp,
+                                        0.92f
+                                    } else {
+                                        LyricsMotion.alphaForDistance(
+                                            kotlin.math.abs(
+                                                index - lyricFocus.value,
+                                            ),
+                                            settings.lyricsDimOthers,
                                         )
-                                      } else {
-                                        Modifier
-                                    },
-                                )
+                                    }
+                                }
+                                // Per-line blur removed: razor-sharp tonal dimming via alpha only.
                                 .clip(RoundedRectangle(14.dp))
                                 .background(
-                                    if (chatStyle && isActive)
-                                        Color.White.copy(alpha = 0.14f)
-                                    else Color.Transparent,
+                                    when {
+                                        chatStyle && isActive ->
+                                            TonalCopper.copy(alpha = 0.28f)
+                                        chatStyle -> TonalSurfaceHigh.copy(alpha = 0.85f)
+                                        else -> Color.Transparent
+                                    },
                                 )
                                 .clickable(enabled = settings.lyricsTapSeek && result.sync != LyricsSync.PLAIN) {
                                     vm.player.seekTo(line.startMs)
@@ -3513,6 +3603,18 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                 .testTag("lyric_line_$index"),
                         ) {
                             Column(Modifier.fillMaxWidth()) {
+                                if (settings.lyricsShowChords && line.chords.isNotEmpty()) {
+                                    Text(
+                                        line.chords.joinToString("   "),
+                                        fontFamily = lyricsFont,
+                                        fontSize = (fontSize * 0.55f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TonalCopper,
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .testTag("lyric_line_chords_$index"),
+                                    )
+                                }
                                 // Translation mode: TRANSLATED swaps the
                                 // primary line (word timings belong to the
                                 // original language, so no karaoke fill is
@@ -3593,6 +3695,33 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             }
         }
     }
+    if (showLyricsSheet) {
+        LyricsSheet(
+            vm = vm,
+            settings = settings,
+            lyrics = lyrics,
+            onAdjust = { tab ->
+                showLyricsSheet = false
+                lyricsPanelTab = tab
+            },
+            onSound = {
+                showLyricsSheet = false
+                onOpenEqualizer()
+            },
+            onDismiss = { showLyricsSheet = false },
+        )
+    }
+    lyricsPanelTab?.let { tab ->
+        LyricsAdjustPanel(
+            vm = vm,
+            settings = settings,
+            song = song,
+            lyrics = lyrics,
+            positionState = positionState,
+            initialTab = tab,
+            onDismiss = { lyricsPanelTab = null },
+        )
+    }
 }
 
 /**
@@ -3638,16 +3767,14 @@ private fun KaraokeLine(
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = if (word.isBackground) 0.30f else 0.55f),
+                    color = TonalInk.copy(alpha = if (word.isBackground) 0.42f else 0.72f),
                 )
                 Text(
                     word.text,
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(
-                        alpha = if (word.isBackground) 0.55f else 1f,
-                    ),
+                    color = if (word.isBackground) TonalCopper.copy(alpha = 0.72f) else TonalCopper,
                     modifier = Modifier.drawWithContent {
                         val fraction = fractionState.value
                         if (fraction > 0f) {
@@ -3674,7 +3801,6 @@ private fun KaraokeLine(
 @Composable
 fun QueueSheet(
     vm: AppViewModel,
-    backdrop: Backdrop? = null,
     progress: Float = 1f,
     onDragDelta: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
@@ -3757,6 +3883,9 @@ fun QueueSheet(
     // Opaque sheet + deep scrim: NP text behind must not stay
     // readable through/above the sheet (double-exposure).
     BackHandler { onDismiss() }
+    // Landscape (Auvalys ref): centred sheet ~3/4 width, NP visible at
+    // the sides; portrait stays full-width.
+    val queueWideLandscape = rememberWideLandscape()
     BoxWithConstraints(Modifier.fillMaxSize().testTag("queue_sheet")) {
         val sheetHeightPx = with(LocalDensity.current) {
             (maxHeight * 0.97f).toPx()
@@ -3771,8 +3900,8 @@ fun QueueSheet(
             contentColor = Color.White,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             modifier = Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(0.97f)
+                .fillMaxWidth(if (queueWideLandscape) 0.74f else 1f)
+                .fillMaxHeight(if (queueWideLandscape) 0.94f else 0.97f)
                 .offset {
                     IntOffset(0, ((1f - progress) * sheetHeightPx).roundToInt())
                 },
@@ -3844,7 +3973,7 @@ fun QueueSheet(
                     if (editMode) {
                         TextButton(
                             onClick = { editMode = false; selected = emptySet() },
-                            modifier = Modifier.liquidStretch().testTag("queue_done"),
+                            modifier = Modifier.pressStretch().testTag("queue_done"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_done),
@@ -3855,7 +3984,7 @@ fun QueueSheet(
                       } else {
                         TextButton(
                             onClick = { showClearConfirm = true },
-                            modifier = Modifier.liquidStretch().testTag("queue_clear"),
+                            modifier = Modifier.pressStretch().testTag("queue_clear"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_clear),
@@ -3865,7 +3994,7 @@ fun QueueSheet(
                         }
                         TextButton(
                             onClick = { editMode = true },
-                            modifier = Modifier.liquidStretch().testTag("queue_edit"),
+                            modifier = Modifier.pressStretch().testTag("queue_edit"),
                         ) {
                             Text(
                                 stringResource(R.string.queue_edit),
@@ -3918,33 +4047,33 @@ fun QueueSheet(
                         Box {
                             TextButton(
                                 onClick = { otherMenu = true },
-                                modifier = Modifier.liquidStretch().testTag("queue_edit_menu"),
+                                modifier = Modifier.pressStretch().testTag("queue_edit_menu"),
                             ) {
                                 Text(
                                     stringResource(R.string.queue_pick_songs),
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+                            DropdownMenu(expanded = otherMenu, onDismissRequest = { otherMenu = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_all)) },
-                                    onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { selected = queue.indices.toSet(); otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_select_played)) },
-                                    onClick = { selected = played.indices.toSet(); otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { selected = played.indices.toSet(); otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_add_playlist)) },
-                                    onClick = { otherMenu = false }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_ambient)) },
-                                    onClick = { otherMenu = false; onOpenAmbient() }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false; onOpenAmbient() }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.queue_clear), color = MaterialTheme.colorScheme.error) },
-                                    onClick = { otherMenu = false; showClearConfirm = true }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    onClick = { otherMenu = false; showClearConfirm = true }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -3961,8 +4090,8 @@ fun QueueSheet(
                         if (played.isNotEmpty()) {
                             item {
                                 Row(
-                                    Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
-                                        .glassTap { playedExpanded = !playedExpanded }
+                                    Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                        .pressTap { playedExpanded = !playedExpanded }
                                         .padding(vertical = 10.dp)
                                         .testTag("queue_played_toggle"),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -4079,7 +4208,7 @@ fun QueueSheet(
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .liquidGlass(backdrop = null, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f, fringeTint = sheetTint)
+                        .tonalSurface(shape = RoundedCornerShape(26.dp))
                         .clip(RoundedRectangle(26.dp))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                         .testTag("queue_edit_bar"),
@@ -4090,12 +4219,12 @@ fun QueueSheet(
                     TextButton(
                         onClick = { vm.playAfterCurrent(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_after"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_after"),
                     ) { Text(stringResource(R.string.queue_after_this)) }
                     TextButton(
                         onClick = { vm.addSongsToQueueEnd(selectedSongs); selected = emptySet() },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_later"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_later"),
                     ) { Text(stringResource(R.string.queue_later)) }
                     TextButton(
                         onClick = {
@@ -4103,7 +4232,7 @@ fun QueueSheet(
                             selected = emptySet()
                         },
                         enabled = selectedSongs.isNotEmpty(),
-                        modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_remove"),
+                        modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_remove"),
                     ) {
                         Text(stringResource(R.string.queue_remove_selected),
                             color = MaterialTheme.colorScheme.error)
@@ -4113,9 +4242,9 @@ fun QueueSheet(
                         TextButton(
                             onClick = { bulkOther = true },
                             enabled = selectedSongs.isNotEmpty(),
-                            modifier = Modifier.liquidStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
+                            modifier = Modifier.pressStretch(enabled = selectedSongs.isNotEmpty()).testTag("queue_bulk_other"),
                         ) { Text(stringResource(R.string.queue_other)) }
-                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = GlassMenuShape, border = glassMenuBorder()) {
+                        DropdownMenu(expanded = bulkOther, onDismissRequest = { bulkOther = false }, containerColor = Color(0xFF14181B).copy(alpha = 0.88f), shape = TonalMenuShape, border = tonalMenuBorder()) {
                             playlists.forEach { playlist ->
                                 DropdownMenuItem(
                                     text = { Text(playlist.name) },
@@ -4123,7 +4252,7 @@ fun QueueSheet(
                                         vm.addSongsToPlaylist(playlist.id, selectedSongs)
                                         selected = emptySet()
                                         bulkOther = false
-                                    }, modifier = Modifier.liquidStretch(maxStretch = 0.06f)
+                                    }, modifier = Modifier.pressStretch(maxStretch = 0.06f)
                                 )
                             }
                         }
@@ -4139,13 +4268,13 @@ fun QueueSheet(
         ModalBottomSheet(
             onDismissRequest = { showClearConfirm = false },
             containerColor = sheetTint,
-            shape = GlassSheetShape,
+            shape = TonalSheetShape,
             contentColor = Color.White,
             scrimColor = Color.Black.copy(alpha = 0.62f),
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             modifier = Modifier.testTag("queue_clear_confirm"),
         ) {
-            GlassWindowEffect(dimAmount = 0f)
+            TonalWindowEffect(dimAmount = 0f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -4158,8 +4287,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .glassTap {
+                    modifier = Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .pressTap {
                             vm.clearQueueKeepingCurrent()
                             showClearConfirm = false
                             selected = emptySet()
@@ -4177,8 +4306,8 @@ fun QueueSheet(
                 Surface(
                     shape = RoundedRectangle(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.liquidStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
-                        .glassTap { showClearConfirm = false }
+                    modifier = Modifier.pressStretch().fillMaxWidth().clip(RoundedRectangle(20.dp))
+                        .pressTap { showClearConfirm = false }
                         .testTag("queue_clear_cancel"),
                 ) {
                     Text(
@@ -4213,6 +4342,9 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
         },
         label = "shuffleCross",
     )
+    // Reused arrow paths: morph frames rewind, never re-allocate.
+    val arrowPathA = remember { Path() }
+    val arrowPathB = remember { Path() }
     Canvas(modifier.size(24.dp)) {
         val w = size.width; val h = size.height
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
@@ -4225,11 +4357,10 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
         val topY = h * 0.30f; val bottomY = h * 0.70f
         val endAY = topY + (bottomY - topY) * progress
         val endBY = bottomY - (bottomY - topY) * progress
-        fun arrow(startY: Float, endY: Float) {
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.08f, startY)
-                cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
-            }
+        fun arrow(startY: Float, endY: Float, path: Path) {
+            path.rewind()
+            path.moveTo(w * 0.08f, startY)
+            path.cubicTo(w * 0.38f, startY, w * 0.55f, endY, w * 0.82f, endY)
             drawPath(path, tint, style = stroke)
             // Arrowhead at the moving endpoint.
             val ah = w * 0.16f
@@ -4240,8 +4371,8 @@ private fun AnimatedShuffleIcon(active: Boolean, tint: Color, modifier: Modifier
                 androidx.compose.ui.geometry.Offset(w * 0.86f, endY), stroke.width,
                 androidx.compose.ui.graphics.StrokeCap.Round)
         }
-        arrow(topY, endAY)
-        arrow(bottomY, endBY)
+        arrow(topY, endAY, arrowPathA)
+        arrow(bottomY, endBY, arrowPathB)
     }
 }
 
@@ -4318,20 +4449,20 @@ private fun QueueModeButton(
 ) {
     Surface(
         shape = Capsule(),
-        color = if (active) Color.White else Color.White.copy(alpha = 0.12f),
-        modifier = modifier.liquidStretch().clip(Capsule()).glassTap { onClick() },
+        color = if (active) TonalCopper else Color.White.copy(alpha = 0.12f),
+        modifier = modifier.pressStretch().clip(Capsule()).pressTap { onClick() },
     ) {
         Row(
             Modifier.padding(vertical = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            animatedIcon(if (active) Color.Black else Color.White)
+            animatedIcon(if (active) TonalOnCopper else Color.White)
             Spacer(Modifier.width(10.dp))
             Text(
                 label, style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (active) Color.Black else Color.White,
+                color = if (active) TonalOnCopper else Color.White,
             )
         }
     }
@@ -4362,13 +4493,13 @@ private fun QueueRow(
     var dragOffsetY by remember(index, song.id) { mutableFloatStateOf(0f) }
     val rowContent: @Composable () -> Unit = {
         Row(
-            Modifier.liquidStretch()
+            Modifier.pressStretch()
                 .fillMaxWidth()
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                 .clip(RoundedRectangle(18.dp))
                 .background(
-                    if (isCurrent) Color(0xFF23262B) else Color(0xFF171B1E),
+                    if (isCurrent) TonalSurfaceHigh else TonalSurfaceContainer,
                 )
                 .combinedClickable(
                     onClick = { if (editMode) onToggleSelect() else onClick() },
@@ -4396,9 +4527,9 @@ private fun QueueRow(
                         modifier = if (editMode) {
                             Modifier
                         } else {
-                            Modifier.liquidStretch()
+                            Modifier.pressStretch()
                                 .clip(RoundedRectangle(8.dp))
-                                .glassTap { onOpenArtist() }
+                                .pressTap { onOpenArtist() }
                                 .padding(vertical = 2.dp)
                                 .testTag("queue_artist_$index")
                         },
@@ -4664,6 +4795,8 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
         }
         state
     }
+    // Reused stripe path: the marquee redraws every frame.
+    val stripePath = remember { Path() }
     androidx.compose.foundation.Canvas(modifier) {
         val t = timeMs.longValue / 1000f
         val sx = size.width / 900f
@@ -4748,12 +4881,11 @@ internal fun ComingSoonBanner(modifier: Modifier = Modifier) {
             var i = -3
             while (i < 8) {
                 val baseX = 778f + i * 16f + stripeOffset
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x(baseX), y(39f)); lineTo(x(baseX + 8f), y(39f))
-                    lineTo(x(baseX + 2f), y(53f)); lineTo(x(baseX - 6f), y(53f))
-                    close()
-                }
-                drawPath(path, if (i % 2 == 0) red else yellow)
+                stripePath.rewind()
+                stripePath.moveTo(x(baseX), y(39f)); stripePath.lineTo(x(baseX + 8f), y(39f))
+                stripePath.lineTo(x(baseX + 2f), y(53f)); stripePath.lineTo(x(baseX - 6f), y(53f))
+                stripePath.close()
+                drawPath(stripePath, if (i % 2 == 0) red else yellow)
                 i++
             }
         }
@@ -5066,7 +5198,19 @@ private fun NpLoveFlightOverlay(
     }
 }
 
-/** Original heart path in a unit box, drawn scaled/rotated. */
+/** Original heart path in a unit box, built once: the flight draws
+ *  it up to 5x per frame (trail + shadow + heart), always identical.
+ *  Lazy: a top-level Path() runs at file-class init and breaks JVM
+ *  unit tests (Android stub) that only call the pure pose functions. */
+private val loveHeartPath: Path by lazy { Path().apply {
+    moveTo(0f, 0.42f)
+    cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
+    cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
+    cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
+    cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
+    close()
+} }
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     center: Offset,
     sizePx: Float,
@@ -5077,14 +5221,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLoveHeart(
     strokeAlpha: Float = 0f,
 ) {
     if (alpha <= 0f || sizePx <= 0f) return
-    val path = Path().apply {
-        moveTo(0f, 0.42f)
-        cubicTo(-0.55f, 0.05f, -0.52f, -0.38f, -0.26f, -0.38f)
-        cubicTo(-0.10f, -0.38f, 0f, -0.28f, 0f, -0.18f)
-        cubicTo(0f, -0.28f, 0.10f, -0.38f, 0.26f, -0.38f)
-        cubicTo(0.52f, -0.38f, 0.55f, 0.05f, 0f, 0.42f)
-        close()
-    }
+    val path = loveHeartPath
     withTransform({
         translate(center.x, center.y)
         // Pivot MUST be origin: DrawTransform defaults rotate/scale

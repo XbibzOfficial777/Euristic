@@ -113,7 +113,6 @@ fun PlaylistContextMenu(
     onDismiss: () -> Unit,
     onOpenDetail: (Playlist) -> Unit,
     onPoster: (List<Song>) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
     // Favorit kamu ONLY: lifted preview card + blurred background +
     // Putar/Acak/Lepas dari Pustaka menu (user correction 2026-12-28).
@@ -254,7 +253,7 @@ fun PlaylistContextMenu(
                     aboveAnchor = menuAboveAnchor(),
                     header = {
                 Row(
-                    Modifier.liquidStretch().fillMaxWidth()
+                    Modifier.pressStretch().fillMaxWidth()
                         .graphicsLayer {
                             // Lifted preview card above the menu panel.
                             val lift = if (favoritesPreview) 1.04f else 1f
@@ -262,10 +261,10 @@ fun PlaylistContextMenu(
                             scaleY = lift
                             shadowElevation = if (favoritesPreview) 24f else 0f
                         }
-                        .cheapPanelGlass(backdrop)
+                        .tonalPanel()
                         .clip(RoundedRectangle(28.dp))
                         .contextDragTarget("playlist_context_header") { onOpenDetail(current) }
-                        .glassTap { onOpenDetail(current) }
+                        .pressTap { onOpenDetail(current) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("playlist_context_header"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +308,7 @@ fun PlaylistContextMenu(
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 640.dp)
-                        .cheapPanelGlass(backdrop)
+                        .tonalPanel()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
@@ -395,12 +394,12 @@ fun PlaylistContextMenu(
                         val targets = playlists.filter { it.id != current.id }
                         Column(Modifier.fillMaxWidth()) {
                             Row(
-                                Modifier.liquidStretch().fillMaxWidth()
+                                Modifier.pressStretch().fillMaxWidth()
                                     .clip(RoundedRectangle(14.dp))
                                     .contextDragTarget("playlist_context_target_new") {
                                         showCreatePlaylist = true
                                     }
-                                    .glassTap { showCreatePlaylist = true }
+                                    .pressTap { showCreatePlaylist = true }
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                                     .testTag("playlist_context_target_new"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -421,13 +420,13 @@ fun PlaylistContextMenu(
                             }
                             targets.forEach { target ->
                                 Row(
-                                    Modifier.liquidStretch().fillMaxWidth()
+                                    Modifier.pressStretch().fillMaxWidth()
                                         .clip(RoundedRectangle(14.dp))
                                         .contextDragTarget("playlist_context_target_${target.id}") {
                                             vm.addSongsToPlaylist(target.id, songs)
                                             onDismiss()
                                         }
-                                        .glassTap {
+                                        .pressTap {
                                             vm.addSongsToPlaylist(target.id, songs)
                                             onDismiss()
                                         }
@@ -550,7 +549,7 @@ fun PlaylistContextMenu(
     if (showCreatePlaylist) {
         // "Playlist baru" from the picker: new playlist containing
         // this playlist's songs, same dialog as the song menu.
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
             title = {
                 Text(
@@ -600,7 +599,7 @@ fun PlaylistContextMenu(
     if (showRemoveFromLibrary) {
         // Unchecking "Ada di ✓ Pustaka" removes the playlist from
         // Pustaka; destructive, so it confirms first.
-        GlassAlertDialog(
+        TonalAlertDialog(
             onDismissRequest = { showRemoveFromLibrary = false },
             title = {
                 Text(
@@ -653,10 +652,10 @@ private fun PlaylistPlayAction(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.liquidStretch(enabled = enabled)
+        modifier.pressStretch(enabled = enabled)
             .clip(RoundedRectangle(16.dp))
             .contextDragTarget(testTag, enabled = enabled) { onClick() }
-            .glassTap(enabled = enabled) { onClick() }
+            .pressTap(enabled = enabled) { onClick() }
             .padding(horizontal = 10.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

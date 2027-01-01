@@ -67,7 +67,6 @@ fun ArtistContextMenu(
     target: ArtistMenuTarget,
     onDismiss: () -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -153,11 +152,11 @@ fun ArtistContextMenu(
                 aboveAnchor = menuAboveAnchor(),
                 header = {
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                Modifier.pressStretch().fillMaxWidth()
+                    .tonalPanel()
                     .clip(RoundedRectangle(28.dp))
                     .contextDragTarget("artist_context_header") { openArtist() }
-                    .glassTap { openArtist() }
+                    .pressTap { openArtist() }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .testTag("artist_context_header"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -199,7 +198,7 @@ fun ArtistContextMenu(
                 panel = {
             Column(
                 Modifier.fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .tonalPanel()
                     .clip(RoundedRectangle(28.dp))
                     .padding(vertical = 10.dp),
             ) {
@@ -282,7 +281,6 @@ fun EntryContextMenu(
     onDismiss: () -> Unit,
     onOpenEntry: (BrowseEntry) -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -367,13 +365,13 @@ fun EntryContextMenu(
                 aboveAnchor = menuAboveAnchor(),
                 header = {
             Row(
-                Modifier.liquidStretch().fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                Modifier.pressStretch().fillMaxWidth()
+                    .tonalPanel()
                     .clip(RoundedRectangle(28.dp))
                     .contextDragTarget("entry_context_header") {
                         onDismiss(); onOpenEntry(entry)
                     }
-                    .glassTap { onDismiss(); onOpenEntry(entry) }
+                    .pressTap { onDismiss(); onOpenEntry(entry) }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .testTag("entry_context_header"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +414,7 @@ fun EntryContextMenu(
                 panel = {
             Column(
                 Modifier.fillMaxWidth()
-                    .cheapPanelGlass(backdrop)
+                    .tonalPanel()
                     .clip(RoundedRectangle(28.dp))
                     .padding(vertical = 10.dp),
             ) {

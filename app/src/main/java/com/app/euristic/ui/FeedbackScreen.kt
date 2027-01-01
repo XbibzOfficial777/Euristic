@@ -138,7 +138,7 @@ fun FeedbackScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.liquidStretch().testTag("feedback_back")) {
+            IconButton(onClick = onBack, modifier = Modifier.pressStretch().testTag("feedback_back")) {
                 Icon(CupertinoBackIcon, contentDescription = stringResource(R.string.back))
             }
             Text(
@@ -164,8 +164,8 @@ fun FeedbackScreen(
                             if (selected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceContainer,
                         )
-                        .liquidStretch()
-                        .glassTap { type = value }
+                        .pressStretch()
+                        .pressTap { type = value }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                         .testTag("feedback_type_$value"),
                 ) {
@@ -199,8 +199,8 @@ fun FeedbackScreen(
                     if (canSend) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainer,
                 )
-                .liquidStretch(enabled = canSend)
-                .glassTap(enabled = canSend) {
+                .pressStretch(enabled = canSend)
+                .pressTap(enabled = canSend) {
                     sending = true
                     status = null
                     scope.launch {
@@ -245,8 +245,8 @@ fun FeedbackScreen(
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .liquidStretch()
-                        .glassTap { openRef = ref }
+                        .pressStretch()
+                        .pressTap { openRef = ref }
                         .padding(16.dp)
                         .testTag("feedback_thread_${ref.id}"),
                 ) {
@@ -322,9 +322,9 @@ fun FeedbackScreen(
                         if (canReply) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceContainer,
                     )
-                    .liquidStretch(enabled = canReply)
-                    .glassTap(enabled = canReply) {
-                        val ref = openRef ?: return@glassTap
+                    .pressStretch(enabled = canReply)
+                    .pressTap(enabled = canReply) {
+                        val ref = openRef ?: return@pressTap
                         val text = replyText.trim()
                         scope.launch {
                             FeedbackClient.reply(ref, text, quote)

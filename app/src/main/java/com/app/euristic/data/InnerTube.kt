@@ -403,6 +403,27 @@ class InnerTube(
         return entries.distinctBy { it.id }
     }
 
+    /**
+     * Artists the signed-in user subscribes to / has in their library,
+     * for new-release notification sync. Subscriptions shelf first,
+     * library artists as fallback; duplicates by browseId dropped.
+     */
+    suspend fun libraryArtists(): List<BrowseEntry> {
+        if (!isLoggedInCookie(cookieProvider())) throw InnerTubeException("login_required")
+        val entries = mutableListOf<BrowseEntry>()
+        for (browseId in listOf(
+            "FEmusic_library_corpus_artists",
+            "FEmusic_library_corpus_track_artists",
+        )) {
+            val body = webBody().put("browseId", browseId)
+            val json = post("browse", body, clientVersion = webRemixVersion())
+            entries += RendererParser.collectEntries(json, BrowseEntry.Kind.ARTIST)
+            if (entries.isNotEmpty()) break
+        }
+        return entries.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
+    }
+
     data class AlbumDetail(
         val browseId: String,
         val title: String,
@@ -1805,7 +1826,7 @@ class InnerTube(
                 }
                 ?: return emptyList()
             return best.groupBy { it.height }
-                .values.map { sameHeight -> sameHeight.maxByOrNull { it.bitrate }!! }
+                .values.map { sameHeight -> sameHeight.maxBy { it.bitrate } }
                 .sortedBy { it.height }
         }
 

@@ -273,7 +273,7 @@ fun GuessSongScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { stopSnippet(); onBack() },
-                    modifier = Modifier.liquidStretch().testTag("guess_back"),
+                    modifier = Modifier.pressStretch().testTag("guess_back"),
                 ) {
                     Icon(
                         CupertinoBackIcon,
@@ -299,14 +299,14 @@ fun GuessSongScreen(
                     onClick = { daily = false },
                     label = { Text(stringResource(R.string.guess_mode_collection)) },
                     shape = Capsule(),
-                    modifier = Modifier.liquidStretch().testTag("guess_mode_collection"),
+                    modifier = Modifier.pressStretch().testTag("guess_mode_collection"),
                 )
                 FilterChip(
                     selected = daily,
                     onClick = { daily = true },
                     label = { Text(stringResource(R.string.guess_mode_daily)) },
                     shape = Capsule(),
-                    modifier = Modifier.liquidStretch().testTag("guess_mode_daily"),
+                    modifier = Modifier.pressStretch().testTag("guess_mode_daily"),
                 )
             }
         }
@@ -371,7 +371,7 @@ fun GuessSongScreen(
                     )
                     Button(
                         onClick = { startDaily() },
-                        modifier = Modifier.liquidStretch().fillMaxWidth().testTag("guess_play_again"),
+                        modifier = Modifier.pressStretch().fillMaxWidth().testTag("guess_play_again"),
                     ) {
                         Icon(Icons.Rounded.Replay, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -380,7 +380,7 @@ fun GuessSongScreen(
                 }
             }
         } else {
-            val currentRound = round!!
+            val currentRound = round ?: return@LazyColumn
             val answered = selectedId != null
             item(key = "artwork") {
                 Column(
@@ -425,7 +425,7 @@ fun GuessSongScreen(
                         onClick = { playSnippet() },
                         enabled = snippetState != SnippetState.LOADING &&
                             snippetState != SnippetState.PLAYING,
-                        modifier = Modifier.liquidStretch(enabled = snippetState != SnippetState.LOADING &&
+                        modifier = Modifier.pressStretch(enabled = snippetState != SnippetState.LOADING &&
                             snippetState != SnippetState.PLAYING).fillMaxWidth().height(58.dp)
                             .testTag("guess_play_snippet"),
                     ) {
@@ -474,7 +474,7 @@ fun GuessSongScreen(
                         val isAnswer = choice.id == currentRound.answer.id
                         val isSelected = choice.id == selectedId
                         val container = when {
-                            answered && isAnswer -> GlassGreen
+                            answered && isAnswer -> TonalGreen
                             answered && isSelected -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         }
@@ -492,7 +492,7 @@ fun GuessSongScreen(
                                 disabledContentColor = content,
                             ),
                             shape = RoundedRectangle(16.dp),
-                            modifier = Modifier.liquidStretch(enabled = !answered).fillMaxWidth()
+                            modifier = Modifier.pressStretch(enabled = !answered).fillMaxWidth()
                                 .semantics {
                                     contentDescription = choice.title + " · " + choice.artist
                                 }
@@ -544,12 +544,12 @@ fun GuessSongScreen(
                                 )
                             },
                             style = MaterialTheme.typography.titleLarge,
-                            color = if (correct) GlassGreen
+                            color = if (correct) TonalGreen
                                 else MaterialTheme.colorScheme.error,
                         )
                         Button(
                             onClick = { next() },
-                            modifier = Modifier.liquidStretch().fillMaxWidth().height(54.dp)
+                            modifier = Modifier.pressStretch().fillMaxWidth().height(54.dp)
                                 .testTag("guess_next"),
                         ) {
                             Text(
@@ -564,7 +564,7 @@ fun GuessSongScreen(
                         }
                         OutlinedButton(
                             onClick = { vm.playSong(currentRound.answer) },
-                            modifier = Modifier.liquidStretch().fillMaxWidth().testTag("guess_play_full"),
+                            modifier = Modifier.pressStretch().fillMaxWidth().testTag("guess_play_full"),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
