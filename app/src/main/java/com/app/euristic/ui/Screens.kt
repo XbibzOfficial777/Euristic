@@ -401,7 +401,7 @@ fun SongCard(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = modifier.liquidStretch()
+        modifier = modifier
             .width(148.dp)
             .clip(RoundedRectangle(16.dp))
             .then(

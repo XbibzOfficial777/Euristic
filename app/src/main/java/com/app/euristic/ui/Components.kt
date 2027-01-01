@@ -1083,7 +1083,8 @@ fun SongRow(
 ) {
     Row(
         modifier = modifier
-            .liquidStretch()
+            // No liquidStretch on list rows: per-row pointerInput+state
+            // taxed every scroll frame (50fps verdict); ripple stays.
             .fillMaxWidth()
             .clip(RoundedRectangle(16.dp))
             // Tap plays; long-press opens the context menu and the same
