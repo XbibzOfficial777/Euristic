@@ -7,7 +7,7 @@ import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import android.app.Activity
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -428,14 +428,14 @@ fun NowPlayingScreen(
     // shown once per attempt (see VideoPlaybackPolicy).
     val videoPending = state.videoPhase == VideoPhase.LOADING
     var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
-    // One SurfaceView moved between the inline box and the fullscreen
+    // One TextureView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
     // Created lazily on first video use: audio-only listening (the
     // common case) allocates no surface at all.
     val npContext = LocalContext.current
-    val videoSurfaceState = remember { mutableStateOf<SurfaceView?>(null) }
-    fun videoSurface(): SurfaceView = videoSurfaceState.value
-        ?: SurfaceView(npContext).also { videoSurfaceState.value = it }
+    val videoSurfaceState = remember { mutableStateOf<TextureView?>(null) }
+    fun videoSurface(): TextureView = videoSurfaceState.value
+        ?: TextureView(npContext).also { videoSurfaceState.value = it }
     DisposableEffect(Unit) {
         onDispose {
             videoSurfaceState.value?.let { vm.player.detachVideoSurface(it) }
@@ -942,16 +942,17 @@ fun NowPlayingScreen(
                         .background(Color.Black).testTag("np_video_surface"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // NO opaque artwork base under the surface: a
-                    // SurfaceView renders in a layer BELOW the window
-                    // and punches a hole in it, so any opaque Compose
-                    // content at the same rect (even composed before
-                    // the AndroidView) fills the hole and hides the
-                    // picture behind static artwork while the chip
-                    // already reads Video 1080p (verdict 2027-01-01).
-                    // The crossfade overlay below is the only artwork:
-                    // it fades out once a frame renders, revealing
-                    // the surface through the hole.
+                    // TextureView, NOT SurfaceView (verdict HP
+                    // 2027-01-01 video tidak tampil inline): a
+                    // SurfaceView punches a hole in the window and
+                    // renders BELOW it, so the opaque full-bleed
+                    // artwork background + gradients behind this
+                    // column filled the hole and hid the picture
+                    // even after the in-box artwork base was removed
+                    // (d16ce58); fullscreen worked only as a separate
+                    // window with no background. TextureView renders
+                    // in the hierarchy: background, crossfade overlay,
+                    // badge and loading state compose above it.
                     val videoAlpha by animateFloatAsState(
                         targetValue = if (state.isVideoEnabled &&
                             state.videoFrameRendered
@@ -983,10 +984,8 @@ fun NowPlayingScreen(
                                         vm.player.attachVideoSurface(surface)
                                         surface
                                     },
-                                    // SurfaceView opaque: alpha/clip on
-                                    // it is unreliable (black hole /
-                                    // flicker). Crossfade happens on
-                                    // the artwork overlay above instead.
+                                    // Crossfade on the artwork
+                                    // overlay above.
                                     modifier = surfaceModifier,
                                     // Re-attach on recompose: leaving
                                     // fullscreen moves this same surface
@@ -2682,7 +2681,8 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
     val positionState = rememberInterpolatedPositionState(
         remember(vm) { vm.playerState.map { it.positionMs } },
         transport.first, transport.second,
-        frameIntervalMs = 50L,
+        frameIntervalMs = 16L,
+        leadMs = 80L,
     )
     // Line changes are derived (recompose per line, not per frame);
     // the word fill reads a 50ms-bucketed position inside NpLyricLine,
@@ -2770,11 +2770,16 @@ fun rememberInterpolatedPositionState(
     // is still computed from the real frame time, so accuracy and
     // the anchor/drift logic are unchanged.
     frameIntervalMs: Long = 0L,
+    // Perceived-sync lead: tick base is already stale when it
+    // lands and audio output adds its own latency, so lyrics
+    // ran a beat behind the voice (verdict 2027-01-01). Lyrics
+    // callers pass a small lead; seek bar stays exact (0).
+    leadMs: Long = 0L,
 ): State<Long> {
     val position = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(baseFlow, isPlaying, speed, frameIntervalMs) {
+    LaunchedEffect(baseFlow, isPlaying, speed, frameIntervalMs, leadMs) {
         if (!isPlaying) {
-            baseFlow.collect { position.longValue = it }
+            baseFlow.collect { position.longValue = it + leadMs }
             return@LaunchedEffect
         }
         var anchorMs = position.longValue
@@ -2790,16 +2795,17 @@ fun rememberInterpolatedPositionState(
                 } else {
                     base
                 }
-                // 50ms, not 250: a sub-250ms anchor error was never
-                // corrected, so lyrics ran permanently late by that
-                // much (verdict 2027-01-01: delay tidak sinkron).
-                // Re-anchoring to the player's real position each
-                // tick keeps karaoke realtime; the correction is at
-                // most one tick of quantization.
-                if (kotlin.math.abs(base - expected) > 50L || anchorFrame < 0) {
-                    anchorMs = base
+                // 16ms (was 50, before that 250): any anchor
+                // error above one frame is corrected at the next
+                // 100ms tick instead of running permanently late
+                // by that much (verdict 2027-01-01: lirik delay,
+                // lalu masih kurang realtime).
+                if (kotlin.math.abs(base + leadMs - expected) > 16L ||
+                    anchorFrame < 0
+                ) {
+                    anchorMs = base + leadMs
                     anchorFrame = lastFrame
-                    if (lastFrame >= 0) position.longValue = base
+                    if (lastFrame >= 0) position.longValue = base + leadMs
                 }
             }
         }
@@ -2876,6 +2882,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             DeviceTierDetector.tier(context),
             DeviceTierDetector.refreshHz(context),
         ),
+        leadMs = 80L,
     )
     val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives

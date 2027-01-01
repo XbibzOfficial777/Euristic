@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -76,7 +76,7 @@ class VideoSession(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var player: ExoPlayer? = null
-    private var surface: SurfaceView? = null
+    private var surface: TextureView? = null
 
     private var songId: String = ""
     private var stream: InnerTube.StreamInfo? = null
@@ -287,15 +287,15 @@ class VideoSession(
         }
     }
 
-    fun attachSurface(view: SurfaceView) {
+    fun attachSurface(view: TextureView) {
         if (surface === view && player != null) return
         surface = view
-        player?.setVideoSurfaceView(view)
+        player?.setVideoTextureView(view)
     }
 
-    fun detachSurface(view: SurfaceView) {
+    fun detachSurface(view: TextureView) {
         if (surface === view) surface = null
-        player?.clearVideoSurfaceView(view)
+        player?.clearVideoTextureView(view)
     }
 
     val hasSurface: Boolean get() = surface != null
@@ -347,7 +347,7 @@ class VideoSession(
         exo.prepare()
         exo.setPlaybackSpeed(speed.coerceIn(0.5f, 2f))
         exo.playWhenReady = playing
-        surface?.let { exo.setVideoSurfaceView(it) }
+        surface?.let { exo.setVideoTextureView(it) }
         mainHandler.removeCallbacks(watchdog)
         mainHandler.postDelayed(watchdog, FIRST_FRAME_TIMEOUT_MS)
         Log.i(TAG, "video stage song=$songId cap=$currentCap " +
@@ -508,7 +508,7 @@ class VideoSession(
                 setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
                 addListener(playerListener)
                 addAnalyticsListener(droppedFrames)
-                surface?.let { setVideoSurfaceView(it) }
+                surface?.let { setVideoTextureView(it) }
             }
     }
 

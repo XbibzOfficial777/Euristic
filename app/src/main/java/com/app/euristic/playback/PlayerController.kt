@@ -505,7 +505,7 @@ class PlayerController(
      */
     private var videoWanted = false
     /** Last Now Playing surface, re-attached after a reconnect. */
-    private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.SurfaceView>? =
+    private var videoSurfaceRef: java.lang.ref.WeakReference<android.view.TextureView>? =
         null
     /**
      * Video apply bookkeeping for the state machine: which song an
@@ -2030,13 +2030,13 @@ class PlayerController(
      * UI may re-assert it on every recompose (inline <-> fullscreen
      * moves of the one shared surface).
      */
-    fun attachVideoSurface(view: android.view.SurfaceView) {
+    fun attachVideoSurface(view: android.view.TextureView) {
         videoSurfaceRef = java.lang.ref.WeakReference(view)
         videoSession?.attachSurface(view)
         syncVideoSession()
     }
 
-    fun detachVideoSurface(view: android.view.SurfaceView) {
+    fun detachVideoSurface(view: android.view.TextureView) {
         if (videoSurfaceRef?.get() === view) videoSurfaceRef = null
         videoSession?.detachSurface(view)
         // No surface: pause the decoder instead of rendering unseen.
