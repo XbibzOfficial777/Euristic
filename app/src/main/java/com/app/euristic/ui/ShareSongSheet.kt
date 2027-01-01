@@ -260,7 +260,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 ) { makeVideo() }
             }
-            // Green glass toggle (LiquidGlassSwitch track is GlassGreen).
+            // Green glass toggle (TonalSwitch track is GlassGreen).
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedRectangle(18.dp))
@@ -279,7 +279,7 @@ fun ShareSongSheet(vm: AppViewModel, song: Song, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                LiquidGlassSwitch(
+                TonalSwitch(
                     checked = settings.shareVolume,
                     onCheckedChange = { checked ->
                         vm.updateSettings { it.copy(shareVolume = checked) }

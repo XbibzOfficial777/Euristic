@@ -156,7 +156,7 @@ internal fun ToggleRow(
                 )
             }
         }
-        LiquidGlassSwitch(
+        TonalSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,

@@ -135,7 +135,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -211,7 +210,6 @@ import com.app.euristic.lyrics.LyricsTranslationLanguages
 import com.app.euristic.lyrics.LyricsTranslationMode
 import com.app.euristic.lyrics.LyricsTranslationSource
 import com.app.euristic.lyrics.lyricsTranslationModeOf
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.woowla.compose.icon.collections.ionicons.ionicons.outline.Heart
@@ -306,7 +304,6 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onShare: (Song) -> Unit,
-    backdrop: Backdrop? = null,
     onOpenOutput: () -> Unit = {},
     onOpenAmbient: () -> Unit = {},
     onSongMenu: (Song) -> Unit = {},
@@ -872,7 +869,7 @@ fun NowPlayingScreen(
             // one size -- the old filled cast next to the share box read
             // as two identical cast icons.
             Row(
-                Modifier.liquidGlass(backdrop = null, shape = LensShape, lensAmountDp = 10f, fringeTint = null)
+                Modifier.tonalSurface(shape = LensShape)
                     .clip(Capsule()).padding(horizontal = 4.dp).testTag("np_actions_capsule"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1882,19 +1879,19 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(40.dp))
             }
             Surface(
-                shape = CircleShape, color = NocturnalCopper,
+                shape = CircleShape, color = TonalCopper,
                 modifier = Modifier.liquidStretch().size(68.dp).clip(CircleShape)
                     .glassTap { vm.player.togglePlayPause() }.testTag("np_play_pause"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.resolving) {
                         CircularProgressIndicator(
-                            color = NocturnalOnCopper, modifier = Modifier.size(28.dp),
+                            color = TonalOnCopper, modifier = Modifier.size(28.dp),
                         )
                     } else {
                         PlayPauseMorphIcon(
                             isPlaying = state.isPlaying,
-                            tint = NocturnalOnCopper,
+                            tint = TonalOnCopper,
                             modifier = Modifier.size(38.dp),
                         )
                     }
@@ -1920,7 +1917,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.liquidStretch().fillMaxWidth()
-                    .liquidGlass(backdrop = null, shape = RoundedCornerShape(24.dp), lensAmountDp = 10f, fringeTint = null)
+                    .tonalSurface(shape = RoundedCornerShape(24.dp))
                     .clip(RoundedRectangle(24.dp))
                     .pointerInput(Unit) {
                         var velocityY = 0f
@@ -2144,7 +2141,7 @@ fun NowPlayingScreen(
 
     if (showQueue) {
         QueueSheet(
-            vm = vm, backdrop = backdrop,
+            vm = vm,
             progress = queueProgress.value,
             onDragDelta = { dragQueueBy(it) },
             onDragEnd = { velocityY ->
@@ -2282,7 +2279,7 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
     // track + clear-glass capsule thumb directly over the artwork,
     // times/badge below.
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        GlassSeekBar(
+        TonalSeekBar(
             positionState = positionState,
             durationMs = duration,
             onSeek = { targetMs -> vm.player.seekTo(targetMs) },
@@ -2307,20 +2304,6 @@ private fun NpSeekBar(vm: AppViewModel, song: Song) {
 }
 
 
-/**
- * Clear-glass alpha caps for the seek thumb, mirroring the
- * liquid-glass toggle contract: interior stays BENING (<= 0.09 at
- * rest, <= 0.14 full press) so track/artwork read through it;
- * refraction/specular brighten under the finger, never opaque.
- */
-private fun seekThumbFillAlpha(press: Float): Float =
-    0.09f + 0.05f * press.coerceIn(0f, 1f)
-
-private fun seekRefractionAlpha(press: Float): Float =
-    0.10f + 0.22f * press.coerceIn(0f, 1f)
-
-private fun seekSpecularAlpha(press: Float): Float =
-    0.20f + 0.14f * press.coerceIn(0f, 1f)
 
 /**
  * Clear-glass capsule seekbar (verdict 2026-12-28 17:05: the old
@@ -2337,12 +2320,14 @@ private fun seekSpecularAlpha(press: Float): Float =
  * second. No blur, no backdrop, no child boxes in the track.
  */
 @Composable
-private fun GlassSeekBar(
+private fun TonalSeekBar(
     positionState: State<Long>,
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val copper = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
     val reduceMotion = LocalReduceMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
@@ -2353,7 +2338,6 @@ private fun GlassSeekBar(
     var scrubbing by remember { mutableStateOf(false) }
     val press = remember { Animatable(0f) }
     // Reused clip path: position/scrub frames rewind, never re-allocate.
-    val thumbPath = remember { Path() }
     var focused by remember { mutableStateOf(false) }
     val interaction = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -2572,14 +2556,7 @@ private fun GlassSeekBar(
                     }
                     if (progressEnd > 0f) {
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.97f),
-                                    Color.White.copy(alpha = 0.86f),
-                                ),
-                                startY = centerY - trackH / 2f,
-                                endY = centerY + trackH / 2f,
-                            ),
+                            color = copper,
                             topLeft = Offset(
                                 if (rtl) centerX else 0f,
                                 centerY - trackH / 2f,
@@ -2591,16 +2568,6 @@ private fun GlassSeekBar(
                     val thumbLeft = centerX - thumbW / 2f
                     val thumbTop = centerY - thumbH / 2f
                     val thumbRadius = CornerRadius(thumbH / 2f, thumbH / 2f)
-                    thumbPath.rewind()
-                    thumbPath.addRoundRect(
-                        RoundRect(
-                            left = thumbLeft,
-                            top = thumbTop,
-                            right = thumbLeft + thumbW,
-                            bottom = thumbTop + thumbH,
-                            cornerRadius = thumbRadius,
-                        ),
-                    )
                     // Contact shadow only under the bottom edge: a
                     // full shadow capsule would show through the
                     // clear interior as a dark crescent.
@@ -2613,104 +2580,12 @@ private fun GlassSeekBar(
                         size = Size(thumbW * 0.78f, 6.dp.toPx()),
                         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
                     )
-                    clipPath(thumbPath) {
-                        // BENING interior: the track/artwork behind
-                        // the capsule is its colour; alpha caps are
-                        // the toggle's unit-tested contract.
-                        val topAlpha = seekThumbFillAlpha(p)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = topAlpha),
-                                    Color.White.copy(alpha = 0.015f),
-                                    Color.White.copy(alpha = topAlpha * 0.55f),
-                                ),
-                                startY = thumbTop,
-                                endY = thumbTop + thumbH,
-                            ),
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                        )
-                        // Refraction band: perimeter stroke only.
-                        val inset = 1.6.dp.toPx()
-                        drawRoundRect(
-                            color = Color.White
-                                .copy(alpha = seekRefractionAlpha(p)),
-                            topLeft = Offset(thumbLeft + inset, thumbTop + inset),
-                            size = Size(
-                                thumbW - inset * 2f,
-                                thumbH - inset * 2f,
-                            ),
-                            cornerRadius = CornerRadius(
-                                (thumbH - inset * 2f) / 2f,
-                                (thumbH - inset * 2f) / 2f,
-                            ),
-                            style = Stroke(width = 2.4.dp.toPx()),
-                        )
-                        // Specular sheen along the top of the glass.
-                        drawRoundRect(
-                            color = Color.White
-                                .copy(alpha = seekSpecularAlpha(p)),
-                            topLeft = Offset(
-                                centerX - thumbW * 0.18f,
-                                thumbTop + 3.dp.toPx(),
-                            ),
-                            size = Size(thumbW * 0.36f, 3.dp.toPx()),
-                            cornerRadius = CornerRadius(
-                                1.5.dp.toPx(), 1.5.dp.toPx(),
-                            ),
-                        )
-                        // Bottom inner sheen: glass thickness.
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.10f + 0.08f * p),
-                            topLeft = Offset(
-                                centerX - thumbW * 0.20f,
-                                thumbTop + thumbH - 6.dp.toPx(),
-                            ),
-                            size = Size(thumbW * 0.40f, 2.5.dp.toPx()),
-                            cornerRadius = CornerRadius(
-                                1.25.dp.toPx(), 1.25.dp.toPx(),
-                            ),
-                        )
-                    }
-                    if (p > 0.02f) {
-                        // Chromatic fringe at the capsule ends while
-                        // pressed/scrubbing (toggle recipe).
-                        drawArc(
-                            color = Color(0xFF64D2FF).copy(alpha = 0.16f * p),
-                            startAngle = 105f,
-                            sweepAngle = 150f,
-                            useCenter = false,
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                            style = Stroke(width = 1.6.dp.toPx()),
-                        )
-                        drawArc(
-                            color = Color(0xFFFF6482).copy(alpha = 0.13f * p),
-                            startAngle = -75f,
-                            sweepAngle = 150f,
-                            useCenter = false,
-                            topLeft = Offset(thumbLeft, thumbTop),
-                            size = Size(thumbW, thumbH),
-                            style = Stroke(width = 1.6.dp.toPx()),
-                        )
-                    }
-                    // Rim light: bright top, faint sides, softer
-                    // return at the bottom. Brightens on press.
+                    // Solid opaque thumb (liquid glass removed).
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.60f + 0.20f * p),
-                                Color.White.copy(alpha = 0.16f + 0.10f * p),
-                                Color.White.copy(alpha = 0.38f + 0.14f * p),
-                            ),
-                            startY = thumbTop,
-                            endY = thumbTop + thumbH,
-                        ),
+                        color = ink,
                         topLeft = Offset(thumbLeft, thumbTop),
                         size = Size(thumbW, thumbH),
                         cornerRadius = thumbRadius,
-                        style = Stroke(width = 1.1.dp.toPx()),
                     )
                     if (focused) {
                         drawRoundRect(
@@ -2956,7 +2831,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
     }
     val lyricsFont: FontFamily = remember(settings.lyricsFontId) {
         runCatching { FontCatalog.fontFamily(context, settings.lyricsFontId) }.getOrNull()
-            ?: EuristicSerifFamily
+            ?: EuristicFontFamily
     }
     val translationMode = lyricsTranslationModeOf(
         settings.lyricsTranslationMode, settings.lyricsOtherLanguage,
@@ -3491,28 +3366,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
                                         if (alignCenter) 0.5f else 0f, 0.5f,
                                     )
                                 }
-                                .then(
-                                    // Tier-scaled blur (see
-                                    // DeviceTierPolicy.lyricsBlurScale):
-                                    // FULL keeps the reference radius,
-                                    // MEDIUM blurs less, LOW none; the
-                                    // dimming alpha is unchanged.
-                                    if (!reduceMotion &&
-                                        LyricsMotion.blurDpFor(distance) > 0f &&
-                                        DeviceTierPolicy.lyricsBlurScale(
-                                            DeviceTierDetector.tier(context),
-                                        ) > 0f
-                                    ) {
-                                        Modifier.blur(
-                                            (LyricsMotion.blurDpFor(distance) *
-                                                DeviceTierPolicy.lyricsBlurScale(
-                                                    DeviceTierDetector.tier(context),
-                                                )).dp,
-                                        )
-                                      } else {
-                                        Modifier
-                                    },
-                                )
+                                // Per-line blur removed: razor-sharp tonal dimming via alpha only.
                                 .clip(RoundedRectangle(14.dp))
                                 .background(
                                     if (chatStyle && isActive)
@@ -3651,18 +3505,14 @@ private fun KaraokeLine(
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = NocturnalInk.copy(alpha = if (word.isBackground) 0.42f else 0.74f),
+                    color = TonalInk.copy(alpha = if (word.isBackground) 0.42f else 0.72f),
                 )
                 Text(
                     word.text,
                     fontFamily = fontFamily,
                     fontSize = fontSize.sp, lineHeight = (fontSize * 1.32f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (word.isBackground) {
-                        NocturnalCopper.copy(alpha = 0.72f)
-                    } else {
-                        NocturnalCopper
-                    },
+                    color = if (word.isBackground) TonalCopper.copy(alpha = 0.72f) else TonalCopper,
                     modifier = Modifier.drawWithContent {
                         val fraction = fractionState.value
                         if (fraction > 0f) {
@@ -3689,7 +3539,6 @@ private fun KaraokeLine(
 @Composable
 fun QueueSheet(
     vm: AppViewModel,
-    backdrop: Backdrop? = null,
     progress: Float = 1f,
     onDragDelta: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
@@ -4094,7 +3943,7 @@ fun QueueSheet(
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .liquidGlass(backdrop = null, shape = RoundedCornerShape(26.dp), lensAmountDp = 12f, fringeTint = sheetTint)
+                        .tonalSurface(shape = RoundedCornerShape(26.dp))
                         .clip(RoundedRectangle(26.dp))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                         .testTag("queue_edit_bar"),
@@ -4385,7 +4234,7 @@ private fun QueueRow(
                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                 .clip(RoundedRectangle(18.dp))
                 .background(
-                    if (isCurrent) NocturnalSurfaceHigh else NocturnalSurfaceContainer,
+                    if (isCurrent) TonalSurfaceHigh else TonalSurfaceContainer,
                 )
                 .combinedClickable(
                     onClick = { if (editMode) onToggleSelect() else onClick() },

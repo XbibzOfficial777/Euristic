@@ -39,7 +39,6 @@ private val LIBRARIES = listOf(
     LicenseEntry("Coil", "Apache-2.0", "https://github.com/coil-kt/coil"),
     LicenseEntry("OkHttp / Okio", "Apache-2.0", "https://github.com/square/okhttp"),
     LicenseEntry("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
-    LicenseEntry("Backdrop (Kyant0)", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass"),
     LicenseEntry("Shapes (Kyant0)", "Apache-2.0", "https://github.com/Kyant0/Shapes"),
     LicenseEntry("Concentus", "BSD-3-Clause", "https://github.com/lostromb/concentus"),
     LicenseEntry("MaterialKolor", "MIT", "https://github.com/jordond/MaterialKolor"),

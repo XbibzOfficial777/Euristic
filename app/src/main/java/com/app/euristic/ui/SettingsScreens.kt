@@ -221,7 +221,7 @@ fun SettingsSwitchRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        LiquidGlassSwitch(checked, onCheckedChange, testTag = testTag)
+        TonalSwitch(checked, onCheckedChange, testTag = testTag)
     }
 }
 

@@ -113,7 +113,6 @@ fun PlaylistContextMenu(
     onDismiss: () -> Unit,
     onOpenDetail: (Playlist) -> Unit,
     onPoster: (List<Song>) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
     // Favorit kamu ONLY: lifted preview card + blurred background +
     // Putar/Acak/Lepas dari Pustaka menu (user correction 2026-12-28).
@@ -219,7 +218,6 @@ fun PlaylistContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = favoritesPreview || dragAnchor != null,
-        backdrop = backdrop,
     ) { placement ->
             Column(
                 placement

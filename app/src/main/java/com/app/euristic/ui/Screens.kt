@@ -354,7 +354,7 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.streak_show_home), Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge)
-                LiquidGlassSwitch(
+                TonalSwitch(
                     checked = settings.showStreak,
                     onCheckedChange = { v -> vm.updateSettings { it.copy(showStreak = v) } },
                     testTag = "switch_show_streak",
@@ -363,7 +363,7 @@ internal fun StreakSheet(vm: AppViewModel, streak: StreakStats, onDismiss: () ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.streak_animation), Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge)
-                LiquidGlassSwitch(
+                TonalSwitch(
                     checked = settings.streakAnimation,
                     onCheckedChange = { v -> vm.updateSettings { it.copy(streakAnimation = v) } },
                     testTag = "switch_streak_animation",

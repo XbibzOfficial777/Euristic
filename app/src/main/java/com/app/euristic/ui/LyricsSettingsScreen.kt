@@ -430,7 +430,7 @@ fun LyricsSettingsScreen(
             }
         }
 
-        // ---- Toggles: one global LiquidGlassSwitch via ToggleRow ----
+        // ---- Toggles: one global TonalSwitch via ToggleRow ----
         SectionCard {
             ToggleRow(
                 stringResource(R.string.lyrics_set_duet),

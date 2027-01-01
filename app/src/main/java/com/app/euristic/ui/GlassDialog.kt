@@ -80,13 +80,6 @@ fun glassMenuBorder(): androidx.compose.foundation.BorderStroke {
     )
 }
 
-/** True when the window blur-behind will actually run. */
-@Composable
-private fun dialogBlurActive(): Boolean {
-    val tier = DeviceTierDetector.tier(LocalContext.current)
-    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        DeviceTierPolicy.dialogBlurDp(tier) > 0f
-}
 
 /**
  * Applies blur-behind + dim to the enclosing dialog/sheet window
@@ -97,11 +90,8 @@ private fun dialogBlurActive(): Boolean {
  */
 @Composable
 fun GlassWindowEffect(dimAmount: Float = 0.36f) {
+    // Solid tonal dialogs: dim only, NO window blur-behind (2027-01-01).
     val view = LocalView.current
-    val tier = DeviceTierDetector.tier(LocalContext.current)
-    val blurPx = with(LocalDensity.current) {
-        DeviceTierPolicy.dialogBlurDp(tier).dp.roundToPx()
-    }
     SideEffect {
         var parent = view.parent
         while (parent != null && parent !is DialogWindowProvider) {
@@ -113,10 +103,6 @@ fun GlassWindowEffect(dimAmount: Float = 0.36f) {
         attrs.windowAnimations = 0
         attrs.dimAmount = dimAmount
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0) {
-            attrs.blurBehindRadius = blurPx
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        }
         window.attributes = attrs
     }
 }
@@ -127,46 +113,17 @@ fun GlassWindowEffect(dimAmount: Float = 0.36f) {
  * light, hairline rim. Draw-only -- no backdrop pass, no shader.
  */
 @Composable
-fun Modifier.glassDialogSurface(shape: RoundedCornerShape = GlassDialogShape): Modifier {
-    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
-    val blur = dialogBlurActive()
-    val tint = if (dark) {
-        Color(0xFF101214).copy(alpha = if (blur) 0.66f else 0.94f)
-    } else {
-        Color(0xFFF4F4F6).copy(alpha = if (blur) 0.72f else 0.96f)
-    }
-    val specular = remember(dark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.13f else 0.45f),
-            0.4f to Color.Transparent,
-            1f to Color.Black.copy(alpha = if (dark) 0.16f else 0.05f),
-        )
-    }
-    return this
-        .shadow(24.dp, shape, clip = false)
+fun Modifier.glassDialogSurface(shape: RoundedCornerShape = GlassDialogShape): Modifier =
+    this
         .clip(shape)
-        .background(tint)
-        .background(specular)
-        .border(
-            0.8.dp,
-            if (dark) Color.White.copy(alpha = 0.22f)
-            else Color.White.copy(alpha = 0.65f),
-            shape,
-        )
-}
+        .background(MaterialTheme.colorScheme.surfaceContainer, shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
 
 /** Container colour for ModalBottomSheet so the sheet matches the
  *  dialog glass (alpha follows blur availability, like above). */
 @Composable
-fun glassSheetContainerColor(): Color {
-    val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
-    val blur = dialogBlurActive()
-    return if (dark) {
-        Color(0xFF101214).copy(alpha = if (blur) 0.72f else 0.94f)
-    } else {
-        Color(0xFFF4F4F6).copy(alpha = if (blur) 0.78f else 0.96f)
-    }
-}
+fun glassSheetContainerColor(): Color =
+    MaterialTheme.colorScheme.surfaceContainer
 
 /**
  * Drop-in replacement for Material3 AlertDialog with the iOS 26

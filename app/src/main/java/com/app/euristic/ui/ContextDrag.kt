@@ -590,7 +590,6 @@ fun ContextMenuOverlay(
     // the overlay; HWUI caches the layer), and the panels drop
     // their own backdrop passes (cheapPanelGlass tint-only), so
     // total blur passes go down, not up.
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     content: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val state = LocalContextDrag.current
@@ -611,50 +610,24 @@ fun ContextMenuOverlay(
             .onSizeChanged { windowSize = it }
             .semantics { dialog() },
     ) {
-        // Lightweight tier-gated overlay background:
-        // FULL uses a single capped 16dp static backdrop blur; LOW/MEDIUM
-        // skip the full-screen GPU blur pass completely and use a crisp
-        // frosted dark scrim so menus open smoothly with zero jank.
-        val tier = DeviceTierDetector.tier(LocalContext.current)
-        val useBackdropBlur = backdrop != null && tier == DeviceTier.FULL
-        if (useBackdropBlur) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = scrimAlpha() }
-                    .liquidGlass(
-                        backdrop = backdrop,
-                        shape = RectangleShape,
-                        tint = Color.Black.copy(alpha = 0.48f),
-                        chromatic = false,
-                        refract = false,
-                        blurDpOverride = 24f,
+        // Solid warm espresso-charcoal scrim (all tiers; zero backdrop blur).
+        Box(
+            Modifier.fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        TonalSurfaceLowest.copy(
+                            alpha = (if (strongScrim) 0.78f else 0.70f) *
+                                scrimAlpha(),
+                        ),
                     )
-                    .clickable(
-                        interactionSource = remember {
-                            MutableInteractionSource()
-                        },
-                        indication = null,
-                    ) { currentOnDismiss() },
-            )
-        } else {
-            Box(
-                Modifier.fillMaxSize()
-                    .drawBehind {
-                        drawRect(
-                            NocturnalSurfaceLowest.copy(
-                                alpha = (if (strongScrim) 0.84f else 0.78f) *
-                                    scrimAlpha(),
-                            ),
-                        )
-                    }
-                    .clickable(
-                        interactionSource = remember {
-                            MutableInteractionSource()
-                        },
-                        indication = null,
-                    ) { currentOnDismiss() },
-            )
-        }
+                }
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                ) { currentOnDismiss() },
+        )
         val placement = if (anchor != null) {
             Modifier.align(Alignment.TopStart)
                 .offset {

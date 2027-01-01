@@ -456,7 +456,7 @@ internal fun RichHomeScreen(
                             }
                             Text(
                                 stringResource(labelRes),
-                                color = if (selected) MaterialTheme.colorScheme.onSecondary else NocturnalInk,
+                                color = if (selected) MaterialTheme.colorScheme.onSecondary else TonalInk,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -586,7 +586,7 @@ internal fun RichHomeScreen(
                         Spacer(Modifier.width(10.dp))
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
-                                .background(NocturnalCopper),
+                                .background(TonalCopper),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -602,7 +602,7 @@ internal fun RichHomeScreen(
                                         R.string.play
                                     },
                                 ),
-                                tint = NocturnalOnCopper,
+                                tint = TonalOnCopper,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -1202,14 +1202,14 @@ private fun HomeSongListCard(
                 )
             }
             Box(
-                Modifier.size(48.dp).clip(CircleShape).background(NocturnalCopper)
+                Modifier.size(48.dp).clip(CircleShape).background(TonalCopper)
                     .glassTap { onPlayAll() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.play),
-                    tint = NocturnalOnCopper,
+                    tint = TonalOnCopper,
                     modifier = Modifier.size(28.dp),
                 )
             }
@@ -1416,19 +1416,19 @@ private fun HomeEntryCard(
             )
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                    .size(44.dp).clip(CircleShape).background(NocturnalCopper)
+                    .size(44.dp).clip(CircleShape).background(TonalCopper)
                     .glassTap { onPlay() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
                     CircularProgressIndicator(
-                        Modifier.size(22.dp), strokeWidth = 2.dp, color = NocturnalOnCopper,
+                        Modifier.size(22.dp), strokeWidth = 2.dp, color = TonalOnCopper,
                     )
                 } else {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.play),
-                        tint = NocturnalOnCopper,
+                        tint = TonalOnCopper,
                         modifier = Modifier.size(26.dp),
                     )
                 }

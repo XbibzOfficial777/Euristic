@@ -33,41 +33,33 @@ import com.github.ajalt.colormath.transform.interpolate
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-// Nocturnal Vinyl design system tokens (DESIGN_0_1aeu: euristic_design_system.md)
-val NocturnalCopper = Color(0xFFE67E45)
-val NocturnalOnCopper = Color(0xFF1C0B03)
-val NocturnalBloom = Color(0xFF6E2411)
-val NocturnalGround = Color(0xFF120E0C)
-val NocturnalInk = Color(0xFFF4EFEA)
-val NocturnalSurfaceLowest = Color(0xFF0C0908)
-val NocturnalSurfaceLow = Color(0xFF181311)
-val NocturnalSurfaceContainer = Color(0xFF1F1916)
-val NocturnalSurfaceHigh = Color(0xFF28211D)
-val NocturnalSurfaceHighest = Color(0xFF322925)
-val NocturnalMuted = Color(0xFFAFA49C)
-val NocturnalOutline = Color(0xFF544841)
-val NocturnalOutlineVariant = Color(0xFF2E2622)
-val NocturnalSuccess = Color(0xFF4CAF7D)
-val NocturnalWarning = Color(0xFFE5A93C)
-val NocturnalError = Color(0xFFE85D4A)
+// Solid Tonal Espresso / Copper design system (reference: menu screenshot)
+val TonalCopper = Color(0xFFE67E45)
+val TonalOnCopper = Color(0xFF1C0B03)
+val TonalGround = Color(0xFF120E0C)
+val TonalInk = Color(0xFFF4EFEA)
+val TonalMuted = Color(0xFFAFA49C)
+val TonalSurfaceLowest = Color(0xFF0C0908)
+val TonalSurfaceLow = Color(0xFF181311)
+val TonalSurfaceContainer = Color(0xFF211C19)
+val TonalSurfaceHigh = Color(0xFF2B2420)
+val TonalSurfaceHighest = Color(0xFF352D28)
+val TonalOutline = Color(0xFF544841)
+val TonalHairline = Color(0xFF302925)
+val TonalSuccess = Color(0xFF4CAF7D)
+val TonalWarning = Color(0xFFE5A93C)
+val TonalError = Color(0xFFE85D4A)
 
 // Legacy aliases retained so existing callers keep compiling cleanly.
-val EmberRed = NocturnalCopper
+val EmberRed = TonalCopper
 val EmberOrange = Color(0xFFD96A32)
 val EmberAmber = Color(0xFFE5A93C)
 val EmberYellow = Color(0xFFFFD4BD)
-val GlassGreen = NocturnalSuccess
+val GlassGreen = TonalSuccess
 
-val EmberBrush: Brush = Brush.horizontalGradient(listOf(NocturnalCopper, EmberAmber))
+val EmberBrush: Brush = Brush.horizontalGradient(listOf(TonalCopper, EmberAmber))
 
-/** Cached flat-gradient warm studio lamp bloom (zero blur pass). */
-val NocturnalBloomBrush: Brush = Brush.verticalGradient(
-    0f to Color(0xFF3B1E11).copy(alpha = 0.45f),
-    0.55f to NocturnalGround,
-    1f to NocturnalGround,
-)
-
-/** Bundled UI font (Plus Jakarta Sans). CJK glyphs fall back automatically. */
+/** Bundled UI font. CJK glyphs fall back to the system font automatically. */
 val EuristicFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.plus_jakarta_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
@@ -76,34 +68,28 @@ val EuristicFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
 )
 
-/** Editorial serif voice for display headings, song titles & lyrics (falls back to system serif). */
-val EuristicSerifFamily: FontFamily = FontFamily.Serif
-
-/** Monospace voice for timestamps, codec badges & section indices (tabular-nums). */
-val EuristicMonoFamily: FontFamily = FontFamily.Monospace
-
 val LocalReduceMotion = compositionLocalOf { false }
 
 private val DarkScheme = darkColorScheme(
-    // Nocturnal Vinyl dark palette (euristic_design_system.md):
-    // warm espresso-charcoal ground, paper-white ink, single copper accent.
-    primary = NocturnalCopper, onPrimary = NocturnalOnCopper,
+    // Solid warm espresso-charcoal tonal palette matching the menu reference:
+    // zero liquid glass, zero neon, calm hierarchy with muted copper accent.
+    primary = TonalCopper, onPrimary = TonalOnCopper,
     primaryContainer = Color(0xFF3B1E11), onPrimaryContainer = Color(0xFFFFD4BD),
     secondary = Color(0xFFD7CCC4), onSecondary = Color(0xFF231D1A),
     secondaryContainer = Color(0xFF2B2420), onSecondaryContainer = Color(0xFFEAE1DA),
-    tertiary = NocturnalMuted, onTertiary = Color(0xFF231D1A),
+    tertiary = TonalMuted, onTertiary = Color(0xFF231D1A),
     tertiaryContainer = Color(0xFF2B2420), onTertiaryContainer = Color(0xFFEAE1DA),
-    error = NocturnalError, onError = Color(0xFF290703),
+    error = TonalError, onError = Color(0xFF290703),
     errorContainer = Color(0xFF3A1512), onErrorContainer = Color(0xFFFFDAD2),
-    background = NocturnalGround, onBackground = NocturnalInk,
-    surface = NocturnalGround, onSurface = NocturnalInk,
-    surfaceVariant = NocturnalSurfaceHighest, onSurfaceVariant = NocturnalMuted,
-    surfaceContainerLowest = NocturnalSurfaceLowest, surfaceContainerLow = NocturnalSurfaceLow,
-    surfaceContainer = NocturnalSurfaceContainer, surfaceContainerHigh = NocturnalSurfaceHigh,
-    surfaceContainerHighest = NocturnalSurfaceHighest, surfaceBright = Color(0xFF3C322D),
-    surfaceDim = NocturnalGround, inverseSurface = NocturnalInk,
+    background = TonalGround, onBackground = TonalInk,
+    surface = TonalGround, onSurface = TonalInk,
+    surfaceVariant = TonalSurfaceHighest, onSurfaceVariant = TonalMuted,
+    surfaceContainerLowest = TonalSurfaceLowest, surfaceContainerLow = TonalSurfaceLow,
+    surfaceContainer = TonalSurfaceContainer, surfaceContainerHigh = TonalSurfaceHigh,
+    surfaceContainerHighest = TonalSurfaceHighest, surfaceBright = Color(0xFF3E3530),
+    surfaceDim = TonalGround, inverseSurface = TonalInk,
     inverseOnSurface = Color(0xFF231D1A), inversePrimary = Color(0xFF8C3F19),
-    outline = NocturnalOutline, outlineVariant = NocturnalOutlineVariant, scrim = NocturnalSurfaceLowest,
+    outline = TonalOutline, outlineVariant = TonalHairline, scrim = TonalSurfaceLowest,
 )
 
 // Light scheme with real contrast (verdict: tema terang pucat):
@@ -111,7 +97,7 @@ private val DarkScheme = darkColorScheme(
 // #55565C (~7:1 on the background, was #6E6E73 ~4.6:1), outlines and
 // container steps darkened so hairlines/chips stay visible outdoors.
 private val LightScheme = lightColorScheme(
-    // Harmonious warm parchment light counterpart to Nocturnal Vinyl.
+    // Warm parchment tonal light counterpart (solid, no glass).
     primary = Color(0xFFC25E2B), onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDEC9), onPrimaryContainer = Color(0xFF3B1E11),
     secondary = Color(0xFF594D46), onSecondary = Color.White,
@@ -127,7 +113,7 @@ private val LightScheme = lightColorScheme(
     surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0EAE3),
     surfaceContainerHighest = Color(0xFFE4DBD2), surfaceBright = Color.White,
     surfaceDim = Color(0xFFE6DDD4), inverseSurface = Color(0xFF28211D),
-    inverseOnSurface = NocturnalInk, inversePrimary = NocturnalCopper,
+    inverseOnSurface = TonalInk, inversePrimary = TonalCopper,
     outline = Color(0xFF8F8278), outlineVariant = Color(0xFFD6CCC2), scrim = Color.Black,
 )
 
@@ -160,30 +146,25 @@ fun normalizeSeedLight(seed: Color): Color {
 }
 
 private fun euristicTypography(fontFamily: FontFamily): Typography {
-    fun editorial(size: Int, line: Int, tracking: Float) = TextStyle(
-        fontFamily = EuristicSerifFamily, fontWeight = FontWeight.Normal,
-        fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp,
-    )
-    fun ui(weight: FontWeight, size: Int, line: Int, tracking: Float = 0f) = TextStyle(
-        fontFamily = fontFamily, fontWeight = weight,
-        fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp,
+    fun style(weight: FontWeight, size: Int, line: Int) = TextStyle(
+        fontFamily = fontFamily, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp,
     )
     return Typography(
-        displayLarge = editorial(44, 48, -0.5f),
-        displayMedium = editorial(34, 38, -0.3f),
-        displaySmall = editorial(30, 34, -0.2f),
-        headlineLarge = editorial(28, 32, -0.2f),
-        headlineMedium = editorial(24, 28, -0.1f),
-        headlineSmall = editorial(20, 24, -0.1f),
-        titleLarge = ui(FontWeight.SemiBold, 18, 24, -0.2f),
-        titleMedium = ui(FontWeight.SemiBold, 15, 20, -0.1f),
-        titleSmall = ui(FontWeight.SemiBold, 14, 20, 0f),
-        bodyLarge = ui(FontWeight.Normal, 16, 22, 0f),
-        bodyMedium = ui(FontWeight.Normal, 14, 20, 0f),
-        bodySmall = ui(FontWeight.Normal, 12, 16, 0.1f),
-        labelLarge = ui(FontWeight.SemiBold, 13, 18, 0.1f),
-        labelMedium = ui(FontWeight.Medium, 12, 16, 0.2f),
-        labelSmall = ui(FontWeight.Medium, 11, 14, 0.4f),
+        displayLarge = style(FontWeight.ExtraBold, 40, 44),
+        displayMedium = style(FontWeight.ExtraBold, 34, 40),
+        displaySmall = style(FontWeight.Bold, 30, 36),
+        headlineLarge = style(FontWeight.Bold, 28, 34),
+        headlineMedium = style(FontWeight.Bold, 22, 28),
+        headlineSmall = style(FontWeight.Bold, 20, 26),
+        titleLarge = style(FontWeight.SemiBold, 20, 25),
+        titleMedium = style(FontWeight.Normal, 17, 22),
+        titleSmall = style(FontWeight.SemiBold, 14, 20),
+        bodyLarge = style(FontWeight.Normal, 17, 23),
+        bodyMedium = style(FontWeight.Normal, 15, 20),
+        bodySmall = style(FontWeight.Normal, 13, 17),
+        labelLarge = style(FontWeight.SemiBold, 14, 18),
+        labelMedium = style(FontWeight.Medium, 12, 16),
+        labelSmall = style(FontWeight.Medium, 11, 14),
     )
 }
 
@@ -195,8 +176,8 @@ private fun euristicTypography(fontFamily: FontFamily): Typography {
  * [LensShape]).
  */
 private val EuristicShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(20.dp),
@@ -249,5 +230,5 @@ fun EuristicTheme(
     }
 }
 
-/** CornerBasedShape required by backdrop lens() SDF (Kyant shapes unsupported there). */
+/** Capsule pill shape used by navbar, buttons, and compact tonal controls. */
 val LensShape = RoundedCornerShape(percent = 50)

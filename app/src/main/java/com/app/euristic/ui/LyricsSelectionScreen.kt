@@ -737,7 +737,7 @@ private fun LyricShareEditor(
                     modifier = Modifier.padding(start = 6.dp),
                 ) {
                     Text(stringResource(R.string.share_volume), fontWeight = FontWeight.SemiBold)
-                    LiquidGlassSwitch(
+                    TonalSwitch(
                         checked = config.volume,
                         onCheckedChange = { config = config.copy(volume = it) },
                         testTag = "share_editor_volume",

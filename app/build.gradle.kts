@@ -324,7 +324,6 @@ dependencies {
     implementation(libs.protobuf.kotlin.lite)
     implementation(libs.zxing.core)
     implementation(libs.accompanist.drawablepainter)
-    implementation(libs.backdrop)
     implementation(libs.shapes)
     implementation(libs.concentus)
     implementation(libs.material.kolor)

@@ -166,7 +166,7 @@ fun PlaybackSwitchRow(
                 )
             }
         }
-        LiquidGlassSwitch(checked, onCheckedChange, testTag = testTag)
+        TonalSwitch(checked, onCheckedChange, testTag = testTag)
     }
 }
 

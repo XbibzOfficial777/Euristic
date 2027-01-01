@@ -67,7 +67,6 @@ fun ArtistContextMenu(
     target: ArtistMenuTarget,
     onDismiss: () -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -123,7 +122,6 @@ fun ArtistContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = dragAnchor != null,
-        backdrop = backdrop,
     ) { placement ->
         Column(
             placement
@@ -283,7 +281,6 @@ fun EntryContextMenu(
     onDismiss: () -> Unit,
     onOpenEntry: (BrowseEntry) -> Unit,
     onOpenArtist: (BrowseEntry) -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
     reduceMotion: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -338,7 +335,6 @@ fun EntryContextMenu(
         onDismissRequest = { requestClose() },
         scrimAlpha = { panelAlpha.value },
         strongScrim = dragAnchor != null,
-        backdrop = backdrop,
     ) { placement ->
         Column(
             placement

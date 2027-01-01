@@ -50,7 +50,7 @@ import com.app.euristic.ui.AppViewModel
 import com.app.euristic.ui.EuristicFontFamily
 import com.app.euristic.ui.EuristicTheme
 import com.app.euristic.ui.GlassAlertDialog
-import com.app.euristic.ui.LiquidGlassSwitch
+import com.app.euristic.ui.TonalSwitch
 import com.app.euristic.ui.RootIntent
 import com.app.euristic.ui.RootScreen
 import com.app.euristic.ui.UpdateSheetHost
@@ -573,7 +573,7 @@ private fun BatteryPrompt(vm: AppViewModel) {
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    LiquidGlassSwitch(
+                    TonalSwitch(
                         checked = allow,
                         onCheckedChange = { allow = it },
                         testTag = "switch_battery_prompt",

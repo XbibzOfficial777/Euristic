@@ -75,75 +75,6 @@ object DeviceTierPolicy {
         return if (weak.any { it in s }) DeviceTier.MEDIUM else null
     }
 
-    /** Backdrop blur radius per glass surface. */
-    // Underwater blur (user 2026-12-29) but Gemini audit 2027-01-01:
-    // 20dp MEDIUM re-blurred the full-screen recorded layer on every
-    // scroll/flame/EQ frame on G99. 12dp (10dp at 60Hz) still reads
-    // submerged at pill size with the tint+specular carrying depth.
-    // Kyant0 backdrop official-example pattern (user 2027-01-01:
-    // liquid glass must be clear/vivid, don't invent blur): small
-    // blur (their example 4dp) + vibrancy + low-alpha surface, so
-    // colours behind stay alive instead of a flat dark wash. Small
-    // radius is also cheaper than the old 12/32dp submerged blur.
-    fun glassBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 4f
-        DeviceTier.MEDIUM -> 6f
-        DeviceTier.FULL -> 8f
-    }
-
-    /**
-     * 60Hz panels have a 16.7ms frame budget but half the motion
-     * samples of 120Hz, so every dropped frame reads twice as
-     * rough. Weak/mid GPUs on 60Hz therefore spend less per frame
-     * on backdrop blur (still submerged-looking at pill size) so
-     * scroll/animation frames actually land every vsync -- the
-     * closest a 60Hz panel gets to the 120Hz feel. FULL keeps the
-     * full blur at any refresh rate.
-     */
-    fun glassBlurDp(tier: DeviceTier, refreshHz: Float): Float =
-        if (refreshHz in 1f..61f) {
-            when (tier) {
-                DeviceTier.LOW -> 4f
-                DeviceTier.MEDIUM -> 5f
-                DeviceTier.FULL -> 8f
-            }
-        } else {
-            glassBlurDp(tier)
-        }
-
-    /** Vibrancy is a second colour pass over the blurred backdrop:
-     *  FULL only. On MEDIUM (G99 class) it cost one extra full-surface
-     *  pass on each of navbar bar / search / mini-player per frame the
-     *  recorded layer changed, for a saturation lift the tint already
-     *  approximates. */
-    fun glassVibrancy(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
-
-    /** Inner shadow is another SDF pass per glass surface: FULL only.
-     *  It was `tier != LOW`, so MEDIUM (G99) silently kept it on all
-     *  four always-on chrome surfaces despite every call-site comment
-     *  saying FULL-only -- one of the passes the user still felt as
-     *  lag. The specular gradient + highlight rim carry the depth. */
-    fun glassInnerShadow(tier: DeviceTier): Boolean = tier == DeviceTier.FULL
-
-    /** Lens refraction (SDF shader) is the priciest glass pass. Kept
-     *  on MEDIUM for the ONE moving surface that is the visual
-     *  identity: the navbar lens indicator. */
-    fun lensRefraction(tier: DeviceTier): Boolean = tier != DeviceTier.LOW
-
-    /** Refraction on STATIC chrome (navbar bar, search circle,
-     *  mini-player, glass icon buttons): FULL only, and every static
-     *  caller now passes refract=false (liquidGlass defaults it off),
-     *  so no tier pays the extra lens SDF passes (bar ~300x64dp,
-     *  search 64x64dp, mini ~360x62dp) on frames the recorded layer
-     *  changes (scroll/flame/EQ). This gate remains as the tier cap
-     *  for any future caller that explicitly opts in. Blur radius,
-     *  tint, specular, rim and the chromatic edge carry the
-     *  submerged-glass look; only edge bending on surfaces that
-     *  never move goes. The moving navbar lens keeps its own
-     *  refraction via [lensRefraction]. */
-    fun staticChromeRefraction(tier: DeviceTier): Boolean =
-        tier == DeviceTier.FULL
-
     /** Ambient animation clocks (flame / EQ bars) per tier. */
     // Every flame/EQ tick redraws inside the recorded backdrop layer
     // and re-runs the chrome blur passes above it, so MEDIUM ticks
@@ -186,33 +117,6 @@ object DeviceTierPolicy {
     fun eqTickMs(tier: DeviceTier, refreshHz: Float): Long =
         ambientTickMs(tier, refreshHz, eqTickMs(tier))
 
-    /** Chrome drop-shadow radius. Shadow is a blurred SDF pass per
-     *  glass surface; MEDIUM/LOW shrink it (the tint + specular edge
-     *  carry the separation, the shadow only grounds the pill). */
-    fun chromeShadowDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 8f
-        DeviceTier.MEDIUM -> 10f
-        DeviceTier.FULL -> 14f
-    }
-
-    /** Navbar lens shadow: same reasoning, one step larger because
-     *  the lens floats above the bar. */
-    fun lensShadowDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 10f
-        DeviceTier.MEDIUM -> 12f
-        DeviceTier.FULL -> 16f
-    }
-
-    /** Lyric neighbour blur scale. Each blurred line is its own
-     *  RenderEffect layer re-rendered on every karaoke frame and
-     *  every follow-scroll frame; the dimming alpha (unchanged on
-     *  every tier) carries most of the depth cue, so MEDIUM/LOW drop the effect entirely. FULL is untouched:
-     *  the reference look is the FULL look. */
-    fun lyricsBlurScale(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 0f
-        DeviceTier.MEDIUM -> 0f
-        DeviceTier.FULL -> 1f
-    }
 
     /** Now Playing full-bleed artwork decode cap. The cover sits
      *  under a 0.45-0.88 black gradient, so 720px on MEDIUM is
@@ -252,20 +156,6 @@ object DeviceTierPolicy {
         } else {
             positionFrameMs(tier)
         }
-
-    /** Window blur-behind radius for glass dialogs/sheets (iOS 26
-     *  alert look, Auvalys reference 2026-12-31). This is ONE
-     *  compositor pass over the static window behind, not a Compose
-     *  backdrop re-record: the page underneath does not redraw while
-     *  a dialog is up, so MEDIUM (G99) affords a strong radius.
-     *  LOW gets 0 = no blur flag at all and the dialog surface
-     *  falls back to a near-opaque tint (see GlassDialog). */
-    fun dialogBlurDp(tier: DeviceTier): Float = when (tier) {
-        DeviceTier.LOW -> 0f
-        DeviceTier.MEDIUM -> 20f
-        DeviceTier.FULL -> 28f
-    }
-}
 
 object DeviceTierDetector {
     @Volatile

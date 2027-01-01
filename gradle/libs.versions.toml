@@ -41,7 +41,6 @@ jakartaInject = "2.0.1.MR"
 protobufPlugin = "0.10.0"
 protobuf = "4.37.1"
 accompanistDrawablePainter = "0.37.3"
-backdrop = "2.0.2"
 shapes = "1.2.1"
 concentus = "1.0.2"
 materialKolor = "5.0.1"
@@ -115,7 +114,6 @@ protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite",
 protobuf-kotlin-lite = { group = "com.google.protobuf", name = "protobuf-kotlin-lite", version.ref = "protobuf" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 accompanist-drawablepainter = { group = "com.google.accompanist", name = "accompanist-drawablepainter", version.ref = "accompanistDrawablePainter" }
-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "shapes" }
 concentus = { group = "io.github.jaredmdobson", name = "concentus", version.ref = "concentus" }
 material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }

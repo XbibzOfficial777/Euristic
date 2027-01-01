@@ -63,10 +63,10 @@ internal fun adaptiveColumns(wideLandscape: Boolean): Int =
     // the reference and keep rows compact.
     if (wideLandscape) 3 else 1
 
-/** Hairline border thickness in Nocturnal Vinyl design system. */
-internal const val NOCTURNAL_HAIRLINE_DP = 1
+/** Crisp 1dp hairline thickness for solid tonal surfaces. */
+internal const val TONAL_HAIRLINE_DP = 1
 
-/** Responsive window size classes covering portrait phones, tablets, and landscape. */
+/** Responsive window classes covering portrait phones, tablets, and landscape. */
 internal enum class EuristicWindowClass {
     COMPACT_PORTRAIT,
     MEDIUM_PORTRAIT,
@@ -74,7 +74,6 @@ internal enum class EuristicWindowClass {
     TABLET_LANDSCAPE,
 }
 
-/** Pure rule classifying window dimensions into responsive layout classes. */
 internal fun windowSizeClass(widthDp: Int, heightDp: Int): EuristicWindowClass = when {
     widthDp >= 900 && widthDp > heightDp -> EuristicWindowClass.TABLET_LANDSCAPE
     isWideLandscape(widthDp, heightDp) -> EuristicWindowClass.WIDE_LANDSCAPE
@@ -91,11 +90,9 @@ internal fun rememberWindowSizeClass(): EuristicWindowClass {
     }
 }
 
-/** Responsive horizontal page margin (16dp on phones per design spec, 20dp on wide screens). */
 internal fun horizontalPageMarginDp(widthDp: Int): Int =
     if (widthDp >= 600) 20 else 16
 
-/** Responsive grid column count across portrait/landscape/tablet. */
 internal fun adaptiveGridColumns(widthDp: Int, heightDp: Int): Int = when (windowSizeClass(widthDp, heightDp)) {
     EuristicWindowClass.TABLET_LANDSCAPE -> 3
     EuristicWindowClass.WIDE_LANDSCAPE -> 3
