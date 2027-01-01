@@ -43,6 +43,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -270,7 +271,7 @@ fun Modifier.longPressDragMenu(
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
     val itemCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-    val itemWindowPos: Offset get() = itemCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+    fun itemWindowPos(): Offset = itemCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
 
     var result = this
         .onPlaced { itemCoords[0] = it }
@@ -392,7 +393,7 @@ fun Modifier.longPressDragMenu(
                 // and keep owning the pointer; moves are consumed from
                 // here so the list/pager cannot scroll under the menu.
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                state?.begin(itemWindowPos + lastPos)
+                state?.begin(itemWindowPos() + lastPos)
                 currentOnOpenMenu()
                 var released = false
                 while (!released) {
@@ -404,7 +405,7 @@ fun Modifier.longPressDragMenu(
                     if (change.pressed) {
                         change.consume()
                         val changed = state?.updatePointer(
-                            windowPos = itemWindowPos + change.position,
+                            windowPos = itemWindowPos() + change.position,
                             excursionPx = excursion,
                             armExcursionPx = viewConfiguration.touchSlop,
                         ) ?: false
