@@ -617,7 +617,7 @@ private fun RecapHero(
                 "recap_stat_days")
         }
         Surface(
-            shape = Capsule(), color = Color.Black.copy(alpha = 0.18f),
+            shape = Capsule(), color = Color.White.copy(alpha = 0.10f),
             modifier = Modifier.testTag("recap_streak_chip"),
         ) {
             Row(
@@ -627,11 +627,11 @@ private fun RecapHero(
             ) {
                 Icon(
                     Icons.Rounded.LocalFireDepartment, contentDescription = null,
-                    tint = Color.Black, modifier = Modifier.size(18.dp),
+                    tint = AtelierGold, modifier = Modifier.size(18.dp),
                 )
                 Text(
                     stringResource(R.string.streak_days, streakCurrent),
-                    style = MaterialTheme.typography.labelLarge, color = Color.Black,
+                    style = MaterialTheme.typography.labelLarge, color = AtelierInk,
                 )
             }
         }
@@ -640,7 +640,7 @@ private fun RecapHero(
                 onClick = onPlayStory,
                 enabled = !summary.isEmpty,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.Black, contentColor = Color.White,
+                    containerColor = AtelierTeal, contentColor = AtelierOnTeal,
                 ),
                 modifier = Modifier.liquidStretch(enabled = !summary.isEmpty).weight(1f).testTag("recap_play_story"),
             ) {
@@ -650,7 +650,7 @@ private fun RecapHero(
             }
             OutlinedButton(
                 onClick = onShare,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AtelierInk),
                 modifier = Modifier.liquidStretch().weight(1f).testTag("recap_share_button"),
             ) {
                 Icon(CupertinoShareIcon, contentDescription = null)
@@ -666,9 +666,9 @@ private fun HeroStat(value: String, label: String, testTag: String) {
     Column(Modifier.testTag(testTag)) {
         Text(
             value, style = MaterialTheme.typography.headlineMedium,
-            color = Color.Black, fontWeight = FontWeight.ExtraBold,
+            color = AtelierInk, fontWeight = FontWeight.ExtraBold,
         )
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = AtelierMuted)
     }
 }
 
