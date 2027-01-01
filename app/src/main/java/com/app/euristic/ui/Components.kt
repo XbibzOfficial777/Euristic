@@ -350,6 +350,7 @@ fun Modifier.liquidStretch(
     var originX by remember { mutableFloatStateOf(0.5f) }
     var originY by remember { mutableFloatStateOf(0.5f) }
     var dragJob by remember { mutableStateOf<Job?>(null) }
+    var layerActive by remember { mutableStateOf(false) }
     if (!enabled) return this
     val observed = this.pointerInput(reduceMotion) {
         val cancelPx = maxOf(viewConfiguration.touchSlop * 3f, 44.dp.toPx())
@@ -360,7 +361,7 @@ fun Modifier.liquidStretch(
         var cancelled = false
         var crossedCancel = false
         fun springBack() {
-            scope.launch { press.animateTo(0f, spring(0.52f, 330f)) }
+            scope.launch { press.animateTo(0f, spring(0.52f, 330f)); if (dragX == 0f && dragY == 0f) layerActive = false }
             val from = Offset(dragX, dragY)
             if (from == Offset.Zero) return
             dragJob?.cancel()
@@ -398,6 +399,7 @@ fun Modifier.liquidStretch(
                                     size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                                 dragX = 0f
                                 dragY = 0f
+                                layerActive = true
                                 scope.launch { press.animateTo(1f, spring(0.58f, 430f)) }
                             }
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -458,7 +460,7 @@ fun Modifier.liquidStretch(
             }
         }
     }
-    if (reduceMotion) return observed
+    if (reduceMotion || !layerActive) return observed
     return observed.graphicsLayer {
         // Layer phase only: press/drag frames never recompose the button.
         val p = press.value
@@ -1848,6 +1850,7 @@ private fun AnchoredSearchIcon(tint: Color, fixturePose: Boolean) {
     var dragX by remember { mutableFloatStateOf(if (fixturePose) 0.55f else 0f) }
     var dragY by remember { mutableFloatStateOf(if (fixturePose) -0.30f else 0f) }
     var dragJob by remember { mutableStateOf<Job?>(null) }
+    var layerActive by remember { mutableStateOf(false) }
     LaunchedEffect(fixturePose) {
         if (fixturePose) {
             press.snapTo(1f)

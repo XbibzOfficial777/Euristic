@@ -43,7 +43,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -269,10 +269,11 @@ fun Modifier.longPressDragMenu(
     val haptics = LocalHapticFeedback.current
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
-    var itemWindowPos by remember { mutableStateOf(Offset.Zero) }
+    val itemCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val itemWindowPos: Offset get() = itemCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
 
     var result = this
-        .onGloballyPositioned { itemWindowPos = it.positionInWindow() }
+        .onPlaced { itemCoords[0] = it }
         .semantics {
             role = Role.Button
             onClick {

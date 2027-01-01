@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1088,10 +1089,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // artwork tint wash, NO blur -- blur belongs to Now Playing,
     // menus and dialogs only. Also drops the root artwork bitmap
     // decode + seed extraction that fed the wash.
-    val topWash = remember(background) {
-        Brush.verticalGradient(listOf(background, background))
-    }
-    Box(Modifier.fillMaxSize().background(topWash)) {
+    val topWash = remember(background) { SolidColor(background) }
+    Box(Modifier.fillMaxSize()) {
         // Plain content layer: nothing samples or re-records it.
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalWideLandscape provides wideLandscape) {
@@ -1195,7 +1194,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 .testTag("main_crossfade"),
                             label = "tabCrossfade",
                         ) { page ->
-                            Box(Modifier.fillMaxSize().background(topWash)) {
+                            Box(Modifier.fillMaxSize()) {
                                 tabPage(page)
                             }
                         }
@@ -1217,7 +1216,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // mid-slide. Pages now slide as solid
                             // sheets, edge to edge, lens in sync.
                             Box(
-                                Modifier.fillMaxSize().background(topWash),
+                                Modifier.fillMaxSize().background(background),
                             ) { tabPage(page) }
                         }
                     }
