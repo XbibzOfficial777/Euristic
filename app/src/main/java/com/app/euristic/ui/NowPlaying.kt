@@ -2682,7 +2682,7 @@ private fun NpLyricUnderTitle(vm: AppViewModel, onOpenLyrics: () -> Unit) {
         remember(vm) { vm.playerState.map { it.positionMs } },
         transport.first, transport.second,
         frameIntervalMs = 16L,
-        leadMs = 80L,
+        leadMs = 150L,
     )
     // Line changes are derived (recompose per line, not per frame);
     // the word fill reads a 50ms-bucketed position inside NpLyricLine,
@@ -2795,14 +2795,17 @@ fun rememberInterpolatedPositionState(
                 } else {
                     base
                 }
-                // 16ms (was 50, before that 250): any anchor
-                // error above one frame is corrected at the next
-                // 100ms tick instead of running permanently late
-                // by that much (verdict 2027-01-01: lirik delay,
-                // lalu masih kurang realtime).
-                if (kotlin.math.abs(base + leadMs - expected) > 16L ||
-                    anchorFrame < 0
-                ) {
+                // Re-anchor forward when the tick is ahead, and on
+                // a real seek back (>180ms). Never snap BACK by a
+                // small amount: the tick base is stale on arrival,
+                // so snapping to it every 100ms kept stepping the
+                // lyric clock backwards and line switches landed
+                // late (verdict 2027-01-01: per kalimat kurang
+                // sinkron realtime). Interpolation from the last
+                // true anchor is the more accurate clock between
+                // ticks; a genuine drift still corrects at 180ms.
+                val diffMs = base + leadMs - expected
+                if (diffMs > 16L || diffMs < -180L || anchorFrame < 0) {
                     anchorMs = base + leadMs
                     anchorFrame = lastFrame
                     if (lastFrame >= 0) position.longValue = base + leadMs
@@ -2882,7 +2885,7 @@ fun LyricsView(vm: AppViewModel, positionMs: Long? = null) {
             DeviceTierDetector.tier(context),
             DeviceTierDetector.refreshHz(context),
         ),
-        leadMs = 80L,
+        leadMs = 150L,
     )
     val fixedPosition = rememberUpdatedState(positionMs)
     // Debug fixture clock: fixture songs have no audio file, so KVM drives

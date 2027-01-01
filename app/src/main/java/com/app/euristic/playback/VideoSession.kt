@@ -288,7 +288,15 @@ class VideoSession(
     }
 
     fun attachSurface(view: TextureView) {
-        if (surface === view && player != null) return
+        // NEVER early-return for the same view: rotating to
+        // landscape (or inline<->fullscreen) detaches the
+        // TextureView from the window and destroys its
+        // SurfaceTexture; the same view instance comes back with a
+        // fresh texture the player is not bound to, so the picture
+        // stayed black or kept the stale portrait transform
+        // (mengecil di kiri) in landscape (verdict 2027-01-01).
+        // setVideoTextureView re-binds the current texture and
+        // recomputes the scaling transform for the new size.
         surface = view
         player?.setVideoTextureView(view)
     }
