@@ -39,7 +39,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -388,6 +390,7 @@ fun AccountsImportScreen(
     // Disconnect always asks first (glass verification dialog); tapping
     // Putuskan never disconnects immediately.
     var disconnectService by remember { mutableStateOf<MusicService?>(null) }
+    var confirmCancelImport by remember { mutableStateOf(false) }
     // Preview row index being fixed by manual search, rows the user
     // already replaced by hand, and whether all preview rows are shown.
     var manualMatchIndex by remember { mutableStateOf<Int?>(null) }
@@ -774,17 +777,15 @@ fun AccountsImportScreen(
                     stringResource(R.string.import_matching, done, total),
                     modifier = Modifier.testTag("import_progress"),
                 )
-                LinearProgressIndicator(
+                @OptIn(ExperimentalMaterial3Api::class)
+                LinearWavyProgressIndicator(
                     progress = { if (total > 0) done.toFloat() / total else 0f },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SecondaryAction(
                     text = stringResource(R.string.cancel),
                     testTag = "import_cancel",
-                ) {
-                    importJob?.cancel()
-                    progress = null
-                }
+                ) { confirmCancelImport = true }
             } else {
                 PrimaryAction(
                     text = stringResource(R.string.import_fetch),
@@ -981,6 +982,36 @@ fun AccountsImportScreen(
                 verified = verified + (service to null)
                 accountNames = accountNames - service
                 statusVersion++
+            },
+        )
+    }
+
+    if (confirmCancelImport) {
+        GlassAlertDialog(
+            onDismissRequest = { confirmCancelImport = false },
+            title = { Text(stringResource(R.string.import_cancel_title)) },
+            text = { Text(stringResource(R.string.import_cancel_body)) },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { confirmCancelImport = false },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .testTag("import_cancel_keep"),
+                ) { Text(stringResource(R.string.import_cancel_keep)) }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmCancelImport = false
+                        importJob?.cancel()
+                        progress = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF3B30),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .testTag("import_cancel_confirm"),
+                ) { Text(stringResource(R.string.import_cancel)) }
             },
         )
     }

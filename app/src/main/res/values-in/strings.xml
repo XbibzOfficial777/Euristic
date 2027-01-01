@@ -1390,4 +1390,7 @@
     <string name="feedback_status_replied">Dibalas developer</string>
     <string name="feedback_deleted">Tiket ini sudah dihapus developer.</string>
     <string name="feedback_status_closed">Ditutup</string>
+    <string name="import_cancel_title">Batalkan impor?</string>
+    <string name="import_cancel_body">Pencocokan berhenti dan playlist tidak tersimpan. Kamu bisa mengimpor lagi kapan saja.</string>
+    <string name="import_cancel_keep">Lanjut impor</string>
 </resources>

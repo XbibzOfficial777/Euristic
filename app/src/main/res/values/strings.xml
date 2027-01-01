@@ -1406,4 +1406,7 @@
     <string name="feedback_status_replied">Replied by developer</string>
     <string name="feedback_deleted">This ticket was deleted by the developer.</string>
     <string name="feedback_status_closed">Closed</string>
+    <string name="import_cancel_title">Cancel import?</string>
+    <string name="import_cancel_body">Matching stops and no playlist is saved. You can import again anytime.</string>
+    <string name="import_cancel_keep">Keep importing</string>
 </resources>

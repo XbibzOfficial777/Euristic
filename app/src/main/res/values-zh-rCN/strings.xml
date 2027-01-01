@@ -1390,4 +1390,7 @@
     <string name="feedback_status_replied">开发者已回复</string>
     <string name="feedback_deleted">此工单已被开发者删除。</string>
     <string name="feedback_status_closed">已关闭</string>
+    <string name="import_cancel_title">取消导入？</string>
+    <string name="import_cancel_body">匹配将停止，不会保存播放列表。你可以随时重新导入。</string>
+    <string name="import_cancel_keep">继续导入</string>
 </resources>
