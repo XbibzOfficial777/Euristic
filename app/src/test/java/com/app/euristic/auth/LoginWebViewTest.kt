@@ -257,7 +257,7 @@ class LoginWebViewTest {
         assertTrue(headers.contains("SAPISID=; Max-Age=0; Path=/; Domain=.youtube.com"))
         assertEquals(
             listOf("SAPISID=; Max-Age=0; Path=/"),
-            cookieExpiryHeaders("sp_dc", ""),
+            cookieExpiryHeaders("SAPISID", ""),
         )
     }
 
