@@ -39,4 +39,13 @@ class AdaptiveLayoutTest {
         assertEquals(1, adaptiveColumns(wideLandscape = false))
         assertEquals(3, adaptiveColumns(wideLandscape = true))
     }
+
+    @Test fun landscapeMiniPlayerDockZeroWhenAbsentAndScalesWithFont() {
+        assertEquals(0, landscapeMiniPlayerDockDp(hasMiniPlayer = false, fontScale = 1f))
+        assertEquals(0, landscapeMiniPlayerDockDp(hasMiniPlayer = false, fontScale = 1.8f))
+        assertEquals(84, landscapeMiniPlayerDockDp(hasMiniPlayer = true, fontScale = 1f))
+        assertEquals(84, landscapeMiniPlayerDockDp(hasMiniPlayer = true, fontScale = 1.3f))
+        assertTrue(landscapeMiniPlayerDockDp(hasMiniPlayer = true, fontScale = 1.8f) > 84)
+        assertTrue(landscapeMiniPlayerDockDp(hasMiniPlayer = true, fontScale = 3.0f) <= 112)
+    }
 }

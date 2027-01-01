@@ -99,3 +99,23 @@ internal fun adaptiveGridColumns(widthDp: Int, heightDp: Int): Int = when (windo
     EuristicWindowClass.MEDIUM_PORTRAIT -> 2
     EuristicWindowClass.COMPACT_PORTRAIT -> 1
 }
+
+/**
+ * Reserved bottom dock height (dp, excluding system navigationBars inset)
+ * for the wide-landscape mini-player capsule. Returning 0 when absent ensures
+ * zero dead empty space; scaling gently past fontScale 1.3 keeps larger text
+ * inside the capsule from ever overlapping page content.
+ * Pure + unit-tested.
+ */
+internal fun landscapeMiniPlayerDockDp(
+    hasMiniPlayer: Boolean,
+    fontScale: Float = 1f,
+): Int {
+    if (!hasMiniPlayer) return 0
+    val extra = if (fontScale > 1.3f) {
+        ((fontScale - 1.3f) * 28f).toInt().coerceIn(0, 28)
+    } else {
+        0
+    }
+    return 84 + extra
+}

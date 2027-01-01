@@ -396,6 +396,18 @@ internal fun loginLayerType(fallback: Boolean): Int =
     if (fallback) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE
 
 /**
+ * Provider-aware paint path: Spotify's script-built login form inside a
+ * Compose Dialog hits a known black-frame compositor bug on OEM GPU stacks
+ * (HyperOS/Adreno 610/Mali) when left on LAYER_TYPE_NONE, even while the DOM
+ * finishes loading (score=609). Defaulting Spotify to software rendering
+ * guarantees the frame visibly paints; other providers keep hardware unless
+ * fallback triggers.
+ */
+internal fun loginLayerTypeForService(service: MusicService, fallback: Boolean): Int =
+    if (fallback || service == MusicService.SPOTIFY) View.LAYER_TYPE_SOFTWARE
+    else View.LAYER_TYPE_NONE
+
+/**
  * Mixed-content policy per provider — never ALWAYS_ALLOW, and not one
  * global mode for all three. Google (YTM) and Apple sign-in pages are
  * fully https (main frame is pinned to https allowed hosts), so any
@@ -678,7 +690,16 @@ fun createLoginWebView(
     onChildWindow: (WebView) -> Unit = {},
     onCloseChildWindow: () -> Unit = {},
 ): WebView {
-    val webView = WebView(context)
+    val webView = WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        visibility = View.VISIBLE
+        alpha = 1f
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
         val _ = runCatching {
             WebViewCompat.setProfile(webView, "euristic_" + service.name.lowercase())
@@ -727,7 +748,12 @@ fun createLoginWebView(
         saveFormData = false
         userAgentString = loginUserAgent(service, userAgentString, fallbackConfig)
     }
-    webView.setLayerType(loginLayerType(fallbackConfig), null)
+    webView.setLayerType(loginLayerTypeForService(service, fallbackConfig), null)
+    // Ensure timers and rendering pipeline are active even if another WebView paused them.
+    val _ = runCatching {
+        webView.onResume()
+        webView.resumeTimers()
+    }
     // Foreground login dialog: keep the renderer important so an
     // aggressive OEM memory manager does not kill it mid-form
     // (waived as soon as the view is not visible).
@@ -830,12 +856,16 @@ fun createLoginWebView(
             // only and capture/polling missed a completed login.
             AccountSessions.allCookieManagers(view.context, service)
                 .forEach { manager -> val _ = runCatching { manager.flush() } }
+            view.visibility = View.VISIBLE
+            view.postInvalidate()
             onPageFinished(url)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             // First paint committed (host only): separates "DOM
             // never built" from "painted but black" in a device log.
+            view.visibility = View.VISIBLE
+            view.postInvalidate()
             android.util.Log.i(
                 "EuristicLogin",
                 "service=${service.name} commitVisible " +

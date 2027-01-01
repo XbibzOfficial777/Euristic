@@ -1036,22 +1036,28 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // above the chrome at rest, lens and shadow included.
     val navBarInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
-    val navbarExtra =
-        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) {
-            8.dp
-        } else {
-            0.dp
-        }
+    val currentFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val navbarExtra = if (currentFontScale > 1.3f) 8.dp else 0.dp
+    // Wide landscape mini-player visibility matches MiniPlayerLeaf AnimatedVisibility below.
+    // Reserving this height on CleanDetailNav itself prevents the docked capsule from
+    // ever overlapping visible page content (e.g. Kamu streak card / Terakhir Diputar).
+    val landscapeMiniVisible = wideLandscape &&
+        (!showNowPlaying || npMorphActive) &&
+        route != Route.Ambient &&
+        current != null
+    val landscapeMiniDock = if (landscapeMiniVisible) {
+        navBarInset + landscapeMiniPlayerDockDp(
+            hasMiniPlayer = true,
+            fontScale = currentFontScale,
+        ).dp
+    } else {
+        0.dp
+    }
     val bottomPadding = PaddingValues(
         bottom = if (wideLandscape) {
-            // No bottom navbar: only the bottom-right capsule (62dp +
-            // margins) needs clearing, and only on the right side.
-            // 112 (was 96): the capsule + its shadow still covered the
-            // last landscape card (screenshot verdict 2026-12-28).
-            // While the NP morph runs the tab behind it must already
-            // clear the mini capsule it is merging into, otherwise the
-            // revealed content jumps when the morph settles.
-            navBarInset + if (current != null && (!showNowPlaying || npMorphActive)) 152.dp else 28.dp
+            // When the mini-player dock is reserved on CleanDetailNav itself,
+            // scroll content only needs clean breathing room above the dock edge.
+            if (landscapeMiniVisible) 20.dp else navBarInset + 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -1104,10 +1110,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 predictiveBackEnabled = route != Route.Main && !showNowPlaying,
                 onPredictiveBack = { goBack() },
                 fixturePredictiveProgress = if (fixturePredictiveBack) 0.55f else null,
-                // Wide landscape: content starts right of the rail
-                // (Now Playing below stays full-bleed).
+                // Wide landscape: content starts right of the rail AND ends above
+                // the docked mini-player slot when active (Now Playing stays full-bleed).
                 modifier = Modifier.fillMaxSize().padding(
                     start = if (wideLandscape) LANDSCAPE_RAIL_WIDTH_DP.dp else 0.dp,
+                    bottom = landscapeMiniDock,
                 ),
                 label = "rootNav",
             ) { currentRoute ->
@@ -1828,7 +1835,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             WindowInsets.safeDrawing.only(WindowInsetsSides.End),
                         )
                         .navigationBarsPadding()
-                        .padding(end = 20.dp, bottom = 16.dp)
+                        .padding(end = 20.dp, bottom = 10.dp)
                         // Proportional clamped width (340-480dp):
                         // phone landscape compact, tablet capped.
                         .width(miniCapsuleWidthDp(windowWidthDp).dp),
@@ -1928,7 +1935,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // clear the mini-player + navbar (or navbar alone).
                     bottom = when {
                         showNowPlaying -> 14.dp
-                        wideLandscape && current != null -> 92.dp
+                        landscapeMiniVisible -> landscapeMiniPlayerDockDp(
+                            hasMiniPlayer = true,
+                            fontScale = currentFontScale,
+                        ).dp + 8.dp
                         wideLandscape -> 20.dp
                         current != null -> 190.dp
                         else -> 118.dp

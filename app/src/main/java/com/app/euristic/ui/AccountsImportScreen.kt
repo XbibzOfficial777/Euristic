@@ -1,5 +1,7 @@
 package com.app.euristic.ui
 
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.core.net.toUri
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1706,11 +1710,21 @@ private fun LoginDialog(
     }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val isSpotifyLogin = service == MusicService.SPOTIFY
         Surface(
-            modifier = Modifier.fillMaxSize().padding(12.dp).testTag("login_webview"),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(if (isSpotifyLogin) 0.dp else 12.dp)
+                .testTag("login_webview"),
+            // Spotify uses a rectangular full-bleed surface so Compose's rounded
+            // RenderNode outline clip cannot black out WebView rendering on HyperOS/Adreno.
+            shape = if (isSpotifyLogin) RectangleShape else RoundedCornerShape(24.dp),
         ) {
             BackHandler {
                 val child = childWebView
@@ -1949,7 +1963,18 @@ private fun LoginDialog(
                                     Modifier.fillMaxWidth().weight(1f),
                                 ) {
                                     AndroidView(
-                                        factory = { child },
+                                        factory = {
+                                            child.apply {
+                                                layoutParams = ViewGroup.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                )
+                                                visibility = View.VISIBLE
+                                                alpha = 1f
+                                                onResume()
+                                                resumeTimers()
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                         onRelease = { view ->
                                             view.stopLoading()
