@@ -83,6 +83,8 @@ import com.app.euristic.share.ShareRender
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -577,9 +579,12 @@ private fun RecapHero(
             else spring(dampingRatio = 0.9f, stiffness = 90f),
         label = "recapMinutes",
     )
+    val heroBrush = remember {
+        Brush.linearGradient(listOf(AtelierEmerald, AtelierSurfaceCard, Color(0xFF0F172A)))
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp))
-            .background(Color(0xFFFD3B2F))
+            .background(heroBrush)
             .padding(20.dp)
             .testTag("recap_hero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -590,13 +595,13 @@ private fun RecapHero(
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontSize = 56.sp, lineHeight = 60.sp,
                 ),
-                color = Color.Black, fontWeight = FontWeight.ExtraBold,
+                color = AtelierInk, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.testTag("recap_minutes"),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.recap_minutes_label),
-                style = MaterialTheme.typography.titleMedium, color = Color.Black,
+                style = MaterialTheme.typography.titleMedium, color = AtelierTeal,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
         }
@@ -864,7 +869,7 @@ private fun RecapStory(
     val genre = summary.genres.firstOrNull()
     val momentLabels = mutableListOf<String>()
     for (moment in summary.moments) momentLabels += stringResource(momentLabelRes(moment.kind))
-    val slides = listOf(
+    val slides: ImmutableList<StorySlide> = listOf(
         StorySlide(
             title = periodLabel,
             headline = stringResource(
@@ -900,7 +905,7 @@ private fun RecapStory(
                 )
             }.orEmpty(),
         ),
-    )
+    ).toImmutableList()
     var slideIndex by rememberSaveable { mutableIntStateOf(0) }
     val prevDescription = stringResource(R.string.previous)
     val nextDescription = stringResource(R.string.next)
@@ -911,9 +916,13 @@ private fun RecapStory(
         }
     }
 
+    val slideAccentBg = AtelierStoryPalette[slideIndex % AtelierStoryPalette.size]
+    val storyBrush = remember(slideAccentBg) {
+        Brush.verticalGradient(listOf(slideAccentBg, AtelierGround))
+    }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.linearGradient(listOf(EmberRed, EmberOrange, EmberAmber)))
+            .background(storyBrush)
             .statusBarsPadding()
             .testTag("recap_story"),
     ) {

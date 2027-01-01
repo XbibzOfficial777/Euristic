@@ -339,7 +339,7 @@ fun YouScreen(
                 } else {
                     Box(
                         Modifier.size(60.dp).clip(CircleShape)
-                            .background(Color(0xFFFF453A))
+                            .background(AtelierGold)
                             .testTag("you_avatar"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -615,7 +615,7 @@ fun YouScreen(
             val stillPlayed = quarter.entries.firstOrNull()
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp))
-                    .background(Color(0xFF26313D))
+                    .background(AtelierSurfaceHigh)
                     .liquidStretch()
                     .glassTap { onOpenRecap() }
                     .padding(20.dp)

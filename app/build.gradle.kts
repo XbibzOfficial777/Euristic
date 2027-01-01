@@ -314,6 +314,7 @@ dependencies {
     implementation(libs.androidx.sqlite.android)
     implementation(libs.material.components)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.protobuf)
     implementation(libs.atomicfu)
