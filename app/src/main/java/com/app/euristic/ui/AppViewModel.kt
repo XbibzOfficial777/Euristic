@@ -136,7 +136,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         displayNameProvider = {
             com.app.euristic.data.YouLocalStore.profile(appContext).name
                 .ifBlank { secureStore.get("ytm_cookie_name").orEmpty() }
-                .ifBlank { secureStore.get("spotify_cookie_name").orEmpty() }
                 .ifBlank { secureStore.get("apple_cookie_name").orEmpty() }
         },
         tasteProvider = { TasteProfile.fromHistory(library.history.value) },
@@ -1786,14 +1785,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun serviceFor(source: ImportSource): MusicService? = when (source) {
         ImportSource.YOUTUBE -> MusicService.YOUTUBE_MUSIC
-        ImportSource.SPOTIFY -> MusicService.SPOTIFY
+        ImportSource.SPOTIFY -> null // URL import only, no login
         ImportSource.APPLE -> MusicService.APPLE_MUSIC
         ImportSource.UNKNOWN -> null
     }
 
     fun sourceFor(service: MusicService): ImportSource = when (service) {
         MusicService.YOUTUBE_MUSIC -> ImportSource.YOUTUBE
-        MusicService.SPOTIFY -> ImportSource.SPOTIFY
         MusicService.APPLE_MUSIC -> ImportSource.APPLE
     }
 
@@ -1810,6 +1808,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun refreshConnectedSourcesIo() {
         _connectedSources.value = withContext(Dispatchers.IO) {
+            // Spotify login removed: purge any stored session/profile.
+            secureStore.remove("spotify_cookie")
+            secureStore.remove("spotify_cookie_name")
+            secureStore.remove("spotify_cookie_avatar")
             MusicService.entries
                 .filter { AccountSessions.hasSession(it, secureStore.get(it.secureKey)) }
                 .map { sourceFor(it) }
@@ -1966,15 +1968,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!BuildConfig.DEBUG) return
         val now = System.currentTimeMillis()
         _connectedSources.value = setOf(
-            ImportSource.YOUTUBE, ImportSource.SPOTIFY, ImportSource.APPLE,
+            ImportSource.YOUTUBE, ImportSource.APPLE,
         )
         _syncStates.value = _syncStates.value + mapOf(
             ImportSource.YOUTUBE to ProviderSyncState(
                 ImportSource.YOUTUBE, SyncStatus.SUCCESS, now,
-                playlistCount = 1, songCount = 1,
-            ),
-            ImportSource.SPOTIFY to ProviderSyncState(
-                ImportSource.SPOTIFY, SyncStatus.SUCCESS, now,
                 playlistCount = 1, songCount = 1,
             ),
             ImportSource.APPLE to ProviderSyncState(

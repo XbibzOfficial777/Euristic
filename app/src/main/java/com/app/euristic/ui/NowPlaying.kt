@@ -32,6 +32,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -830,12 +832,14 @@ fun NowPlayingScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides Color.White,
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-    ) {
+    // Landscape two-pane (Auvalys refs 2027-01-01, NVC copper style,
+    // no liquid glass): artwork/lyrics/video left, header+controls
+    // right, up-next bar long full-width at the bottom. Portrait keeps
+    // the exact previous single column. Blocks are local composable
+    // lambdas so both shells share one implementation (no duplicate
+    // controls, state, or test tags).
+    val wideLandscape = rememberWideLandscape()
+    val npHeader: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.pressStretch().testTag("np_close")) {
                 Icon(CupertinoChevronDownIcon,
@@ -887,7 +891,8 @@ fun NowPlayingScreen(
                 }
             }
         }
-
+    }
+    val npContent: @Composable (Modifier) -> Unit = { contentModifier ->
         AnimatedContent(
             targetState = when {
                 showLyrics -> "lyrics"
@@ -928,7 +933,7 @@ fun NowPlayingScreen(
                 }
             },
             label = "nowPlayingContent",
-            modifier = Modifier.weight(1f),
+            modifier = contentModifier,
         ) { mode ->
             when (mode) {
                 "lyrics" -> LyricsView(vm)
@@ -1386,6 +1391,22 @@ fun NowPlayingScreen(
                             }
                         },
                 ) {
+                    // Landscape (Auvalys ref 2027-01-01, NVC style):
+                    // square artwork card in the left pane instead of
+                    // the portrait full-bleed cover showing through.
+                    if (wideLandscape) {
+                        Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Artwork(
+                                song,
+                                Modifier.fillMaxHeight(0.94f).aspectRatio(1f)
+                                    .testTag("np_landscape_artwork"),
+                                corner = 24, requestPx = 720,
+                            )
+                        }
+                    }
                     // Double-tap anywhere on the artwork = love.
                     // The swipe handler above observes in Initial
                     // and consumes horizontal drags, so a swipe
@@ -1408,7 +1429,8 @@ fun NowPlayingScreen(
                 }
             }
         }
-
+    }
+    val npControls: @Composable () -> Unit = {
         Spacer(Modifier.height(14.dp))
         // Video button exists only for songs/episodes checked to
         // have playable video; it fades/expands in once the check
@@ -1918,6 +1940,8 @@ fun NowPlayingScreen(
             }
         }
 
+    }
+    val npQueueBar: @Composable () -> Unit = {
         if (upNext != null) {
             Spacer(Modifier.height(10.dp))
             Row(
@@ -2018,6 +2042,42 @@ fun NowPlayingScreen(
                     )
                 }
             }
+        }
+    }
+    if (wideLandscape) {
+        Column(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .testTag("np_landscape"),
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1.05f).fillMaxHeight()) {
+                    npContent(Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.width(28.dp))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    npHeader()
+                    npControls()
+                }
+            }
+            npQueueBar()
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            npHeader()
+            npContent(Modifier.weight(1f))
+            npControls()
+            npQueueBar()
         }
     }
         loveFlight?.let { flight ->
@@ -3632,6 +3692,9 @@ fun QueueSheet(
     // Opaque sheet + deep scrim: NP text behind must not stay
     // readable through/above the sheet (double-exposure).
     BackHandler { onDismiss() }
+    // Landscape (Auvalys ref): centred sheet ~3/4 width, NP visible at
+    // the sides; portrait stays full-width.
+    val queueWideLandscape = rememberWideLandscape()
     BoxWithConstraints(Modifier.fillMaxSize().testTag("queue_sheet")) {
         val sheetHeightPx = with(LocalDensity.current) {
             (maxHeight * 0.97f).toPx()
@@ -3646,8 +3709,8 @@ fun QueueSheet(
             contentColor = Color.White,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             modifier = Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(0.97f)
+                .fillMaxWidth(if (queueWideLandscape) 0.74f else 1f)
+                .fillMaxHeight(if (queueWideLandscape) 0.94f else 0.97f)
                 .offset {
                     IntOffset(0, ((1f - progress) * sheetHeightPx).roundToInt())
                 },
@@ -4195,7 +4258,7 @@ private fun QueueModeButton(
 ) {
     Surface(
         shape = Capsule(),
-        color = if (active) Color.White else Color.White.copy(alpha = 0.12f),
+        color = if (active) TonalCopper else Color.White.copy(alpha = 0.12f),
         modifier = modifier.pressStretch().clip(Capsule()).pressTap { onClick() },
     ) {
         Row(
@@ -4203,12 +4266,12 @@ private fun QueueModeButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            animatedIcon(if (active) Color.Black else Color.White)
+            animatedIcon(if (active) TonalOnCopper else Color.White)
             Spacer(Modifier.width(10.dp))
             Text(
                 label, style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (active) Color.Black else Color.White,
+                color = if (active) TonalOnCopper else Color.White,
             )
         }
     }

@@ -4,12 +4,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -66,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,13 +113,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun serviceIcon(service: MusicService): ImageVector = when (service) {
-    MusicService.SPOTIFY -> SimpleIcons.Spotify
     MusicService.APPLE_MUSIC -> SimpleIcons.Applemusic
     MusicService.YOUTUBE_MUSIC -> SimpleIcons.Youtubemusic
 }
 
 private fun serviceColor(service: MusicService): Color = when (service) {
-    MusicService.SPOTIFY -> Color(0xFF1DB954)
     MusicService.APPLE_MUSIC -> Color(0xFFFA2D48)
     MusicService.YOUTUBE_MUSIC -> Color(0xFFFF0000)
 }
@@ -214,7 +207,6 @@ internal fun syncErrorMessageRes(code: String): Int = when (code) {
     "rate_limited" -> R.string.sync_error_rate_limited
     "forbidden" -> R.string.sync_error_forbidden
     "not_connected" -> R.string.sync_unavailable_not_connected
-    "spotify_no_token" -> R.string.sync_unavailable_spotify_token
     "apple_no_token" -> R.string.sync_unavailable_apple_token
     "apple_needs_developer_token" -> R.string.sync_unavailable_apple_dev_token
     else -> R.string.sync_error_generic
@@ -404,58 +396,6 @@ fun AccountsImportScreen(
     val importer = remember(vm) { PlaylistImporter(vm.innerTube) }
 
     fun verify(service: MusicService) {
-        if (service == MusicService.SPOTIFY) {
-            scope.launch {
-                // Real profile photo + name from the user's own
-                // session, classified: only a fetched profile marks
-                // the session verified. A session Spotify no longer
-                // honours is EXPIRED (re-login offered); an endpoint
-                // or network failure leaves the previous verdict
-                // untouched instead of the old behaviour — any sp_dc
-                // present read as "connected" with no name/photo and
-                // a dead session could never be re-logged-in.
-                when (val outcome = com.app.euristic.auth.SpotifyProfile
-                    .fetchResult(vm.secureStore.get(service.secureKey))) {
-                    is com.app.euristic.auth.SpotifyProfile.Result.Success -> {
-                        val profile = outcome.profile
-                        verified = verified + (service to true)
-                        accountNames = if (profile.name.isBlank()) {
-                            accountNames - service
-                        } else {
-                            accountNames + (service to profile.name)
-                        }
-                        AccountState.recordVerification(
-                            vm.secureStore, service, true,
-                            accountName = profile.name,
-                            avatarUrl = profile.avatarUrl,
-                        )
-                        statusVersion++
-                        // Connected: auto-sync account playlists (6h
-                        // gate inside; the connect path forces via
-                        // onAccountConnected).
-                        vm.syncAccount(vm.sourceFor(service), force = false)
-                    }
-                    com.app.euristic.auth.SpotifyProfile.Result.Expired -> {
-                        verified = verified + (service to false)
-                        AccountState.recordVerification(
-                            vm.secureStore, service, false,
-                        )
-                        statusVersion++
-                        android.util.Log.w(
-                            "EuristicLogin", "spotify session expired",
-                        )
-                    }
-                    is com.app.euristic.auth.SpotifyProfile.Result.Unavailable -> {
-                        statusVersion++
-                        android.util.Log.w(
-                            "EuristicLogin",
-                            "spotify verify unavailable code=${outcome.code}",
-                        )
-                    }
-                }
-            }
-            return
-        }
         if (service != MusicService.YOUTUBE_MUSIC) {
             val ok = AccountSessions.hasSession(
                 service, vm.secureStore.get(service.secureKey),
@@ -616,7 +556,6 @@ fun AccountsImportScreen(
                             modifier = Modifier.testTag(
                                 when (service) {
                                     MusicService.YOUTUBE_MUSIC -> "import_ytm"
-                                    MusicService.SPOTIFY -> "import_spotify"
                                     MusicService.APPLE_MUSIC -> "import_apple"
                                 },
                             ),
@@ -624,8 +563,6 @@ fun AccountsImportScreen(
                         Text(
                             when {
                                 name.isNotBlank() -> name
-                                service == MusicService.SPOTIFY ->
-                                    stringResource(R.string.source_spotify_body)
                                 service == MusicService.APPLE_MUSIC ->
                                     stringResource(R.string.source_apple_body)
                                 else -> stringResource(R.string.source_youtube_body)
@@ -659,9 +596,6 @@ fun AccountsImportScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                if (service == MusicService.SPOTIFY && status == AccountStatus.CONNECTED) {
-                    SpotifyCanvas(preview)
                 }
                 ProviderSyncRow(
                     state = syncStates[vm.sourceFor(service)],
@@ -1306,48 +1240,6 @@ private fun ManualMatchDialog(
     }
 }
 
-/** Animated Spotify-style canvas strip from matched artwork (local only). */
-@Composable
-private fun SpotifyCanvas(preview: ImportPreview?) {
-    val artworks = remember(preview) {
-        preview?.matched?.mapNotNull { it.second?.artworkUrl }
-            ?.filter { it.isNotBlank() }?.take(4).orEmpty()
-    }
-    if (artworks.isEmpty()) return
-    // Slow Ken Burns drift, read in graphicsLayer only: the old
-    // .scale(scale) read the phase in composition and recomposed the
-    // row + all images every frame forever. Reduce-motion: static.
-    val reduceMotion = LocalReduceMotion.current
-    val scaleState = if (reduceMotion) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    } else {
-        val transition = rememberInfiniteTransition(label = "spotify_canvas")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
-            label = "canvas_scale",
-        )
-    }
-    Row(
-        Modifier.fillMaxWidth().height(96.dp).testTag("spotify_canvas"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        artworks.forEach { url ->
-            AsyncImage(
-                model = com.app.euristic.data.RendererParser.resizeArtwork(url, 384),
-                contentDescription = null,
-                modifier = Modifier.weight(1f).height(96.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .graphicsLayer {
-                        scaleX = scaleState.value
-                        scaleY = scaleState.value
-                    },
-            )
-        }
-    }
-}
-
 /**
  * Full-screen login for every provider, same chrome: title + host,
  * Tutup, a determinate progress bar plus a centered "Memuat…"
@@ -1410,9 +1302,6 @@ private fun LoginDialog(
     // Manual retry keeps it: it was reached because primary failed.
     var useFallbackConfig by remember { mutableStateOf(false) }
     var snapshotFingerprint by remember { mutableStateOf(sessionFingerprint()) }
-    // Google OAuth handed to a Custom Tab (real browser): guidance
-    // banner + reopen button. The URL is kept only in memory.
-    var googleOAuthUrl by remember { mutableStateOf<String?>(null) }
     var captured by remember { mutableStateOf(false) }
 
     fun reportError(error: LoginLoadError) {
@@ -1426,31 +1315,6 @@ private fun LoginDialog(
         )
     }
 
-    fun openGoogleOAuth(url: String) {
-        googleOAuthUrl = url
-        childWebView = null
-        childContentConfirmed = false
-        loading = false
-        // Custom Tab = the user's real browser, where Google
-        // sign-in is allowed. Fall back to a plain VIEW intent if
-        // no Custom Tabs provider exists; never back into WebView.
-        val launched = runCatching {
-            CustomTabsIntent.Builder()
-                .setShowTitle(true)
-                .build()
-                .launchUrl(context, url.toUri())
-            true
-        }.getOrDefault(false)
-        if (!launched) {
-            val _ = runCatching {
-                context.startActivity(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW, url.toUri(),
-                    ),
-                )
-            }
-        }
-    }
 
     fun tryCapture() {
         if (captured) return
@@ -1745,16 +1609,13 @@ private fun LoginDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        val isSpotifyLogin = service == MusicService.SPOTIFY
         Surface(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(if (isSpotifyLogin) 0.dp else 12.dp)
+                .padding(12.dp)
                 .testTag("login_webview"),
-            // Spotify uses a rectangular full-bleed surface so Compose's rounded
-            // RenderNode outline clip cannot black out WebView rendering on HyperOS/Adreno.
-            shape = if (isSpotifyLogin) RectangleShape else RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(24.dp),
         ) {
             BackHandler {
                 val child = childWebView
@@ -1779,7 +1640,6 @@ private fun LoginDialog(
                             modifier = Modifier.testTag(
                                 when (service) {
                                     MusicService.YOUTUBE_MUSIC -> "import_ytm"
-                                    MusicService.SPOTIFY -> "import_spotify"
                                     MusicService.APPLE_MUSIC -> "import_apple"
                                 },
                             ),
@@ -1841,32 +1701,6 @@ private fun LoginDialog(
                         onRetry = { retry() },
                         onClearRetry = { retry(clearSavedSession = true) },
                     )
-                }
-                googleOAuthUrl?.let { oauthUrl ->
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .testTag("login_google_guidance"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.login_google_custom_tab_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(R.string.login_google_custom_tab_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(
-                            onClick = { openGoogleOAuth(oauthUrl) },
-                            modifier = Modifier.testTag("login_google_open_browser"),
-                        ) {
-                            Text(stringResource(R.string.login_google_open_browser))
-                        }
-                    }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     key(webViewGeneration) {
@@ -1941,7 +1775,6 @@ private fun LoginDialog(
                                         onDismiss()
                                     }
                                 },
-                                onExternalOAuth = { url -> openGoogleOAuth(url) },
                             ).also { view ->
                                 webView = view
                                 view.loadUrl(service.loginUrl)

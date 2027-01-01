@@ -301,7 +301,7 @@
     <string name="source_spotify">Spotify</string>
     <string name="source_apple">Apple Music</string>
     <string name="source_connect">Sambungkan</string>
-    <string name="source_spotify_body">Sambungkan untuk playlist dan canvas</string>
+    <string name="source_spotify_body">Impor playlist dari link Spotify</string>
     <string name="source_apple_body">Impor playlist Apple Music</string>
     <string name="source_youtube_body">Akun, avatar, dan login</string>
     <string name="settings_qr">Pindai kode QR</string>
@@ -553,7 +553,7 @@
     <string name="import_apple">Impor dari Apple Music</string>
     <string name="account_status">Status akun</string>
     <string name="permission_title">Izin</string>
-    <string name="source_spotify_subtitle">Playlist dan sampul bergerak</string>
+    <string name="source_spotify_subtitle">Impor playlist dari link-nya</string>
     <string name="source_apple_subtitle">Impor playlist dari Apple Music</string>
     <string name="sec_data_short">Data</string>
     <string name="you_help">Bantuan</string>
@@ -1056,7 +1056,6 @@
     <string name="sync_error_forbidden">Layanan menolak sinkronisasi ini. Masuk lagi, lalu coba lagi.</string>
     <string name="sync_error_generic">Sinkronisasi gagal. Coba lagi.</string>
     <string name="sync_unavailable_not_connected">Sambungkan akun ini dulu, lalu sinkronkan.</string>
-    <string name="sync_unavailable_spotify_token">Token sesi Spotify tidak tersedia. Masuk lagi ke Spotify, lalu sinkronkan.</string>
     <string name="sync_unavailable_apple_token">Token sesi Apple Music tidak tersedia. Masuk lagi ke Apple Music, lalu sinkronkan.</string>
     <string name="sync_unavailable_apple_dev_token">Sinkronisasi pustaka Apple Music butuh token developer MusicKit, yang tidak dimiliki Euristic. Impor lewat link playlist saja.</string>
     <string name="library_empty_sync_body">Sambungkan YouTube Music, Spotify, atau Apple Music untuk menyinkronkan playlist akunmu ke sini, atau impor link playlist.</string>
@@ -1393,7 +1392,4 @@
     <string name="import_cancel_title">Batalkan impor?</string>
     <string name="import_cancel_body">Pencocokan berhenti dan playlist tidak tersimpan. Kamu bisa mengimpor lagi kapan saja.</string>
     <string name="import_cancel_keep">Lanjut impor</string>
-    <string name="login_google_custom_tab_title">Login Google dibuka di browser</string>
-    <string name="login_google_custom_tab_body">Google memblokir login di WebView aplikasi (\"browser tidak aman\"), jadi dibuka di tab browser. Sesi browser tidak bisa dibaca kembali ke Euristic, jadi untuk menghubungkan Spotify di sini, masuk dengan email dan kata sandi Spotify di bawah. Kalau akunmu hanya memakai Google, pakai \"Lupa kata sandi?\" di formulir untuk membuat kata sandi dulu.</string>
-    <string name="login_google_open_browser">Buka di browser</string>
 </resources>

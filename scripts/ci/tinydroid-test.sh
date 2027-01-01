@@ -465,23 +465,8 @@ fixture_screen 57_japanese japanese 'japanese|Jepang|Japanese|furigana'
 fixture_screen 58_lyrics_selection lyrics-selection 'lyrics|baris|Baris'
 # WebView login host proof (tinydroid butuh Chromium di host CI).
 fixture_screen 59_login_ytm login-ytm 'login|Login|Masuk|Google|YouTube'
-fixture_screen 60_login_spotify login-spotify 'login|Login|Masuk|Spotify'
-# Bukti form Spotify benar-benar tampil (bukan blank/host saja):
-# probe in-app mengonfirmasi konten terlihat di accounts.spotify.com.
-SPOTIFY_OK=0
-for _try in 1 2 3 4 5 6 7 8 9 10; do
-  if adb logcat -d -s EuristicLogin 2>/dev/null | grep -q "service=SPOTIFY content confirmed host=accounts.spotify.com"; then
-    SPOTIFY_OK=1; break
-  fi
-  sleep 2
-done
-shot 60b_login_spotify_form >/dev/null
-adb logcat -d -s EuristicLogin >"$OUT/logs-login-spotify.txt" 2>&1 || true
-if [ "$SPOTIFY_OK" = 1 ]; then
-  record "spotify-login-form" PASS "form accounts.spotify.com/en/login tampil (probe konten)"
-else
-  record "spotify-login-form" WARN "probe konten Spotify belum terkonfirmasi di tinydroid (lihat 60b + logs-login-spotify.txt)"
-fi
+# No Spotify login (removed 2027-01-01): URL playlist import is
+# covered by 23_import_spotify above.
 fixture_screen 61_login_apple login-apple 'login|Login|Masuk|Apple'
 adb shell input keyevent 4 >/dev/null 2>&1; sleep 1
 
@@ -507,6 +492,12 @@ adb shell input swipe 1400 700 1400 250 500 >/dev/null 2>&1; sleep 1
 shot 63_landscape >/dev/null
 dump_ui 63_landscape >/dev/null
 app_alive && record rotation PASS "hidup di landscape" || record rotation WARN "proses mati di landscape"
+# Landscape NP two-pane / lyrics / queue / menu (Auvalys layout refs,
+# NVC style): fixture screens while still rotated.
+fixture_screen 63b_landscape_np now-playing 'now_playing|np_landscape|Audio'
+fixture_screen 63c_landscape_lyrics lyrics 'lirik|lyrics|now_playing'
+fixture_screen 63d_landscape_queue queue 'queue_sheet|antrean|queue'
+fixture_screen 63e_landscape_menu song-context-current 'song_context_menu|context_sound|Atur suara'
 adb shell settings put system user_rotation 0 >/dev/null 2>&1 || true
 adb shell settings put system accelerometer_rotation 1 >/dev/null 2>&1 || true
 sleep 1

@@ -655,7 +655,7 @@ fun ContextMenuOverlay(
             Modifier.align(Alignment.TopEnd)
                 .offset {
                     with(density) {
-                        val wantedTop = statusTop + 64.dp.roundToPx()
+                        val wantedTop = statusTop + (if (rememberWideLandscape()) 12 else 64).dp.roundToPx()
                         val maxTop = if (panelSize.height == 0 ||
                             windowSize.height == 0
                         ) {

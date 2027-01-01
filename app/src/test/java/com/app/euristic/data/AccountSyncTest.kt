@@ -93,49 +93,6 @@ class AccountSyncTest {
         )
     }
 
-    // ---- Spotify parsing ----
-
-    @Test
-    fun `spotify playlists page parses refs and next`() {
-        val json = JSONObject(
-            """
-            {"items":[
-              {"id":"pl1","name":"Satu"},
-              {"id":"","name":"skip"},
-              {"id":"pl2"}
-            ],"next":"https://api.spotify.com/v1/me/playlists?offset=50"}
-            """.trimIndent(),
-        )
-        val (refs, next) = parseSpotifyPlaylistsPage(json)
-        assertEquals(listOf("pl1", "pl2"), refs.map { it.id })
-        assertEquals("Satu", refs[0].name)
-        assertEquals("https://api.spotify.com/v1/me/playlists?offset=50", next)
-    }
-
-    @Test
-    fun `spotify tracks page parses wrapped tracks and skips local or episode`() {
-        val json = JSONObject(
-            """
-            {"items":[
-              {"track":{"name":"Lagu","type":"track","duration_ms":210000,
-                "artists":[{"name":"Artis A"},{"name":"Artis B"}],
-                "album":{"name":"Album"},"external_ids":{"isrc":"IDXXX1234567"}}},
-              {"track":{"name":"Lokal","type":"track","is_local":true,"artists":[]}},
-              {"track":{"name":"Podcast","type":"episode","artists":[]}},
-              {"track":null},
-              {"added_at":"2026-01-01","track":{"name":"Dua","type":"track",
-                "duration_ms":1000,"artists":[{"name":"C"}]}}
-            ],"next":null}
-            """.trimIndent(),
-        )
-        val (tracks, next) = parseSpotifyTracksPage(json)
-        assertEquals(listOf("Lagu", "Dua"), tracks.map { it.title })
-        assertEquals("Artis A, Artis B", tracks[0].artist)
-        assertEquals(210_000L, tracks[0].durationMs)
-        assertEquals("IDXXX1234567", tracks[0].isrc)
-        assertEquals(null, next)
-    }
-
     // ---- Apple parsing ----
 
     @Test

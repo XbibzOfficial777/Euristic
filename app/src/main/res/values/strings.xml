@@ -302,7 +302,7 @@
     <string name="source_spotify">Spotify</string>
     <string name="source_apple">Apple Music</string>
     <string name="source_connect">Connect</string>
-    <string name="source_spotify_body">Connect for playlists and canvas</string>
+    <string name="source_spotify_body">Import playlists from a Spotify link</string>
     <string name="source_apple_body">Import Apple Music playlists</string>
     <string name="source_youtube_body">Account, avatar and login</string>
     <string name="settings_qr">Scan QR code</string>
@@ -561,7 +561,7 @@
     <string name="import_apple">Import from Apple Music</string>
     <string name="account_status">Account status</string>
     <string name="permission_title">Permissions</string>
-    <string name="source_spotify_subtitle">Playlists and moving covers</string>
+    <string name="source_spotify_subtitle">Import a playlist from its link</string>
     <string name="source_apple_subtitle">Import playlists from Apple Music</string>
     <string name="sec_data_short">Data</string>
     <string name="you_help">Help</string>
@@ -1066,7 +1066,6 @@
     <string name="sync_error_forbidden">The provider refused this sync. Sign in again, then try again.</string>
     <string name="sync_error_generic">Sync failed. Try again.</string>
     <string name="sync_unavailable_not_connected">Connect this account first, then sync.</string>
-    <string name="sync_unavailable_spotify_token">Spotify session token unavailable. Sign in to Spotify again, then sync.</string>
     <string name="sync_unavailable_apple_token">Apple Music session token unavailable. Sign in to Apple Music again, then sync.</string>
     <string name="sync_unavailable_apple_dev_token">Apple Music library sync needs a MusicKit developer token, which Euristic does not have. Import a playlist link instead.</string>
     <string name="library_empty_sync_body">Connect YouTube Music, Spotify or Apple Music to sync your account playlists here, or import a playlist link.</string>
@@ -1409,7 +1408,4 @@
     <string name="import_cancel_title">Cancel import?</string>
     <string name="import_cancel_body">Matching stops and no playlist is saved. You can import again anytime.</string>
     <string name="import_cancel_keep">Keep importing</string>
-    <string name="login_google_custom_tab_title">Google sign-in opens in your browser</string>
-    <string name="login_google_custom_tab_body">Google blocks sign-in inside an app WebView (\"browser not secure\"), so it was opened in a browser tab instead. A browser session cannot be read back into Euristic, so to connect Spotify here, sign in with your Spotify email and password below. If your account only uses Google, use \"Forgot password?\" on the form to set a password first.</string>
-    <string name="login_google_open_browser">Open in browser</string>
 </resources>

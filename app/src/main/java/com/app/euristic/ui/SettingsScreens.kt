@@ -1801,8 +1801,6 @@ fun SettingsScreen(
         item {
             val ytmName = remember { vm.secureStore.get("ytm_cookie_name").orEmpty() }
             val ytmAvatar = remember { vm.secureStore.get("ytm_cookie_avatar").orEmpty() }
-            val spotifyName = remember { vm.secureStore.get("spotify_cookie_name").orEmpty() }
-            val spotifyAvatar = remember { vm.secureStore.get("spotify_cookie_avatar").orEmpty() }
             val appleName = remember { vm.secureStore.get("apple_cookie_name").orEmpty() }
             val appleAvatar = remember { vm.secureStore.get("apple_cookie_avatar").orEmpty() }
             Column(
@@ -1826,20 +1824,15 @@ fun SettingsScreen(
                     }
                 }
                 SettingsDivider()
+                // No Spotify login: this row opens playlist import
+                // from a public Spotify URL (Akun & impor).
                 SourceRow(
                     title = stringResource(R.string.source_spotify),
                     subtitle = stringResource(R.string.source_spotify_subtitle),
                     testTag = "source_spotify",
                     brandIcon = SimpleIcons.Spotify, brandColor = Color(0xFF1DB954),
-                    avatarUrl = spotifyAvatar,
-                    accountName = spotifyName,
-                    showConnect = true,
                 ) {
-                    if (spotifyName.isBlank()) {
-                        onConnectService(com.app.euristic.auth.MusicService.SPOTIFY)
-                    } else {
-                        onNavigate(SettingsEntry.ACCOUNTS)
-                    }
+                    onNavigate(SettingsEntry.ACCOUNTS)
                 }
                 SettingsDivider()
                 SourceRow(

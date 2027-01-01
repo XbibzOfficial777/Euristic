@@ -301,7 +301,7 @@
     <string name="source_spotify">Spotify</string>
     <string name="source_apple">Apple Music</string>
     <string name="source_connect">连接</string>
-    <string name="source_spotify_body">连接以使用播放列表和 canvas</string>
+    <string name="source_spotify_body">通过 Spotify 链接导入播放列表</string>
     <string name="source_apple_body">导入 Apple Music 播放列表</string>
     <string name="source_youtube_body">账号、头像与登录</string>
     <string name="settings_qr">扫描二维码</string>
@@ -553,7 +553,7 @@
     <string name="import_apple">从 Apple Music 导入</string>
     <string name="account_status">账号状态</string>
     <string name="permission_title">权限</string>
-    <string name="source_spotify_subtitle">播放列表与动态封面</string>
+    <string name="source_spotify_subtitle">通过链接导入播放列表</string>
     <string name="source_apple_subtitle">从 Apple Music 导入播放列表</string>
     <string name="sec_data_short">数据</string>
     <string name="you_help">帮助</string>
@@ -1056,7 +1056,6 @@
     <string name="sync_error_forbidden">服务拒绝了此次同步，请重新登录后重试。</string>
     <string name="sync_error_generic">同步失败，请重试。</string>
     <string name="sync_unavailable_not_connected">请先连接此账号，再同步。</string>
-    <string name="sync_unavailable_spotify_token">Spotify 会话令牌不可用，请重新登录 Spotify 后再同步。</string>
     <string name="sync_unavailable_apple_token">Apple Music 会话令牌不可用，请重新登录 Apple Music 后再同步。</string>
     <string name="sync_unavailable_apple_dev_token">Apple Music 资料库同步需要 MusicKit 开发者令牌，Euristic 没有该令牌。请改用歌单链接导入。</string>
     <string name="library_empty_sync_body">连接 YouTube Music、Spotify 或 Apple Music，将账号歌单同步到这里，或导入歌单链接。</string>
@@ -1393,7 +1392,4 @@
     <string name="import_cancel_title">取消导入？</string>
     <string name="import_cancel_body">匹配将停止，不会保存播放列表。你可以随时重新导入。</string>
     <string name="import_cancel_keep">继续导入</string>
-    <string name="login_google_custom_tab_title">Google 登录将在浏览器中打开</string>
-    <string name="login_google_custom_tab_body">Google 会阻止在应用 WebView 中登录（“浏览器不安全”），因此已改在浏览器标签页中打开。浏览器会话无法读回 Euristic，所以要在此连接 Spotify，请在下方使用 Spotify 邮箱和密码登录。如果你的账户仅使用 Google，请先通过表单中的“忘记密码？”设置密码。</string>
-    <string name="login_google_open_browser">在浏览器中打开</string>
 </resources>

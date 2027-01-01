@@ -712,11 +712,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             "ytm_cookie_avatar",
                             "https://github.com/XbibzOfficial777.png",
                         )
-                        vm.secureStore.put("spotify_cookie_name", "Xbibz Official")
-                        vm.secureStore.put(
-                            "spotify_cookie_avatar",
-                            "https://github.com/XbibzOfficial777.png",
-                        )
                         route = Route.Settings
                     }
                     "cache" -> route = Route.Feature(SettingsEntry.CACHE)
@@ -724,9 +719,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "import", "accounts" -> route = Route.Feature(SettingsEntry.ACCOUNTS)
                     "login-ytm", "login-youtube" -> route = Route.Feature(
                         SettingsEntry.ACCOUNTS, initialLogin = "YOUTUBE_MUSIC",
-                    )
-                    "login-spotify" -> route = Route.Feature(
-                        SettingsEntry.ACCOUNTS, initialLogin = "SPOTIFY",
                     )
                     "login-apple" -> route = Route.Feature(
                         SettingsEntry.ACCOUNTS, initialLogin = "APPLE_MUSIC",
@@ -2616,7 +2608,7 @@ fun SongContextMenu(
     ) { placement ->
             Column(
                 placement
-                    .width(304.dp)
+                    .width(if (rememberWideLandscape()) 348.dp else 304.dp)
                     .graphicsLayer {
                         // No panel alpha fade: an opaque panel that only
                         // scales can never show both screens' text at
@@ -2688,7 +2680,16 @@ fun SongContextMenu(
                 // sat off-screen unreachable (verdict HP 2026-12-31).
                 Column(
                     Modifier.fillMaxWidth()
-                        .heightIn(max = 640.dp)
+                        .heightIn(
+                        max = if (rememberWideLandscape()) {
+                            with(androidx.compose.ui.platform.LocalDensity.current) {
+                                androidx.compose.ui.platform.LocalWindowInfo.current
+                                    .containerSize.height.toDp() - 24.dp
+                            }
+                        } else {
+                            640.dp
+                        },
+                    )
                         .tonalPanel()
                         .clip(RoundedRectangle(28.dp))
                         .verticalScroll(rememberScrollState())
