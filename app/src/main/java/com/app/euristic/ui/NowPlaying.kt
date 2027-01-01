@@ -2180,45 +2180,40 @@ fun NowPlayingScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (state.isVideoEnabled) {
-                // fillMaxSize: ExoPlayer's TextureView transform fits
-                // the picture inside the view preserving aspect, and
-                // VideoSession re-binds on every layout change, so
-                // rotation recomputes it for the landscape bounds.
-                AndroidView(
-                    factory = {
-                        val surface = videoSurface()
-                        (surface.parent as? android.view.ViewGroup)
-                            ?.removeView(surface)
-                        vm.player.attachVideoSurface(surface)
-                        surface
-                    },
-                    modifier = Modifier.fillMaxSize().onSizeChanged {
-                        if (it.width > 0 && it.height > 0) {
-                            vm.player.attachVideoSurface(videoSurface())
-                        }
-                    },
-                    update = { surface ->
-                        vm.player.attachVideoSurface(surface)
-                    },
-                )
+                // Aspect-fit like inline: a raw TextureView stretches
+                // its picture to the view bounds, so fillMaxSize on a
+                // 20:9 phone squashed a 16:9 video (gepeng, verdict
+                // HP 2027-01-01). Fit the view to videoAspect inside
+                // the screen; black bars fill the rest.
+                BoxWithConstraints(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val surfaceModifier = if (maxWidth / videoAspect <= maxHeight) {
+                        Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                    } else {
+                        Modifier.fillMaxHeight().aspectRatio(videoAspect)
+                    }
+                    AndroidView(
+                        factory = {
+                            val surface = videoSurface()
+                            (surface.parent as? android.view.ViewGroup)
+                                ?.removeView(surface)
+                            vm.player.attachVideoSurface(surface)
+                            surface
+                        },
+                        modifier = surfaceModifier.onSizeChanged {
+                            if (it.width > 0 && it.height > 0) {
+                                vm.player.attachVideoSurface(videoSurface())
+                            }
+                        },
+                        update = { surface ->
+                            vm.player.attachVideoSurface(surface)
+                        },
+                    )
+                }
             } else {
                 Artwork(song, Modifier.fillMaxSize(), corner = 0, requestPx = 720)
-            }
-            IconButton(
-                onClick = { videoFullscreen = false },
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(18.dp).pressStretch()
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .testTag("np_video_exit_fullscreen"),
-            ) {
-                Icon(
-                    Icons.Rounded.FullscreenExit,
-                    contentDescription = stringResource(
-                        R.string.np_video_exit_fullscreen,
-                    ),
-                    tint = Color.White,
-                )
             }
             if (fsSeekHint != null) {
                 Text(
@@ -2239,6 +2234,25 @@ fun NowPlayingScreen(
                 )
             }
             if (fsControls) {
+                // Exit auto-hides with the rest of the controls so it
+                // never covers the video; any tap brings it back
+                // (verdict HP 2027-01-01).
+                IconButton(
+                    onClick = { videoFullscreen = false },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(18.dp).pressStretch()
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .testTag("np_video_exit_fullscreen"),
+                ) {
+                    Icon(
+                        Icons.Rounded.FullscreenExit,
+                        contentDescription = stringResource(
+                            R.string.np_video_exit_fullscreen,
+                        ),
+                        tint = Color.White,
+                    )
+                }
                 IconButton(
                     onClick = { vm.player.togglePlayPause() },
                     modifier = Modifier.align(Alignment.Center).size(76.dp)

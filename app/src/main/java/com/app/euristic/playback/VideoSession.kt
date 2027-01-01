@@ -132,10 +132,15 @@ class VideoSession(
             val rotated = videoSize.unappliedRotationDegrees == 90 ||
                 videoSize.unappliedRotationDegrees == 270
             if (songId.isNotBlank()) {
+                // Anamorphic streams carry non-square pixels; without
+                // pixelWidthHeightRatio the fitted box is gepeng.
+                val displayWidth = (videoSize.width *
+                    videoSize.pixelWidthHeightRatio).toInt()
+                    .coerceAtLeast(1)
                 listener.onVideoSize(
                     songId,
-                    if (rotated) videoSize.height else videoSize.width,
-                    if (rotated) videoSize.width else videoSize.height,
+                    if (rotated) videoSize.height else displayWidth,
+                    if (rotated) displayWidth else videoSize.height,
                 )
             }
         }
