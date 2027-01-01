@@ -291,6 +291,12 @@ internal fun shouldCaptureSession(
  * "Version/4.0". Stripping only "; wv" (the old code) left "Version/4.0"
  * behind, so the login pages still saw an embedded WebView.
  */
+/** Mobile Chrome UA for every login service (no Spotify login). */
+internal fun loginUserAgent(
+    @Suppress("UNUSED_PARAMETER") service: MusicService,
+    defaultUserAgent: String?,
+): String = chromeMobileUserAgent(defaultUserAgent)
+
 internal fun chromeMobileUserAgent(defaultUserAgent: String?): String {
     val chromeVersion = Regex("""Chrome/([0-9]+(?:\.[0-9]+){3})""")
         .find(defaultUserAgent.orEmpty())?.groupValues?.get(1) ?: "120.0.0.0"

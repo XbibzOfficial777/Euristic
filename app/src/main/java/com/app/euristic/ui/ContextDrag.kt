@@ -607,6 +607,7 @@ fun ContextMenuOverlay(
     val anchor = state?.anchor
     val statusTop = WindowInsets.statusBars.getTop(density)
     val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val wideLandscape = rememberWideLandscape()
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { windowSize = it }
@@ -655,7 +656,7 @@ fun ContextMenuOverlay(
             Modifier.align(Alignment.TopEnd)
                 .offset {
                     with(density) {
-                        val wantedTop = statusTop + (if (rememberWideLandscape()) 12 else 64).dp.roundToPx()
+                        val wantedTop = statusTop + (if (wideLandscape) 12 else 64).dp.roundToPx()
                         val maxTop = if (panelSize.height == 0 ||
                             windowSize.height == 0
                         ) {
