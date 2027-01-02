@@ -269,6 +269,10 @@ private data class NpChromeState(
     val videoQualityHeight: Int = 0,
 )
 
+/** Synchronous first-frame seed; updates still arrive via collection. */
+private fun npChromeSeed(vm: AppViewModel): NpChromeState =
+    npChromeStateOf(vm.playerState.value)
+
 private fun npChromeStateOf(
     player: com.app.euristic.playback.PlayerState,
 ): NpChromeState = NpChromeState(
@@ -358,7 +362,7 @@ fun NowPlayingScreen(
         vm.playerState.map { player -> npChromeStateOf(player) }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(
-        initialValue = npChromeStateOf(vm.playerState.value),
+        initialValue = npChromeSeed(vm),
     )
     val song = state.current ?: return
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
