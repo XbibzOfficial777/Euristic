@@ -784,8 +784,10 @@ private fun DrawScope.drawRamadan(
     // Sabit emas di pojok kanan atas, berayun sangat halus.
     val r = 17.dp.toPx()
     val sway = sin(t * 0.5f) * 2.dp.toPx()
+    val crescentX = size.width - 40.dp.toPx() + sway
+    val crescentY = 58.dp.toPx()
     withTransform({
-        translate(size.width - 40f * density + sway, 58f * density)
+        translate(crescentX, crescentY)
         scale(r, r, pivot = Offset.Zero)
     }) {
         drawPath(crescent, palette[0].copy(alpha = 0.75f))
@@ -931,9 +933,10 @@ private fun DrawScope.drawIndependence(
             )
         }
         val mid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+        val flagH = 15.dp.toPx()
         withTransform({
             translate(mid.x, mid.y)
-            scale(b.x - a.x, 15f * density, pivot = Offset.Zero)
+            scale(b.x - a.x, flagH, pivot = Offset.Zero)
         }) {
             drawPath(
                 flag,
@@ -965,8 +968,10 @@ private fun DrawScope.drawHalloween(
     }
     // Bulan sabit pucat pojok kanan atas.
     val moonR = 15.dp.toPx()
+    val moonX = size.width - 38.dp.toPx()
+    val moonY = 54.dp.toPx()
     withTransform({
-        translate(size.width - 38f * density, 54f * density)
+        translate(moonX, moonY)
         scale(moonR, moonR, pivot = Offset.Zero)
     }) {
         drawPath(crescent, palette[2].copy(alpha = 0.55f))
@@ -1015,9 +1020,10 @@ private fun DrawScope.drawHalloween(
         for (eyeSide in -1..1 step 2) {
             val ex = cx + eyeSide * 8.dp.toPx()
             val ey = cy - 3.dp.toPx()
+            val eyeS = 4.dp.toPx()
             withTransform({
                 translate(ex, ey)
-                scale(4f * density, 4f * density, pivot = Offset.Zero)
+                scale(eyeS, eyeS, pivot = Offset.Zero)
             }) {
                 drawPath(eye, palette[2].copy(alpha = 0.8f))
             }
