@@ -271,23 +271,6 @@ fixture_screen 35f_lyrics_panel_waktu lyrics-panel-waktu 'lyrics_timing_slider|W
 fixture_screen 35g_lyrics_panel_versi lyrics-panel-versi 'lyrics_version_reconnect|Versi|Version'
 fixture_screen 35h_lyrics_panel_tampilan lyrics-panel-tampilan 'lyrics_style_line|lyrics_duet_switch|Tampilan|Display'
 
-# Flicker NP (verdict HP 2027-01-02): frame sequence morph beku
-# mid-gesture 25/50/75/92% -- sheet satu permukaan, chrome alpha
-# murni morph, tidak ada ghost/dobel.
-fixture_screen 35i_np_morph_25 np-morph-25 'now_playing_card|Beranda|Home'
-fixture_screen 35j_np_morph_50 np-morph-50 'now_playing_card|Beranda|Home'
-fixture_screen 35k_np_morph_75 np-morph-75 'now_playing_card|Beranda|Home'
-fixture_screen 35l_np_morph_92 np-morph-92 'now_playing_card|Beranda|Home'
-# Tema musiman pratinjau manual tiap tema (2027-01-02).
-fixture_screen 36a_seasonal_christmas seasonal-christmas 'Beranda|Home'
-fixture_screen 36b_seasonal_new_year seasonal-new-year 'Beranda|Home'
-fixture_screen 36c_seasonal_imlek seasonal-imlek 'Beranda|Home'
-fixture_screen 36d_seasonal_ramadan seasonal-ramadan 'Beranda|Home'
-fixture_screen 36e_seasonal_eid seasonal-eid 'Beranda|Home'
-fixture_screen 36f_seasonal_valentine seasonal-valentine 'Beranda|Home'
-fixture_screen 36g_seasonal_independence seasonal-independence 'Beranda|Home'
-fixture_screen 36h_seasonal_halloween seasonal-halloween 'Beranda|Home'
-
 # Panel Tampilan opsi HARUS bisa dipilih (verdict HP 2027-01-01):
 # tap Chat + rata tengah, semantics selected=true sesudah tap.
 dump="$(dump_ui 35h_tampilan_tap)"
@@ -308,6 +291,23 @@ if [ -n "$coords" ]; then
 else
   record lyrics-tampilan-select FAIL "opsi Chat tidak ketemu"
 fi
+
+# Flicker NP (verdict HP 2027-01-02): frame sequence morph beku
+# mid-gesture 25/50/75/92% -- sheet satu permukaan, chrome alpha
+# murni morph, tidak ada ghost/dobel.
+fixture_screen 35i_np_morph_25 np-morph-25 'now_playing_card|Beranda|Home'
+fixture_screen 35j_np_morph_50 np-morph-50 'now_playing_card|Beranda|Home'
+fixture_screen 35k_np_morph_75 np-morph-75 'now_playing_card|Beranda|Home'
+fixture_screen 35l_np_morph_92 np-morph-92 'now_playing_card|Beranda|Home'
+# Tema musiman pratinjau manual tiap tema (2027-01-02).
+fixture_screen 36a_seasonal_christmas seasonal-christmas 'Beranda|Home'
+fixture_screen 36b_seasonal_new_year seasonal-new-year 'Beranda|Home'
+fixture_screen 36c_seasonal_imlek seasonal-imlek 'Beranda|Home'
+fixture_screen 36d_seasonal_ramadan seasonal-ramadan 'Beranda|Home'
+fixture_screen 36e_seasonal_eid seasonal-eid 'Beranda|Home'
+fixture_screen 36f_seasonal_valentine seasonal-valentine 'Beranda|Home'
+fixture_screen 36g_seasonal_independence seasonal-independence 'Beranda|Home'
+fixture_screen 36h_seasonal_halloween seasonal-halloween 'Beranda|Home'
 
 # Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,
 # seret handle ke bawah menutup.
