@@ -422,7 +422,8 @@ fun NowPlayingScreen(
     // surface, no error -- artwork + audio only. The latch itself
     // survives so a later track WITH video resumes Video mode.
     val videoMode = rawVideoMode &&
-        state.videoAvailability != VideoAvailability.UNAVAILABLE
+        (fixtureVideo ||
+            state.videoAvailability != VideoAvailability.UNAVAILABLE)
     val showVideoPill = VideoPlaybackPolicy.videoButtonVisible(
         availability = state.videoAvailability,
         isLocal = song.isLocal,

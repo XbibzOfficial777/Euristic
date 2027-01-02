@@ -701,9 +701,9 @@ internal class SeasonalSim(
                 // rata-rata percikan hidup setara web layar kecil
                 // (~105) tanpa sering menabrak cap pool.
                 launch(kind = 0)
-                if (random.nextFloat() < 0.30f) launch(kind = 0)
-                if (random.nextFloat() < 0.06f) launch(kind = 0)
-                launchTimer = 1.30f + random.nextFloat() * 1.1f
+                if (random.nextFloat() < 0.40f) launch(kind = 0)
+                if (random.nextFloat() < 0.08f) launch(kind = 0)
+                launchTimer = 0.95f + random.nextFloat() * 0.8f
             }
             SeasonalTheme.IMLEK -> {
                 launch(kind = 1)
@@ -729,7 +729,7 @@ internal class SeasonalSim(
         rockets[o + 2] = (random.nextFloat() - 0.5f) * 36f
         rockets[o + 3] = -(heightDp * (0.92f + random.nextFloat() * 0.28f))
         rockets[o + 4] = if (kind == 0) {
-            heightDp * (0.14f + random.nextFloat() * 0.28f)
+            heightDp * (0.10f + random.nextFloat() * 0.24f)
         } else {
             heightDp * (0.18f + random.nextFloat() * 0.20f)
         }
@@ -790,7 +790,7 @@ internal class SeasonalSim(
         // Web (layar kecil, scale 0,75): 54-87 percikan/burst.
         // App: 58-86 burst penuh, 26-40 burst kecil.
         var n = if (kind == 0) {
-            58 + random.nextInt(29)
+            72 + random.nextInt(33)
         } else {
             26 + random.nextInt(15)
         }
@@ -815,10 +815,10 @@ internal class SeasonalSim(
             // App (dp/dtk, ~0,82x web): ring 122-144, bola
             // 28+pow(rand,0,6)*172, willow lebih lambat.
             val speed = (when {
-                ring -> 122f + random.nextFloat() * 22f
-                willow -> 30f + random.nextFloat()
-                    .pow(0.7f) * 104f
-                else -> 28f + random.nextFloat().pow(0.6f) * 172f
+                ring -> 138f + random.nextFloat() * 26f
+                willow -> 34f + random.nextFloat()
+                    .pow(0.7f) * 118f
+                else -> 32f + random.nextFloat().pow(0.6f) * 196f
             }) * scale
             sparks[o] = x
             sparks[o + 1] = y
