@@ -360,6 +360,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val npMorph = remember { Animatable(if (showNowPlaying) 1f else 0f) }
     var npMorphActive by remember { mutableStateOf(false) }
     var npMorphDragging by remember { mutableStateOf(false) }
+    // Coalesced drag snap: restricted pointer scope cannot call
+    // snapTo; cancel+relaunch keeps only the newest move (no queue,
+    // no out-of-order landing).
+    var npMorphSnapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun snapMorph(value: Float) {
+        npMorphSnapJob?.cancel()
+        npMorphSnapJob = scope.launch { npMorph.snapTo(value) }
+    }
     // Finger velocity (progress/sec) handed to the release spring so
     // collapse/expand continues at finger speed, no velocity jump.
     var npMorphReleaseVelocity by remember { mutableStateOf(0f) }
@@ -1712,7 +1720,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                                 // total is cumulative from
                                                 // the down point, so tracking
                                                 // stays exact.
-                                                npMorph.snapTo(
+                                                snapMorph(
                                                     (startMorph -
                                                         total.y.coerceAtLeast(0f) /
                                                         collapsePx).coerceIn(0f, 1f),
@@ -1891,7 +1899,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             if (locked) {
                                 // Direct snap in the gesture coroutine,
                                 // no launch per move (see NP drag-down).
-                                npMorph.snapTo(
+                                snapMorph(
                                     (startMorph - total.y / collapsePx)
                                         .coerceIn(0f, 1f),
                                 )

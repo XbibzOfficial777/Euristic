@@ -785,7 +785,7 @@ private fun DrawScope.drawRamadan(
     val r = 17.dp.toPx()
     val sway = sin(t * 0.5f) * 2.dp.toPx()
     withTransform({
-        translate(size.width - 40.dp.toPx() + sway, 58.dp.toPx())
+        translate(size.width - 40f * density + sway, 58f * density)
         scale(r, r, pivot = Offset.Zero)
     }) {
         drawPath(crescent, palette[0].copy(alpha = 0.75f))
@@ -933,7 +933,7 @@ private fun DrawScope.drawIndependence(
         val mid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
         withTransform({
             translate(mid.x, mid.y)
-            scale(b.x - a.x, 15.dp.toPx(), pivot = Offset.Zero)
+            scale(b.x - a.x, 15f * density, pivot = Offset.Zero)
         }) {
             drawPath(
                 flag,
@@ -966,18 +966,18 @@ private fun DrawScope.drawHalloween(
     // Bulan sabit pucat pojok kanan atas.
     val moonR = 15.dp.toPx()
     withTransform({
-        translate(size.width - 38.dp.toPx(), 54.dp.toPx())
+        translate(size.width - 38f * density, 54f * density)
         scale(moonR, moonR, pivot = Offset.Zero)
     }) {
         drawPath(crescent, palette[2].copy(alpha = 0.55f))
     }
     // Tiga kelelawar halus melintas perlahan, sayap mengepak.
-    for (bat in 0 until 3) {
-        val travel = ((t * 0.016f * (bat + 1)) + bat * 0.37f) % 1.2f - 0.1f
+    for (batIndex in 0 until 3) {
+        val travel = ((t * 0.016f * (batIndex + 1)) + batIndex * 0.37f) % 1.2f - 0.1f
         val cx = travel * size.width
-        val cy = size.height * (0.1f + bat * 0.07f) +
-            sin(t * 1.1f + bat * 2f) * 6.dp.toPx()
-        val flap = 1f + sin(t * 7f + bat * 1.7f) * 0.45f
+        val cy = size.height * (0.1f + batIndex * 0.07f) +
+            sin(t * 1.1f + batIndex * 2f) * 6.dp.toPx()
+        val flap = 1f + sin(t * 7f + batIndex * 1.7f) * 0.45f
         val s = 13.dp.toPx()
         withTransform({
             translate(cx, cy)
@@ -1017,7 +1017,7 @@ private fun DrawScope.drawHalloween(
             val ey = cy - 3.dp.toPx()
             withTransform({
                 translate(ex, ey)
-                scale(4.dp.toPx(), 4.dp.toPx(), pivot = Offset.Zero)
+                scale(4f * density, 4f * density, pivot = Offset.Zero)
             }) {
                 drawPath(eye, palette[2].copy(alpha = 0.8f))
             }
