@@ -244,6 +244,10 @@ data class EuristicSettings(
     val releaseNotifications: Boolean = true,
     /** Icon launcher terpilih: "default" | "e01".."e08" (util/AppIcon). */
     val appIconId: String = "default",
+    /** Tema musiman: "auto" mengikuti tanggal, "off" mati. */
+    val seasonalMode: String = "auto",
+    /** Pratinjau manual tema musiman: "" atau nama SeasonalTheme. */
+    val seasonalPreview: String = "",
 ) {
     /** EQ band gains (millibels) parsed from [eqBandsCsv]; empty = flat. */
     val eqBandsMb: List<Int>
@@ -384,6 +388,8 @@ class SettingsStore(private val context: Context) {
         val appClosedAction = stringPreferencesKey("app_closed_action")
         val releaseNotifications = booleanPreferencesKey("release_notifications")
         val appIconId = stringPreferencesKey("app_icon_id")
+        val seasonalMode = stringPreferencesKey("seasonal_mode")
+        val seasonalPreview = stringPreferencesKey("seasonal_preview")
     }
 
     val settings: Flow<EuristicSettings> = context.dataStore.data
@@ -548,6 +554,9 @@ class SettingsStore(private val context: Context) {
         appClosedAction = enumOr(this[Keys.appClosedAction], AppClosedAction.KEEP_PLAYING),
         releaseNotifications = this[Keys.releaseNotifications] ?: true,
         appIconId = this[Keys.appIconId] ?: "default",
+        seasonalMode = this[Keys.seasonalMode]
+            ?.takeIf { it == "auto" || it == "off" } ?: "auto",
+        seasonalPreview = this[Keys.seasonalPreview] ?: "",
         )
     }
 
@@ -658,6 +667,8 @@ class SettingsStore(private val context: Context) {
                 p[Keys.appClosedAction] = next.appClosedAction.name
                 p[Keys.releaseNotifications] = next.releaseNotifications
                 p[Keys.appIconId] = next.appIconId
+                p[Keys.seasonalMode] = next.seasonalMode
+                p[Keys.seasonalPreview] = next.seasonalPreview
             }
             context.settingsProtoStore.updateData { next.toProto() }
             // Keep the cold-start mirror in step even when no
