@@ -275,6 +275,12 @@ jobs:
             --verify-only \
             --verify-attempts 30 \
             --verify-delay-ms 10000
+          # euristic.* dimiliki euristic-server, bukan update-server:
+          # deploy di atas tidak boleh merebut domainnya (admin/API 404,
+          # kejadian v1.1.8). Gagal di sini = jangan publish.
+          curl -fsS https://euristic.xbibzsubdo.web.id/admin/feedback >/dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            https://euristic.xbibzsubdo.web.id/api/admin/feedback)" = "401"
 
       # Only now publish: update server verified live, so auto-update
       # and the GitHub archive agree on the newest version.
