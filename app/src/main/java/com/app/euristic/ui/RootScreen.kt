@@ -102,6 +102,7 @@ import compose.icons.lucideicons.Trash2
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
+import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -1243,11 +1244,13 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // of Beranda, covered progressively by the sheet) and fades
     // smoothly back in when it returns. Alpha is read in the layer
     // phase; composition flips only at the fade ends.
+    val seasonalRoute = route
     val seasonalWanted = !npVideoFullscreen &&
         !(showNowPlaying && !npMorphActive) &&
-        route !is Route.Poster &&
-        route != Route.Ambient &&
-        !(route is Route.Feature && route.entry == SettingsEntry.QR)
+        seasonalRoute !is Route.Poster &&
+        seasonalRoute != Route.Ambient &&
+        !(seasonalRoute is Route.Feature &&
+            seasonalRoute.entry == SettingsEntry.QR)
     val seasonalAlpha = remember { Animatable(1f) }
     LaunchedEffect(seasonalWanted, settings.reduceMotion) {
         seasonalAlpha.animateTo(
