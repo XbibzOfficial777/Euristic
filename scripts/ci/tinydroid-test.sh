@@ -308,6 +308,10 @@ fixture_screen 36e_seasonal_eid seasonal-eid 'Beranda|Home'
 fixture_screen 36f_seasonal_valentine seasonal-valentine 'Beranda|Home'
 fixture_screen 36g_seasonal_independence seasonal-independence 'Beranda|Home'
 fixture_screen 36h_seasonal_halloween seasonal-halloween 'Beranda|Home'
+# Musiman TIDAK boleh menimpa video fullscreen (verdict screenshot
+# 2027-01-02): pratinjau NEW_YEAR aktif + NP video fullscreen --
+# screenshot 36i harus bersih total dari partikel/confetti.
+fixture_screen 36i_seasonal_video_fullscreen seasonal-video-fullscreen 'np_video_fullscreen_surface|np_video_exit_fullscreen'
 
 # Up-next bar drag (user 2026-12-31): seret ke atas membuka antrean,
 # seret handle ke bawah menutup.

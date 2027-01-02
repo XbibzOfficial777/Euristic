@@ -2,6 +2,7 @@ package com.app.euristic.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
@@ -156,6 +157,67 @@ class SeasonalThemeTest {
             if (theme != SeasonalTheme.NONE) {
                 assertNotNull("$theme", seasonalAccent(theme))
             }
+        }
+    }
+
+    @Test fun simPoolsStayBoundedAndFireworksExplode() {
+        val sim = SeasonalSim(SeasonalTheme.NEW_YEAR)
+        sim.resize(360f, 800f)
+        var peakSparks = 0
+        var sawRocket = false
+        // 40 detik simulasi 60fps: roket harus meluncur, meledak
+        // jadi burst besar, dan pool tidak pernah melewati cap.
+        repeat(60 * 40) {
+            sim.step(1f / 60f)
+            assertTrue(sim.sparkCount <= SEASONAL_MAX_SPARKS)
+            assertTrue(sim.rocketCount <= SEASONAL_MAX_ROCKETS)
+            if (sim.rocketCount > 0) sawRocket = true
+            if (sim.sparkCount > peakSparks) peakSparks = sim.sparkCount
+        }
+        assertTrue(sawRocket)
+        assertTrue("peak=$peakSparks", peakSparks >= 58)
+    }
+
+    @Test fun simDtIsClampedAndStaticPrerollShowsBurst() {
+        val sim = SeasonalSim(SeasonalTheme.NEW_YEAR)
+        sim.step(10f)
+        assertTrue(sim.timeSec <= 0.05f + 0.001f)
+        // Frame statis reduce-motion tidak boleh kosong: preroll
+        // berhenti sesudah burst pertama mekar.
+        val frozen = SeasonalSim(SeasonalTheme.NEW_YEAR)
+        frozen.prerollStatic()
+        assertTrue(frozen.sparkCount >= 30)
+    }
+
+    @Test fun simAmbientCountsBoundedPerTheme() {
+        for (theme in SeasonalTheme.entries) {
+            val sim = SeasonalSim(theme)
+            assertTrue(
+                "$theme ambient=${sim.ambientCount}",
+                sim.ambientCount in 0..SEASONAL_MAX_AMBIENT,
+            )
+            // Step semua tema tidak meledak / NaN.
+            repeat(120) { sim.step(1f / 60f) }
+            assertTrue(sim.timeSec.isFinite())
+            for (i in 0 until sim.ambientCount) {
+                assertTrue(sim.ambient[i * 8].isFinite())
+                assertTrue(sim.ambient[i * 8 + 1].isFinite())
+            }
+        }
+        assertEquals(0, SeasonalSim(SeasonalTheme.NONE).ambientCount)
+    }
+
+    @Test fun simResizeKeepsAmbientInside() {
+        val sim = SeasonalSim(SeasonalTheme.CHRISTMAS)
+        sim.resize(360f, 800f)
+        repeat(60) { sim.step(1f / 60f) }
+        sim.resize(800f, 360f)
+        repeat(60) { sim.step(1f / 60f) }
+        for (i in 0 until sim.ambientCount) {
+            val x = sim.ambient[i * 8]
+            val y = sim.ambient[i * 8 + 1]
+            assertTrue("x=$x", x in -30f..830f)
+            assertTrue("y=$y", y in -30f..390f)
         }
     }
 }

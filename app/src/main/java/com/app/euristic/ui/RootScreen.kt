@@ -55,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -347,6 +348,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var lyricsCardOpen by remember { mutableStateOf(false) }
+    // NP reports its same-window video fullscreen up so the seasonal
+    // background layer can stop composing entirely there (verdict
+    // screenshot 2027-01-02: particles over the fullscreen video).
+    var npVideoFullscreen by remember { mutableStateOf(false) }
     // NP <-> mini-player morph (verdict 2026-12-28 17:04): one progress
     // value drives the whole transition -- 0 = mini capsule, 1 = full
     // Now Playing. Dragging NP down / mini up writes it 1:1 from the
@@ -413,6 +418,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureLyricsPanel by rememberSaveable { mutableStateOf("") }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
+    var fixtureVideoFullscreen by rememberSaveable { mutableStateOf(false) }
     var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     // True only when the song menu was opened from the Now Playing
@@ -636,6 +642,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureSettings = null
                 fixturePredictiveBack = false
                 fixtureVideo = false
+                fixtureVideoFullscreen = false
                 fixtureLove = false
                 backStack = emptyList()
                 navForward = true
@@ -646,7 +653,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // dead Make-poster verdict).
                 if (fixtureName !in setOf(
                         "nowplaying", "now-playing", "now-playing-video",
-                        "now-playing-love",
+                        "now-playing-love", "seasonal-video-fullscreen",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
                         "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu",
                         "lyrics-panel-versi", "lyrics-panel-tampilan",
@@ -907,7 +914,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "feedback" -> route = Route.Feedback
-                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "seasonal-video-fullscreen", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -924,7 +931,27 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             else -> ""
                         }
                         fixtureVideo =
-                            request.fixture.equals("now-playing-video", ignoreCase = true)
+                            request.fixture.equals("now-playing-video", ignoreCase = true) ||
+                                request.fixture.equals(
+                                    "seasonal-video-fullscreen",
+                                    ignoreCase = true,
+                                )
+                        // Seasonal preview ON + video fullscreen: the
+                        // screenshot must show a clean fullscreen
+                        // surface with zero particles (verdict
+                        // 2027-01-02).
+                        fixtureVideoFullscreen = request.fixture.equals(
+                            "seasonal-video-fullscreen",
+                            ignoreCase = true,
+                        )
+                        if (fixtureVideoFullscreen) {
+                            vm.updateSettings {
+                                it.copy(
+                                    seasonalMode = "auto",
+                                    seasonalPreview = "NEW_YEAR",
+                                )
+                            }
+                        }
                         fixtureLove =
                             request.fixture.equals("now-playing-love", ignoreCase = true)
                         setShowNowPlaying(true)
@@ -1171,6 +1198,73 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     )
     // Solid tonal chrome: no backdrop sampling at any tier (2027-01-01).
 
+    // Prewarm the NP-size artwork while the mini-player is showing:
+    // NP requests a much larger decode (tier cap 640-960px) than the
+    // mini capsule (144-192px), so without this the first NP frame
+    // was the flat placeholder and the cover popped in mid-morph
+    // once Coil finished. Same request shape as Artwork() so the
+    // memory-cache key matches exactly; one song at a time, the
+    // enqueue is disposed when the track changes.
+    val rootContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(current?.artworkUrl) {
+        val url = current?.artworkUrl.orEmpty()
+        if (url.isBlank()) return@LaunchedEffect
+        val requestPx = DeviceTierPolicy.npArtworkPx(
+            DeviceTierDetector.tier(rootContext),
+        )
+        val disposable = coil3.SingletonImageLoader.get(rootContext).enqueue(
+            coil3.request.ImageRequest.Builder(rootContext)
+                .data(
+                    com.app.euristic.data.RendererParser
+                        .resizeArtwork(url, requestPx),
+                )
+                .size(requestPx, requestPx)
+                .crossfade(false)
+                .build(),
+        )
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposable.dispose()
+        }
+    }
+
+    // Seasonal decoration z-order (user correction 2027-01-02):
+    // background -> seasonal -> content/artwork/cards/text/controls.
+    // It lives INSIDE each nav page (CleanDetailNav: page background,
+    // seasonal, page content), never as a top overlay: NP, its inline
+    // video, the mini capsule and the navbar all draw over it, and
+    // opaque surfaces (QR camera, poster canvas) cover it. It also
+    // stops composing entirely where it cannot be seen or must not
+    // run: video fullscreen, NP fully open (sheet covers it; keeping
+    // its 30fps canvas alive behind NP only stole GPU from the morph
+    // and lyrics), poster editor, ambient, and the QR route. During
+    // the NP morph it stays composed (visible in the uncovered part
+    // of Beranda, covered progressively by the sheet) and fades
+    // smoothly back in when it returns. Alpha is read in the layer
+    // phase; composition flips only at the fade ends.
+    val seasonalWanted = !npVideoFullscreen &&
+        !(showNowPlaying && !npMorphActive) &&
+        route !is Route.Poster &&
+        route != Route.Ambient &&
+        !(route is Route.Feature && route.entry == SettingsEntry.QR)
+    val seasonalAlpha = remember { Animatable(1f) }
+    LaunchedEffect(seasonalWanted, settings.reduceMotion) {
+        seasonalAlpha.animateTo(
+            if (seasonalWanted) 1f else 0f,
+            tween(
+                when {
+                    settings.reduceMotion -> 0
+                    seasonalWanted -> 260
+                    else -> 160
+                },
+            ),
+        )
+    }
+    val seasonalComposed by remember {
+        derivedStateOf { seasonalAlpha.value > 0.01f }
+    }
+
     // Predictive back: Now Playing card follows the gesture over the
     // route underneath (already composed). Route pops are handled by
     // CleanDetailNav, which reveals the previous route behind the
@@ -1251,6 +1345,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 previousState = backStack.lastOrNull(),
                 predictiveBackEnabled = route != Route.Main && !showNowPlaying,
                 onPredictiveBack = { goBack() },
+                seasonalSettings = settings,
+                seasonalAlpha = seasonalAlpha,
+                seasonalComposed = seasonalComposed || seasonalWanted,
+                // Freeze the seasonal canvas during the NP morph so
+                // its frame budget goes to the sheet alone.
+                seasonalPaused = npMorphActive,
+                // Freeze Beranda animations (EqBars, streak flame,
+                // skeleton) while NP fully covers them: their bounds
+                // still read "on screen" under the sheet, so they
+                // kept redrawing at 30fps behind NP. Flips only at
+                // morph end (covered) / close start (still covered),
+                // never mid-morph.
+                contentReduceMotion = settings.reduceMotion ||
+                    (showNowPlaying && !npMorphActive),
                 fixturePredictiveProgress = if (fixturePredictiveBack) 0.55f else null,
                 // Wide landscape: content starts right of the rail AND ends above
                 // the docked mini-player slot when active (Now Playing stays full-bleed).
@@ -1359,13 +1467,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // Swipe composes the next page on demand.
                             beyondViewportPageCount = 0,
                         ) { page ->
-                            // Opaque page, no alpha/scale depth: the
-                            // old 0.82-alpha + shrink made both tabs'
-                            // text shimmer/read through each other
-                            // mid-slide. Pages now slide as solid
-                            // sheets, edge to edge, lens in sync.
+                            // No alpha/scale depth: the old 0.82-alpha
+                            // + shrink made both tabs' text shimmer/
+                            // read through each other mid-slide. The
+                            // page itself is transparent now (seasonal
+                            // decoration sits behind it in the nav
+                            // page and must show in empty areas);
+                            // pages tile edge to edge without
+                            // overlapping, so no text stacks.
                             Box(
-                                Modifier.fillMaxSize().background(background),
+                                Modifier.fillMaxSize(),
                             ) { tabPage(page) }
                         }
                     }
@@ -1614,6 +1725,14 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // layout, no extra blur per frame at 120Hz.
             if ((showNowPlaying || npMorphActive) && current != null) {
                 val lyricsOpenNow by rememberUpdatedState(lyricsCardOpen)
+                // Quantized corner shapes: a fresh RoundedCornerShape
+                // per layer frame forced a full-screen clip-path
+                // rebuild every morph frame on the G99. 2dp steps are
+                // invisible in motion and the shape object is stable
+                // between steps.
+                val npSheetShapes = remember {
+                    List(16) { RoundedCornerShape((it * 2).dp) }
+                }
                 Box(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
@@ -1639,9 +1758,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // readable superimposed; chrome swaps in
                             // only at the merge point (alphas below).
                             alpha = 1f
-                            shape = RoundedCornerShape((30f * q).dp)
+                            shape = npSheetShapes[
+                                (q * 15f).toInt().coerceIn(0, 15)
+                            ]
                             clip = q > 0.001f
-                            shadowElevation = 24.dp.toPx() * q
+                            // No shadowElevation: animating it per
+                            // frame re-rendered a full-screen shadow
+                            // on every morph frame (frame drops read
+                            // as flicker on the G99) for a shadow that
+                            // is barely visible over the dark page.
+                            shadowElevation = 0f
                         }
                         .background(topWash)
                         // Drag-down-to-mini, observed in Initial so
@@ -1795,7 +1921,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         fixtureLyricsPanel = fixtureLyricsPanel,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
+                        fixtureVideoFullscreen = fixtureVideoFullscreen,
                         fixtureLove = fixtureLove,
+                        onVideoFullscreenChanged = {
+                            npVideoFullscreen = it
+                        },
                     )
                 }
             }
@@ -1944,11 +2074,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // while the opaque NP card is travelling and appear only in
         // the last stretch, once the card has shrunk to the capsule
         // footprint -- two texts are never superimposed.
+        // Chrome draws above the sheet, so while it fades in it sits
+        // over the sheet's top strip still crossing the bottom of
+        // the screen -- the merge ghost. Keep that overlap as short
+        // as the spring allows: navbar in the last 10% of travel,
+        // mini in the last 7% (was 14%/10%).
         val navbarMorphAlpha = Modifier.graphicsLayer {
-            alpha = ((npMorphQ() - 0.86f) / 0.14f).coerceIn(0f, 1f)
+            alpha = ((npMorphQ() - 0.90f) / 0.10f).coerceIn(0f, 1f)
         }
         val miniMorphAlpha = Modifier.graphicsLayer {
-            alpha = ((npMorphQ() - 0.90f) / 0.10f).coerceIn(0f, 1f)
+            alpha = ((npMorphQ() - 0.93f) / 0.07f).coerceIn(0f, 1f)
         }
         // Chrome composition gate, shared by portrait + landscape:
         // composed at rest under the tabs and while the morph runs
@@ -2070,9 +2205,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     },
             )
         }
-
-        // Seasonal decoration: one light canvas, touch pass-through.
-        SeasonalThemeHost(settings, settings.reduceMotion)
 
         SnackbarHost(
             snackbar,
@@ -2283,6 +2415,11 @@ private fun CleanDetailNav(
     predictiveBackEnabled: Boolean = false,
     onPredictiveBack: (() -> Unit)? = null,
     fixturePredictiveProgress: Float? = null,
+    seasonalSettings: com.app.euristic.data.EuristicSettings? = null,
+    seasonalAlpha: Animatable<Float, *>? = null,
+    seasonalComposed: Boolean = false,
+    seasonalPaused: Boolean = false,
+    contentReduceMotion: Boolean = reduceMotion,
     content: @Composable (Route) -> Unit,
 ) {
     val predictive = rememberPredictiveBackState(
@@ -2290,6 +2427,35 @@ private fun CleanDetailNav(
         onBack = { onPredictiveBack?.invoke() },
         forcedProgress = fixturePredictiveProgress,
     )
+    // One page surface: opaque page background, seasonal decoration
+    // BEHIND the content (own graphicsLayer so its 30fps canvas
+    // re-records only itself, never the whole page), then content.
+    // Cards/text/artwork cover the decoration; it shows only in the
+    // empty background areas.
+    val page: @Composable (Route) -> Unit = { state ->
+        Box(Modifier.fillMaxSize().background(background)) {
+            if (seasonalComposed && seasonalSettings != null &&
+                seasonalAlpha != null
+            ) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = seasonalAlpha.value
+                    },
+                ) {
+                    SeasonalThemeHost(
+                        seasonalSettings,
+                        seasonalSettings.reduceMotion,
+                        paused = seasonalPaused,
+                    )
+                }
+            }
+            CompositionLocalProvider(
+                LocalReduceMotion provides contentReduceMotion,
+            ) {
+                content(state)
+            }
+        }
+    }
     Box(modifier) {
         // Previous route revealed behind the foreground card while
         // the gesture runs (parallax + dim). Composed only during
@@ -2298,9 +2464,7 @@ private fun CleanDetailNav(
             previousState != targetState
         ) {
             PredictiveBehind(predictive) {
-                Box(Modifier.fillMaxSize().background(background)) {
-                    content(previousState)
-                }
+                page(previousState)
             }
         }
         AnimatedContent(
@@ -2334,9 +2498,7 @@ private fun CleanDetailNav(
         contentKey = { it },
         label = label,
         ) { state ->
-            Box(Modifier.fillMaxSize().background(background)) {
-                content(state)
-            }
+            page(state)
         }
     }
 }
