@@ -7,11 +7,14 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-01-01",
   "workers_dev": true,
-  // update.* = indeks + MB Account; euristic.* khusus Euristic
-  // (manifest final https://euristic.xbibzsubdo.web.id/euristic/latest.json).
+  // update.* = indeks + MB Account. euristic.* TIDAK boleh diklaim di
+  // sini: custom domain hanya bisa dimiliki satu Worker, dan pemiliknya
+  // euristic-server (API feedback/admin/rooms/integrity + passthrough
+  // manifest/APK/website ke Worker ini via service binding). Mengklaim
+  // euristic.* di sini (deploy rilis) merebut domain itu dan membuat
+  // /admin/feedback + /api/* 404 — kejadian 2027-01-02.
   "routes": [
-    { "pattern": "update.xbibzsubdo.web.id", "custom_domain": true },
-    { "pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true }
+    { "pattern": "update.xbibzsubdo.web.id", "custom_domain": true }
   ],
   "assets": {
     "directory": "./public",

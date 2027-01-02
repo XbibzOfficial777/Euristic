@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 
+## [1.1.9] - 2027-01-02
+
+### Added
+- Seasonal themes inside the app, eight of them: Natal (18–26 Dec),
+  Tahun Baru (27 Dec–6 Jan), Imlek (H−3..H+7), Ramadan (Hijri
+  month 9), Idul Fitri (1–3 Syawal), Valentine (12–14 Feb),
+  Kemerdekaan RI (10–17 Aug, Indonesia only), and Halloween
+  (28–31 Oct). Ramadan/Idul Fitri follow the Hijri calendar, not a
+  hard-coded year.
+- Seasonal timing syncs to your timezone plus network/server time
+  (offset from the Euristic server's own clock, device clock as
+  fallback); country comes from timezone/locale — no GPS
+  permission. Themes switch by themselves at midnight and on
+  resume. Settings → Tampilan has Otomatis/Mati plus a manual
+  preview chip for every theme.
+- New Year fireworks at website quality: rockets rise with a spark
+  tail and burst into ring/willow/ball sparks with trails, drag,
+  gravity, fade and end-of-life twinkle, in copper/gold/red over
+  the Nocturnal Vinyl Copper base. The other seasons were raised
+  to the same level (layered Natal snow and string lights, Imlek
+  lanterns, Ramadan/Idul Fitri meteors, Valentine hearts,
+  Kemerdekaan confetti, Halloween fog and bats).
+- Seasonal decoration lives in the background layer only — behind
+  content, artwork and video, never on top of them. It stops
+  entirely during fullscreen video, fully-open Now Playing, poster
+  editor, ambient mode and QR routes, freezes during the Now
+  Playing morph, honors reduce-motion, and idles in the
+  background to save resources.
+
+### Fixed
+- Now Playing flicker on open/close/drag: the first frame is no
+  longer empty, mini-player/navbar no longer double-fade or pop
+  over the sheet, the Beranda header no longer shows through, the
+  title no longer doubles, and predictive back drives the same
+  single morph. The seekbar and seasonal canvas no longer
+  re-record the whole screen every frame, artwork is prewarmed at
+  Now Playing size, and Beranda animations freeze behind the open
+  sheet.
+- Feedback admin is alive again: the v1.1.8 deploy had let the
+  update server claim the euristic domain, so /admin/feedback and
+  the feedback/integrity APIs returned 404. The euristic server is
+  the sole owner again, and CI now checks the admin page and API
+  on every deploy and release so this cannot regress silently.
+
 ## [1.1.8] - 2027-01-01
 
 ### Added

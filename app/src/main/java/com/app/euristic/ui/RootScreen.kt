@@ -1,5 +1,6 @@
 package com.app.euristic.ui
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -54,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +102,7 @@ import compose.icons.lucideicons.Trash2
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
+import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -346,6 +349,10 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var lyricsCardOpen by remember { mutableStateOf(false) }
+    // NP reports its same-window video fullscreen up so the seasonal
+    // background layer can stop composing entirely there (verdict
+    // screenshot 2027-01-02: particles over the fullscreen video).
+    var npVideoFullscreen by remember { mutableStateOf(false) }
     // NP <-> mini-player morph (verdict 2026-12-28 17:04): one progress
     // value drives the whole transition -- 0 = mini capsule, 1 = full
     // Now Playing. Dragging NP down / mini up writes it 1:1 from the
@@ -359,9 +366,49 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     val npMorph = remember { Animatable(if (showNowPlaying) 1f else 0f) }
     var npMorphActive by remember { mutableStateOf(false) }
     var npMorphDragging by remember { mutableStateOf(false) }
+    // Coalesced drag snap: restricted pointer scope cannot call
+    // snapTo; cancel+relaunch keeps only the newest move (no queue,
+    // no out-of-order landing).
+    var npMorphSnapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun snapMorph(value: Float) {
+        npMorphSnapJob?.cancel()
+        npMorphSnapJob = scope.launch { npMorph.snapTo(value) }
+    }
     // Finger velocity (progress/sec) handed to the release spring so
     // collapse/expand continues at finger speed, no velocity jump.
     var npMorphReleaseVelocity by remember { mutableStateOf(0f) }
+    // Layer-phase readers for the morph: graphicsLayer blocks read
+    // these updated states (never composition), so a flip invalidates
+    // only the layer. Reduce-motion has no morph travel: the card and
+    // chrome take their end state in the very frame of the flip,
+    // instead of one blank frame while the driver effect snaps.
+    val showNowPlayingNow by rememberUpdatedState(showNowPlaying)
+    val reduceMotionNow by rememberUpdatedState(settings.reduceMotion)
+    fun npMorphQ(): Float = if (reduceMotionNow) {
+        if (showNowPlayingNow) 0f else 1f
+    } else {
+        1f - npMorph.value.coerceIn(0f, 1f)
+    }
+    // The ONLY way to flip the NP intent. The composition gate is set
+    // synchronously BEFORE the flip, in the same snapshot: the first
+    // frame after a tap/back/deep-link already has NP and chrome both
+    // composed with the morph still at its start value, so chrome
+    // alpha (pure morph, below) and the sheet position are continuous
+    // and nothing blinks while the driver effect starts the spring.
+    // (Before: the flip landed a frame before npMorphActive, chrome
+    // AnimatedVisibility started its exit fade over the sheet, then
+    // re-entered when the gate arrived -- the reported flicker.)
+    // Same-value calls are no-ops so a redundant open/close can never
+    // strand the gate with no driver run left to clear it; a flip
+    // whose morph already sits at the target (fixture clear+reopen in
+    // one frame, drag released at the very end) clears the gate for
+    // the same reason.
+    fun setShowNowPlaying(open: Boolean) {
+        if (showNowPlaying == open) return
+        npMorphActive = npMorphDragging ||
+            npMorph.value != if (open) 1f else 0f
+        showNowPlaying = open
+    }
     var fixtureDiagnostics by remember { mutableStateOf(false) }
     // Debug fixture only: Pengaturan Pemutaran screenshot bands
     // (settings-playback/-bottom/-dropdown/-between/-quality/-toggle-*).
@@ -372,6 +419,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureLyrics by rememberSaveable { mutableStateOf(false) }
     var fixtureLyricsPanel by rememberSaveable { mutableStateOf("") }
     var fixtureVideo by rememberSaveable { mutableStateOf(false) }
+    var fixtureVideoFullscreen by rememberSaveable { mutableStateOf(false) }
     var fixtureLove by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     // True only when the song menu was opened from the Now Playing
@@ -404,6 +452,8 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     var fixtureWeekDetail by rememberSaveable { mutableStateOf(false) }
     // Debug fixture only (home-rich): fully populated Beranda offline.
     var fixtureHomeRich by rememberSaveable { mutableStateOf(false) }
+    // Debug fixture only: freeze NP morph mid-gesture (frame sequence).
+    var fixtureMorph by rememberSaveable { mutableStateOf<Float?>(null) }
 
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
     // Wide landscape shell: rail + full-width mini bar + crossfade
@@ -438,25 +488,36 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // card springs between capsule and full screen from wherever the
     // finger left it. While a drag owns the progress this effect must
     // not fight it -- the gesture coroutine settles it on release.
-    LaunchedEffect(showNowPlaying, settings.reduceMotion) {
+    LaunchedEffect(showNowPlaying, settings.reduceMotion, fixtureMorph) {
+        fixtureMorph?.let { frozen ->
+            npMorphActive = true
+            npMorph.snapTo(frozen)
+            return@LaunchedEffect
+        }
         if (npMorphDragging) return@LaunchedEffect
         val target = if (showNowPlaying) 1f else 0f
         if (settings.reduceMotion) {
+            npMorphReleaseVelocity = 0f
             npMorph.snapTo(target)
             npMorphActive = false
             return@LaunchedEffect
         }
         if (npMorph.value == target) {
+            npMorphReleaseVelocity = 0f
             npMorphActive = false
             return@LaunchedEffect
         }
         npMorphActive = true
+        // Capture and clear up front: if a drag/predictive gesture
+        // interrupts this spring (snapTo cancels animateTo), no stale
+        // finger velocity survives into the next open/close.
+        val releaseVelocity = npMorphReleaseVelocity
+        npMorphReleaseVelocity = 0f
         npMorph.animateTo(
             target,
             spring(dampingRatio = 0.92f, stiffness = 340f),
-            initialVelocity = npMorphReleaseVelocity,
+            initialVelocity = releaseVelocity,
         )
-        npMorphReleaseVelocity = 0f
         npMorphActive = false
     }
 
@@ -477,7 +538,15 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             if (!currentCoroutineContext().isActive) throw e
             completed = false
         }
-        if (completed) npMorphActive = false
+        // Clear the gate only if the morph rests where the intent
+        // points: a flip landing in the completion frame has already
+        // raised the gate for the next morph, and clearing it here
+        // would blink chrome for a frame before the driver re-raises.
+        if (completed &&
+            npMorph.value == if (showNowPlaying) 1f else 0f
+        ) {
+            npMorphActive = false
+        }
     }
 
     // Restore last tab once settings arrive (unless an intent overrides).
@@ -557,7 +626,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 shareSong = null
                 infoSong = null
                 showOutput = false
-                showNowPlaying = false
+                setShowNowPlaying(false)
                 fixtureQueue = null
                 fixtureNavbar = null
                 fixtureStreak = false
@@ -566,6 +635,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureBlend = false
                 fixtureWeekDetail = false
                 fixtureHomeRich = false
+                fixtureMorph = null
                 fixtureIsland = false
                 fixtureLyrics = false
                 fixtureLyricsPanel = ""
@@ -573,6 +643,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureSettings = null
                 fixturePredictiveBack = false
                 fixtureVideo = false
+                fixtureVideoFullscreen = false
                 fixtureLove = false
                 backStack = emptyList()
                 navForward = true
@@ -583,7 +654,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // dead Make-poster verdict).
                 if (fixtureName !in setOf(
                         "nowplaying", "now-playing", "now-playing-video",
-                        "now-playing-love",
+                        "now-playing-love", "seasonal-video-fullscreen",
                         "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain",
                         "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu",
                         "lyrics-panel-versi", "lyrics-panel-tampilan",
@@ -591,7 +662,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         "queue-edit", "queue-confirm", "queue-clear",
                     )
                 ) {
-                    showNowPlaying = false
+                    setShowNowPlaying(false)
                 }
                 val flameDays = fixtureName.removePrefix("flame-").toIntOrNull()
                 when {
@@ -625,6 +696,30 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         goTab(0)
                     }
                     else -> when (fixtureName) {
+                    "np-morph-25", "np-morph-50", "np-morph-75", "np-morph-92" -> {
+                        if (vm.playerState.value.queue.size < 4) {
+                            vm.play(fixtureQueueSongs(), 1)
+                        }
+                        goTab(0)
+                        fixtureMorph = fixtureName.removePrefix("np-morph-").toFloat() / 100f
+                        setShowNowPlaying(true)
+                    }
+                    "seasonal-christmas", "seasonal-new-year", "seasonal-imlek",
+                    "seasonal-ramadan", "seasonal-eid", "seasonal-valentine",
+                    "seasonal-independence", "seasonal-halloween" -> {
+                        goTab(0)
+                        vm.updateSettings {
+                            it.copy(
+                                seasonalMode = "auto",
+                                seasonalPreview = when (fixtureName.removePrefix("seasonal-")) {
+                                    "new-year" -> "NEW_YEAR"
+                                    "eid" -> "EID_FITRI"
+                                    "independence" -> "INDEPENDENCE_ID"
+                                    else -> fixtureName.removePrefix("seasonal-").uppercase()
+                                },
+                            )
+                        }
+                    }
                     "home" -> goTab(0)
                     "home-rich", "beranda-kaya" -> {
                         goTab(0)
@@ -820,7 +915,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     "ambient", "oled", "lockscreen" -> navigate(Route.Ambient)
                     "about", "info-app" -> route = Route.About
                     "feedback" -> route = Route.Feedback
-                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
+                    "nowplaying", "now-playing", "now-playing-video", "now-playing-love", "seasonal-video-fullscreen", "lyrics", "lyrics-word", "lyrics-line", "lyrics-plain", "lyrics-sheet", "lyrics-panel-bahasa", "lyrics-panel-waktu", "lyrics-panel-versi", "lyrics-panel-tampilan" -> {
                         if (vm.playerState.value.queue.size < 4) {
                             vm.play(fixtureQueueSongs(), 1)
                             if (vm.playerState.value.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) {
@@ -837,10 +932,30 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             else -> ""
                         }
                         fixtureVideo =
-                            request.fixture.equals("now-playing-video", ignoreCase = true)
+                            request.fixture.equals("now-playing-video", ignoreCase = true) ||
+                                request.fixture.equals(
+                                    "seasonal-video-fullscreen",
+                                    ignoreCase = true,
+                                )
+                        // Seasonal preview ON + video fullscreen: the
+                        // screenshot must show a clean fullscreen
+                        // surface with zero particles (verdict
+                        // 2027-01-02).
+                        fixtureVideoFullscreen = request.fixture.equals(
+                            "seasonal-video-fullscreen",
+                            ignoreCase = true,
+                        )
+                        if (fixtureVideoFullscreen) {
+                            vm.updateSettings {
+                                it.copy(
+                                    seasonalMode = "auto",
+                                    seasonalPreview = "NEW_YEAR",
+                                )
+                            }
+                        }
                         fixtureLove =
                             request.fixture.equals("now-playing-love", ignoreCase = true)
-                        showNowPlaying = true
+                        setShowNowPlaying(true)
                     }
                     "local-playback" -> {
                         // Prefer the real local file the KVM script pushed
@@ -853,7 +968,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 it.localUri.contains("EuristicFixture")
                         }
                         vm.play(listOf(localFixture ?: fixtureSong()), 0)
-                        showNowPlaying = true
+                        setShowNowPlaying(true)
                     }
                     "stream-playback" -> {
                         // Real-network stream attempt (KVM): a real YouTube
@@ -872,7 +987,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             ),
                             0,
                         )
-                        showNowPlaying = true
+                        setShowNowPlaying(true)
                     }
                     "queue", "queue-edit", "queue-confirm", "queue-clear" -> {
                         if (vm.playerState.value.current == null) vm.play(listOf(fixtureSong()), 0)
@@ -982,7 +1097,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         }
                         fixtureLyrics = true
                         fixtureIsland = true
-                        showNowPlaying = true
+                        setShowNowPlaying(true)
                     }
                     "widget", "background" -> goTab(0)
                     else -> goTab(0)
@@ -1003,7 +1118,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             request.importLink.isNotBlank() ->
                 navigate(Route.Feature(SettingsEntry.ACCOUNTS, initialLink = request.importLink))
             request.openSearch -> navigate(Route.Search(request.searchQuery))
-            request.openNowPlaying -> showNowPlaying = true
+            request.openNowPlaying -> setShowNowPlaying(true)
             request.tab != null -> goTab(request.tab)
         }
     }
@@ -1041,14 +1156,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         .calculateBottomPadding()
     val currentFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val navbarExtra = if (currentFontScale > 1.3f) 8.dp else 0.dp
-    // Wide landscape mini-player visibility matches MiniPlayerLeaf AnimatedVisibility below.
-    // Reserving this height on CleanDetailNav itself prevents the docked capsule from
-    // ever overlapping visible page content (e.g. Kamu streak card / Terakhir Diputar).
-    val landscapeMiniVisible = wideLandscape &&
-        (!showNowPlaying || npMorphActive) &&
+    // Wide landscape mini-player dock reserve. Reserving this height
+    // on CleanDetailNav itself prevents the docked capsule from ever
+    // overlapping visible page content (e.g. Kamu streak card /
+    // Terakhir Diputar). The reserve depends ONLY on a song being
+    // loaded, never on NP open/close: it used to drop the frame NP
+    // opened (before the morph gate arrived) and return the frame it
+    // closed, so the whole page under the sheet jumped 200<->128dp
+    // (portrait bottomPadding below had the same defect).
+    val landscapeMiniReserved = wideLandscape &&
         route != Route.Ambient &&
         current != null
-    val landscapeMiniDock = if (landscapeMiniVisible) {
+    val landscapeMiniDock = if (landscapeMiniReserved) {
         navBarInset + landscapeMiniPlayerDockDp(
             hasMiniPlayer = true,
             fontScale = currentFontScale,
@@ -1060,7 +1179,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         bottom = if (wideLandscape) {
             // When the mini-player dock is reserved on CleanDetailNav itself,
             // scroll content only needs clean breathing room above the dock edge.
-            if (landscapeMiniVisible) 20.dp else navBarInset + 28.dp
+            if (landscapeMiniReserved) 20.dp else navBarInset + 28.dp
         } else {
             navBarInset + navbarExtra + run {
                 // Compact multi-window/floating heights: chrome
@@ -1069,8 +1188,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() < 560.dp
                 }
                 when {
-                    current != null && (!showNowPlaying || npMorphActive) ->
-                        if (compact) 150.dp else 200.dp
+                    // Reserve is invariant while a song is loaded,
+                    // NP open or closed (see landscape dock above).
+                    current != null -> if (compact) 150.dp else 200.dp
                     compact -> 96.dp
                     else -> 128.dp
                 }
@@ -1078,6 +1198,75 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         },
     )
     // Solid tonal chrome: no backdrop sampling at any tier (2027-01-01).
+
+    // Prewarm the NP-size artwork while the mini-player is showing:
+    // NP requests a much larger decode (tier cap 640-960px) than the
+    // mini capsule (144-192px), so without this the first NP frame
+    // was the flat placeholder and the cover popped in mid-morph
+    // once Coil finished. Same request shape as Artwork() so the
+    // memory-cache key matches exactly; one song at a time, the
+    // enqueue is disposed when the track changes.
+    val rootContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(current?.artworkUrl) {
+        val url = current?.artworkUrl.orEmpty()
+        if (url.isBlank()) return@LaunchedEffect
+        val requestPx = DeviceTierPolicy.npArtworkPx(
+            DeviceTierDetector.tier(rootContext),
+        )
+        val disposable = coil3.SingletonImageLoader.get(rootContext).enqueue(
+            coil3.request.ImageRequest.Builder(rootContext)
+                .data(
+                    com.app.euristic.data.RendererParser
+                        .resizeArtwork(url, requestPx),
+                )
+                .size(requestPx, requestPx)
+                .crossfade(false)
+                .build(),
+        )
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposable.dispose()
+        }
+    }
+
+    // Seasonal decoration z-order (user correction 2027-01-02):
+    // background -> seasonal -> content/artwork/cards/text/controls.
+    // It lives INSIDE each nav page (CleanDetailNav: page background,
+    // seasonal, page content), never as a top overlay: NP, its inline
+    // video, the mini capsule and the navbar all draw over it, and
+    // opaque surfaces (QR camera, poster canvas) cover it. It also
+    // stops composing entirely where it cannot be seen or must not
+    // run: video fullscreen, NP fully open (sheet covers it; keeping
+    // its 30fps canvas alive behind NP only stole GPU from the morph
+    // and lyrics), poster editor, ambient, and the QR route. During
+    // the NP morph it stays composed (visible in the uncovered part
+    // of Beranda, covered progressively by the sheet) and fades
+    // smoothly back in when it returns. Alpha is read in the layer
+    // phase; composition flips only at the fade ends.
+    val seasonalRoute = route
+    val seasonalWanted = !npVideoFullscreen &&
+        !(showNowPlaying && !npMorphActive) &&
+        seasonalRoute !is Route.Poster &&
+        seasonalRoute != Route.Ambient &&
+        !(seasonalRoute is Route.Feature &&
+            seasonalRoute.entry == SettingsEntry.QR)
+    val seasonalAlpha = remember { Animatable(1f) }
+    LaunchedEffect(seasonalWanted, settings.reduceMotion) {
+        seasonalAlpha.animateTo(
+            if (seasonalWanted) 1f else 0f,
+            tween(
+                when {
+                    settings.reduceMotion -> 0
+                    seasonalWanted -> 260
+                    else -> 160
+                },
+            ),
+        )
+    }
+    val seasonalComposed by remember {
+        derivedStateOf { seasonalAlpha.value > 0.01f }
+    }
 
     // Predictive back: Now Playing card follows the gesture over the
     // route underneath (already composed). Route pops are handled by
@@ -1087,10 +1276,57 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
     // back from Pengaturan = stiff box over brown). Inner surfaces
     // (settings section, font picker, QR scanner, editors) register
     // their own handler later in composition and win the gesture.
-    val npPredictiveBack = predictiveBackModifier(
-        enabled = showNowPlaying,
-    ) {
-        showNowPlaying = false
+    // NP predictive back drives npMorph itself -- the one and only
+    // transform on the card. It used to layer predictiveBackModifier
+    // (slideX + scale + radius) on top of the morph sheet: on commit
+    // that transform sprang back to identity WHILE the morph slid
+    // the sheet down, a double-transform ghost. Now progress lowers
+    // the sheet part-way (chrome alpha stays 0 until the merge
+    // stretch, so no chrome ghosts in), commit flips the intent and
+    // the driver springs the morph to 0, cancel springs it back to
+    // 1. Registered here, before the NP content, so inner handlers
+    // (queue sheet, video fullscreen) still win the gesture, exactly
+    // as with the old modifier. A plain back press arrives as an
+    // empty flow and commits immediately. Reduce-motion: no travel,
+    // commit is the instant flip.
+    PredictiveBackHandler(enabled = showNowPlaying) { events ->
+        val reduceMotionAtStart = reduceMotionNow
+        val startMorph = npMorph.value
+        if (!reduceMotionAtStart) {
+            // The gesture owns the morph like a drag does: the driver
+            // effect must not fight it if the intent flips mid-gesture.
+            npMorphDragging = true
+            npMorphActive = true
+        }
+        try {
+            events.collect { event ->
+                if (!reduceMotionNow) {
+                    npMorph.snapTo(
+                        startMorph * (1f - 0.30f *
+                            PredictiveBackMath.eased(event.progress)),
+                    )
+                }
+            }
+            if (!reduceMotionAtStart) npMorphDragging = false
+            if (showNowPlaying) {
+                setShowNowPlaying(false)
+            } else {
+                // Intent already flipped mid-gesture and the driver
+                // stood down for the drag: settle here instead.
+                scope.launch { settleMorph(0f, 0f) }
+            }
+        } catch (cancelled: CancellationException) {
+            // Gesture cancelled (or the handler was disabled by a
+            // mid-gesture flip, which cancels this coroutine): settle
+            // from the composition scope, toward wherever the intent
+            // now points, so the morph can never strand part-way.
+            if (!reduceMotionAtStart) {
+                npMorphDragging = false
+                scope.launch {
+                    settleMorph(if (showNowPlaying) 1f else 0f, 0f)
+                }
+            }
+        }
     }
 
     // Plain dark background on Beranda/Pustaka/Kamu/Pencarian
@@ -1112,6 +1348,20 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 previousState = backStack.lastOrNull(),
                 predictiveBackEnabled = route != Route.Main && !showNowPlaying,
                 onPredictiveBack = { goBack() },
+                seasonalSettings = settings,
+                seasonalAlpha = seasonalAlpha,
+                seasonalComposed = seasonalComposed || seasonalWanted,
+                // Freeze the seasonal canvas during the NP morph so
+                // its frame budget goes to the sheet alone.
+                seasonalPaused = npMorphActive,
+                // Freeze Beranda animations (EqBars, streak flame,
+                // skeleton) while NP fully covers them: their bounds
+                // still read "on screen" under the sheet, so they
+                // kept redrawing at 30fps behind NP. Flips only at
+                // morph end (covered) / close start (still covered),
+                // never mid-morph.
+                contentReduceMotion = settings.reduceMotion ||
+                    (showNowPlaying && !npMorphActive),
                 fixturePredictiveProgress = if (fixturePredictiveBack) 0.55f else null,
                 // Wide landscape: content starts right of the rail AND ends above
                 // the docked mini-player slot when active (Now Playing stays full-bleed).
@@ -1220,13 +1470,16 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // Swipe composes the next page on demand.
                             beyondViewportPageCount = 0,
                         ) { page ->
-                            // Opaque page, no alpha/scale depth: the
-                            // old 0.82-alpha + shrink made both tabs'
-                            // text shimmer/read through each other
-                            // mid-slide. Pages now slide as solid
-                            // sheets, edge to edge, lens in sync.
+                            // No alpha/scale depth: the old 0.82-alpha
+                            // + shrink made both tabs' text shimmer/
+                            // read through each other mid-slide. The
+                            // page itself is transparent now (seasonal
+                            // decoration sits behind it in the nav
+                            // page and must show in empty areas);
+                            // pages tile edge to edge without
+                            // overlapping, so no text stacks.
                             Box(
-                                Modifier.fillMaxSize().background(background),
+                                Modifier.fillMaxSize(),
                             ) { tabPage(page) }
                         }
                     }
@@ -1419,7 +1672,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     AskScreen(
                         vm = vm,
                         onBack = { goBack() },
-                        onOpenLyrics = { showNowPlaying = true },
+                        onOpenLyrics = { setShowNowPlaying(true) },
                         onNavigate = { entry -> navigate(Route.Feature(entry)) },
                         onOpenSettings = { navigate(Route.Settings) },
                         onOpenLibrary = { goTab(1) },
@@ -1475,11 +1728,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             // layout, no extra blur per frame at 120Hz.
             if ((showNowPlaying || npMorphActive) && current != null) {
                 val lyricsOpenNow by rememberUpdatedState(lyricsCardOpen)
-                val reduceMotionNow by rememberUpdatedState(settings.reduceMotion)
+                // Quantized corner shapes: a fresh RoundedCornerShape
+                // per layer frame forced a full-screen clip-path
+                // rebuild every morph frame on the G99. 2dp steps are
+                // invisible in motion and the shape object is stable
+                // between steps.
+                val npSheetShapes = remember {
+                    List(16) { RoundedCornerShape((it * 2).dp) }
+                }
                 Box(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
-                            val q = 1f - npMorph.value.coerceIn(0f, 1f)
+                            val q = npMorphQ()
                             // Wide landscape capsule is bottom-right
                             // at 52% width; portrait capsule is
                             // centred at ~92% width.
@@ -1501,11 +1761,17 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                             // readable superimposed; chrome swaps in
                             // only at the merge point (alphas below).
                             alpha = 1f
-                            shape = RoundedCornerShape((30f * q).dp)
+                            shape = npSheetShapes[
+                                (q * 15f).toInt().coerceIn(0, 15)
+                            ]
                             clip = q > 0.001f
-                            shadowElevation = 24.dp.toPx() * q
+                            // No shadowElevation: animating it per
+                            // frame re-rendered a full-screen shadow
+                            // on every morph frame (frame drops read
+                            // as flicker on the G99) for a shadow that
+                            // is barely visible over the dark page.
+                            shadowElevation = 0f
                         }
-                        .then(npPredictiveBack)
                         .background(topWash)
                         // Drag-down-to-mini, observed in Initial so
                         // taps/buttons/seekbar keep working: only a
@@ -1541,6 +1807,11 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                     var locked = false
                                     var cancelled = false
                                     var released = false
+                                    // Morph at lock: grabbing the sheet
+                                    // mid-open-spring continues from
+                                    // where it is instead of jumping
+                                    // to full before following.
+                                    var startMorph = 1f
                                     while (!released) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
                                         val change = event.changes
@@ -1561,21 +1832,28 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                                 total.y > abs(total.x) * 1.4f
                                             ) {
                                                 locked = true
+                                                startMorph = npMorph.value
                                                 npMorphDragging = true
                                                 npMorphActive = true
                                             }
                                             if (locked) {
                                                 change.consume()
                                                 // 1:1 finger -> progress,
-                                                // direct write in this
-                                                // coroutine (no launch
-                                                // per move).
-                                                scope.launch {
-                                                    npMorph.snapTo(
-                                                        (1f - total.y.coerceAtLeast(0f) /
-                                                            collapsePx).coerceIn(0f, 1f),
-                                                    )
-                                                }
+                                                // snapped directly in this
+                                                // gesture coroutine: a
+                                                // launch per move queued
+                                                // coroutines that could land
+                                                // late/out of order. snapTo
+                                                // suspending here only
+                                                // coalesces buffered moves;
+                                                // total is cumulative from
+                                                // the down point, so tracking
+                                                // stays exact.
+                                                snapMorph(
+                                                    (startMorph -
+                                                        total.y.coerceAtLeast(0f) /
+                                                        collapsePx).coerceIn(0f, 1f),
+                                                )
                                             }
                                         } else {
                                             released = true
@@ -1594,15 +1872,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                                         -velocityY / collapsePx
                                                     // Driver effect springs
                                                     // the rest of the morph.
-                                                    showNowPlaying = false
+                                                    setShowNowPlaying(false)
                                                 } else {
                                                     // Spring back to full, or
                                                     // finish collapsing if
                                                     // back already flipped
-                                                    // the intent mid-drag.
+                                                    // the intent mid-drag
+                                                    // (settling to 1 with the
+                                                    // intent closed would
+                                                    // strand invisible chrome:
+                                                    // gate open, alpha 0).
                                                     scope.launch {
                                                         settleMorph(
-                                                            if (collapse) 0f else 1f,
+                                                            if (collapse ||
+                                                                !showNowPlaying
+                                                            ) 0f else 1f,
                                                             -velocityY / collapsePx,
                                                         )
                                                     }
@@ -1618,9 +1902,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 ) {
                     NowPlayingScreen(
                         vm = vm,
-                        onClose = { showNowPlaying = false },
+                        onClose = { setShowNowPlaying(false) },
                         onOpenEqualizer = {
-                            showNowPlaying = false
+                            setShowNowPlaying(false)
                             navigate(Route.Feature(SettingsEntry.EQUALIZER))
                         },
                         onShare = { shareSong = it },
@@ -1628,19 +1912,23 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         // full-screen recording while NP/lyrics tick.
                         onOpenOutput = { showOutput = true },
                         onOpenAmbient = {
-                            showNowPlaying = false
+                            setShowNowPlaying(false)
                             navigate(Route.Ambient)
                         },
                         onSongMenu = { menuFromNowPlaying = true; menuSong = it },
                         onOpenArtist = { song ->
-                            showNowPlaying = false
+                            setShowNowPlaying(false)
                             openArtist(song)
                         },
                         fixtureLyrics = fixtureLyrics,
                         fixtureLyricsPanel = fixtureLyricsPanel,
                         onLyricsOpenChanged = { lyricsCardOpen = it },
                         fixtureVideo = fixtureVideo,
+                        fixtureVideoFullscreen = fixtureVideoFullscreen,
                         fixtureLove = fixtureLove,
+                        onVideoFullscreenChanged = {
+                            npVideoFullscreen = it
+                        },
                     )
                 }
             }
@@ -1675,7 +1963,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 fixtureIsland = fixtureIsland,
                 fixtureTitle = fixtureTitle,
                 currentTitle = current?.title.orEmpty(),
-                onOpen = { if (current != null) showNowPlaying = true },
+                onOpen = { if (current != null) setShowNowPlaying(true) },
                 modifier = Modifier
                     .statusBarsPadding().padding(top = 58.dp, start = 84.dp, end = 84.dp),
             )
@@ -1686,8 +1974,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // and never consumed: MiniPlayer's own drag (content slide,
         // 56dp open threshold, snap-back) keeps running underneath,
         // buttons keep their taps, and this only drives npMorph 1:1
-        // from the finger. No launch per move; progress is read in
-        // layer phase only. Exact hook that would make this cleaner
+        // from the finger, snapped directly in the gesture coroutine
+        // (no launch per move); progress is read in layer phase
+        // only. Exact hook that would make this cleaner
         // (Components.kt MiniPlayer, other worker): expose its
         // internal dragOffset via onDragProgress(Float) so the
         // content slide and the morph share one offset -- see report.
@@ -1711,6 +2000,9 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     var locked = false
                     var cancelled = false
                     var released = false
+                    // Morph at lock (see NP drag-down): grabbing the
+                    // capsule mid-close-spring continues from there.
+                    var startMorph = 0f
                     while (!released) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes
@@ -1729,19 +2021,21 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                 -total.y > abs(total.x) * 1.4f
                             ) {
                                 locked = true
+                                startMorph = npMorph.value
                                 npMorphDragging = true
                                 npMorphActive = true
                                 // Compose NP under the capsule; the
                                 // driver effect sees the drag and
                                 // does not fight the finger.
-                                showNowPlaying = true
+                                setShowNowPlaying(true)
                             }
                             if (locked) {
-                                scope.launch {
-                                    npMorph.snapTo(
-                                        (-total.y / collapsePx).coerceIn(0f, 1f),
-                                    )
-                                }
+                                // Direct snap in the gesture coroutine,
+                                // no launch per move (see NP drag-down).
+                                snapMorph(
+                                    (startMorph - total.y / collapsePx)
+                                        .coerceIn(0f, 1f),
+                                )
                             }
                         } else {
                             released = true
@@ -1754,10 +2048,19 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                                             -total.y > 24.dp.toPx()))
                                 npMorphDragging = false
                                 if (expand) {
-                                    scope.launch { settleMorph(1f, -velocityY / collapsePx) }
+                                    // Respect an intent flipped mid-drag
+                                    // (back commit): settling to 1 with
+                                    // the intent closed strands invisible
+                                    // chrome (gate open, alpha 0).
+                                    scope.launch {
+                                        settleMorph(
+                                            if (showNowPlaying) 1f else 0f,
+                                            -velocityY / collapsePx,
+                                        )
+                                    }
                                 } else if (showNowPlaying) {
                                     npMorphReleaseVelocity = -velocityY / collapsePx
-                                    showNowPlaying = false
+                                    setShowNowPlaying(false)
                                 } else {
                                     scope.launch { settleMorph(0f, -velocityY / collapsePx) }
                                 }
@@ -1774,66 +2077,57 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         // while the opaque NP card is travelling and appear only in
         // the last stretch, once the card has shrunk to the capsule
         // footprint -- two texts are never superimposed.
+        // Chrome draws above the sheet, so while it fades in it sits
+        // over the sheet's top strip still crossing the bottom of
+        // the screen -- the merge ghost. Keep that overlap as short
+        // as the spring allows: navbar in the last 10% of travel,
+        // mini in the last 7% (was 14%/10%).
         val navbarMorphAlpha = Modifier.graphicsLayer {
-            val q = 1f - npMorph.value.coerceIn(0f, 1f)
-            alpha = ((q - 0.86f) / 0.14f).coerceIn(0f, 1f)
+            alpha = ((npMorphQ() - 0.90f) / 0.10f).coerceIn(0f, 1f)
         }
         val miniMorphAlpha = Modifier.graphicsLayer {
-            val q = 1f - npMorph.value.coerceIn(0f, 1f)
-            alpha = ((q - 0.90f) / 0.10f).coerceIn(0f, 1f)
+            alpha = ((npMorphQ() - 0.93f) / 0.07f).coerceIn(0f, 1f)
         }
+        // Chrome composition gate, shared by portrait + landscape:
+        // composed at rest under the tabs and while the morph runs
+        // (merge target), NOT composed under full NP at rest (idle
+        // cost zero). There is deliberately no AnimatedVisibility
+        // fade/slide on chrome anymore: it ran a second fade on top
+        // of the morph alphas above -- exit fade ghosting over the
+        // rising sheet, enter fade delaying then popping chrome on
+        // close. Alpha is the morph's alone; this gate only decides
+        // composition, and setShowNowPlaying raises it in the same
+        // frame as the flip so the gate itself never blinks.
+        val chromeComposed = (!showNowPlaying || npMorphActive) &&
+            route != Route.Ambient
 
         // Wide landscape chrome: flat icon rail left + capsule
         // mini-player bottom-right, zero backdrop-blur surfaces
         // (backdrop = null -> flat tint). Portrait chrome below is
         // unchanged.
         if (wideLandscape) {
-          AnimatedVisibility(
-            visible = (!showNowPlaying || npMorphActive) && route != Route.Ambient,
-            modifier = Modifier.align(Alignment.CenterStart).then(navbarMorphAlpha),
-            enter = if (settings.reduceMotion) fadeIn(androidx.compose.animation.core.tween(0))
-            else slideInHorizontally(androidx.compose.animation.core.spring(0.94f, 300f)) { -it } +
-                fadeIn(androidx.compose.animation.core.tween(220, easing = EuristicMotion.easing)),
-            exit = if (settings.reduceMotion) fadeOut(androidx.compose.animation.core.tween(0))
-            else slideOutHorizontally(androidx.compose.animation.core.spring(0.95f, 320f)) { -it } +
-                fadeOut(androidx.compose.animation.core.tween(160, easing = EuristicMotion.easing)),
-          ) {
+          if (chromeComposed) {
             LandscapeNavRail(
                 selectedIndex = selectedTab,
                 onSelect = { goTab(it) },
                 onSearch = { navigate(Route.Search()) },
                 reduceMotion = settings.reduceMotion,
-                modifier = Modifier
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .then(navbarMorphAlpha)
                     .statusBarsPadding()
                     .padding(start = 10.dp),
             )
           }
-          AnimatedVisibility(
-            visible = (!showNowPlaying || npMorphActive) &&
-                route != Route.Ambient && current != null,
-            modifier = Modifier.align(Alignment.BottomEnd).then(miniMorphAlpha),
-            // Fade only: the mini-player capsule stays anchored and
-            // never translates (verdict 2026-12-28 13:41), even while
-            // Now Playing opens/closes over it.
-            enter = fadeIn(
-                androidx.compose.animation.core.tween(
-                    if (settings.reduceMotion) 0 else 240,
-                    easing = EuristicMotion.easing,
-                ),
-            ),
-            exit = fadeOut(
-                androidx.compose.animation.core.tween(
-                    if (settings.reduceMotion) 0 else 200,
-                    easing = EuristicMotion.easing,
-                ),
-            ),
-          ) {
+          // The capsule stays anchored and never translates (verdict
+          // 2026-12-28 13:41); only its morph alpha moves.
+          if (chromeComposed && current != null) {
             current?.let { currentSong ->
                 MiniPlayerLeaf(
                     vm = vm,
                     song = currentSong,
-                    onOpen = { showNowPlaying = true },
-                    modifier = Modifier
+                    onOpen = { setShowNowPlaying(true) },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .then(miniMorphAlpha)
                         .then(miniDragUp)
                         // Safe margins: clear nav bar + display cutout
                         // (landscape punch-hole side), anchored
@@ -1853,34 +2147,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
         }
 
         // Mini player + navbar (glass siblings above the recorded layer).
-        if (!wideLandscape) {
-          AnimatedVisibility(
-            // Composed while morphing (merge target), gone at rest
-            // under full NP so its glass surfaces cost nothing idle.
-            visible = (!showNowPlaying || npMorphActive) && route != Route.Ambient,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            // Fade only: the mini-player capsule stays anchored and
-            // never translates (verdict 2026-12-28 13:41), even while
-            // Now Playing opens/closes over it.
-            enter = fadeIn(
-                androidx.compose.animation.core.tween(
-                    if (settings.reduceMotion) 0 else 240,
-                    easing = EuristicMotion.easing,
-                ),
-            ),
-            exit = fadeOut(
-                androidx.compose.animation.core.tween(
-                    if (settings.reduceMotion) 0 else 200,
-                    easing = EuristicMotion.easing,
-                ),
-            ),
-          ) {
+        if (!wideLandscape && chromeComposed) {
+            // Capsule + navbar stay anchored and never translate
+            // (verdict 2026-12-28 13:41); only morph alphas move.
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
             // Ref9 proportions: capsule and navbar share the same
             // 16dp side margins (mini was 3dp wider each side) and
             // the capsule sits 7dp above the navbar (was 11dp).
             // Tablet portrait: centered max-640dp chrome column
             // instead of capsule/navbar stretched edge-to-edge.
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier.widthIn(max = portraitChromeMaxWidthDp(windowWidthDp).dp)
                     .fillMaxWidth()
@@ -1893,7 +2171,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                         MiniPlayerLeaf(
                             vm = vm,
                             song = currentSong,
-                            onOpen = { showNowPlaying = true },
+                            onOpen = { setShowNowPlaying(true) },
                         )
                     }
                 }
@@ -1908,7 +2186,6 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 )
             }
             }
-          }
         }
 
         // While the morph runs, the fading-in chrome must not take
@@ -1943,7 +2220,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                     // clear the mini-player + navbar (or navbar alone).
                     bottom = when {
                         showNowPlaying -> 14.dp
-                        landscapeMiniVisible -> landscapeMiniPlayerDockDp(
+                        landscapeMiniReserved -> landscapeMiniPlayerDockDp(
                             hasMiniPlayer = true,
                             fontScale = currentFontScale,
                         ).dp + 8.dp
@@ -1965,18 +2242,18 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             onDismiss = { menuSong = null },
             onOpenEqualizer = {
                 menuSong = null
-                showNowPlaying = false
+                setShowNowPlaying(false)
                 navigate(Route.Feature(SettingsEntry.EQUALIZER))
             },
             onOpenAmbient = {
                 menuSong = null
-                showNowPlaying = false
+                setShowNowPlaying(false)
                 navigate(Route.Ambient)
             },
             onShare = { menuSong = null; shareSong = song },
-            onOpenArtist = { menuSong = null; showNowPlaying = false; openArtist(song) },
+            onOpenArtist = { menuSong = null; setShowNowPlaying(false); openArtist(song) },
             onOpenAlbum = {
-                menuSong = null; showNowPlaying = false
+                menuSong = null; setShowNowPlaying(false)
                 vm.resolveAlbumEntry(song.album, song.artist) { entry ->
                     navigate(
                         Route.Release(
@@ -1994,7 +2271,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 // NP overlay sits above routes: without closing it the
                 // poster editor opens invisibly (dead button verdict
                 // 2026-12-29).
-                menuSong = null; showNowPlaying = false
+                menuSong = null; setShowNowPlaying(false)
                 navigate(Route.Poster(listOf(song)))
             },
             onInfo = { menuSong = null; infoSong = song },
@@ -2012,7 +2289,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 else navigate(Route.PlaylistDetail(it.id))
             },
             onPoster = { songs ->
-                menuPlaylist = null; showNowPlaying = false
+                menuPlaylist = null; setShowNowPlaying(false)
                 navigate(Route.Poster(songs))
             },
         )
@@ -2023,7 +2300,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             reduceMotion = settings.reduceMotion,
             onDismiss = { menuArtist = null },
             onOpenArtist = { entry ->
-                menuArtist = null; showNowPlaying = false
+                menuArtist = null; setShowNowPlaying(false)
                 navigate(Route.Artist(entry.id, entry.title, entry.artworkUrl))
             },
         )
@@ -2034,7 +2311,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
             reduceMotion = settings.reduceMotion,
             onDismiss = { menuEntry = null },
             onOpenEntry = { opened ->
-                menuEntry = null; showNowPlaying = false
+                menuEntry = null; setShowNowPlaying(false)
                 navigate(
                     when (opened.kind) {
                         com.app.euristic.data.BrowseEntry.Kind.PODCAST ->
@@ -2059,7 +2336,7 @@ fun RootScreen(vm: AppViewModel, intent: RootIntent? = null) {
                 )
             },
             onOpenArtist = { artist ->
-                menuEntry = null; showNowPlaying = false
+                menuEntry = null; setShowNowPlaying(false)
                 navigate(Route.Artist(artist.id, artist.title, artist.artworkUrl))
             },
         )
@@ -2141,6 +2418,11 @@ private fun CleanDetailNav(
     predictiveBackEnabled: Boolean = false,
     onPredictiveBack: (() -> Unit)? = null,
     fixturePredictiveProgress: Float? = null,
+    seasonalSettings: com.app.euristic.data.EuristicSettings? = null,
+    seasonalAlpha: Animatable<Float, *>? = null,
+    seasonalComposed: Boolean = false,
+    seasonalPaused: Boolean = false,
+    contentReduceMotion: Boolean = reduceMotion,
     content: @Composable (Route) -> Unit,
 ) {
     val predictive = rememberPredictiveBackState(
@@ -2148,6 +2430,35 @@ private fun CleanDetailNav(
         onBack = { onPredictiveBack?.invoke() },
         forcedProgress = fixturePredictiveProgress,
     )
+    // One page surface: opaque page background, seasonal decoration
+    // BEHIND the content (own graphicsLayer so its 30fps canvas
+    // re-records only itself, never the whole page), then content.
+    // Cards/text/artwork cover the decoration; it shows only in the
+    // empty background areas.
+    val page: @Composable (Route) -> Unit = { state ->
+        Box(Modifier.fillMaxSize().background(background)) {
+            if (seasonalComposed && seasonalSettings != null &&
+                seasonalAlpha != null
+            ) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = seasonalAlpha.value
+                    },
+                ) {
+                    SeasonalThemeHost(
+                        seasonalSettings,
+                        seasonalSettings.reduceMotion,
+                        paused = seasonalPaused,
+                    )
+                }
+            }
+            CompositionLocalProvider(
+                LocalReduceMotion provides contentReduceMotion,
+            ) {
+                content(state)
+            }
+        }
+    }
     Box(modifier) {
         // Previous route revealed behind the foreground card while
         // the gesture runs (parallax + dim). Composed only during
@@ -2156,9 +2467,7 @@ private fun CleanDetailNav(
             previousState != targetState
         ) {
             PredictiveBehind(predictive) {
-                Box(Modifier.fillMaxSize().background(background)) {
-                    content(previousState)
-                }
+                page(previousState)
             }
         }
         AnimatedContent(
@@ -2192,9 +2501,7 @@ private fun CleanDetailNav(
         contentKey = { it },
         label = label,
         ) { state ->
-            Box(Modifier.fillMaxSize().background(background)) {
-                content(state)
-            }
+            page(state)
         }
     }
 }

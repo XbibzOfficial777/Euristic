@@ -3071,7 +3071,11 @@ fun EqBars(isPlaying: Boolean, modifier: Modifier = Modifier, color: Color = Emb
         }
     }
     Canvas(
+        // Own layer: the 30fps phase read in draw phase otherwise
+        // re-records the nearest ancestor layer (a whole pager page
+        // on Beranda) every tick.
         modifier.size(width = 22.dp, height = 16.dp)
+            .graphicsLayer {}
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInWindow()
                 val visible = coords.isAttached &&

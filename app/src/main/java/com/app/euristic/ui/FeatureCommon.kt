@@ -80,7 +80,11 @@ internal fun FeatureScaffold(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            // Transparent: the nav page behind already paints the
+            // background with the seasonal decoration over it
+            // (z-order background -> seasonal -> content). Painting
+            // the background again here hid the decoration on every
+            // feature screen; cards cover it, empty areas show it.
             .statusBarsPadding()
             .testTag(testTag),
     ) {

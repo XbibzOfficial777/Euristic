@@ -102,9 +102,14 @@ try {
   // --- 0. vendored config: euristic subdomain, update.* for MB/index ------
   const here = path.dirname(fileURLToPath(import.meta.url));
   const wrangler = await readFile(path.join(here, "wrangler.jsonc"), "utf8");
-  check("wrangler routes both custom domains",
+  // euristic.* dimiliki euristic-server saja; update-server mengklaimnya
+  // merebut domain dan membuat /admin/feedback + /api/* 404 (2027-01-02).
+  const euristicWrangler = await readFile(
+    path.join(here, "..", "euristic-server", "wrangler.jsonc"), "utf8");
+  check("wrangler routes: update.* di sini, euristic.* hanya euristic-server",
     wrangler.includes('"pattern": "update.xbibzsubdo.web.id", "custom_domain": true')
-    && wrangler.includes('"pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true'));
+    && !wrangler.includes('"pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true')
+    && euristicWrangler.includes('"pattern": "euristic.xbibzsubdo.web.id", "custom_domain": true'));
   const worker = await readFile(path.join(here, "src", "worker.js"), "utf8");
   check("worker registry per-app origins (euristic.* / update.*)",
     worker.includes('origin: "https://euristic.xbibzsubdo.web.id"')

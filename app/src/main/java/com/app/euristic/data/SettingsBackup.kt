@@ -80,6 +80,8 @@ object SettingsBackup {
         .put("otherAppAudio", s.otherAppAudio.name)
         .put("appClosedAction", s.appClosedAction.name)
         .put("releaseNotifications", s.releaseNotifications)
+        .put("seasonalMode", s.seasonalMode)
+        .put("seasonalPreview", s.seasonalPreview)
 
     /** Merge [json] over [base]; never throws on malformed values. */
     fun fromJson(json: JSONObject, base: EuristicSettings): EuristicSettings {
@@ -194,6 +196,18 @@ object SettingsBackup {
             otherAppAudio = enumOr(str("otherAppAudio", ""), base.otherAppAudio),
             appClosedAction = enumOr(str("appClosedAction", ""), base.appClosedAction),
             releaseNotifications = bool("releaseNotifications", base.releaseNotifications),
+            seasonalMode = str(
+                "seasonalMode", base.seasonalMode,
+                allowed = setOf("auto", "off"),
+            ),
+            seasonalPreview = str(
+                "seasonalPreview", base.seasonalPreview,
+                allowed = setOf(
+                    "", "CHRISTMAS", "NEW_YEAR", "IMLEK", "RAMADAN",
+                    "EID_FITRI", "VALENTINE", "INDEPENDENCE_ID",
+                    "HALLOWEEN",
+                ),
+            ),
         )
     }
 }

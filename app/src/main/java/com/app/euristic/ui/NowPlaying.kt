@@ -269,6 +269,36 @@ private data class NpChromeState(
     val videoQualityHeight: Int = 0,
 )
 
+/** Synchronous first-frame seed; updates still arrive via collection. */
+private fun npChromeSeed(vm: AppViewModel): NpChromeState =
+    npChromeStateOf(vm.playerState.value)
+
+private fun npChromeStateOf(
+    player: com.app.euristic.playback.PlayerState,
+): NpChromeState = NpChromeState(
+    current = player.current,
+    speed = player.speed,
+    videoWidth = player.videoWidth,
+    videoHeight = player.videoHeight,
+    videoNotice = player.videoNotice,
+    queue = player.queue,
+    queueIndex = player.queueIndex,
+    queueSource = player.queueSource,
+    isPlaying = player.isPlaying,
+    resolving = player.resolving,
+    buffering = player.buffering,
+    error = player.error,
+    shuffle = player.shuffle,
+    repeatMode = player.repeatMode,
+    isVideoEnabled = player.isVideoEnabled,
+    videoFrameRendered = player.videoFrameRendered,
+    videoPhase = player.videoPhase,
+    videoAvailability = player.videoAvailability,
+    videoQuality = player.videoQuality,
+    availableVideoQualities = player.availableVideoQualities,
+    videoQualityHeight = player.videoQualityHeight,
+)
+
 /**
  * Neighbour artwork during an NP swipe: crossfade + light zoom
  * (1.06 -> 1) + short enter slide, all driven by the eased blend of
@@ -314,40 +344,26 @@ fun NowPlayingScreen(
     fixtureLyrics: Boolean = false,
     fixtureLyricsPanel: String = "",
     fixtureVideo: Boolean = false,
+    fixtureVideoFullscreen: Boolean = false,
     fixtureLove: Boolean = false,
     onLyricsOpenChanged: (Boolean) -> Unit = {},
+    onVideoFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     // Chrome projection: whole-state collection recomposed the entire
     // Now Playing tree (full-bleed artwork, gradients, controls, lyrics
     // panel) on every 500ms position tick. Position lives in the seek
     // bar / lyric leaves, which collect it themselves.
+    // Seed synchronously from the StateFlow value: with an empty
+    // initialValue the first composed frame returned early below
+    // (current == null), so the morph sheet rose as a blank surface
+    // and the whole NP content popped in a frame later -- a core
+    // part of the reported flicker on open/drag-up.
     val state by remember(vm) {
-        vm.playerState.map { player ->
-            NpChromeState(
-                current = player.current,
-                speed = player.speed,
-                videoWidth = player.videoWidth,
-                videoHeight = player.videoHeight,
-                videoNotice = player.videoNotice,
-                queue = player.queue,
-                queueIndex = player.queueIndex,
-                queueSource = player.queueSource,
-                isPlaying = player.isPlaying,
-                resolving = player.resolving,
-                buffering = player.buffering,
-                error = player.error,
-                shuffle = player.shuffle,
-                repeatMode = player.repeatMode,
-                isVideoEnabled = player.isVideoEnabled,
-                videoFrameRendered = player.videoFrameRendered,
-                videoPhase = player.videoPhase,
-                videoAvailability = player.videoAvailability,
-                videoQuality = player.videoQuality,
-                availableVideoQualities = player.availableVideoQualities,
-                videoQualityHeight = player.videoQualityHeight,
-            )
-        }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = NpChromeState())
+        vm.playerState.map { player -> npChromeStateOf(player) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = npChromeSeed(vm),
+    )
     val song = state.current ?: return
     val favorites by vm.library.favorites.collectAsStateWithLifecycle()
     // Fixture flags are rememberSaveable keys so a fixture arriving while
@@ -406,7 +422,8 @@ fun NowPlayingScreen(
     // surface, no error -- artwork + audio only. The latch itself
     // survives so a later track WITH video resumes Video mode.
     val videoMode = rawVideoMode &&
-        state.videoAvailability != VideoAvailability.UNAVAILABLE
+        (fixtureVideo ||
+            state.videoAvailability != VideoAvailability.UNAVAILABLE)
     val showVideoPill = VideoPlaybackPolicy.videoButtonVisible(
         availability = state.videoAvailability,
         isLocal = song.isLocal,
@@ -429,7 +446,18 @@ fun NowPlayingScreen(
     // No local videoPending anymore: LOADING is a controller phase,
     // shown once per attempt (see VideoPlaybackPolicy).
     val videoPending = state.videoPhase == VideoPhase.LOADING
-    var videoFullscreen by rememberSaveable(song.id) { mutableStateOf(false) }
+    var videoFullscreen by rememberSaveable(song.id, fixtureVideoFullscreen) {
+        mutableStateOf(fixtureVideoFullscreen)
+    }
+    // Root stops the seasonal background loop while fullscreen is up
+    // (it is behind NP anyway; this also guarantees a clean surface
+    // and zero decoration cost over the video).
+    LaunchedEffect(videoFullscreen, videoMode) {
+        onVideoFullscreenChanged(videoFullscreen && videoMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onVideoFullscreenChanged(false) }
+    }
     // One TextureView moved between the inline box and the fullscreen
     // dialog, so the player keeps rendering into the same surface.
     // Created lazily on first video use: audio-only listening (the
@@ -706,6 +734,11 @@ fun NowPlayingScreen(
         }
     }
 
+    // The artwork entry zoom is for track changes while NP is open,
+    // not for NP opening itself: zooming the full-bleed cover during
+    // the morph added a second motion + full-screen re-raster on
+    // every open.
+    val firstArtworkSongId = remember { song.id }
     // Full-bleed artwork background with a dark gradient (video reference);
     // controls sit in the lower half over it.
     Box(
@@ -713,8 +746,11 @@ fun NowPlayingScreen(
             .onGloballyPositioned { npRootOrigin = it.boundsInRoot().topLeft }
             .testTag("now_playing"),
     ) {
+        // Own layer: the tint animation reads state in draw phase;
+        // without a layer it re-recorded the whole NP sheet layer
+        // every frame of the 650ms tint tween.
         Box(
-            Modifier.fillMaxSize().drawBehind {
+            Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
                 drawRect(swipeBlendedTint().copy(alpha = 0.55f))
             },
         )
@@ -759,7 +795,10 @@ fun NowPlayingScreen(
             },
         ) { current ->
             var entered by remember(current.id) {
-                mutableStateOf(reduceMotion || swipeInstantSwap)
+                mutableStateOf(
+                    reduceMotion || swipeInstantSwap ||
+                        current.id == firstArtworkSongId,
+                )
             }
             LaunchedEffect(current.id) { entered = true }
             val zoom by animateFloatAsState(
@@ -800,7 +839,7 @@ fun NowPlayingScreen(
             }
         }
         Box(
-            Modifier.fillMaxSize().drawBehind {
+            Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
                 val tint = swipeBlendedTint()
                 drawRect(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -2701,6 +2740,12 @@ private fun TonalSeekBar(
                         }
                     }
                 }
+                // Own layer: position updates every display frame
+                // while playing; without it each update re-recorded
+                // the entire NP sheet layer (full-bleed artwork,
+                // gradients, controls) -- the morph competed with a
+                // full-screen re-record per frame on the G99.
+                .graphicsLayer {}
                 .drawBehind {
                     // Draw phase only: position/scrub/press reads
                     // here invalidate drawing, never recomposition.

@@ -335,6 +335,7 @@ fun SourceRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     vm: AppViewModel,
@@ -1496,6 +1497,121 @@ fun SettingsScreen(
                 checked = settings.reduceMotion, testTag = "switch_reduce_motion",
             ) { v -> vm.updateSettings { it.copy(reduceMotion = v) } }
         }
+        item {
+            // Tema musiman: Otomatis mengikuti tanggal (jam tersinkron
+            // server), Mati mematikan dekorasi sekaligus pratinjau.
+            ChoiceRow(
+                title = stringResource(R.string.seasonal_theme),
+                options = listOf(
+                    "auto" to R.string.seasonal_auto,
+                    "off" to R.string.seasonal_off,
+                ),
+                selected = settings.seasonalMode,
+                testTag = "settings_seasonal_mode",
+            ) { value ->
+                vm.updateSettings {
+                    if (value == "off") {
+                        it.copy(seasonalMode = "off", seasonalPreview = "")
+                    } else {
+                        it.copy(seasonalMode = "auto")
+                    }
+                }
+            }
+        }
+        item {
+            // Pratinjau manual: ketuk tema = langsung tampil (mode
+            // dipaksa Otomatis), ketuk lagi / Otomatis = kembali
+            // mengikuti tanggal.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(16.dp).testTag("settings_seasonal_preview"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column {
+                    Text(
+                        stringResource(R.string.seasonal_preview),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.seasonal_preview_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = settings.seasonalPreview.isBlank(),
+                        onClick = {
+                            vm.updateSettings {
+                                it.copy(
+                                    seasonalMode = "auto",
+                                    seasonalPreview = "",
+                                )
+                            }
+                        },
+                        label = {
+                            Text(
+                                stringResource(R.string.seasonal_auto),
+                                maxLines = 1, softWrap = false,
+                            )
+                        },
+                        shape = Capsule(),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor =
+                                MaterialTheme.colorScheme.onSurface,
+                            selectedLabelColor =
+                                MaterialTheme.colorScheme.surface,
+                            labelColor =
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.pressStretch()
+                            .testTag("settings_seasonal_preview_AUTO"),
+                    )
+                    SeasonalTheme.entries
+                        .filter { it != SeasonalTheme.NONE }
+                        .forEach { theme ->
+                            val selected =
+                                settings.seasonalPreview == theme.name
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    vm.updateSettings {
+                                        it.copy(
+                                            seasonalMode = "auto",
+                                            seasonalPreview =
+                                                if (selected) "" else theme.name,
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            seasonalThemeLabelRes(theme),
+                                        ),
+                                        maxLines = 1, softWrap = false,
+                                    )
+                                },
+                                shape = Capsule(),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor =
+                                        MaterialTheme.colorScheme.onSurface,
+                                    selectedLabelColor =
+                                        MaterialTheme.colorScheme.surface,
+                                    labelColor = MaterialTheme
+                                        .colorScheme.onSurfaceVariant,
+                                ),
+                                modifier = Modifier.pressStretch().testTag(
+                                    "settings_seasonal_preview_${theme.name}",
+                                ),
+                            )
+                        }
+                }
+            }
+        }
 
         }
         // ---- Dynamic Island & widget ----
@@ -1950,6 +2066,19 @@ private fun audioQualityTierLabels(): Map<AudioQualityPref, String> {
             mbText,
         )
     }
+}
+
+/** Label chip pratinjau tema musiman. */
+private fun seasonalThemeLabelRes(theme: SeasonalTheme): Int = when (theme) {
+    SeasonalTheme.NONE -> R.string.seasonal_auto
+    SeasonalTheme.CHRISTMAS -> R.string.seasonal_christmas
+    SeasonalTheme.NEW_YEAR -> R.string.seasonal_new_year
+    SeasonalTheme.IMLEK -> R.string.seasonal_imlek
+    SeasonalTheme.RAMADAN -> R.string.seasonal_ramadan
+    SeasonalTheme.EID_FITRI -> R.string.seasonal_eid
+    SeasonalTheme.VALENTINE -> R.string.seasonal_valentine
+    SeasonalTheme.INDEPENDENCE_ID -> R.string.seasonal_independence
+    SeasonalTheme.HALLOWEEN -> R.string.seasonal_halloween
 }
 
 @OptIn(ExperimentalLayoutApi::class)
